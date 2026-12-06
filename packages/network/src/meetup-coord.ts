@@ -148,6 +148,7 @@ export interface MeetupCoordRecord {
   arrivalLandmark?: string;
   pivoted: boolean;
   preBriefSent: boolean;
+  preBriefHeld?: MemberId[];
   met: boolean;
   closed: boolean;
   noShowPingSent: boolean;
@@ -324,7 +325,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
   if (
-    hasCurrentVenueCue(t, /\b(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are)?)\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open)\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
+    hasCurrentVenueCue(t, /\b(?:(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are))\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut(?!\s+(?:out|up)\b)(?:\s*down)?|shuttered|locked\s*up|boarded\s*up|not\s+open)|they\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open))\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
     state = "venue_closed";
   } else if (
@@ -1093,29 +1094,30 @@ export class MeetupCoordinator {
       }
 
       if (this.meetupHasMinor(meetup)) {
-        if (proactiveBriefs && phase === "pre_brief" && !meetup.preBriefSent && this.teenOnlyFriendMeetup(meetup, nowMs)) {
-          meetup.preBriefSent = true;
+        if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs) && this.teenOnlyFriendMeetup(meetup, nowMs)) {
           const v = this.resolveVenue(meetup.activeVenueId, meetup);
           const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
           const addr = v.address ? ` (${v.address})` : "";
-          for (const id of meetup.confirmed) {
+          const held: MemberId[] = [];
+          for (const id of this.preBriefRecipients(meetup)) {
             const rec = this.host.party(meetup.meetupId, id);
             if (!rec || rec.optedOut || !canJoin(rec.age) || (!isMinor(rec.age) && rec.age !== ADULT_AGE)) continue;
             const brief = `Heads up for ${when}: ${v.name}${addr}. Meet ${v.landmark}.`;
-            this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" });
+            if (this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" }) === "deferred") held.push(id);
           }
+          this.settlePreBrief(meetup, held);
           summary.preBriefs.push(meetup.meetupId);
         }
         continue;
       }
 
-      if (proactiveBriefs && phase === "pre_brief" && !meetup.preBriefSent) {
-        meetup.preBriefSent = true;
+      if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs)) {
         const v = this.resolveVenue(meetup.activeVenueId, meetup);
         const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
         const backupNote = backup && !isNameOnlyVenueListing(backup) ? ` Backup: ${backup.name}.` : "";
         const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
-        for (const id of meetup.confirmed) {
+        const held: MemberId[] = [];
+        for (const id of this.preBriefRecipients(meetup)) {
           const rec = this.host.party(meetup.meetupId, id);
           if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
           const others = meetup.confirmed
@@ -1125,8 +1127,9 @@ export class MeetupCoordinator {
           const withWho = others.length ? ` with ${others.join(", ")}` : "";
           const addr = v.address ? ` (${v.address})` : "";
           const brief = `Heads up for ${when}${withWho}: ${v.name}${addr}. Meet ${v.landmark}.${backupNote} Text me when you head over or arrive and I'll help you find each other.`;
-          this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" });
+          if (this.host.send(id, brief, { meetupId: meetup.meetupId, kind: "pre_brief" }) === "deferred") held.push(id);
         }
+        this.settlePreBrief(meetup, held);
         summary.preBriefs.push(meetup.meetupId);
       }
 
@@ -1182,6 +1185,22 @@ export class MeetupCoordinator {
     return summary;
   }
 
+  private preBriefDue(meetup: MeetupCoordRecord, phase: MeetupPhase, nowMs: number): boolean {
+    if (meetup.preBriefSent) return false;
+    return phase === "pre_brief" || (meetup.preBriefHeld !== undefined && phase === "active_arrival" && nowMs < meetup.startMs);
+  }
+
+  private preBriefRecipients(meetup: MeetupCoordRecord): MemberId[] {
+    const held = meetup.preBriefHeld;
+    return held ? meetup.confirmed.filter(id => held.includes(id) && !meetup.checkedInIds.includes(id)) : meetup.confirmed;
+  }
+
+  private settlePreBrief(meetup: MeetupCoordRecord, held: MemberId[]): void {
+    meetup.preBriefSent = held.length === 0;
+    if (held.length > 0) meetup.preBriefHeld = held;
+    else delete meetup.preBriefHeld;
+  }
+
   close(meetupId: string): void {
     for (const m of this.meetups.values()) {
       if (m.meetupId !== meetupId && m.oppId !== meetupId) continue;
@@ -1212,10 +1231,14 @@ export class MeetupCoordinator {
     }
   }
 
-  forgetMembers(memberIds: ReadonlySet<MemberId>): void {
+  forgetMembers(memberIds: ReadonlySet<MemberId>, keptOpps: ReadonlySet<string> = new Set()): void {
     if (memberIds.size === 0) return;
     for (const [id, meetup] of this.meetups) {
-      if (meetup.participants.some(memberId => memberIds.has(memberId))) this.meetups.delete(id);
+      if (!meetup.participants.some(memberId => memberIds.has(memberId))) continue;
+      if (!meetup.oppId || !keptOpps.has(meetup.oppId)) { this.meetups.delete(id); continue; }
+      for (const memberId of memberIds) this.removeMember(memberId, id);
+      meetup.participants = meetup.participants.filter(memberId => !memberIds.has(memberId));
+      meetup.updates = meetup.updates.filter(update => !memberIds.has(update.memberId));
     }
   }
 

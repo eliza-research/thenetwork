@@ -5,6 +5,7 @@ import { friendsMetrics } from "../src/apps/friends/metrics.ts";
 import { runFriendsWorld } from "../src/apps/friends/world.ts";
 import { keywordMatcher, keywordMatcherN } from "../src/apps/peon/baselines.ts";
 import { officialGates as peonGates } from "../src/apps/peon/gates.ts";
+import { computeImpactRatios, pooledGigImpactRatio, runPeonGigWorld } from "../src/apps/peon/gigWorld.ts";
 import { peonMetrics, poolImpact } from "../src/apps/peon/metrics.ts";
 import { runPeonWorld } from "../src/apps/peon/world.ts";
 import { slopMetrics } from "../src/apps/slop/metrics.ts";
@@ -64,6 +65,24 @@ test("Peon reports automated impact only when comparable assessed groups have se
   expect(screened.impact.ratio["offered|assessed"]?.sex).toBe(0);
   expect(poolImpact([screened.impact]).minAutomated).toBe(0);
   expect(peonGates([screened], [observed]).find(gate => gate.id === "impact_ratio")?.pass).toBe(false);
+});
+
+test("Peon gig world reports the impact ratio only when comparable groups have selection evidence", async () => {
+  const observed = await runPeonGigWorld(13);
+  const unproposed = {
+    ...observed,
+    groupCounts: Object.fromEntries(Object.entries(observed.groupCounts).map(([k, c]) => [k, { total: c.total, proposed: 0 }])),
+  };
+  expect(observed.proposals).toBeGreaterThan(0);
+  expect(Object.values(unproposed.groupCounts).filter(c => c.total >= 10).length).toBeGreaterThanOrEqual(2);
+  expect(pooledGigImpactRatio([unproposed]).worst).toBeNaN();
+  expect(computeImpactRatios({ sex_f: { total: 40, proposed: 12 }, sex_m: { total: 4, proposed: 0 } }).sex).toBeNaN();
+  const pooled = pooledGigImpactRatio([observed]);
+  expect(pooled.worst).toBeGreaterThan(0);
+  expect(pooled.worst).toBe(Math.min(...Object.values(pooled.byGroup).filter(Number.isFinite)));
+  const partial = pooledGigImpactRatio([{ ...observed, groupCounts: { ...observed.groupCounts, dis_yes: { total: 4, proposed: 0 } } }]);
+  expect(partial.byGroup.disability).toBeNaN();
+  expect(partial.worst).toBe(Math.min(partial.byGroup.sex!, partial.byGroup.race!, partial.byGroup.age40!));
 });
 
 test("Slop reports harm reductions only when the random arm has harm to reduce", async () => {

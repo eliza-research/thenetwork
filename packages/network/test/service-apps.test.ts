@@ -7,7 +7,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { APP_IDS, APPS, type AppId } from "../../platform/src/apps.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -24,7 +24,6 @@ import { START } from "./mini.ts";
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 const DB = `network_service_apps_test_${process.pid}`;
-const TEMPLATE_DB = `network_service_apps_template_${process.pid}`;
 const DB_SERVER = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}`;
 const URL_ = `${DB_SERVER}/${DB}`;
 
@@ -48,7 +47,7 @@ async function resetCaseDatabase() {
   await sql?.close();
   // A live service connection must fail the reset rather than be terminated.
   await admin.unsafe(`drop database if exists ${DB}`);
-  await admin.unsafe(`create database ${DB} template ${TEMPLATE_DB}`);
+  await cloneTestDb(DB, { skipUp: true });
   sql = new SQL({ url: URL_, max: 2 });
 }
 const open: NetworkService[] = [];
@@ -116,10 +115,6 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     await devPgUp();
     admin = new SQL({ url: `${DB_SERVER}/postgres`, max: 1 });
     await admin.unsafe("set lock_timeout = '5s'");
-    await admin.unsafe(`drop database if exists ${TEMPLATE_DB}`);
-    await admin.unsafe(`create database ${TEMPLATE_DB}`);
-    await applySchema(`${DB_SERVER}/${TEMPLATE_DB}`, { lockTimeout: "5s" });
-    await admin.unsafe(`alter database ${TEMPLATE_DB} allow_connections false`);
   }, T);
   beforeEach(resetCaseDatabase, T);
   // Each service holds a pool: close a test's services when it ends.
@@ -130,13 +125,8 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       await sql?.close();
     } finally {
       if (admin) {
-        const errors: unknown[] = [];
-        for (const database of [DB, TEMPLATE_DB]) {
-          try { await admin.unsafe(`drop database if exists ${database}`); }
-          catch (error) { errors.push(error); }
-        }
-        await admin.close();
-        if (errors.length) throw new AggregateError(errors, "Could not drop the service-apps fixture databases");
+        try { await admin.unsafe(`drop database if exists ${DB}`); }
+        finally { await admin.close(); }
       }
     }
   });

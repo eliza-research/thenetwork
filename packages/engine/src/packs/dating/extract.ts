@@ -169,7 +169,7 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   { rx: /(?:^|[\s,(\/])(\d{2})\s*\/?\s*(?:f|m|nb|enby|w)(?![a-z0-9'])/, age: m => Number(m[1]), strict: false },
   { rx: LETTER_FIRST_AGE, age: m => Number(m[2]), strict: false },
   // "straight guy here, 34", "woman, 29", "29, woman", "m4w 31".
-  { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%))`), age: m => Number(m[1]), strict: false },
+  { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`), age: m => Number(m[1]), strict: false },
   { rx: new RegExp(`^\\W*(\\d{2})\\s*[,\\/]\\s*(?:(?:${ADJ_LITE})\\s+)?(?:${G_WOMAN}|${G_MAN}|${G_NB})\\b`), age: m => Number(m[1]), strict: false },
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
   { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },

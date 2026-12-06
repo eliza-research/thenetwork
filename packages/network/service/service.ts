@@ -37,7 +37,7 @@ import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
 import { homeHelpOfferChangeAllowed } from "../../core/src/generated/boundedHelp.ts";
 import { projectInvitationWelcome, projectRemoteInvitationNotice } from "../../core/src/generated/invitationJoinProjection.ts";
 import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { ageAnswer, agesStated, allergyRetracted, birthDateIn, classify, extractRedLineTags, type UnclearBirthDate } from "../src/classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, type BirthChoice, type UnclearBirthDate } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { contributionHistoryReply, contributionHistoryRequest } from "./contribution-history.ts";
@@ -46,13 +46,14 @@ import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, tr
 import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
-import { applyPeonGigSearchCommand, peonGigSearchCommand, purgePeonGigDrafts } from "./peon-gig-search.ts";
+import { applyPeonGigSearchCommand, namesPeonGigSearch, peonGigSearchCommand, peonGigSearchReplyCurrent, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, enqueueIsoWakeupRechecks, exchangeMemberSafetyProblem, findIsoWakeupCandidates, getExchangeItemByRef, handleExchangeStaff, listActiveExchangeItemsForCity, listMemberExchangeItems, publishExchangeDraft, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
 import {
   parseWorkEmailBounceWebhook,
   videoMeetingTransportFromEnv,
+  workEmailTagValue,
   workEmailTransportFromEnv,
   type VideoMeetingTransport,
   type WorkEmailBounceEvent,
@@ -447,6 +448,15 @@ const JOIN_FILLER = new Set(["hi", "hey", "hello", "yo", "im", "i'm", "i", "am",
 const TWO_DIGIT_DATE_RX = /(?<![\w/.-])(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?![\w/-]|\.\d)/g;
 const TWO_DIGIT_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+function pendingBirthChoice(p: PendingText | undefined): BirthChoice | undefined {
+  if (!p || p.age !== null || p.birthDate == null) return undefined;
+  const year = Math.floor(p.birthDate / 10000);
+  const month = Math.floor(p.birthDate / 100) % 100;
+  const day = p.birthDate % 100;
+  if (month < 1 || month > 12 || day < 1 || day > 12 || month === day) return undefined;
+  return { monthFirstKey: p.birthDate, dayFirstKey: year * 10000 + day * 100 + month };
+}
+
 function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number; birthAge?: number; unclear?: UnclearBirthDate; rest: string } {
   const matches = [...text.matchAll(TWO_DIGIT_DATE_RX)];
   if (matches.length !== 1) return { rest: text };
@@ -836,6 +846,10 @@ export class NetworkService implements RuntimeHost {
           return memberId ? this.photoRelayFlow.takeBack(personId, app, memberId, shareRef) : { state: "nothing_open" };
         },
         report: (recipientPersonId, app, offerId) => this.photoRelayFlow.report(recipientPersonId, app, offerId),
+      },
+      timeZoneOf: async (personId, app) => {
+        const memberId = await this.photoMember(personId, app);
+        return memberId ? this.photoRelayFlow.memberZone(app, memberId) : undefined;
       },
     });
     this.photoLinks = new PhotoUploadLinks({
@@ -3421,8 +3435,11 @@ export class NetworkService implements RuntimeHost {
     const pending = e164 ? await this.pendingOf(e164, "join") : undefined;
     const alreadyInPendingApp = !!pending && mine.some(x => pendingMatchesApp(pending.app, x.app));
     const hasMembership = mine.length > 0;
+    const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
+    const pendingChoice = pendingBirthChoice(pending);
     const answerHasAge = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
-      && parseJoinText(ev.text, this.appWords(), true, BirthDay.earliestDayKeyOf(this.clock.now())).age !== undefined;
+      && (parseJoinText(ev.text, this.appWords(), true, pendingDayKey).age !== undefined
+        || (pendingChoice !== undefined && birthChoiceAnswer(ev.text, pendingChoice, pendingDayKey) !== undefined));
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
@@ -3500,7 +3517,7 @@ export class NetworkService implements RuntimeHost {
 
   /** A standalone app keyword, a prepared Peon signup, or an explicitly app-named Peon command. */
   namedApp(text: string): AppId | undefined {
-    if (namesPeonSearch(text)) return "peon";
+    if (namesPeonSearch(text) || namesPeonGigSearch(text)) return "peon";
     const lineBreak = text.indexOf("\n");
     if (lineBreak >= 0) {
       const header = text.slice(0, lineBreak).replace(/\r$/, "");
@@ -3823,7 +3840,11 @@ export class NetworkService implements RuntimeHost {
     if (!turn || !firstContactMayCheckAge(true, nonMember, banned)) return;
     let pending = await this.pendingOf(e164, "join");
     if (pending && !pendingMatchesApp(pending.app, app.id)) pending = undefined;
-    const age = parseJoinText(ev.text, this.appWords(), !!pending, BirthDay.earliestDayKeyOf(this.clock.now())).age ?? pending?.age ?? undefined;
+    const noticeDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
+    const noticeSaid = parseJoinText(ev.text, this.appWords(), !!pending, noticeDayKey);
+    const noticeChoice = pendingBirthChoice(pending);
+    const noticeChosen = noticeSaid.age === undefined && noticeChoice ? birthChoiceAnswer(ev.text, noticeChoice, noticeDayKey) : undefined;
+    const age = noticeSaid.age ?? (noticeChosen === undefined ? undefined : ageOnDay(noticeChosen, noticeDayKey)) ?? pending?.age ?? undefined;
     const floor = await this.accounts.lowestAge(e164, person);
     if (!firstContactNoticeAllowed(true, nonMember, banned,
       age === undefined || joinAgeCheck(age, floor, app).ok, floor === undefined || canJoin(floor))) return;
@@ -5227,8 +5248,12 @@ export class NetworkService implements RuntimeHost {
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
     const said = parseJoinText(ev.text, this.appWords(), !!p, dayKey);
-    const age = lowestAge(said.age, p?.age), name = said.name ?? p?.name ?? undefined;
-    const birthDate = said.birthDate ?? p?.birthDate ?? undefined;
+    const choice = pendingBirthChoice(p);
+    const chosenBirth = said.age === undefined && choice ? birthChoiceAnswer(ev.text, choice, dayKey) : undefined;
+    const chosenAge = chosenBirth === undefined ? undefined : ageOnDay(chosenBirth, dayKey);
+    const age = lowestAge(said.age ?? chosenAge, p?.age);
+    const name = chosenBirth !== undefined ? (p?.name ?? undefined) : (said.name ?? p?.name ?? undefined);
+    const birthDate = said.birthDate ?? chosenBirth ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
     const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     const floor = await this.accounts.lowestAge(e164, person);
@@ -5251,7 +5276,8 @@ export class NetworkService implements RuntimeHost {
     if (answer.phase === "RefuseAge") return declineAge(false);
     if (answer.phase === "AskForHome") return requestHome();
     if (answer.phase === "AskForAge") {
-      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
+      const nextBirthChoice = said.unclearDate ? said.unclearDate.monthFirstKey : null;
+      await this.people.putPending({ phoneHash: key, kind: "join", app: app.id, name: name ?? null, age: null, birthDate: nextBirthChoice, ...(homeCity ? { homeCity: homeCity as City } : {}), at: t });
       const { count } = await this.people.hit(`join_ask:${app.id}:${key}`, DAY, t);
       const again = said.unclearDate
         ? c.birthdayWhich(said.unclearDate.monthFirst, said.unclearDate.dayFirst)
@@ -6622,8 +6648,11 @@ export class NetworkService implements RuntimeHost {
         const memberId = handled.memberId;
         const rt = handled.app && isBusinessDomain(handled.app) && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
         const command = peonSearchCommand(input.text);
-        const current = rt && memberId && command && handled.replies.length === 1 && await rt.scoped(tx =>
-          peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now()));
+        const gigCommand = command ? undefined : peonGigSearchCommand(input.text);
+        const current = rt && memberId && (command || gigCommand) && handled.replies.length === 1 && await rt.scoped(tx =>
+          command
+            ? peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now())
+            : peonGigSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, gigCommand!, handled.replies[0]!, this.clock.now()));
         if (!current) return json({error: "turn_peon_search_changed", retryable: false}, 409);
       }
       if (handled.reason === "travel_presence" && handled.replies.length) {
@@ -7545,6 +7574,22 @@ export class NetworkService implements RuntimeHost {
         if (typeof b?.on !== "boolean") return json({ ok: false, error: "on_required" }, 400);
         return result(await this.setMatching(user, b.on, rt));
       }
+      if (req.method === "POST" && (path === "/staff/dev/tick" || path === "/dev/tick")) {
+        if (!devShortcutsAllowed(this.env)) return json({ ok: false, error: "not_found" }, 404);
+        const no = need(["admin"]); if (no) return no;
+        const b = await body(req) as Record<string, unknown> | undefined;
+        const forceMatching = b?.forceMatching === true || b?.matchingWindow === true;
+        const forcePlans = b?.forcePlans === true || b?.matchingWindow === true;
+        const networks = Array.isArray(b?.networks)
+          ? b.networks.filter((x): x is string => typeof x === "string")
+          : named !== null ? [app] : undefined;
+        return json(await this.devTick({
+          ...(typeof b?.atMs === "number" && Number.isSafeInteger(b.atMs) ? { atMs: b.atMs } : {}),
+          ...(forceMatching ? { forceMatching: true } : {}),
+          ...(forcePlans ? { forcePlans: true } : {}),
+          ...(networks?.length ? { networks } : {}),
+        }));
+      }
       return json({ ok: false, error: "not_found" }, 404);
     } catch (e) {
       this.log(`[http] ${req.method} ${path} failed: ${(e as Error).message}`);
@@ -7622,10 +7667,12 @@ export class NetworkService implements RuntimeHost {
     const targetEmail = event.email?.trim().toLowerCase();
     for (const rt of this.runtimes.values()) {
       if (event.oppId) {
-        const has = await rt.readState(n => n.opps.has(event.oppId!));
-        if (has) {
-          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(event.oppId!, event.reason));
-          if (updated) return { ok: true, oppId: event.oppId };
+        const oppId = await rt.readState(n => n.opps.has(event.oppId!)
+          ? event.oppId!
+          : [...n.opps.keys()].find(id => workEmailTagValue(id) === event.oppId));
+        if (oppId) {
+          const updated = await rt.unitOfWork(n => n.recordWorkEmailBounce(oppId, event.reason));
+          if (updated) return { ok: true, oppId };
         }
       } else if (targetEmail) {
         const matchedOppId = await rt.readState(n => {
@@ -7837,6 +7884,40 @@ export class NetworkService implements RuntimeHost {
       this.log(`[inbound] processing failed: ${(e as Error).message}`);
       return json({ ok: false, error: "processing_failed" }, 500);
     }
+  }
+
+  async devTick(opts: { atMs?: number; forceMatching?: boolean; forcePlans?: boolean; networks?: readonly string[] } = {}): Promise<{
+    ok: true;
+    at: number;
+    ran: Record<string, boolean>;
+    reviewQueue: Record<string, number>;
+    opps: Record<string, number>;
+  }> {
+    if (!devShortcutsAllowed(this.env)) throw new Error("devTick is for PLATFORM_ENV=dev only");
+    const at = opts.atMs ?? this.clock.now();
+    await this.inboxTick();
+    await this.refreshEngineBudgets();
+    const filter = opts.networks?.length ? new Set(opts.networks) : undefined;
+    const targets = [...this.runtimes.values()].filter(rt => !filter || filter.has(rt.id) || filter.has(rt.app.id));
+    const ran: Record<string, boolean> = {};
+    for (const rt of targets) {
+      ran[rt.id] = await rt.tick({
+        ...(opts.atMs !== undefined ? { now: opts.atMs } : {}),
+        ...(opts.forceMatching ? { forceMatching: true } : {}),
+        ...(opts.forcePlans ? { forcePlans: true } : {}),
+      });
+    }
+    await this.reviewJudgeTick();
+    await this.notifyTick();
+    await this.trajectoryWriter?.flush().catch(e => this.log(`[trajectory] flush failed: ${(e as Error).message}`));
+    const reviewQueue: Record<string, number> = {};
+    const opps: Record<string, number> = {};
+    for (const rt of targets) {
+      const queue = await rt.reviewQueue();
+      reviewQueue[rt.id] = queue.length;
+      opps[rt.id] = await rt.readState(net => net.opps.size);
+    }
+    return { ok: true, at, ran, reviewQueue, opps };
   }
 
   async close(force = false) {

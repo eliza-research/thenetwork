@@ -5,7 +5,7 @@
 // tick_late stays quiet, so the ops round itself must see that the newest report is too old (SD-233).
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { pgAvailable } from "../../apps/observatory/test/pg.ts";
 import type { Notice } from "./ops.ts";
 import { createOps, opsConfigFromEnv, PgAlertStore, runtimeProbe } from "./ops.ts";
@@ -24,10 +24,7 @@ let sql: SQL;
 
 describe.skipIf(!pgAvailable)("ops alerts: the weekly bias report is late (SD-233)", () => {
   beforeAll(async () => {
-    await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    await applySchema(URL_, { lockTimeout: "5s" });
+    await cloneTestDb(DB);
     sql = new SQL({ url: URL_, max: 2 });
   }, 120_000);
   afterAll(async () => {

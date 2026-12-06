@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import { startMockServices } from "../../../packages/mock-services/src/index.ts";
 import { AdAdapterRegistry } from "../src/adapters/ads.ts";
 import { GmailLocalAdapter, type GmailLocalDriver } from "../src/adapters/gmail-draft.ts";
@@ -25,15 +25,10 @@ async function withTempPgStore<T>(
   clock: SimClock,
   run: (ctx: { store: PgMarketingStore; sql: SQL }) => Promise<T>,
 ): Promise<T> {
-  await devPgUp();
   const user = process.env.USER ?? "postgres";
   const adminUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/postgres`;
   const dbName = `network_mkt_sec_${process.pid}_${Math.floor(Math.random() * 1e9)}`;
-  const dbUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/${dbName}`;
-  const adminSql = new SQL({ url: adminUrl, max: 1 });
-  await adminSql.unsafe(`create database "${dbName}"`);
-  await adminSql.close();
-  await applySchema(dbUrl);
+  const dbUrl = await cloneTestDb(dbName);
   const sql = new SQL({ url: dbUrl, max: 8 });
   const store = new PgMarketingStore(sql, { clock, hashKey: TEST_HASH_KEY });
   try {

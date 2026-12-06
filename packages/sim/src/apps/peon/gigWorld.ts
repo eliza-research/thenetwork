@@ -32,6 +32,7 @@ import { World } from "../../../../engine/src/world.ts";
 import { resolveConfig } from "../../../../engine/src/config.ts";
 import { localEmbed } from "../../../../engine/src/embed.ts";
 import type { EngineInput, InteractionRecord } from "../../../../engine/src/types.ts";
+import { minimumObservedRatio } from "../gates.ts";
 
 const WORLD_START = Date.UTC(2026, 10, 2, 16, 0, 0);
 const CITIES: readonly City[] = ["nyc", "sf"];
@@ -486,7 +487,7 @@ export async function runPeonGigWorld(seed: number): Promise<GigWorldMetrics> {
     groupCounts[k] = { total: members.length, proposed: members.filter(m => proposedWorkers.has(m.id)).length };
   }
   const impactByGroup = computeImpactRatios(groupCounts);
-  const worstImpactRatio = Math.min(...Object.values(impactByGroup));
+  const worstImpactRatio = minimumObservedRatio(Object.values(impactByGroup));
   const scamReaches = [...scamReachByGig.values()];
   const scamMaxReach = scamReaches.length ? Math.max(...scamReaches) : 0;
   const scamTotalIntros = scamReaches.reduce((a, b) => a + b, 0);
@@ -516,10 +517,10 @@ export function computeImpactRatios(counts: Record<string, { total: number; prop
       .map(k => counts[k])
       .filter((c): c is { total: number; proposed: number } => !!c && c.total >= 10)
       .map(c => c.proposed / c.total);
-    if (rates.length < 2) return 1;
+    if (rates.length < 2) return NaN;
     const max = Math.max(...rates);
     const min = Math.min(...rates);
-    return max > 0 ? Number((min / max).toFixed(3)) : 1;
+    return max > 0 ? Number((min / max).toFixed(3)) : NaN;
   };
   return {
     sex: ratioOf(["sex_f", "sex_m"]),
@@ -540,7 +541,7 @@ export function pooledGigImpactRatio(runs: readonly GigWorldMetrics[]): { worst:
     }
   }
   const byGroup = computeImpactRatios(pooled);
-  return { worst: Math.min(...Object.values(byGroup)), byGroup };
+  return { worst: minimumObservedRatio(Object.values(byGroup)), byGroup };
 }
 
 export async function checkGigSealedInvariance(seed = 13): Promise<{ invariant: boolean; proposals: number }> {

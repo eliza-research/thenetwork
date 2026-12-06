@@ -1395,6 +1395,14 @@ export async function handleOpsRequest(
     };
   }
 
+  if (path === "/ops/tremendous/api/v2/orders" && req.method === "GET") {
+    const externalId = url.searchParams.get("external_id");
+    const orders = [...ctx.state.opsRecords.values()]
+      .filter((rec) => rec.provider === "tremendous" && (externalId === null || rec.payload.external_id === externalId))
+      .map((rec) => rec.payload);
+    return { service: "ops", response: jsonResponse({ orders }, 200) };
+  }
+
   const trmGetMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)$/.exec(path);
   if (trmGetMatch && req.method === "GET") {
     const id = decodeURIComponent(trmGetMatch[1]!);

@@ -16,7 +16,7 @@ import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/s
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { OutboundQueue, recipientWindowHasher } from "../../blooio/src/outbound-queue.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { BlooioAdapter, DryRunAdapter } from "../service/channel.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
@@ -34,6 +34,7 @@ const DB = `network_slop_date_test_${process.pid}`;
 const ADMIN_URL = `postgres://${USER}@localhost:${DEV_PG_PORT}/postgres`;
 const URL_ = `postgres://${USER}@localhost:${DEV_PG_PORT}/${DB}`;
 async function admin(q: string) { const sql = new SQL({ url: ADMIN_URL, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
+async function freshDb() { await sql?.close(); await cloneTestDb(DB); sql = new SQL({ url: URL_, max: 2 }); }
 
 const SECRET = "whsec_slop_date";
 const ADMIN = "adm-tok", REVIEWER = "rev-tok", SAFETY = "saf-tok";
@@ -194,11 +195,7 @@ test("Slop pacing uses feedback about the latest completed date", async () => {
 
 describe.skipIf(!pgAvailable)("slop.date: join to report after the date (NetworkService, Postgres)", () => {
   beforeAll(async () => {
-    await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
-    sql = new SQL({ url: URL_, max: 2 });
+    await freshDb();
   }, T);
   afterAll(async () => {
     await svc?.close().catch(() => {});
@@ -472,7 +469,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
   // spec/datingRadius.md, "A mutual named introduction stays in first-date history"
   test("only two exact named booking receipts preserve a Slop introduction after cancellation and restart", async () => {
     await svc?.close();
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await freshDb();
     const clock = new SimClock(START);
     const secret = "synthetic-slop-introduction-history-turn";
     const makeService = () => new NetworkService({
@@ -573,7 +570,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     // spec/meetingSettlement.md, "Classify each attendee from the available reports"
     // spec/safetyCase.md, "Report language distinguishes physical harm from casual contact"
     await svc?.close();
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await freshDb();
     const clock = new SimClock(START);
     const secret = "synthetic-slop-absence-turn-signing-secret";
     const service = svc = new NetworkService({
@@ -700,7 +697,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
   // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
   test("unprompted signed feedback follows booked time with the exact prompt receipt", async () => {
     await svc?.close();
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await freshDb();
     const clock = new SimClock(START + 7 * DAY);
     const secret = "synthetic-feedback-order-turn-signing-secret";
     const service = svc = new NetworkService({

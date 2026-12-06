@@ -20,10 +20,10 @@ deletion publishes a reset so the browser reads the new complete graph.
 
 The convention of [staff_console](staff_console.md) applies: the intended `grant`, `unreveal`, `otherAnswer`, `revealAnswer` and `shellKeys` are in `step`, and `unrevealRun`, `badgeFollowsGrant`, `revealReadPending`, `tabNonInterference` and `safetyIgnoresOrigin` are in `safety`. The intended page adds one to a reveal generation on each POST or DELETE answer, reads the list again after it, drops a GET answer of an older reveal generation, keeps the list on a failed GET answer, ends the badge only on 200 or 404, and applies no Origin filter on the Safety tab; `witness_badgeKeptOnFailure` and `witness_oldReadDropped` show the intended paths. The `*Code` actions (`grantCode`, `unrevealCode`, `otherAnswerCode`, `revealAnswerCode`, one `*By(code, ...)` body each) and `shellKeysCode` follow the code and are outside `step`; the `*CodeTest` runs show each rule fail after them.
 
-Open defects in `apps/observatory/web` (the model keeps the rule):
+Fixed in `apps/observatory/web` (the `*Code` actions remain in the model as regression witnesses):
 
-- SYNC-REVEAL: the PII reveal badge does not follow the server grant. `store.ts` `unreveal` removes the badge whatever the DELETE answer is (a 403, a 500 or a network error leaves the grant on the server). `loadReveals` sets `reveals = r.data ?? []`, so a failed GET removes the badge, and a GET that the server read before a POST answer replaces the list after it (it checks only the load generation).
-- SYNC-ORIGIN: the Safety tab filters its events with `store.ts` `matchFeed`, which applies the Origin filter. The filter bar dims Origin on that tab (`filterApplies` in [console navigation](../consoleNavigation.md)), so a dimmed filter hides safety events that have no opportunity of that origin.
+- SYNC-REVEAL: `store.ts` `unreveal` removes the badge only on HTTP 200 or 404 (keeping it on 403, 5xx or a network error) and bumps `revealEpoch`; `loadReveals` drops answers from an older `revealEpoch` or load generation and keeps `reveals` on a failed GET.
+- SYNC-ORIGIN: the Safety tab (`drawer.tsx` `Safety`) calls `s.matchFeed(x, { origin: true })`, so the dimmed Origin filter does not hide safety events.
 
 ```quint
 // -*- mode: Bluespec; -*-

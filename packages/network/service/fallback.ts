@@ -353,13 +353,13 @@ const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 
 const FALLBACK_LEADING_FILLER_RE = /^(?:hey|hi|hello|please|pls|ok|okay|sorry|actually|wait|thanks|thank\s+you)[,\s]+/i;
 const FALLBACK_POLITE_FRAME_RE = /^(?:can|could|would|will)\s+you\s+(?!(?:(?:please|pls)[,\s]+)?like\b)/i;
-const FALLBACK_TRAILING_PLEASE_RE = /(?:^|[\s,]+)(?:please|pls)[.!?]*$/i;
+const FALLBACK_TRAILING_COURTESY_RE = /(?:^|[\s,]+)(?:please|pls|thanks|thank\s+you|thx|ty)[.!?]*$/i;
 
 function fallbackCommandText(text: string): string {
   let trimmed = text.trim().replace(/\s+/g, " ");
   for (;;) {
     const next = trimmed
-      .replace(FALLBACK_TRAILING_PLEASE_RE, "")
+      .replace(FALLBACK_TRAILING_COURTESY_RE, "")
       .replace(FALLBACK_LEADING_FILLER_RE, "")
       .replace(FALLBACK_POLITE_FRAME_RE, "");
     if (next === trimmed) return trimmed;

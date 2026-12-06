@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import { createMockGmailClient, startMockServices } from "../../../packages/mock-services/src/index.ts";
 import { GmailComposeNotStarted, GmailLocalAdapter, isPlaywrightAvailable, type GmailDraft } from "../src/adapters/gmail-draft.ts";
 import { keyedContactHash } from "../src/policy.ts";
@@ -442,12 +442,7 @@ describe.skipIf(!pgAvailable)("PgMarketingStore Gmail FSM persistence", () => {
   }
 
   beforeAll(async () => {
-    await devPgUp();
-    await runAdmin(async (sql) => {
-      const exists = await sql`select 1 from pg_database where datname = ${dbName}`;
-      if (!exists.length) await sql.unsafe(`create database ${dbName}`);
-    });
-    await applySchema(testDbUrl, { reset: true, lockTimeout: "5s" });
+    await cloneTestDb(dbName);
     pgStore = new PgMarketingStore(testDbUrl, { clock: pgClock });
     await pgStore.migrate();
   }, 60_000);

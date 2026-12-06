@@ -19,7 +19,7 @@ export function seatOwnerOf(m: Member): MemberId | undefined {
 }
 
 const companyFact = (t: string) => hasBusinessTagPrefix(t, "company") || isBusinessTagExact(t, "verified") || t === SAFETY.scam || t === SAFETY.discriminatoryRequest;
-const gigOwnerFact = (t: string) => isBusinessTagExact(t, "gigEstablishedTrust") || isBusinessTagExact(t, "gigPhoneVerified") || t === SAFETY.scam || t === SAFETY.discriminatoryRequest;
+const gigOwnerFact = (t: string) => isBusinessTagExact(t, "gigEstablishedTrust") || isBusinessTagExact(t, "gigPhoneVerified") || t === "peon:gig_phone_unverified" || t === "business:gig_phone_unverified" || t === SAFETY.scam || t === SAFETY.discriminatoryRequest;
 const isPosting = (i: Intent) => i.category === "professional" && isBusinessJobDetails(i.details);
 const isGigPosting = (i: Intent) => i.category === "professional" && isBusinessGigDetails(i.details);
 

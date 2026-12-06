@@ -195,6 +195,41 @@ test("present-tense late statements reach the booked group", async () => {
   expect(lateNotices(world, mark)).toHaveLength(0);
 });
 
+test("late reports with a trailing apology reach the booked group", async () => {
+  for (const body of [
+    "I’m late, sorry",
+    "I’m running late, sorry",
+    "running late, sorry",
+    "I’ll be late, sorry",
+    "I’m running late, sorry!",
+    "running late, so sorry",
+    "running late, really sorry",
+    "I’m late, very sorry",
+  ]) {
+    const { world, oppId, meetingAt } = await booked();
+    const mark = world.mark();
+    world.clock.set(meetingAt - HOUR);
+    await report(world, "unsigned:a:trailing-sorry", body);
+    expect(lateNotices(world, mark), body).toHaveLength(0);
+    await expect(report(world, "signed:a:trailing-sorry", body)).resolves.toBe("handled");
+    const notices = lateNotices(world, mark);
+    expect(notices.map(notice => notice.to).sort(), body).toEqual(["b", "c"]);
+    expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
+  }
+
+  const { world, meetingAt } = await booked();
+  const mark = world.mark();
+  world.clock.set(meetingAt - HOUR);
+  for (const ignored of [
+    "I’m not late, sorry",
+    "tell them I’m late, sorry",
+    "if I’m late, sorry, start without me",
+  ]) {
+    await report(world, `signed:a:trailing-sorry-ignored:${ignored.length}`, ignored);
+  }
+  expect(lateNotices(world, mark)).toHaveLength(0);
+});
+
 test("a direct report with overlapping bookings leaves both groups untouched", async () => {
   const { world, oppId, meetingAt } = await booked();
   world.clock.set(meetingAt);

@@ -141,14 +141,15 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
     .replace(/^((?:confirm |cancel )?)peon job search(?=\s|$)/, "$1job search");
   const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
-  if (normalized === "job search") return { kind: "draft" };
-  if (normalized.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(normalized.slice("job search ".length)) };
-  const natural = naturalCandidateTerms(normalized);
+  const draftText = normalized.replace(/[.!]$/, "").replace(/^peon job search(?=\s|$)/, "job search");
+  if (draftText === "job search") return { kind: "draft" };
+  if (draftText.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(draftText.slice("job search ".length)) };
+  const natural = naturalCandidateTerms(draftText);
   if (natural) return { kind: "draft", terms: natural };
 }
 
 /** The shared line recognizes the app name only as part of an explicit Peon command. */
-export const namesPeonSearch = (text: string) => /^(?:(?:confirm|cancel) )?peon job search(?:\s|$)/i.test(text.trim()) && !!peonSearchCommand(text);
+export const namesPeonSearch = (text: string) => /^(?:(?:confirm|cancel) )?peon job search(?:\s|$|[.!]$)/i.test(text.trim()) && !!peonSearchCommand(text);
 
 export async function peonSearchCurrentOwner(tx: SQL, accounts: SearchAccounts, owner: MemberCommandOwner): Promise<boolean> {
   if (!isBusinessDomain(owner.app.id)) return false;

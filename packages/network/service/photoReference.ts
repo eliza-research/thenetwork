@@ -29,7 +29,8 @@ const THIS_BATCH_MS = 15 * 60_000;
 const LABEL_MAX = 24;
 
 const NOUNS = new Set(["photo", "pic", "picture", "selfie", "image", "shot"]);
-const PLURALS = new Set(["photos", "pics", "pix", "pictures", "selfies", "images", "shots"]);
+const PHOTO_PLURALS = ["photos", "pics", "pix", "pictures", "selfies", "images"];
+const PLURALS = new Set([...PHOTO_PLURALS, "shots"]);
 const STOP = new Set([
   "a", "an", "the", "but", "my", "mine", "me", "i", "one", "ones", "of", "with", "in", "on", "at", "from", "to", "for", "where", "which",
   "that", "this", "it", "is", "was", "am", "are", "please", "now", "just", "again", "also", "too",
@@ -61,7 +62,8 @@ const NUM_PREFIX = new Set(["photo", "photos", "pic", "pics", "picture", "pictur
 const NUMERAL = /^#?(\d{1,2})$/;
 const LOOKS = /\b(?:hot|hotter|hottest|sexy|sexier|sexiest|cute|cuter|cutest|pretty|prettier|prettiest|attractive|best|rated|rating|ratings|score|scored|scores)\b|\b(?:good|best)[- ]looking\b/;
 const CODES = [/\bp(?:h|ri|of|dr)_[a-z0-9]+/, /\b[0-9a-f]{16,}\b/, /https?:\/\//, /\bwww\./];
-const NO_MORE = /^(?:no more (?:photos|pics)|(?:don't|dont|do not) send me (?:any )?(?:more )?(?:photos|pics)|stop sending me (?:photos|pics)|no (?:photos|pics) from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?(?:photos|pics)(?: from matches)?)$/;
+const PLURAL = `(?:${PHOTO_PLURALS.join("|")})`;
+const NO_MORE = new RegExp(`^(?:no more ${PLURAL}|(?:don't|dont|do not) send me (?:any )?(?:more )?${PLURAL}|stop sending me ${PLURAL}|no ${PLURAL} from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?${PLURAL}(?: from matches)?)$`);
 const HEDGE_START = /^(?:should i|do you think|is it ok (?:to|if)|would it be|what if|maybe|if)\b/;
 const HEDGE_WORDS = /\b(?:later|eventually|at some point|one day|tomorrow|after (?:the date|we meet)|or not)\b/;
 const HEDGE_QUESTION = /^(?:should|would|could i|is it|do you|can i)\b/;
@@ -650,8 +652,10 @@ function holdingsOf(t: string, ctx: ReaderContext): PhotoReading | null {
     || /^(?:what|which) (?:photos|pics|pictures) (?:do you have|have you got)(?: of me)?$/.test(h)
     || /^who (?:has|can see|has seen) my (?:photos|pics|pictures)$/.test(h)) return { kind: "holdings", firstName: null };
   const named = /^which (?:photos|pics|pictures) (?:has|did) ([a-z]+) (?:seen|see|got|get)$/.exec(h);
-  if (!named) return null;
-  return { kind: "holdings", firstName: threadNamed(scopeOf(ctx, null, false), named[1]!)?.firstName ?? null };
+  if (named) return { kind: "holdings", firstName: threadNamed(scopeOf(ctx, null, false), named[1]!)?.firstName ?? null };
+  const asked = /^(?:what|which) (?:photos|pics|pictures) (?:has|did|does) ([a-z]+) (?:seen|see|got|get|have)$/.exec(h);
+  const thread = asked ? threadNamed(scopeOf(ctx, null, false), asked[1]!) : undefined;
+  return thread ? { kind: "holdings", firstName: thread.firstName } : null;
 }
 
 function refEnds(ref: string[]): boolean {

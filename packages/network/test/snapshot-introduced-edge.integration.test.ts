@@ -3,21 +3,20 @@ import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { findExecutable } from "../../core/src/runtime/process.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { applySchema } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 const db = `network_snapshot_introduced_${randomUUID().replaceAll("-", "")}`;
-const admin = new SQL({ url: `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/postgres`, max: 1 });
-const url = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/${db}`;
+const admin = new SQL({ url: `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`, max: 1 });
+const url = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const START = Date.parse("2026-10-05T07:00:00Z");
 const BOOKED = new Date("2026-11-19T00:00:00Z");
 let sql: SQL;
 
 describe.skipIf(!pgAvailable)("snapshot introduced edge (Postgres)", () => {
   beforeAll(async () => {
-    await admin.unsafe(`create database ${db}`);
-    await applySchema(url, { lockTimeout: "5s" });
+    await cloneTestDb(db);
     sql = new SQL({ url, max: 2 });
     const app = "ntwrk";
     await sql`insert into network.members (app_id, id, name, home_city, age, account_status, invited_by, joined_at) values

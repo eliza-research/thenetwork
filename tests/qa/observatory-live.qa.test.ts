@@ -7,7 +7,7 @@ import { DAY } from "../../packages/core/src/index.ts";
 import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../packages/core/src/runtime/process.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { rowsFromGame, writeRows } from "../../apps/observatory/db/writer.ts";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../../apps/observatory/src/server.ts";
 import { GameSource } from "../../apps/observatory/src/sources/game.ts";
@@ -41,21 +41,7 @@ interface ScoreboardMetrics {
 }
 
 async function createIsolatedQaDb(dbName: string): Promise<string> {
-  if (process.env.OBSERVATORY_TEST_REQUIRE_RUNNING_PG !== "1") {
-    await devPgUp();
-  }
-  const adminUrl = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;
-  const dbUrl = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/${dbName}`;
-  const adminSql = new SQL({ url: adminUrl, max: 1 });
-  try {
-    await adminSql.unsafe("set lock_timeout = '5s'");
-    await adminSql.unsafe(`drop database if exists ${dbName} with (force)`);
-    await adminSql.unsafe(`create database ${dbName}`);
-  } finally {
-    await adminSql.close();
-  }
-  await applySchema(dbUrl, { reset: true, lockTimeout: "5s" });
-  return dbUrl;
+  return cloneTestDb(dbName, { skipUp: process.env.OBSERVATORY_TEST_REQUIRE_RUNNING_PG === "1" });
 }
 
 async function dropIsolatedQaDb(dbName: string): Promise<void> {

@@ -70,7 +70,7 @@ import { bookReplacementPlan, canTryGroupReplacement, mayOfferReviewedAlternate,
 import { bookingNoticeRosterCurrent, rescheduleAnswerAfterReceipt, rescheduleBookingSelected, rescheduleDeadline, rescheduleDraftCurrent, rescheduleTimeEligible, rescheduleVote } from "../../core/src/generated/meetingReschedule.ts";
 import {
   describeBookingStart, localBookingStart, parseNamedRescheduleRequest, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
-  rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
+  rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, venueSwapUpdateKey, bookedUpdateKey, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
 } from "./rescheduling.ts";
 import {
   bookedGroupCanContinue, bookedReplyCurrent, closesForBlock, closesForMinor, initial as initialOpportunity, minorCloseTellsAcceptor, recurrenceAllowed, releasesOnRequesterClose, releasesPartialAcceptance, step as stepOpportunity,
@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { ageAnswer, agesStated, allergyRetracted, availabilityTags, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
+import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -200,9 +200,10 @@ import type { NetworkStore } from "./store.ts";
 import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
-import { isPostingCommand, isSeatId, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
-import { detectGigScam, GIG_COPY, gigProblem, isGigCommand, parseGigPosting, type GigPosting, type GigPostingDraft } from "./gigs.ts";
-import { gigSeatIdOf, isAnyBusinessSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
+import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
+import { detectGigScam, gigCloseTarget, gigFromFacts, GIG_COPY, gigProblem, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
+import { gigSeatIdOf, isAnyBusinessSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./peon-hire-dispatch.ts";
 import { inlineEngine, type EngineStep } from "./tick-engine.ts";
 import { checkInConcern, checkInReport, checkInSafetyChoice, directFeedbackAbsence, groupFeedbackAbsence, emergencyCheckInReportKind, reportKindOf, statesImmediateDanger, URGENT_REPORTS, type ReportKind, type SafetyReport } from "./reports.ts";
@@ -689,7 +690,8 @@ export function classifyVenueRejection(body: string): VenueRejectionReason {
 function withoutNegatedVenueComplaints(t: string): string {
   return t
     .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:too\s+|very\s+|really\s+|so\s+|that\s+)?(?:far|loud|noisy|expensive|pricey|crowded|packed|fancy|stuffy|familiar)\b/g, " ")
-    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:been|gone|went)\s+there\b/g, " ");
+    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:been|gone|went)\s+there\b/g, " ")
+    .replace(/(?:\b\w+n['’]t|(?<!\b(?:why|if)\s+)\bnot|\bnever|\bno\s+need\s+to)\s+(?:(?:want|need|wish)\s+to\s+|to\s+)?(?:swap|change)\s+(?:the\s+)?(?:venue|spot|place)\b/g, " ");
 }
 
 function venueSwapIntent(body: string): boolean {
@@ -784,6 +786,7 @@ interface MemberState {
     probeReceiptId?: string; probeInboundCount?: number; crewOfferReceiptId?: string; engineQuestionDeliveryId?: string;
     bookedCheckIn?: { meetingAt: number; revision: number };
     counterBody?: string;
+    birthChoice?: BirthChoice;
   };
   endedProbe?: { oppId: string; sentAt: number; endedAt: number; receiptKey: string; receiptId?: string; plan?: boolean; told: boolean; voided?: boolean };
   pendingSafety?: PendingWho | PendingCheckInSafety;
@@ -1289,7 +1292,7 @@ interface SendOpts {
   minorClose?: true;
 }
 type SendHook =
-  | { t: "interview" } | { t: "age" } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
+  | { t: "interview" } | { t: "age"; birthChoice?: BirthChoice } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
   | { t: "none_yet"; requestId: string; growth?: boolean }
   | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId } | { t: "times"; oppId: string; id: MemberId }
   | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string } | { t: "work_bounce"; oppId: string }
@@ -1913,16 +1916,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     const parsed = classify(body);
     let c = this.withUnderstanding(parsed, this.understood);
     const minDay = earliestDayKeyOf(now), maxDay = latestDayKeyOf(now);
+    let chosenBirth: number | undefined;
     if (m.awaiting?.kind === "age") {
       const a = ageAnswer(body);
       if (a !== undefined) c = { ...c, statedAge: lowestAge(a, c.statedAge) ?? a, explicitAge: a, oldestAge: Math.max(a, c.oldestAge ?? a), minorSignal: c.minorSignal || isMinor(a) };
-      const unclear = a === undefined && !currentDanger ? unclearBirthDateAnswer(body, minDay) : undefined;
+      chosenBirth = a === undefined && !currentDanger && m.awaiting.birthChoice ? birthChoiceAnswer(body, m.awaiting.birthChoice, minDay) : undefined;
+      const unclear = a === undefined && chosenBirth === undefined && !currentDanger ? unclearBirthDateAnswer(body, minDay) : undefined;
       if (unclear) {
-        this.send(m, this.copy.birthdayWhich(unclear.monthFirst, unclear.dayFirst), { type: "onboarding", proactive: false }, "interview", { hook: { t: "age" } });
+        this.send(m, this.copy.birthdayWhich(unclear.monthFirst, unclear.dayFirst), { type: "onboarding", proactive: false }, "interview", { hook: { t: "age", birthChoice: { monthFirstKey: unclear.monthFirstKey, dayFirstKey: unclear.dayFirstKey } } });
         return;
       }
     }
-    const birthDate = (m.awaiting?.kind === "age" ? birthDateAnswer(body, minDay) : undefined) ?? birthDateStated(body, minDay);
+    const birthDate = chosenBirth ?? ((m.awaiting?.kind === "age" ? birthDateAnswer(body, minDay) : undefined) ?? birthDateStated(body, minDay));
     const birthAge = birthDate === undefined ? undefined : ageOnDay(birthDate, minDay);
     if (birthAge !== undefined) {
       c = { ...c, statedAge: lowestAge(birthAge, c.statedAge) ?? birthAge, explicitAge: lowestAge(birthAge, c.explicitAge) ?? birthAge,
@@ -2166,15 +2171,16 @@ export class ConsentNetwork implements NetworkUnderTest {
       : openDraft && openRescheduleOffers.length === 1 && this.isCrossTzOpp(openRescheduleOffers[0]!)
         ? this.memberZone(m.id)
         : tz;
+    const strictCommand = strictReschedule ? parseRescheduleCommand(body, rescheduleTz) : undefined;
+    const directRescheduleText = !body.includes("?") && !/\b(?:if|unless)\b/i.test(body) && !/\bin case\b/i.test(body);
+    const naturalCommand = aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview" || (strictReschedule && !directRescheduleText)
+      ? undefined
+      : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz: rescheduleTz, bookings: upcomingBookings })
+        ?? parseNaturalReschedule(body, { nowMs: now, tz: rescheduleTz, originalAt: singleOriginalAt, openRef: openOfferRef }));
     const reschedule = this.memberReply && !msg.reaction
-      ? (strictReschedule
-        ? parseRescheduleCommand(body, rescheduleTz)
-        : (aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview"
-          ? undefined
-          : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz: rescheduleTz, bookings: upcomingBookings })
-            ?? parseNaturalReschedule(body, { nowMs: now, tz: rescheduleTz, originalAt: singleOriginalAt, openRef: openOfferRef }))))
+      ? (strictCommand && strictCommand.kind !== "format" ? strictCommand : naturalCommand ?? strictCommand)
       : undefined;
-    if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !strictReschedule);
+    if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !(strictCommand && strictCommand.kind !== "format"));
     const directBookingReply = this.memberReply && !msg.reaction;
     const bookingText = directBookingReply ? body : "";
     const namedCancellation = explicitBookingCancellation(bookingText);
@@ -2420,12 +2426,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     const answersFeedback = aw?.kind === "feedback" && c.kind !== "invite_friend" &&
       (!isRequest || (c.kind === "people_request" && !c.directPeopleAsk && feedbackOpp &&
         !feedbackOpp.plan && !feedbackOpp.seat && feedbackOpp.participants.length === 2 &&
-        explicitRepeatRequest(body, { requireCounterpart: true })));
+        (explicitRepeatRequest(body, { requireCounterpart: true }) || this.namedRepeatRequest(body, feedbackOpp, m.id, true))));
     if (answersFeedback || ((c.kind === "feedback_like" || factualFeedback) && aw?.kind !== "interview")) {
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
-      const o = aw?.kind === "feedback" ? feedbackOpp : this.feedbackDue(m, now);
+      let o = aw?.kind === "feedback" ? feedbackOpp : this.feedbackDue(m, now);
+      if (o && !o.plan && o.participants.length === 2 && !o.participants.some(p => p !== m.id && this.rerouteNamedIn(body, p))) {
+        const named = [...this.opps.values()].filter(x => x.id !== o!.id && !x.plan && x.participants.length === 2
+          && this.feedbackCandidate(m.id, x, now) && x.participants.some(p => p !== m.id && this.rerouteNamedIn(body, p)));
+        if (named.length === 1) o = named[0];
+      }
       if (o && this.feedbackCandidate(m.id, o, now)) {
-        const f = feedbackOf(body);
+        const counterpartIds = o.participants.filter(p => p !== m.id);
+        const f = feedbackOf(body, counterpartIds.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
+          this.knownOtherCounterpartNames(m.id, counterpartIds));
         const ack = c.kind === "ack" && f.sentiment === "neutral" && !f.selfNoShow && !f.otherNoShow && !(o.plan && planAgainOf(body) !== "unclear");
         const receiptAt = this.feedbackReceiptAt(o, m.id);
         const receivedAt = msg.signedReceivedAt ?? msg.ts;
@@ -2990,18 +3003,29 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Declined and their requests gone first, so closing their opportunities messages and logs nothing about them.
     this.declinedIds.add(id);
     this.venues.forgetMember(id);
-    this.meetups.forgetMembers(new Set([id]));
     for (let i = this.requests.length - 1; i >= 0; i--) if (this.requests[i]!.memberId === id) this.requests.splice(i, 1);
     this.dropMember(id, "declined");
     for (const [oppId, source] of this.gatheringRepeatSources) if (source.members.includes(id)) this.gatheringRepeatSources.delete(oppId);
     const names = [this.fullNames.get(id), this.members.get(id)?.display].filter((x): x is string => !!x && x !== id);
     const first = this.members.get(id)?.first;
     const scrub = (t: string) => names.reduce((x, n) => x.split(n).join("someone"), first ? t.replaceAll(copy.inviteeJoined(first), "") : t);
+    const now = this.now();
+    const kept = new Set<string>();
     for (const [oid, o] of [...this.opps]) {
-      if (o.participants.includes(id) || o.requester === id) { this.opps.delete(oid); continue; }
+      if (o.participants.includes(id) || o.requester === id) {
+        const toldOthers = o.participants.some(p => p !== id && o.bookedTold?.includes(p));
+        const booked = o.stage === "scheduled" || (o.stage === "closed" && o.closedFrom === "scheduled");
+        if (!toldOthers || !booked || o.meetingAt === undefined || o.meetingAt <= now) { this.opps.delete(oid); continue; }
+        o.participants = o.participants.filter(x => x !== id);
+        if (o.requester === id) o.requester = undefined;
+        kept.add(oid);
+      }
       o.alternates = o.alternates.filter(x => x !== id);
       for (const set of [o.primed, o.contacted, o.reminded, o.feedbackFrom]) set.delete(id);
       o.status.delete(id); delete o.explanations[id];
+      if (o.probeAbout) { const { [id]: _, ...rest } = o.probeAbout; o.probeAbout = rest; }
+      if (o.probeDelivery) { const { [id]: _, ...rest } = o.probeDelivery; o.probeDelivery = rest; }
+      if (o.review?.judgedRosters) o.review.judgedRosters = o.review.judgedRosters.filter(roster => !roster.split("|").includes(id));
       // Every per-member map and list too (network-consent-16): only declinedIds may keep the id.
       for (const k of ["offered", "picks", "turnAt", "sentAt", "bookedAt", "post", "feedbackPromptedAt", "lateArrivalReported", "settledAttendance", "seatProbeReplies"] as const) if (o[k]) delete (o[k] as Record<string, unknown>)[id];
       for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "provisionalStrikeMembers", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
@@ -3014,6 +3038,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       o.objective = scrub(o.objective); o.detail = scrub(o.detail);
       for (const k of Object.keys(o.explanations)) o.explanations[k] = scrub(o.explanations[k]!);
     }
+    this.meetups.forgetMembers(new Set([id]), kept);
     for (const r of this.requests) if (r.oppId && !this.opps.has(r.oppId)) r.oppId = undefined;
     this.queued = this.queued.filter(p => !p.participants.includes(id)).map(p => {
       const { [id]: _, ...explanations } = p.explanations ?? {};
@@ -7236,7 +7261,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (member) member.pendingInviteDraft = undefined;
     this.memberStanding = this.memberStanding.filter(row => {
       if (row.memberId === id) return false;
-      const seat = isSeatId(row.memberId) && this.record(row.memberId);
+      const seat = isAnyBusinessSeatId(row.memberId) && this.record(row.memberId);
       return !seat || seatOwnerOf(seat) !== id;
     });
     const minor = reason === "minors policy";
@@ -7300,6 +7325,43 @@ export class ConsentNetwork implements NetworkUnderTest {
     return o.meetingAt !== undefined && meetingFeedbackCandidate(o.stage === "done", o.status.get(id) === "yes", o.feedbackFrom.has(id), now - o.meetingAt);
   }
 
+  private namedRepeatRequest(body: string, o: Opp, id: MemberId, requireCounterpart = false): boolean {
+    if (o.plan || o.participants.length !== 2) return false;
+    const other = o.participants.find(p => p !== id);
+    const counterpart = other ? this.members.get(other) : undefined;
+    if (!counterpart) return false;
+    let text = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
+    if (text.includes("?")) return false;
+    const before = text;
+    const meet = requireCounterpart ? "meet them again" : "meet again";
+    const see = requireCounterpart ? "meet them again" : "see them again";
+    const hang = requireCounterpart ? "meet them again" : "hang out again";
+    const together = requireCounterpart ? "meet them again" : "get together again";
+    for (const name of [counterpart.first, counterpart.display]) {
+      const key = name.trim().toLowerCase();
+      if (key.length < 2) continue;
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      text = text
+        .replace(new RegExp(`\\bmeet up with ${escaped} again\\b`, "g"), meet)
+        .replace(new RegExp(`\\bmeet ${escaped} again\\b`, "g"), meet)
+        .replace(new RegExp(`\\bsee ${escaped} again\\b`, "g"), see)
+        .replace(new RegExp(`\\bhang out with ${escaped} again\\b`, "g"), hang)
+        .replace(new RegExp(`\\bget together with ${escaped} again\\b`, "g"), together)
+        .replace(new RegExp(`\\bmeet up again with ${escaped}\\b`, "g"), meet)
+        .replace(new RegExp(`\\bmeet again with ${escaped}\\b`, "g"), meet)
+        .replace(new RegExp(`\\bhang out again with ${escaped}\\b`, "g"), hang)
+        .replace(new RegExp(`\\bget together again with ${escaped}\\b`, "g"), together);
+    }
+    return text !== before && (requireCounterpart ? explicitRepeatRequest(text, { requireCounterpart: true }) : explicitRepeatRequest(text));
+  }
+
+  private namedAgainDecline(body: string, o: Opp, id: MemberId): boolean {
+    if (o.plan || o.participants.length !== 2) return false;
+    const other = o.participants.find(p => p !== id);
+    const counterpart = other ? this.members.get(other) : undefined;
+    return counterpart ? againDeclineForCounterpart(body, [counterpart.first, counterpart.display]) : false;
+  }
+
   private feedbackDue(m: MemberState, now: number): Opp | undefined {
     let latest: Opp | undefined;
     let latestStart = -Infinity;
@@ -7358,6 +7420,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private onFeedback(m: MemberState, o: Opp, body: string, f: ReturnType<typeof feedbackOf>, attendanceOpen: boolean) {
     o.feedbackFrom.add(m.id);
     const now = this.now();
+    if (this.namedAgainDecline(body, o, m.id)) f.again = false;
     this.ctx.log("feedback", {
       memberId: m.id, proposalId: o.id, sentiment: f.sentiment, selfNoShow: f.selfNoShow, otherNoShow: f.otherNoShow, again: f.again,
       ...(f.notInterested ? { notInterested: true } : {}),
@@ -7439,7 +7502,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const repeatConsent = !o.plan && !o.seat && o.participants.length === 2 && recordsRepeatConsent(
       deliveredInvitee(o.status.get(m.id) === "yes", o.bookedAt?.[m.id] !== undefined),
-      explicitRepeatRequest(body), f.sentiment === "negative", f.selfNoShow || otherMissing,
+      explicitRepeatRequest(body) || this.namedRepeatRequest(body, o, m.id), f.sentiment === "negative", f.selfNoShow || otherMissing,
     );
     const cue = checkInReport(body) ?? (f.otherNoShow ? "no_show" : undefined);
     const subject = !o.plan && others.length === 1 ? this.members.get(others[0]!) : undefined;
@@ -7596,7 +7659,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const others = othersOf(o);
     if (!o.feedbackFrom.has(m.id)) {
       m.awaiting = undefined;
-      this.onFeedback(m, o, body, feedbackOf(body), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
+      this.onFeedback(m, o, body, feedbackOf(body, others.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
+        this.knownOtherCounterpartNames(m.id, others)), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
       return true;
     }
     for (const other of others) this.recordMeetingSafetyReport(m.id, o, other, kind);
@@ -7654,7 +7718,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
-    if (directInviteVouch(body) || /^(?:confirm|cancel) invite$/i.test(body)) return true;
+    if (directInviteVouch(body) || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
     const bring = parseBringAFriendCommand(body);
     if (bring?.friendName) return true;
     const m = this.members.get(msg.memberId);
@@ -7697,7 +7761,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (this.inviteVouchReply(m, question) === "sent") m.pendingInviteDraft = draft;
       return;
     }
-    if (/^cancel invite$/i.test(body)) {
+    if (/^cancel invite\s*[.!]?$/i.test(body)) {
       m.pendingInviteDraft = undefined;
       this.inviteVouchReply(m, this.copy.inviteCancelled);
       return;
@@ -7709,7 +7773,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return;
     }
     draft.riskLanguage ||= inviteVouchRisk(body);
-    const confirmed = /^confirm invite$/i.test(body);
+    const confirmed = /^confirm invite\s*[.!]?$/i.test(body);
     const evidenceValid = !!draft.evidence && memberInviteEvidenceValid(draft.evidence.durationMonths, draft.evidence.depth);
     if (memberInviteConfirmationReady(direct, true, evidenceValid, confirmed) && draft.evidence) {
       m.pendingInviteDraft = undefined;
@@ -8432,11 +8496,11 @@ export class ConsentNetwork implements NetworkUnderTest {
    * an answer. Each plan becomes one review item (planToProposal); nobody hears about it before a
    * reviewer approves it.
    */
-  private runPlanner(now: number) {
+  private runPlanner(now: number, force = false) {
     const city = this.networkCity(), tz = this.cityTz();
     const p = localDateParts(now, tz);
     const jsDay = (localParts(now, tz).weekday + 1) % 7;
-    if (!this.pcfg.runDays.includes(jsDay) || p.hour < this.opts.runHour || p.hour >= ENGINE_RUN_UNTIL || this.lastPlanRunDay === p.day) return;
+    if (!force && (!this.pcfg.runDays.includes(jsDay) || p.hour < this.opts.runHour || p.hour >= ENGINE_RUN_UNTIL || this.lastPlanRunDay === p.day)) return;
     this.lastPlanRunDay = p.day;
     const evidence = new Map<MemberId, plans.PlanEvidence>();
     const exclude = new Set<MemberId>();
@@ -9240,6 +9304,65 @@ export class ConsentNetwork implements NetworkUnderTest {
     return !!x && x.first.length >= 2 && t.includes(` ${x.first.toLowerCase()} `);
   }
 
+  private knownOtherCounterpartNames(memberId: MemberId, excludeIds: readonly MemberId[]): string[] {
+    const exclude = new Set<MemberId>([memberId, ...excludeIds]);
+    const otherIds = new Set<MemberId>();
+    for (const opp of this.opps.values()) {
+      if (!opp.participants.includes(memberId)) continue;
+      if (opp.stage !== "scheduled" && opp.stage !== "done" && opp.bookedAt?.[memberId] === undefined) continue;
+      for (const participant of opp.participants) {
+        if (!exclude.has(participant)) otherIds.add(participant);
+      }
+    }
+    return [...otherIds].flatMap(id => {
+      const member = this.members.get(id);
+      return member ? [member.first, member.display] : [];
+    });
+  }
+
+  private rerouteNamedIn(text: string, id: MemberId): boolean {
+    const x = this.members.get(id);
+    if (!x || x.first.length < 2) return false;
+    const first = x.first.toLowerCase();
+    const matches = [...text.matchAll(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/gu)];
+    const tokens = matches.map(match => match[0]);
+    const lower = tokens.map(token => token.toLowerCase().replace(/'s$/, ""));
+    const predicate = new Set(["was", "were", "is", "are", "seemed", "seems", "didn't", "couldn't", "showed", "arrived", "came", "ghosted", "bailed", "stood", "cancelled", "canceled", "flaked"]);
+    const noShow = new Set(["didn't", "couldn't", "showed", "arrived", "came", "ghosted", "bailed", "stood", "cancelled", "canceled", "flaked"]);
+    const neverVerb = new Set([...noShow, "made"]);
+    const adverb = new Set(["really", "literally", "totally", "just", "actually", "also", "still", "even", "definitely", "probably", "simply", "basically", "seriously", "finally"]);
+    const objectAfter = new Set(["with", "see", "saw", "seeing", "met", "meet", "meeting", "about", "dated", "dating"]);
+    const determiner = new Set(["the", "a", "an", "my", "his", "her", "their", "our", "your", "its", "this", "that", "these", "those"]);
+    const linking = new Set(["was", "were", "is", "are", "seemed", "seems"]);
+    for (let i = 0; i < lower.length; i++) {
+      if (lower[i] !== first) continue;
+      if (i > 0 && determiner.has(lower[i - 1]!)) continue;
+      if (/'s$/i.test(tokens[i]!) && /^\p{Lu}/u.test(tokens[i]!)) return true;
+      const capital = /^\p{Lu}/u.test(tokens[i]!);
+      if (capital && i > 0 && objectAfter.has(lower[i - 1]!)) return true;
+      const sentenceStart = i === 0 || /[.!?]/.test(text.slice(matches[i - 1]!.index + matches[i - 1]![0].length, matches[i]!.index));
+      let j = i + 1;
+      while (j < lower.length && adverb.has(lower[j]!)) j++;
+      if (lower[j] === "never") {
+        let k = j + 1;
+        while (k < lower.length && adverb.has(lower[k]!)) k++;
+        if (capital && k < lower.length && neverVerb.has(lower[k]!)) return true;
+        continue;
+      }
+      if (capital && j < lower.length && predicate.has(lower[j]!)) {
+        if (sentenceStart && linking.has(lower[j]!)) {
+          let k = j + 1;
+          while (k < lower.length && adverb.has(lower[k]!)) k++;
+          const after = lower[k] ?? "";
+          const personPredicate = new Set(["great", "good", "bad", "terrible", "nice", "kind", "fun", "there", "present", "absent", "late", "early"]);
+          if (personPredicate.has(after)) return true;
+        } else return true;
+      }
+      if (capital && lower[j] === "and" && j + 1 < lower.length && /^\p{Lu}/u.test(tokens[j + 1]!)) return true;
+    }
+    return false;
+  }
+
   private crewApart(ids: readonly MemberId[]): MemberId[] {
     return ids.filter(id => ids.every(other => other === id || this.pairAllowed(id, other)));
   }
@@ -9409,7 +9532,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   // ================================================================== tick
-  async tick(now: number, engine: EngineStep = inlineEngine) {
+  async tick(now: number, engine: EngineStep = inlineEngine, force?: { matching?: boolean; plans?: boolean }) {
     now = Math.floor(now);
     if (this.lastTick && now > this.lastTick) this.tickGap = now - this.lastTick;
     this.lastTick = now;
@@ -9478,8 +9601,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.weeklyCheckins(now);
     this.sendInterruptionSurveys(now);
     this.askStandingRenewals(now);
-    if (p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL) {
-      if (this.lastRunDay !== p.day) {
+    if (force?.matching || (p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL)) {
+      if (force?.matching || this.lastRunDay !== p.day) {
         this.lastRunDay = p.day;
         this.trust.decay(now);
         // Matching off: no engine run and no new opportunities. Growth asks and re-engagement continue.
@@ -9490,8 +9613,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       } else if (this.opts.matchingEnabled) await this.recheckStandingIntents(now, p.day, engine);
     }
     // Plans: the planner (Mondays and Thursdays) and crew sessions, after the daily engine run.
-    if (this.plansOn() && p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL && this.lastPlanRunDay !== p.day) {
-      this.runPlanner(now);
+    if (this.plansOn() && (force?.plans || (p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL && this.lastPlanRunDay !== p.day))) {
+      this.runPlanner(now, !!force?.plans);
       if (this.lastPlanRunDay !== p.day) this.lastPlanRunDay = p.day;
       this.crewSessions(now);
     }
@@ -10006,7 +10129,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.memberStanding = this.memberStanding.filter(row => {
       const record = this.record(row.memberId);
       if (!record || this.declinedIds.has(row.memberId)) return false;
-      const subject = isSeatId(row.memberId) ? seatOwnerOf(record) : row.memberId;
+      const subject = isAnyBusinessSeatId(row.memberId) ? seatOwnerOf(record) : row.memberId;
       const owner = subject ? this.record(subject) : undefined;
       const member = subject ? this.members.get(subject) : undefined;
       const adult = !!owner && canBeMatched(validAge(owner.age) ? owner.age : member ? this.statedToday(member) : undefined)
@@ -10017,7 +10140,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const consent = !!category && laneOffered(app, row.lane) && !!owner?.prefs.categoriesOptIn.includes(category)
         && (row.lane !== "Date" || owner?.prefs.romanceOptIn === true)
         && (row.lane !== "Cofounder" || cofounders.has(row.memberId));
-      const ageEligible = adult || (!!subject && !isSeatId(row.memberId) && teenFriendLane(app, row.lane) && this.teenPartnerReady(subject));
+      const ageEligible = adult || (!!subject && !isAnyBusinessSeatId(row.memberId) && teenFriendLane(app, row.lane) && this.teenPartnerReady(subject));
       return standingMayRetain(ageEligible, active, consent);
     });
   }
@@ -11103,7 +11226,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return this.refuse(m.id, kind, "peon_search_changed", this.hookFns(m, o.hook));
     }
     if (opportunity?.lane === "Cofounder" && (meta.type === "probe" || meta.type === "scheduling" || meta.type === "proposal")) {
-      const revealing = meta.type === "proposal" || o.key?.startsWith(RESCHEDULE_QUEUE_PREFIX) === true;
+      const revealing = meta.type === "proposal" || (o.key !== undefined && bookedUpdateKey(o.key));
       const accepted = opportunity.participants.every(id => opportunity.status.get(id) === "yes" && opportunity.contacted.has(id));
       if (!cofounderDeliveryAllowed(this.cofounderCurrent(opportunity), reviewApproved(opportunity.review), revealing, accepted)) {
         return this.refuse(m.id, kind, "cofounder_intent_changed", this.hookFns(m, o.hook));
@@ -11403,7 +11526,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = () => this.now();
     switch (h.t) {
       case "interview": return { onSent: () => { m.awaiting = { kind: "interview", at: now() }; } };
-      case "age": return { onSent: () => { m.awaiting = { kind: "age", at: now() }; } };
+      case "age": return { onSent: () => { m.awaiting = { kind: "age", at: now(), ...(h.birthChoice ? { birthChoice: h.birthChoice } : {}) }; } };
       case "suggested": return { onSent: () => this.suggested(m, h.venues) };
       case "retry_found": return { valid: () => !!o && OPEN_STAGES.has(o.stage) && o.stage !== "review"
         && this.requests.some(r => r.oppId === o.id && r.memberId === m.id && !r.withdrawn) };
@@ -12248,18 +12371,18 @@ export class ConsentNetwork implements NetworkUnderTest {
    * without a seat pass through unchanged.
    */
   private seatRoute(p: EngineProposal): SeatProposal | undefined {
-    const seat = p.participants.find(isSeatId);
+    const seat = p.participants.find(isAnyBusinessSeatId);
     if (!seat) return p;
     const rec = this.record(seat);
     const manager = rec ? seatOwnerOf(rec) : undefined;
-    if (!manager || p.participants.includes(manager) || p.participants.filter(isSeatId).length !== 1) return undefined;
+    if (!manager || p.participants.includes(manager) || p.participants.filter(isAnyBusinessSeatId).length !== 1) return undefined;
     const candidate = p.participants.find(id => id !== seat);
     const bound = candidate && p.participants.length === 2 ? this.hireSeatFor({ id: seat, manager }, candidate) : undefined;
     if (!bound) return undefined;
     const swap = (id: MemberId) => (id === seat ? manager : id);
     const keys = <T>(o: Record<MemberId, T> | undefined): Record<MemberId, T> => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [swap(k), v]));
     return {
-      ...p, participants: p.participants.map(swap), alternates: (p.alternates ?? []).filter(a => !isSeatId(a) && a !== manager),
+      ...p, participants: p.participants.map(swap), alternates: (p.alternates ?? []).filter(a => !isAnyBusinessSeatId(a) && a !== manager),
       explanations: keys(p.explanations), roles: keys(p.roles), ...(p.anchor ? { anchor: { ...p.anchor, id: swap(p.anchor.id) } } : {}), seat: bound,
     };
   }
@@ -12315,7 +12438,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** The job title of a seat (its posting's "Hire: <title>"), for the seat copy. */
   private seatTitle(seat: MemberId): string {
-    return (this.snapshotCached().intents.find(i => i.memberId === seat)?.objective ?? "").replace(/^Hire:\s*/i, "") || "the role";
+    return (this.snapshotCached().intents.find(i => i.memberId === seat)?.objective ?? "").replace(/^(?:Hire|Gig):\s*/i, "") || "the role";
   }
 
   /** Eligibility inside one proposal: the hiring manager of a seat item is checked as a manager (managerProblem), everyone else as usual. */
@@ -12331,7 +12454,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   managerProblem(id: MemberId): "adults_only" | "not_ready" | "opt_in" | undefined {
     if (this.declinedIds.has(id)) return "not_ready";
     const r = this.record(id);
-    if (!r || isSeatId(id)) return "not_ready";
+    if (!r || isAnyBusinessSeatId(id)) return "not_ready";
     const m = this.member(id);
     this.syncRecord(m);
     if (!canBeMatched(r.age) || m.minor || m.minorSignal || m.ageConflict || m.minorReported) return "adults_only";
@@ -12429,6 +12552,18 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.ctx.log("seat_ended", { oppId: o.id, seat: seatId, reason });
       this.close(o, reason);
     }
+  }
+
+  private storedGigs(ownerId: MemberId): GigPosting[] {
+    const snap = this.snapshotCached();
+    const seats = new Set(snap.members.filter(x => seatOwnerOf(x) === ownerId && isGigSeatId(x.id)).map(x => x.id));
+    return snap.intents
+      .filter(i => i.details === GIG_INTENT && (i.memberId === ownerId || seats.has(i.memberId)))
+      .map(i => {
+        const g = gigFromFacts(i, snap.facets.filter(f => f.memberId === i.memberId));
+        const openings = Number(snap.facets.find(f => f.id === `${i.memberId}:openings`)?.tags.find(t => t.startsWith(T.openings))?.slice(T.openings.length));
+        return { ...g, ownerId, ...(Number.isInteger(openings) && openings > 0 ? { slots: openings } : {}) };
+      });
   }
 
   /** A posting of this manager as it stands in the snapshot (an update keeps what it does not change). */
@@ -12568,6 +12703,57 @@ export class ConsentNetwork implements NetworkUnderTest {
     const reply = (text: string) => { this.send(m, text, { type: "info" }, "reply"); return true; };
 
     if (!waiting && !isGigCommand(body)) return false;
+
+    const closeTarget = gigCloseTarget(body);
+    if (closeTarget !== undefined || (waiting?.close && !waiting.ready)) {
+      if (closeTarget === undefined && this.yesNoOf(body) === "no") {
+        clear();
+        return reply(POSTING_COPY.dropped);
+      }
+      const open = this.storedGigs(m.id).filter(g => g.status === "active");
+      if (!open.length) {
+        clear();
+        return reply(GIG_COPY.nothingToClose);
+      }
+      const pick = pickGigToClose(closeTarget ?? body, open);
+      if (!pick) {
+        const asks = (waiting?.asks ?? 0) + 1;
+        if (asks > 3) {
+          clear();
+          return reply(POSTING_COPY.dropped);
+        }
+        m.gigPosting = { close: true, closeReason: "closed", asks, ready: false };
+        m.awaiting = { kind: "gig_posting", at: this.now() };
+        return reply((waiting?.asks ?? 0) >= 1 ? GIG_COPY.whichToCloseRetry(open.map(g => g.title), body) : GIG_COPY.whichToClose(open.map(g => g.title)));
+      }
+      m.gigPosting = { close: true, closeReason: "closed", id: pick.id, title: pick.title, asks: waiting?.asks ?? 0, ready: true };
+      m.awaiting = { kind: "gig_posting", at: this.now() };
+      return reply(GIG_COPY.readBackClose(pick.title));
+    }
+
+    if (waiting?.close && waiting.ready && !isGigCommand(body)) {
+      const yn = this.yesNoOf(body);
+      if (yn === "yes") {
+        clear();
+        const gig = this.storedGigs(m.id).find(g => g.id === waiting.id && g.status === "active");
+        if (!gig) return reply(GIG_COPY.nothingToClose);
+        const r = this.applyGigPosting({ ...gig, status: "closed", closedReason: "closed", updatedAt: this.now() }, m.id);
+        if (!r.ok) return reply(POSTING_COPY.notReady);
+        return reply(GIG_COPY.closed(gig.title));
+      }
+      if (yn === "no") {
+        clear();
+        return reply(POSTING_COPY.dropped);
+      }
+      const asks = (waiting.asks ?? 0) + 1;
+      if (asks > 3) {
+        clear();
+        return reply(POSTING_COPY.dropped);
+      }
+      m.gigPosting = { ...waiting, asks };
+      m.awaiting = { kind: "gig_posting", at: this.now() };
+      return reply(GIG_COPY.readBackClose(waiting.title ?? "gig"));
+    }
 
     const why = this.managerProblem(m.id);
     if (why) {
@@ -13864,13 +14050,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       this.ctx.log("venue_pivoted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: nextSuggestion.pivotsUsed, fromVenueId: oldVenueId ?? null, toVenueId: next.id, revision: o.scheduleRevision });
       this.ctx.log("venue_swapped", { oppId: o.id, memberId: m.id, fromVenueId: oldVenueId ?? null, toVenueId: next.id, reason: pivoted.reason, revision: o.scheduleRevision });
-      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: nextSuggestion.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
+      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: nextSuggestion.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going, key: venueSwapUpdateKey(o.id, o.scheduleRevision, m.id) });
       m.awaiting = { kind: "booked", oppId: o.id, at: now };
       for (const peerId of going) {
         if (peerId === m.id) continue;
         const peer = this.members.get(peerId);
         if (!peer) continue;
-        this.send(peer, this.copy.silentPartnerVenueSwap(when, next.name, { area: next.neighborhood }), { type: "scheduling", proposalId: o.id }, "scheduling", { about: going, hook: { t: "venue_swap", oppId: o.id, venueId: next.id, meetingAt: o.meetingAt } });
+        this.send(peer, this.copy.silentPartnerVenueSwap(when, next.name, { area: next.neighborhood }), { type: "scheduling", proposalId: o.id }, "scheduling", { about: going, key: venueSwapUpdateKey(o.id, o.scheduleRevision, peerId), hook: { t: "venue_swap", oppId: o.id, venueId: next.id, meetingAt: o.meetingAt } });
         peer.awaiting = { kind: "booked", oppId: o.id, at: now };
       }
       return true;

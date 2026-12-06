@@ -189,3 +189,8 @@
 {"text":"I'm seventeen goin on eighteen","minor":true,"age":17}
 {"text":"I'm 30 going on 31","minor":false,"age":30}
 {"text":"i'm 2 going on 3 years sober","minor":false}
+{"text":"Bushwick, I've lived here 15 years","minor":false}
+{"text":"been here 12 yrs","minor":false}
+{"text":"just moved, been here 16 months","minor":false}
+{"text":"straight guy here, 34 years old","minor":false,"age":34}
+{"text":"here 16 years old","minor":true,"age":16}

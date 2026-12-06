@@ -6981,7 +6981,7 @@ export class PgMarketingStore implements MarketingStore {
     const existingFiatPayout = input.taskId ? await this.findFiatPayout(tx, input.taskId) : undefined;
     if (
       input.idempotencyKey.startsWith(FIAT_CORRELATION_PREFIX) ||
-      (existingFiatPayout && !(input.entryType === "refund" && existingFiatPayout.state === "paid"))
+      (existingFiatPayout && !(input.entryType === "refund" && existingFiatPayout.state === "settled"))
     ) {
       throw new PolicyViolationError("FIAT_PAYOUT_EXISTS", "inv_budget_never_exceeded", "Use the fiat payout settlement path.");
     }
@@ -7015,6 +7015,15 @@ export class PgMarketingStore implements MarketingStore {
         campaign: this.mapCampaign(cr, daily),
         replayed: true,
       };
+    }
+    if (existingFiatPayout) {
+      const refunded = firstRow(await tx`
+        select coalesce(sum(amount_cents), 0)::int as cents from marketing.budget_ledger
+        where task_id = ${input.taskId ?? null} and entry_type = 'refund'
+      `);
+      if (asNum(refunded?.cents) + input.amountCents > asNum(existingFiatPayout.amount_cents)) {
+        throw new PolicyViolationError("REFUND_EXCEEDS_PAYOUT", "inv_budget_never_exceeded", "Refund exceeds the settled fiat payout.");
+      }
     }
 
     const daily = await this.dailySpentForCampaign(tx, input.campaignId, toJsonObj(cr.metadata));

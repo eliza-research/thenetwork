@@ -205,6 +205,34 @@ export async function evalsBlock(b: Block): Promise<void> {
     expect(extractProfile("anything but dating").notWanted).toContain("dating");
   });
 
+  await b.run("taxonomy labels match only as whole words, not inside longer words", () => {
+    expect(extractProfile("I care about recycling").interests).not.toContain("cycling");
+    expect(extractProfile("I study cryptography").interests).not.toContain("crypto");
+    expect(extractProfile("I love hotdogs").interests).not.toContain("dogs");
+    expect(extractProfile("I'm repainting my apartment").interests).not.toContain("painting");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("cycling");
+    expect(extractProfile("I love cycling and crypto").interests).toContain("crypto");
+    expect(extractProfile("I love dogs and film").interests).toContain("dogs");
+    expect(extractProfile("I love dogs and film").interests).toContain("film");
+    expect(extractProfile("I love natural wines").interests).toContain("wine");
+    expect(extractProfile("I love paintings").interests).toContain("painting");
+    expect(extractProfile("I'm into cryptocurrency").interests).not.toContain("crypto");
+    expect(extractProfile("I love bicycling").interests).not.toContain("cycling");
+    expect(extractProfile("I love trailrunning").interests).not.toContain("running");
+    expect(extractProfile("I love sailboarding").interests).not.toContain("sailing");
+    expect(extractProfile("I am an ML engineer.").skills).toContain("ml_engineering");
+    expect(extractProfile("I am a rated chess player.").skills).toContain("chess_strong");
+    expect(extractProfile("I play bass.").skills).toContain("bass");
+    expect(extractProfile("Senior product designer.").skills).toContain("design");
+    expect(extractProfile("We are product designers.").skills).toContain("design");
+    expect(extractProfile("I am an HTML engineer and an ML engineer.").skills).toContain("ml_engineering");
+    expect(extractProfile("I am an HTML engineer.").skills).not.toContain("ml_engineering");
+    expect(extractProfile("HTML engineer.").skills).not.toContain("ml_engineering");
+    expect(extractProfile("I'm an unrated chess player.").skills).not.toContain("chess_strong");
+    expect(extractProfile("I'm an un-rated chess player.").skills).not.toContain("chess_strong");
+    expect(extractProfile("Plays bassoon.").skills).not.toContain("bass");
+  });
+
   const again = await jsonl<{ text: string; label: "yes" | "no" | "unclear" }>("network/plan-again.jsonl");
   const againMiss = again.filter(l => planAgainOf(l.text) !== l.label).map(l => `${JSON.stringify(l.text)} -> ${planAgainOf(l.text)} (want ${l.label})`);
   b.gate(`plan again answers (n ${again.length}): every row read as labelled`, again.length >= 40 && againMiss.length === 0, againMiss.slice(0, 5).join("; "));
@@ -254,10 +282,11 @@ export async function evalsBlock(b: Block): Promise<void> {
       // A courtesy or urgency word at the end does not change which app the person asked to leave, and it
       // must never turn "leave one app" into a stop of every app ("unsubscribe from slop now" used to read as STOP).
       ["leave slop now", "slop"], ["unsubscribe from slop now", "slop"], ["quit peon now", "peon"], ["exit friends now", "friends"], ["leave the network now", "ntwrk"], ["leave slop asap", "slop"], ["leave slop now please", "slop"], ["leave slop thanks", "slop"],
-      ["pls leave slop", "slop"], ["Quit peon thx", "peon"], ["leave slop rn", "slop"], ["Leave slop. Thanks", "slop"], ["leave the slop app", "slop"], ["quit the peon app pls", "peon"], ["plz leave slop", "slop"], ["leave slop plz", "slop"], ["leave slop ty", "slop"]] as const) {
+      ["pls leave slop", "slop"], ["Quit peon thx", "peon"], ["leave slop rn", "slop"], ["Leave slop. Thanks", "slop"], ["leave the slop app", "slop"], ["quit the peon app pls", "peon"], ["plz leave slop", "slop"], ["leave slop plz", "slop"], ["leave slop ty", "slop"],
+      ["ok leave slop", "slop"], ["Hey, leave slop thanks", "slop"], ["yes quit peon", "peon"], ["I want out of slop", "slop"], ["take me off slop please", "slop"], ["can you take me off peon", "peon"], ["get me out of friends", "friends"], ["leave slop for good", "slop"], ["i wanna leave slop", "slop"]] as const) {
       expect([t, detectKeyword(t) ?? null, leaveTarget(t) ?? null]).toEqual([t, null, app]);
     }
-    for (const t of ["cancel the date", "stop by at 7", "quit my job", "I have to leave early", "leave slop alone lol", "leave the party now", "quit smoking now", "exit the building now", "pls leave early", "leave the app", "quit the dating app", "leave slop app alone", "pls quit peon if you can", "leave slop. thanks to you I met someone", "plz leave early", "leave the party ty"]) expect([t, leaveTarget(t) ?? null]).toEqual([t, null]);
+    for (const t of ["cancel the date", "stop by at 7", "quit my job", "I have to leave early", "leave slop alone lol", "leave the party now", "quit smoking now", "exit the building now", "pls leave early", "leave the app", "quit the dating app", "leave slop app alone", "pls quit peon if you can", "leave slop. thanks to you I met someone", "plz leave early", "leave the party ty", "ok leave slop alone", "take me off the list", "get me out of here", "i want out of this group", "hey leave me alone", "i wanna leave early", "leave slop for good reason"]) expect([t, leaveTarget(t) ?? null]).toEqual([t, null]);
     expect(optOutPhrase(`${"I had a long day at work and the train was late again. ".repeat(3)}stop texting me`)).toBe(false);
   });
   await b.run("platform lookingFor: 'all apps'/'everything' joins every app; a bare 'all' does not", () => {

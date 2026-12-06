@@ -137,7 +137,7 @@ function stripJpeg(b: Uint8Array, keepOrientation: boolean): Uint8Array {
   while (i < b.length) {
     if (b[i] !== 0xff) throw new BadImage("jpeg: marker expected");
     const m = b[i + 1]!;
-    if (m === 0xd9) { out.push(b.subarray(i, i + 2)); return concat(out); }
+    if (m === 0xd9) { if (!scanned) throw new BadImage("jpeg: no image data"); out.push(b.subarray(i, i + 2)); return concat(out); }
     if (m === 0xda) {
       if (i + 4 > b.length) throw new BadImage("jpeg: truncated");
       const len = (b[i + 2]! << 8) | b[i + 3]!;
@@ -152,7 +152,7 @@ function stripJpeg(b: Uint8Array, keepOrientation: boolean): Uint8Array {
         break;
       }
       out.push(b.subarray(i, Math.min(j, b.length)));
-      i = j; scanned = true;
+      scanned ||= j > i + 2 + len; i = j;
       continue;
     }
     if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { out.push(b.subarray(i, i + 2)); i += 2; continue; }

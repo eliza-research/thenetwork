@@ -1,3 +1,4 @@
+import { startMockServices } from "@thenetwork/mock-services";
 import { describe, expect, test } from "vitest";
 import {
   createLiveFiatPayoutTransport,
@@ -135,6 +136,26 @@ describe("createLiveFiatPayoutTransport", () => {
     });
     const readback = await coldTransport.lookup(tremendousClaim);
     expect(readback).toEqual({ kind: "settled", claim: tremendousClaim, externalRef: "ORD_LIVE_999" });
+  });
+
+  test("dispatch and cold readback settle the same refs against the Stripe and Tremendous twins", async () => {
+    const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
+    try {
+      const env = {
+        STRIPE_SECRET_KEY: "sk_test_twin",
+        TREMENDOUS_API_KEY: "trm_test_twin",
+        STRIPE_API_BASE_URL: `${twins.url}/ops/stripe`,
+        TREMENDOUS_API_BASE_URL: `${twins.url}/ops/tremendous`,
+      };
+      const live = createLiveFiatPayoutTransport({ env });
+      const dispatched = await Promise.all([stripeClaim, tremendousClaim].map((claim) => live.dispatch(claim)));
+      expect(dispatched.map((outcome) => outcome.kind)).toEqual(["settled", "settled"]);
+
+      const cold = createLiveFiatPayoutTransport({ env });
+      expect(await Promise.all([stripeClaim, tremendousClaim].map((claim) => cold.lookup(claim)))).toEqual(dispatched);
+    } finally {
+      await twins.stop(true);
+    }
   });
 
   test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {

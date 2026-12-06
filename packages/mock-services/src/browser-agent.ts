@@ -745,32 +745,50 @@ export class BrowserAgentRunner {
       waitUntil: opts.waitUntil ?? ("domcontentloaded" as const),
       timeout: opts.timeoutMs ?? this.actionTimeoutMs,
     };
-    let response: PlaywrightResponseLike | null;
-    try {
-      response = await this.page.goto(url, gotoOpts);
-    } catch (err) {
-      if (this.blockedUrls.length > blockedBefore) {
-        // Wait for Chromium's aborted-navigation error page (chrome-error://chromewebdata/) to commit
-        // so a subsequent browser_navigate on the same runner is not interrupted by it.
-        await this.page
-          .waitForEvent?.("framenavigated", { timeout: 250 })
-          .catch(() => {});
-        const blockedTarget = this.blockedUrls[this.blockedUrls.length - 1]!;
-        if (this.strict) {
-          throw new TwinExternalLeakError(blockedTarget, hostnameOf(blockedTarget));
-        }
-        return {
-          ok: false,
-          status: "blocked_external",
-          url: blockedTarget,
-          reason: "non_loopback_redirect_blocked",
-          clicksOnCaptcha: this.clicksOnCaptcha,
-        };
-      }
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("chrome-error://chromewebdata/")) {
+    let response: PlaywrightResponseLike | null = null;
+    const maxAttempts = 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
         response = await this.page.goto(url, gotoOpts);
-      } else {
+        break;
+      } catch (err) {
+        if (this.blockedUrls.length > blockedBefore) {
+          // Wait for Chromium's aborted-navigation error page (chrome-error://chromewebdata/) to commit
+          // and settle so a subsequent browser_navigate on the same runner is not interrupted by it.
+          if (this.page.url() !== "chrome-error://chromewebdata/") {
+            const mainFrame = this.page.mainFrame?.();
+            await this.page
+              .waitForEvent?.("framenavigated", {
+                ...(mainFrame ? { predicate: (frame: unknown) => frame === mainFrame } : {}),
+                timeout: 1_000,
+              })
+              .catch(() => {});
+          }
+          await this.page
+            .waitForLoadState?.("domcontentloaded", { timeout: 1_000 })
+            .catch(() => {});
+          const blockedTarget = this.blockedUrls[this.blockedUrls.length - 1]!;
+          if (this.strict) {
+            throw new TwinExternalLeakError(blockedTarget, hostnameOf(blockedTarget));
+          }
+          return {
+            ok: false,
+            status: "blocked_external",
+            url: blockedTarget,
+            reason: "non_loopback_redirect_blocked",
+            clicksOnCaptcha: this.clicksOnCaptcha,
+          };
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        const isInterrupted =
+          msg.includes("chrome-error://chromewebdata/") ||
+          msg.includes(`is interrupted by another navigation to "${url}"`);
+        if (isInterrupted && attempt + 1 < maxAttempts) {
+          await this.page
+            .waitForLoadState?.("domcontentloaded", { timeout: 1_000 })
+            .catch(() => {});
+          continue;
+        }
         throw err;
       }
     }

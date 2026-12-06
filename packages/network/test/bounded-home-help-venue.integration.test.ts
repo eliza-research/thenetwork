@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { HOUR, SimClock } from "@thenetwork/core";
 import { findExecutable } from "../../core/src/runtime/process.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { BoundedHomeHelp, type HomeHelpDraft } from "../src/bounded-help.ts";
 import { BoundedHomeHelpConsent, type HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 import { BoundedHomeHelpVenue } from "../src/bounded-home-help-venue.ts";
@@ -70,10 +70,7 @@ async function accept(key: HomeHelpConsentKey, actor: typeof actors[number]) {
 
 if (pgAvailable) {
   beforeAll(async () => {
-    await devPgUp();
-    const admin = new SQL(`${base}/postgres`);
-    try { await admin.unsafe(`create database ${db}`); } finally { await admin.close(); }
-    await applySchema(`${base}/${db}`);
+    await cloneTestDb(db);
     sql = new SQL(`${base}/${db}`);
     for (const [index, actor] of actors.entries()) {
       const person = `00000000-0000-0000-0000-${String(index + 1).padStart(12, "0")}`;

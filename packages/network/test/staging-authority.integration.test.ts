@@ -10,7 +10,7 @@ import { SQL } from '../../core/src/runtime/postgres.ts';
 import { proxySignature } from '../../platform/src/proxy.ts';
 import { loadConfig, normalizeEdge } from '../../../deploy/backend/backend.ts';
 import { MINUTE, SimClock } from '@thenetwork/core';
-import { applySchema } from '../../db/dev-pg.ts';
+import { cloneTestDb, DEV_PG_PORT } from '../../db/dev-pg.ts';
 import { RELAY_PATH, SET_STATE_PATH, TURN_PATH, UPDATES_PATH, type NetworkRouteAuthorityV1, type TurnRequest } from '../../core/src/svc/contract.ts';
 import { svcSign } from '../../core/src/svc/svc-auth.ts';
 import { DryRunAdapter } from '../service/channel.ts';
@@ -95,8 +95,8 @@ test('staging authority keeps signed HTTP API and OAuth on its configured app or
 
 test('staging route authority enforces Eliza v4 networkAuthority on /internal/relay, /internal/updates, and /internal/set-state', async () => {
   const dbName = `staging_v4_route_${randomUUID().replaceAll('-', '')}`;
-  const admin = new SQL({ url: `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:54339/postgres`, max: 1 });
-  const dbUrl = `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:54339/${dbName}`;
+  const admin = new SQL({ url: `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:${DEV_PG_PORT}/postgres`, max: 1 });
+  const dbUrl = `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:${DEV_PG_PORT}/${dbName}`;
   const turnSecret = 'staging-v4-route-authority-secret-20261130';
   const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
   const authority: NetworkRouteAuthorityV1 = {
@@ -115,8 +115,7 @@ test('staging route authority enforces Eliza v4 networkAuthority on /internal/re
   let http: HttpServer | undefined;
   let db: SQL | undefined;
   try {
-    await admin.unsafe(`create database ${dbName}`);
-    await applySchema(dbUrl, { lockTimeout: '5s' });
+    await cloneTestDb(dbName, { skipUp: true });
     db = new SQL({ url: dbUrl, max: 4 });
     await db`update platform.settings set value='staging' where key='environment'`;
     service = new NetworkService({

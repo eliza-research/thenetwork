@@ -7,7 +7,7 @@ import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
-import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix } from "../src/rescheduling.ts";
+import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, VENUE_SWAP_PREFIX, venueSwapUpdateKey } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -39,7 +39,7 @@ import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./
 import { approvedVenueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
 import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
 import { BOOKING_GAP } from "../src/plans.ts";
-import { localDateParts, NY, tzForCity } from "../src/outreach.ts";
+import { localDateParts, tzForCity } from "../src/outreach.ts";
 
 /** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
 const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `www.${a.domain}`, a.domain]);
@@ -478,17 +478,18 @@ type BookingReceiptRequest = { oppId: string; memberId: MemberId; revision: numb
 
 export async function currentBookingReceipts(tx: SQL, app: string, bookings: readonly BookingReceiptRequest[]): Promise<Map<number, BookingReceipt | undefined>> {
   const expected = bookings.map(({ oppId, memberId, revision, lane }, idx) => {
-    const key = rescheduleUpdateKey(oppId, revision, memberId);
+    const lanePrefix = lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:` : "";
     return { idx, opp_id: oppId, member_id: memberId, kind: revision === 0 ? "proposal" : "scheduling",
-      notice_id: revision === 0 ? null : lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:${key}` : key };
+      notice_id: revision === 0 ? null : `${lanePrefix}${rescheduleUpdateKey(oppId, revision, memberId)}`,
+      swap_id: revision === 0 ? null : `${lanePrefix}${venueSwapUpdateKey(oppId, revision, memberId)}` };
   });
   const notices = await tx<(BookingReceipt & { idx: number })[]>`select expected.idx, exact.status, exact.sent_at, exact.gateway_reply
-    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text)
+    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text,swap_id text)
     cross join lateral (
       select receipt.status,receipt.sent_at,notice.inbound_id is not null as gateway_reply from network.messages notice
       join platform.outbound receipt on receipt.app_id=notice.app_id and receipt.id=notice.id and receipt.member_id=notice.member_id
       where notice.app_id=${app} and notice.opportunity_id=expected.opp_id and notice.member_id=expected.member_id
-        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id=expected.notice_id)
+        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id in (expected.notice_id,expected.swap_id))
       order by notice.id limit 2 for share of receipt
     ) as exact`;
   const receipts = new Map<number, BookingReceipt | undefined>();
@@ -669,7 +670,7 @@ function claimPresent(presence: ClaimPresence, id: MemberId, from: number, to: n
 }
 
 /** A previously rendered offer can only go out with the exact, still-permitted choices. */
-function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
+function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, city: City, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
   const invited = Array.isArray(current.invited) ? current.invited : [];
   const [first, second] = invited;
@@ -690,7 +691,7 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
     && !bookedNear(current.recipient_booked_starts, slot.start)
     && !bookedNear(current.peer_booked_starts, slot.start)
     && slotPresent(slot));
-  const currentOptions = friendsPlanTimeOptions(reviewed, allowed, NY);
+  const currentOptions = friendsPlanTimeOptions(reviewed, allowed, tzForCity(city));
   let reviewedIndex = -1;
   for (const option of offered) {
     const index = currentOptions.findIndex(candidate => sameTimeOption(candidate, option));
@@ -800,7 +801,7 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
   if (current.reviewed_offer || reviewedKey) {
     if (!reviewedKey || !current.reviewed_offer) return refused;
     const presence = await claimPresence(tx, row.app, [row.memberId, ...(current.peer_id ? [current.peer_id] : [])]);
-    return reviewedFriendPlanProbe(current, row, probe.exact_message === true, now,
+    return reviewedFriendPlanProbe(current, row, probe.exact_message === true, now, city,
       slot => claimPresent(presence, row.memberId!, now, now + 1, city)
         && claimPresent(presence, row.memberId!, slot.start, slot.end, city)
         && (!current.peer_id || claimPresent(presence, current.peer_id, slot.start, slot.end, city)));
@@ -1058,6 +1059,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(cofounderDeliveryIdPrefix)) {
         const authority = await rt.cofounderAdmission(tx, row);
         const prefix = `${cofounderDeliveryIdPrefix}reveal:`;
+        if (authority.ok && row.id.startsWith(`${prefix}${VENUE_SWAP_PREFIX}`)) return venueSwapNoticeAdmission(tx, row, rt.pg.id);
         if (!authority.ok || !row.id.startsWith(`${prefix}${RESCHEDULE_QUEUE_PREFIX}`)) return authority;
         return rescheduleAdmission(tx, { ...row, id: row.id.slice(prefix.length) }, rt.pg.id, o.clock.now());
       }

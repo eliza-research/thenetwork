@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { applySchema, devPgUp, DEV_PG_URL } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_URL } from "../../db/dev-pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
@@ -19,9 +19,7 @@ let service: NetworkService;
 const forgotten: string[] = [];
 
 beforeAll(async () => {
-  await devPgUp();
-  await admin.unsafe(`create database ${db}`);
-  await applySchema(url, { lockTimeout: "5s" });
+  await cloneTestDb(db);
   sql = new SQL({ url, max: 2 });
   service = new NetworkService({
     url, clock, env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: "synthetic-join-repair-signing-secret" }, log: () => {},

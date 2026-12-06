@@ -5,7 +5,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { APPS, type AppId } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { BlooioAdapter } from "../service/channel.ts";
@@ -81,9 +81,10 @@ describe("STOP or an app leave against a text held for the person's answer (Post
   }, T);
   afterEach(async () => { for (const s of open.splice(0)) await s.close().catch(() => {}); });
   afterAll(async () => { await sql?.close(); await admin(`drop database if exists ${DB} with (force)`).catch(() => {}); });
+  const fresh = async () => { await sql?.close(); await cloneTestDb(DB, { skipUp: true }); sql = new SQL({ url: URL_, max: 2 }); };
 
   test.each(["STOP", "STOP ALL"])("%s keeps a held text parked and opts out the member", async command => {
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await fresh();
     const clock = new SimClock(START);
     const w = await heldText(clock);
     expect((await w.s.fetch(webhook(clock, w.p, command, "friends"))).status).toBe(200);
@@ -95,7 +96,7 @@ describe("STOP or an app leave against a text held for the person's answer (Post
   }, T);
 
   test.each(["legacy", "signed"])("a %s leave of Slop preserves an unrelated held Friends text", async transport => {
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await fresh();
     const clock = new SimClock(START);
     const w = await heldText(clock);
     const joined = await w.s.accounts.join(APPS.slop, {e164: w.p, personId: null},
@@ -116,7 +117,7 @@ describe("STOP or an app leave against a text held for the person's answer (Post
   }, T);
 
   test("leave friends.help: the held friends.help text is not released and not sent, the app is left", async () => {
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await fresh();
     const clock = new SimClock(START);
     const w = await heldText(clock);
     const res = await w.s.fetch(webhook(clock, w.p, "leave friends.help", "friends"));
@@ -129,7 +130,7 @@ describe("STOP or an app leave against a text held for the person's answer (Post
   }, T);
 
   test("control: any other text from the person releases the held text and it goes out", async () => {
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await fresh();
     const clock = new SimClock(START);
     const w = await heldText(clock);
     expect((await w.s.fetch(webhook(clock, w.p, "sounds good", "friends"))).status).toBe(200);

@@ -67,10 +67,16 @@ const computing = new WeakSet<NetworkStore>();
 
 type TickUnitScope = <T>(unit: () => Promise<T>) => Promise<T>;
 
-export async function runTick(net: ConsentNetwork, store: NetworkStore | undefined, now: number, scope: TickUnitScope = unit => unit()): Promise<boolean> {
+export async function runTick(
+  net: ConsentNetwork,
+  store: NetworkStore | undefined,
+  now: number,
+  scope: TickUnitScope = unit => unit(),
+  force?: { matching?: boolean; plans?: boolean },
+): Promise<boolean> {
   const s = storeOf(net, store);
   if (!tickMayStartBesideEngine(computing.has(s))) return false;
-  const unit = (engine: EngineStep) => () => stored(net, s, async n => { await n.tick(now, engine); return true as const; });
+  const unit = (engine: EngineStep) => () => stored(net, s, async n => { await n.tick(now, engine, force); return true as const; });
   try {
     let engine: EngineStep = captureEngine;
     for (let attempt = 0; ; attempt++) {
@@ -245,6 +251,70 @@ export function splitNetworkId(id: string): { app: string; city: string } {
  * longer holds (an under-13 decline deletes everything that names the member, a re-roll changes the
  * participants) are deleted on save.
  */
+export interface LearnedEdgeRow {
+  from_id: string;
+  to_id: string;
+  type: "met" | "enjoyed" | "would_interact_again" | "avoid";
+  strength: number;
+  explicit: boolean;
+  created_at: Date;
+}
+
+export function learnedEdges(state: NetworkState): LearnedEdgeRow[] {
+  const byKey = new Map<string, LearnedEdgeRow>();
+  const put = (from_id: string, to_id: string, type: LearnedEdgeRow["type"], strength: number, explicit: boolean, at: number) => {
+    if (!from_id || !to_id || from_id === to_id) return;
+    const key = `${from_id}|${to_id}|${type}`;
+    const prev = byKey.get(key);
+    const created_at = new Date(Number.isFinite(at) && at > 0 ? at : state.savedAt);
+    if (!prev || strength > prev.strength || (explicit && !prev.explicit)) {
+      byKey.set(key, {
+        from_id,
+        to_id,
+        type,
+        strength: prev ? Math.max(prev.strength, strength) : strength,
+        explicit: prev ? prev.explicit || explicit : explicit,
+        created_at: prev && prev.created_at < created_at ? prev.created_at : created_at,
+      });
+    }
+  };
+  for (const interaction of state.interactions) {
+    if (interaction.outcome !== "completed") continue;
+    const absent = new Set(interaction.noShowBy ?? []);
+    const attended = interaction.participants.filter(id => !absent.has(id));
+    for (let i = 0; i < attended.length; i++) {
+      for (let j = i + 1; j < attended.length; j++) {
+        put(attended[i]!, attended[j]!, "met", 0.7, false, interaction.at);
+        put(attended[j]!, attended[i]!, "met", 0.7, false, interaction.at);
+      }
+    }
+  }
+  for (const opp of state.opps) {
+    if (opp.stage !== "done" || !opp.finalized) continue;
+    const attended = opp.participants.filter(id => opp.settledAttendance?.[id] === "Attended");
+    const at = opp.meetingAt ?? state.savedAt;
+    for (let i = 0; i < attended.length; i++) {
+      for (let j = i + 1; j < attended.length; j++) {
+        put(attended[i]!, attended[j]!, "met", 0.7, false, at);
+        put(attended[j]!, attended[i]!, "met", 0.7, false, at);
+      }
+    }
+  }
+  for (const fb of state.feedback) {
+    if (fb.sentiment === "positive") put(fb.from, fb.about, "enjoyed", 0.85, true, fb.at);
+    if (fb.wouldMeetAgain === true || fb.repeatConsent === true) put(fb.from, fb.about, "would_interact_again", 0.9, true, fb.at);
+    if (fb.sentiment === "negative" || fb.wouldMeetAgain === false) put(fb.from, fb.about, "avoid", 0.8, true, fb.at);
+  }
+  for (const pair of state.avoid) {
+    const [a, b] = pair.split("|");
+    if (a && b) {
+      put(a, b, "avoid", 0.8, false, state.savedAt);
+      put(b, a, "avoid", 0.8, false, state.savedAt);
+    }
+  }
+  return [...byKey.values()];
+}
+
 export class PgStore implements NetworkStore {
   readonly sql: SQL;
   private readonly owned: boolean;
@@ -253,6 +323,7 @@ export class PgStore implements NetworkStore {
   seen?: string;
   private relaySchemaCache?: { tables: boolean; network: boolean };
   private hasMembersTableCache?: boolean;
+  private edgesSchemaCache?: { exists: boolean; appColumn: boolean };
   constructor(db: string | SQL, readonly id = "ntwrk:nyc") {
     ({ app: this.app, city: this.city } = splitNetworkId(id));
     this.owned = typeof db === "string";
@@ -272,6 +343,16 @@ export class PgStore implements NetworkStore {
     return this.hasMembersTableCache;
   }
 
+  private async getEdgesSchema(tx: SQL): Promise<{ exists: boolean; appColumn: boolean }> {
+    if (!this.edgesSchemaCache) {
+      const [row] = await tx<{ exists: boolean; app_col: boolean }[]>`select
+        to_regclass('network.edges') is not null as exists,
+        exists(select 1 from information_schema.columns where table_schema='network' and table_name='edges' and column_name='app_id') as app_col`;
+      this.edgesSchemaCache = { exists: !!row?.exists, appColumn: !!row?.app_col };
+    }
+    return this.edgesSchemaCache;
+  }
+
   /** Apply packages/network/db/network-state.sql (idempotent). */
   async migrate() {
     // Read the URL directly to support checkout paths
@@ -279,6 +360,7 @@ export class PgStore implements NetworkStore {
     await this.sql.unsafe(await fileAt(new URL("../db/network-state.sql", import.meta.url)).text());
     this.relaySchemaCache = undefined;
     this.hasMembersTableCache = undefined;
+    this.edgesSchemaCache = undefined;
   }
 
   async load(): Promise<NetworkState | undefined> {
@@ -311,6 +393,11 @@ export class PgStore implements NetworkStore {
       const goneOpps = ids(prev[0]?.opps).filter(x => !oppIds.has(x));
       const goneReqs = ids(prev[0]?.reqs).filter(x => !reqIds.has(x));
       if (goneOpps.length) await tx`delete from network.opportunities where id in ${tx(goneOpps)}`;
+      if (goneOpps.length) {
+        const [{ holds }] = await tx`select to_regclass('platform.venue_concurrent_holds') is not null as holds`;
+        if (holds) await tx`update platform.venue_concurrent_holds set status = 'released', updated_at = now()
+          where app_id = ${this.app} and status = 'active' and opportunity_id in ${tx(goneOpps)}`;
+      }
       if (goneReqs.length) await tx`delete from network.requests where id in ${tx(goneReqs)}`;
       // Participations are rewritten for every opportunity the state holds: a re-roll or a decline
       // (forget) changes who is in it. Gone opportunities lose theirs by the cascade.
@@ -344,6 +431,29 @@ export class PgStore implements NetworkStore {
         on conflict (id) do update set outcome = excluded.outcome, tries = excluded.tries, opportunity_id = excluded.opportunity_id,
           fulfilled_at = excluded.fulfilled_at, updated_at = excluded.updated_at`;
       await writeRelayRows(tx, state, this.app, this.id, await this.getRelaySchema(tx));
+      const edgesSchema = await this.getEdgesSchema(tx);
+      if (edgesSchema.exists && members) {
+        let edges = learnedEdges(state);
+        if (edges.length) {
+          const edgeMemberIds = [...new Set(edges.flatMap(e => [e.from_id, e.to_id]))];
+          const knownEdgeMembers = new Set<string>();
+          for (let i = 0; i < edgeMemberIds.length; i += 500) {
+            const slice = edgeMemberIds.slice(i, i + 500);
+            const found = edgesSchema.appColumn
+              ? await tx`select id from network.members where app_id = ${this.app} and id in ${tx(slice)}`
+              : await tx`select id from network.members where id in ${tx(slice)}`;
+            for (const r of found) knownEdgeMembers.add(r.id as string);
+          }
+          edges = edges.filter(e => knownEdgeMembers.has(e.from_id) && knownEdgeMembers.has(e.to_id));
+          for (let i = 0; i < edges.length; i += 500) {
+            const chunk = edges.slice(i, i + 500).map(e => edgesSchema.appColumn ? { app_id: this.app, ...e } : e);
+            await tx`insert into network.edges ${tx(chunk)}
+              on conflict (from_id, to_id, type) do update set
+                strength = greatest(network.edges.strength, excluded.strength),
+                explicit = network.edges.explicit or excluded.explicit`;
+          }
+        }
+      }
       if (also) await also(tx);
     });
   }

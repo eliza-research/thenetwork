@@ -38,7 +38,7 @@ import { cofounderIntentObjective } from "../../core/src/generated/cofounderInte
 import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "../../core/src/generated/groupLateArrival.ts";
 import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { isLateArrivalPairBooking, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
-import { rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
+import { bookedUpdateKey, rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { standingEvidenceKey } from "@thenetwork/engine/src/match/standing.ts";
 import { buildWorld, localEmbed, resolveConfig, type EngineConfigInput } from "@thenetwork/engine";
@@ -161,6 +161,11 @@ interface BookingConsent {
   opportunityId: string;
   members: readonly BookingMember[];
   confirmed?: readonly MemberId[];
+}
+
+/** Maps a Network send to its OutboundQueue MessageKind (SD-475 / spec/models/safety_trust.md outboundKind). */
+export function runtimeOutboundKind(reply: boolean, causal: boolean, replyingTo: boolean, safety: boolean, proactive: boolean): "reply" | "safety" | "proactive" | "transactional" {
+  return reply && (causal || replyingTo) ? "reply" : safety ? "safety" : proactive ? "proactive" : "transactional";
 }
 
 /** What one unit of work produced. Written in the save transaction, then delivered. */
@@ -1496,7 +1501,7 @@ export class NetworkRuntime {
         const oppId = meta.proposalId ?? meta.probe?.key;
         const cofounderContact = !!oppId && this.net.opps.get(oppId)?.lane === "Cofounder"
           && (meta.type === "probe" || meta.type === "scheduling" || meta.type === "proposal");
-        const id = cofounderContact ? (meta.type === "proposal" || baseId.startsWith(RESCHEDULE_QUEUE_PREFIX)
+        const id = cofounderContact ? (meta.type === "proposal" || bookedUpdateKey(baseId)
           ? cofounderRevealDeliveryId(baseId) : `${cofounderDeliveryIdPrefix}probe:${baseId}`)
           : meta.privateInviteVouch && !meta.approvedInviteLink ? `invite-vouch:${baseId}` : baseId;
         const turn = this.host.inboundTurn?.();
@@ -1518,7 +1523,8 @@ export class NetworkRuntime {
           id, memberId, to: this.memberToAddr.get(memberId), body,
           // "reply" only when the Network says so (send(): never a proactive send, a growth ask, a
           // re-engagement or a check-in), so the queue's quiet hours and caps still apply to those.
-          kind: o?.reply && (causal || this.replyingTo === memberId) ? "reply" : meta.proactive ? "proactive" : "transactional",
+          // "safety" keeps hold and safety notices outside quiet hours and caps even outside a turn.
+          kind: runtimeOutboundKind(!!o?.reply, causal, this.replyingTo === memberId, !!meta.safety, !!meta.proactive),
           // A probe names its opportunity only in meta.probe (anonymous to the member); the row links it either way.
           ...(meta.invitationJoins ? { invitationJoins: meta.invitationJoins } : {}),
           ...(type === "proposal" && meta.booked && meta.participants?.length ? { bookingRoster: [...meta.participants] } : {}),
@@ -2670,9 +2676,10 @@ export class NetworkRuntime {
     }
   }
 
-  async tick(): Promise<boolean> {
-    const now = this.clock.now();
-    const ran = await runTick(this.net, this.store, this.clock.now(), unit => this.withSchedulingCalendar({ kind: "tick" }, unit));
+  async tick(opts?: { now?: number; forceMatching?: boolean; forcePlans?: boolean }): Promise<boolean> {
+    const now = opts?.now ?? this.clock.now();
+    const force = opts?.forceMatching || opts?.forcePlans ? { matching: opts.forceMatching, plans: opts.forcePlans } : undefined;
+    const ran = await runTick(this.net, this.store, now, unit => this.withSchedulingCalendar({ kind: "tick" }, unit), force);
     this.lastTick = { at: now, ran };
     if (this.retry.length) this.committed.unshift(...this.retry.splice(0));
     await this.deliver();

@@ -272,7 +272,7 @@ const RULES: Rule[] = [
   // Time refusals: "not thursday", "can't do tonight", "except fridays", "pero no el jueves".
   r("timeNeg", `(?:\\b(?:not(?: around| in town| free)?|no|except|excepto|menos|never|nunca)|\\b(?:can't|cannot|can not|won't|don't|no puedo)(?: do| make| make it)?)(?: on| the| el| los| la| this)?\\s+${DAY}\\b`),
   // Strong refusals (multi-word first).
-  r("no", "\\b(?:absolutely|definitely|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b", true),
+  r("no", "\\b(?:absolutely|definitely|def|certainly|totally|hell|heck|of course|obviously|surely|honestly|really|seriously|unfortunately|sadly|regrettably) (?:not|no)\\b", true),
   r("no", "\\b(?:claro|por supuesto|obvio|desde luego) que no\\b", true),
   r("no", `\\bregrettably\\b(?!,?\\s+(?:not|can't|cannot|no puedo)\\b[^.!?]*\\b(?:${DAY})\\b)`, true),
   r("no", SHARED_STRONG_NO_SRC, true),
@@ -501,7 +501,7 @@ export function classifyYesNo(text: string): ReplyAnswer {
 
 // -------------------------------------------------------------------------- repeat feedback
 
-const EXPLICIT_REPEAT = /^(?:(?:yes|yeah)[, ]+)?(?:(?:i would|i'd|would)(?: definitely| really)?(?: love to| like to)? |(?:i want to|let's) )(?:do (?:it|that)|meet(?: up)?|see (?:you|them|him|her|each other)|hang out|get together) again$/i;
+const EXPLICIT_REPEAT = /^(?:(?:yes|yeah)[, ]+)?(?:(?:i would|i'd|would)(?: definitely| really)?(?: love to| like to)? |(?:i want to|let's) )(?:do (?:it|that)|meet(?: up)?|see (?:you|them|him|her|each other)|hang out|get together) again(?:\s+(?:soon|sometime))?$/i;
 const PLAN_REPEAT_COURTESY = /^\s*(?:no (?:worr(?:y|ies)|rush|pressure|problem|probs?|stress|sweat|biggie|plans that day)(?: at all| there)?|(?:it'?s a )?no[- ]brainer)(?:\s*[,!.;:—–]+\s*|\s*$)/;
 const PLAN_REPEAT_CONTEXT = /^(?:(?:we (?:all|both)|i) (?:came|made it|showed up)|(?:it|that) was (?:great|fun|nice)|we clicked)$/;
 const PLAN_REPEAT_ANSWER = /^(?:(?:so )?(?:yes|yeah|yep|definitely|absolutely|for sure)(?: again)?|again for sure|count me in(?: for the next one| next time)?|sign me up|i'm down to do it again)$/;
@@ -659,7 +659,7 @@ const SPANISH_SCOPE_MARKER = new RegExp(`\\b(?:${BOUND_ES_DIRECTION}|por ahora)\
 const BOUNDED_DIRECT_REPORTER = /^i (?:already |just )?(?:said|told you)$/;
 const SPANISH_REPORTER_TAIL = /\b(?:dijo|dice|pidio|pregunto)(?: que)?$/;
 const BOUNDED_JOKE = /\b(?:lol|haha|lmao|jk|just kidding)\b/;
-const BOUNDED_COURTESY_WORD = "(?:please|pls|thanks|thank you|ok|okay|por favor|porfavor|gracias)";
+const BOUNDED_COURTESY_WORD = "(?:please|pls|plz|thanks|thank you|thx|ty|ok|okay|por favor|porfavor|gracias)";
 const BOUNDED_COURTESY = new RegExp(`^${BOUNDED_COURTESY_WORD}(?: ${BOUNDED_COURTESY_WORD})*$`);
 const BOUNDED_COURTESY_TAG = / (?:ok|okay)$/;
 const SCOPED_WINDOW = "(?:tonight|today|tomorrow|weekends?|weekdays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|(?:this|next) week|for now)";
@@ -672,6 +672,7 @@ const DIRECT_RECEIVING = `${BOUNDED_LEAD}${RECEIVING_REQUEST}`;
 const CLOCK_RECEIVING = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) ${BOUNDED_TIME}\\b`);
 const TEMPORARY_RECEIVING = new RegExp(`^(?:${DIRECT_RECEIVING} ${SCOPED_WINDOW}|${SCOPED_WINDOW} ${DIRECT_RECEIVING})(?: ${BOUNDED_COURTESY_WORD})*$`);
 const AMBIGUOUS_RECEIVING_CLOCK = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) (?:[01]?\\d|2[0-3])(?: ${BOUNDED_COURTESY_WORD})*$`);
+const AMBIGUOUS_BOUNDED = new RegExp(`^${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+(?:[01]?\\d|2[0-3])(?:\\s+(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${BOUND_DIRECTION}\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3])))?(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
 
 const UNBOUNDED_RECEIVING = new RegExp(`^${DIRECT_RECEIVING}$`);
 
@@ -730,7 +731,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
     const spanishScopes = clauses.map((clause, index) => spanishRefusalScope(clause, clauses[index - 1]));
     const reported = clauses.map((_, index) => isIndirectReporter(clauses[index - 1] ?? ""));
     const boundedIndex = clauses.findIndex((clause, index) => !reported[index]
-      && (BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined));
+      && (BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined || AMBIGUOUS_BOUNDED.test(clause)));
     if (boundedIndex === -1) {
       if (hasScopedRefusal && isStopKeyword(sentence)) return undefined;
       if (clauses.some((clause, index) => boundedClauseRefuses(clause)
@@ -753,7 +754,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
       if (reported[boundedIndex + index]) continue;
       const scope = scopes[boundedIndex + index];
       if (index > 0 && scopes[boundedIndex + index - 1]?.combinesNext) continue;
-      const kind = scope?.kind ?? spanishScopes[boundedIndex + index];
+      const kind = scope?.kind ?? spanishScopes[boundedIndex + index] ?? (AMBIGUOUS_BOUNDED.test(clause) ? "ambiguous_clock" : undefined);
       if (kind === "temporary") {
         askScoped = true;
         continue;
@@ -826,7 +827,7 @@ const QUESTION_ABOUT_OPT_OUT_WORD = new RegExp(`\\b(?:(?:how|what|where|when|why
 const OPT_OUT_SENTENCE = /[.!?\n]+/y;
 const OPT_OUT_CLAUSE = /[,;.!?\n]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
-const LEAVE_COURTESY = / (?:please|pls|plz|thanks|thx|ty|thank you|now|right now|rn|for now|asap|today|immediately)$/;
+const LEAVE_COURTESY = / (?:please|pls|plz|thanks|thx|ty|thank you|now|right now|rn|for now|for good|asap|today|immediately)$/;
 
 interface AppLeaveName {
   name: string;
@@ -835,7 +836,7 @@ interface AppLeaveName {
 
 export function readAppLeaveName(text: string): AppLeaveName | undefined {
   const folded = foldKeywordText(text).toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const m = /^(?:please |pls |plz )?(?:(?:(?:i (?:want|need) to|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from)) (.+)$/.exec(folded);
+  const m = /^(?:(?:ok|okay|hey|yes|yeah) )?(?:please |pls |plz )?(?:(?:(?:i (?:want|need) to|i wanna|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from|take me off|get me out of|i want out of)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from|take me off)) (.+)$/.exec(folded);
   if (!m) return undefined;
   const verb = (m[1] ?? m[2])!;
   const app = m[3]!;

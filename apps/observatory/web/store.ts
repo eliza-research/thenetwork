@@ -684,12 +684,13 @@ class ObsStore {
   }
   /** Sends a request with the token and the mode that this page shows; the server refuses a change meant for the other mode (409 mode_changed). */
   private async api(path: string, init: RequestInit = {}): Promise<Response> {
+    const epoch = this.authEpoch;
     const headers = new Headers(init.headers);
     if (this.token) headers.set("authorization", `Bearer ${this.token}`);
     headers.set("x-observatory-mode", this.mode);
     const r = await fetch(this.withApp(path), { ...init, headers });
     if (r.status === 401) {
-      if (!this.authNeeded) { this.authEpoch++; this.authNeeded = true; this.notify(); }
+      if (epoch === this.authEpoch && !this.authNeeded) { this.authEpoch++; this.authNeeded = true; this.notify(); }
       throw new AuthError("token required");
     }
     return r;
@@ -1298,7 +1299,7 @@ class ObsStore {
     const appQ = src && src !== this.app ? `&app=${encodeURIComponent(src)}` : "";
     try {
       const res = await this.api(`/api/reveal?memberId=${encodeURIComponent(memberId)}${appQ}`, { method: "DELETE" });
-      if (!res.ok) {
+      if (!res.ok && res.status !== 404) {
         const j = await res.json().catch(() => ({})) as { error?: string };
         this.toast(j.error ?? `HTTP ${res.status}`, "bad");
         return false;

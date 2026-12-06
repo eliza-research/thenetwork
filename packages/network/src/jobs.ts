@@ -109,17 +109,54 @@ const AREAS = [...new Set([...BOROUGHS, ...NEIGHBORHOODS.map(n => n.name.toLower
   .filter(a => a.length >= 3)
   .sort((a, b) => b.length - a.length);
 const AREA_IDS = new Set(AREAS.map(slug));
+const AREA_TEXT = new RegExp(`\\b(?:${AREAS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|")})\\b`, "gi");
 
 const START_POSTING = /^\s*(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b|(?:i|we)\s+(?:want|need|'d like|would like|am looking|are looking|'m looking|'re looking)\s+to\s+hire\b|looking\s+to\s+hire\b|hiring\s*:|post(?:ing)?\s+(?:a\s+)?(?:new\s+)?job\b|new\s+job\s+post|job\s+post(?:ing)?\s*:)/i;
-const UPDATE_POSTING = /^\s*update\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|[0-9]|to\b))/i;
+const UPDATE_POSTING = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+)?(?:my|our|the)\s+(?!minds?\b|subject\b|opinion\b|stance\b)(.*?)\b(job(?:\s+post(?:ing)?)?|posting|post|role)\b(?!-(?=\S))(?=\s*(?:[:;,.!?—–-]|$|[0-9]|to\b)|'s\b)/i;
 const CLOSE_POSTING = /^\s*(?:please\s+)?(?:close|take\s+down|remove)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|\b(?:please|thanks|thank\s+you)\b\s*[.!?]*\s*$))/i;
-const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
+const FILLED_POSTING = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
+const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
+
+function updatePosting(t: string): RegExpExecArray | undefined {
+  if (/\?\s*$/.test(t.trim())) return undefined;
+  const update = UPDATE_POSTING.exec(t) ?? undefined;
+  if (!update) return undefined;
+  if (/^\s*(?:please\s+)?update\b/i.test(t) || UPDATE_POSTING_FIELD.test(t)) return update;
+  const noun = update[2]!.toLowerCase();
+  const hasTitle = !!update[1]!.trim();
+  if (noun === "posting" || /^job\s+post/i.test(noun)) return hasTitle || /\S/.test(t.slice(update[0].length)) ? update : undefined;
+  if (!hasTitle) return undefined;
+  const parsed = parsePosting(t.slice(update[0].length));
+  const hasJobField = parsed.payMin !== undefined || parsed.payMax !== undefined || parsed.openings !== undefined
+    || parsed.mode !== undefined || parsed.area !== undefined || parsed.must !== undefined || parsed.nice !== undefined
+    || parsed.sponsors !== undefined || parsed.jobType !== undefined || parsed.timezone !== undefined;
+  return hasJobField ? update : undefined;
+}
+
+function filledPosting(t: string): RegExpExecArray | undefined {
+  const filled = FILLED_POSTING.exec(t);
+  if (!filled) return undefined;
+  if (/\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
+    || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
+  return filled;
+}
+
+const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
+
+function isBareHiringPost(t: string): boolean {
+  if (!BARE_HIRING.test(t) || /\?\s*$/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
+  const d = parsePosting(t);
+  if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
+  const titleAt = t.toLowerCase().indexOf(d.title);
+  const afterTitle = titleAt >= 0 ? t.slice(titleAt + d.title.length) : "";
+  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|\b(?:in|at|for|with|remote|hybrid|on-?site|in[- ]office)\b)/i.test(afterTitle);
+}
 
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || UPDATE_POSTING.test(t) || CLOSE_POSTING.test(t) || FILLED_POSTING.test(t);
+  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -138,7 +175,7 @@ export function parsePosting(body: string): PostingDraft {
   const d: PostingDraft = {};
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
-  const title = /(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\s*(?:for|:|is|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d|\$|\d))/i.exec(titleText);
+  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d|\$|\d))/i.exec(titleText);
   if (title) {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
@@ -189,8 +226,9 @@ export function parsePosting(body: string): PostingDraft {
     d.payMin = undefined;
     d.payMax = undefined;
   }
-  for (const [re, n] of SENIORITY) if (re.test(roleText)) { d.seniority = n; break; }
-  const lvl = /\blevel\s*([1-5])\b/i.exec(roleText);
+  const levelText = roleText.replace(AREA_TEXT, " ");
+  for (const [re, n] of SENIORITY) if (re.test(levelText)) { d.seniority = n; break; }
+  const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (/\bno (?:visa )?sponsorship\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
@@ -367,10 +405,17 @@ export function readPostingText(body: string, ctx: {
   storedPosting: (id: string) => JobPosting | undefined;
 }): IntakeStep | undefined {
   const t = commandText(body);
-  const update = UPDATE_POSTING.exec(t);
+  const update = updatePosting(t);
   const close = CLOSE_POSTING.exec(t);
-  const filled = FILLED_POSTING.exec(t);
-  const newPost = START_POSTING.test(t);
+  let filled = filledPosting(t);
+  if (filled && !close && !/^\s*we\s+/i.test(t)) {
+    const open = ctx.postings.filter(p => p.active);
+    const target = filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "";
+    const readBack = filled[1] === undefined && ctx.draft?.close && ctx.draft.id !== undefined
+      && open.some(p => p.id === ctx.draft!.id);
+    if (!readBack && pickPosting(target, open) === undefined) filled = undefined;
+  }
+  const newPost = START_POSTING.test(t) || isBareHiringPost(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
 

@@ -3,7 +3,7 @@ import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {SimClock,MINUTE,DAY,HOUR} from "@thenetwork/core";
-import {applySchema} from "../../db/dev-pg.ts";
+import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH,type TurnRequest} from "../../core/src/svc/contract.ts";
 import {DryRunAdapter} from "../service/channel.ts";
@@ -11,8 +11,8 @@ import {NetworkService} from "../service/service.ts";
 import {simulatedRelayClassifier} from "../../engine/src/relay.ts";
 
 const db=`network_workintro_${randomUUID().replaceAll("-","")}`;
-const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/postgres`,max:1});
-const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/${db}`;
+const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`,max:1});
+const url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
 const secret="work-intro-secret-0123456789abcdef",clock=new SimClock(Date.UTC(2026,9,9,16));
 const phones={ari:"+12125550191",bo:"+12125550192",bo2:"+12125550193"};
 let sql:SQL,service:NetworkService,server:HttpServer,ari:string,bo:string,bo2:string;
@@ -42,7 +42,7 @@ const baseOpp=(id:string,participants:string[],over:any)=>({id,origin:"engine",k
   generator:"fixture",exploration:false,sameDay:false,contacted:[...participants],reminded:[],tags:[],replacements:0,feedbackFrom:[],...over});
 
 beforeAll(async()=>{
-  await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:4});
+  await cloneTestDb(db);sql=new SQL({url,max:4});
   service=new NetworkService({url,clock,photoStorage:null,instance:"workintro-integration",tokens:"safety:saf-tok,reviewer:rev-tok",
     env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret},relayClassifier:simulatedRelayClassifier,
     networks:[{id:"friends:nyc",matchingEnabled:false}],network:{seed:1},adapter:()=>new DryRunAdapter(()=>{})});

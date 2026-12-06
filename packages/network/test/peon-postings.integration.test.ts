@@ -13,14 +13,19 @@ import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { existsSync } from "node:fs";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { businessSeats } from "@thenetwork/engine";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
-import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
+import { businessHooks } from "../service/packs.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
-import { POSTING_COPY } from "../src/jobs.ts";
-import { START } from "./mini.ts";
+import { POSTING_COPY, isPostingCommand, readPostingText, type JobPosting } from "../src/jobs.ts";
+import { readHireEvidence } from "../src/peon-hire-dispatch.ts";
+import { Mini, START } from "./mini.ts";
 
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
@@ -31,6 +36,7 @@ const URL_ = `postgres://${USER}@localhost:${DEV_PG_PORT}/${DB}`;
 async function admin(q: string) { const sql = new SQL({ url: ADMIN_URL, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
 
 const SECRET = "whsec_peon_postings";
+const TURN_SECRET = "peon-postings-signed-turn-fixture";
 const ROWAN = "+12125550171", KAI = "+12125550172";
 
 let sql: SQL;
@@ -44,6 +50,18 @@ async function text(s: NetworkService, clock: SimClock, from: string, body: stri
   expect(res.status).toBe(200);
   clock.advance(MINUTE);
 }
+async function turn(s: NetworkService, clock: SimClock, from: string, body: string) {
+  const messageId = `turn_${++evt}`;
+  const payload: TurnRequest = { messageId, from, text: body, receivedAt: clock.now(), channel: "blooio", to: null, transport: "sms" };
+  const raw = JSON.stringify(payload);
+  const res = await s.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", body: raw, headers: {
+    "content-type": "application/json",
+    ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(clock.now() / 1000) }),
+  } }));
+  expect(res.status).toBe(200);
+  clock.advance(MINUTE);
+  return (await res.json() as { replies: string[] }).replies;
+}
 const memberId = async (e164: string) =>
   ((await sql`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = 'peon' and ph.e164 = ${e164}`)[0] as { id: string } | undefined)?.id;
 const last = async (id: string) =>
@@ -52,7 +70,7 @@ const postings = async (id: string) => (await sql`select id, status, objective, 
 
 function service(clock: SimClock) {
   return new NetworkService({
-    url: URL_, clock, instance: "peon-postings", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "ntwrk:nyc" }, { id: "peon:nyc" }],
+    url: URL_, clock, instance: "peon-postings", log: () => {}, env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: TURN_SECRET }, networks: [{ id: "ntwrk:nyc" }, { id: "peon:nyc" }],
     tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, network: { seed: 1 }, photoStorage: null, notify: false,
     adapter: () => new DryRunAdapter(() => {}),
   });
@@ -60,10 +78,7 @@ function service(clock: SimClock) {
 
 describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (NetworkService, Postgres)", () => {
   beforeAll(async () => {
-    await devPgUp();
-    await admin(`drop database if exists ${DB} with (force)`);
-    await admin(`create database ${DB}`);
-    await applySchema(URL_, { reset: true, lockTimeout: "5s" });
+    await cloneTestDb(DB);
     sql = new SQL({ url: URL_, max: 2 });
   }, T);
   afterAll(async () => {
@@ -339,6 +354,47 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
     } finally { await s.close(); }
   }, T);
 
+  test("a worksite named Mid-Wilshire or Mid-Beach does not set the role level", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const manager = "+12125550176";
+      await text(s, clock, manager, "peon");
+      await text(s, clock, manager, "Nora, 38");
+      const id = (await memberId(manager))!;
+      const roleTags = async (objective: string) => {
+        const job = (await postings(id)).find(p => p.objective === objective)!;
+        return (await sql`select tags from network.facets where app_id='peon' and member_id=${id} and ${`peon:posting:${job.id}`} = any(tags)`).flatMap(row => row.tags as string[]);
+      };
+      const level = (tags: string[]) => tags.filter(t => t.startsWith("peon:seniority:"));
+
+      await text(s, clock, manager, "We're hiring a senior data analyst, $120k-$150k, onsite in Mid-Wilshire");
+      expect(await last(id)).toMatch(/^Here's your job post: Senior data analyst, 1 opening, \$120k-\$150k a year, onsite in Mid wilshire\./);
+      await text(s, clock, manager, "yes");
+      const senior = await roleTags("Hire: senior data analyst");
+      expect(senior).toContain("peon:area:mid_wilshire");
+      expect(level(senior)).toEqual(["peon:seniority:3"]);
+
+      await text(s, clock, manager, "We're hiring a principal engineer, $220k-$260k");
+      expect(await last(id)).toBe(POSTING_COPY.askArea);
+      await text(s, clock, manager, "Mid Beach");
+      expect(await last(id)).toMatch(/^Here's your job post: Principal engineer, 1 opening, \$220k-\$260k a year, onsite in Mid beach\./);
+      await text(s, clock, manager, "yes");
+      const principal = await roleTags("Hire: principal engineer");
+      expect(principal).toContain("peon:area:mid_beach");
+      expect(level(principal)).toEqual(["peon:seniority:5"]);
+
+      await text(s, clock, manager, "We're hiring a line cook, $40k-$50k, hybrid in mid-beach");
+      await text(s, clock, manager, "yes");
+      expect(level(await roleTags("Hire: line cook"))).toEqual([]);
+
+      await text(s, clock, manager, "We're hiring a mid-level designer, $80k-$90k, onsite in Mid-Wilshire");
+      await text(s, clock, manager, "yes");
+      expect(level(await roleTags("Hire: mid-level designer"))).toEqual(["peon:seniority:2"]);
+    } finally { await s.close(); }
+  }, T);
+
   test("staff gig routes go through applyGigPosting, enforce adults-only, update gig seat, and reject reopening closed gigs", async () => {
     const clock = new SimClock(START);
     const s = service(clock);
@@ -400,4 +456,247 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       expect(reopen).toMatchObject({ status: 409, body: { ok: false, reason: "gig_closed" } });
     } finally { await s.close(); }
   }, T);
+
+  test("a gig worker's yes shows the poster the gig, formats business tags, and enforces projected phone verification", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const posterPhone = "+12125550178", workerPhone = "+12125550179";
+      for (const [phone, name] of [[posterPhone, "Pat, 34"], [workerPhone, "Wren, 29"]] as const) {
+        await text(s, clock, phone, "peon");
+        await text(s, clock, phone, name);
+        await text(s, clock, phone, "Work, mostly.");
+        await text(s, clock, phone, "Weekday evenings.");
+        await text(s, clock, phone, "One-on-one is good.");
+      }
+      const poster = (await memberId(posterPhone))!;
+      const worker = (await memberId(workerPhone))!;
+      const call = async (method: string, path: string, b?: unknown) => {
+        const res = await s.fetch(new Request(`http://127.0.0.1/apps/peon${path}`, {
+          method,
+          headers: { authorization: "Bearer adm-tok", ...(b ? { "content-type": "application/json" } : {}) },
+          ...(b ? { body: JSON.stringify(b) } : {}),
+        }));
+        return { status: res.status, body: await res.json() as any };
+      };
+
+      const now = clock.now();
+      const created = await call("POST", "/gigs", {
+        ownerId: poster,
+        title: "Event photography in Brooklyn",
+        category: "photography",
+        rateUnit: "hourly",
+        rateMinCents: 6000,
+        rateMaxCents: 8000,
+        mode: "onsite",
+        area: "brooklyn",
+        skills: ["event_photo"],
+        windowStart: now + 2 * DAY,
+        windowEnd: now + 5 * DAY,
+        turnaround: "this_week",
+      });
+      expect(created).toMatchObject({ status: 200, body: { ok: true } });
+      const gigId = created.body.gig.id as string;
+      const gigSeat = `gig:${gigId}`;
+
+      const [draftReply] = await turn(s, clock, workerPhone, "PEON GIG SEARCH photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo");
+      const confirm = draftReply!.match(/CONFIRM PEON GIG SEARCH gig_[a-p]{16}/)![0];
+      expect(await turn(s, clock, workerPhone, confirm)).toEqual(["I saved your Peon gig search. I'll ask you before any introduction."]);
+
+      const snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
+      const unverifiedSnap = businessSeats({
+        ...snap,
+        members: snap.members.filter(m => m.id !== gigSeat),
+        intents: snap.intents.map(i => i.id === gigId ? { ...i, memberId: poster } : i),
+        facets: [
+          ...snap.facets.filter(f => f.memberId !== gigSeat),
+          ...snap.facets.filter(f => f.memberId === gigSeat && f.id !== `${gigSeat}:openings`).map(f => ({ ...f, memberId: poster })),
+          {
+            id: `${poster}-phone-unverified`,
+            memberId: poster,
+            kind: "fact",
+            value: "Phone unverified",
+            tags: ["peon:gig_phone_unverified"],
+            scope: "agent_private",
+            provenance: "said",
+            confidence: 1,
+            source: "chat",
+          },
+        ],
+      });
+      expect(readHireEvidence(unverifiedSnap, { id: gigSeat, manager: poster }, worker, clock.now(), true).verified).toBe(false);
+
+      const businessTaggedSnap = {
+        ...snap,
+        facets: snap.facets.map(f => f.memberId === gigSeat
+          ? { ...f, tags: f.tags.map(t => t.replace(/^peon:(gig_rate|area|mode):/, "business:$1:")) }
+          : f),
+      };
+      const hooks = businessHooks();
+      const bizWorkerCopy = hooks.probe!(
+        { id: "biz-probe", participants: [poster, worker], seat: { id: gigSeat, manager: poster, title: "Event photography in Brooklyn" } } as any,
+        worker,
+        { input: () => businessTaggedSnap as any } as any,
+      );
+      expect(bizWorkerCopy).toContain("Event photography in Brooklyn");
+      expect(bizWorkerCopy).toContain("$60-$80/hr");
+      expect(bizWorkerCopy).toContain("brooklyn");
+
+      expect((await call("POST", "/matching", { on: true })).status).toBe(200);
+      const runtime = s.runtimeFor("peon")!;
+      let reviewItem: any;
+      for (let i = 0; i < 72 && !reviewItem; i++) {
+        clock.advance(HOUR);
+        await runtime.tick();
+        const queue = await runtime.readState(n => n.reviewQueue());
+        reviewItem = queue.find(q => q.proposal.participants.includes(poster) && q.proposal.participants.includes(worker));
+      }
+      expect(reviewItem).toBeDefined();
+      const approved = await s.fetch(new Request(`http://127.0.0.1/apps/peon/review/${encodeURIComponent(reviewItem.oppId)}`, {
+        method: "POST",
+        headers: { authorization: "Bearer rev-tok", "content-type": "application/json" },
+        body: JSON.stringify({ decision: "approve", revision: reviewItem.revision }),
+      }));
+      expect(approved.status).toBe(200);
+
+      for (let i = 0; i < 48; i++) {
+        clock.advance(HOUR);
+        await runtime.tick();
+        await runtime.deliver();
+        if ((await last(worker)).includes("Event photography in Brooklyn")) break;
+      }
+      const workerProbe = await last(worker);
+      expect(workerProbe).toContain("Event photography in Brooklyn");
+      expect(workerProbe).toContain("$60-$80/hr");
+      expect(workerProbe).not.toContain("hourly 6000-8000");
+
+      await text(s, clock, workerPhone, "yes");
+      for (let i = 0; i < 48; i++) {
+        clock.advance(HOUR);
+        await runtime.tick();
+        await runtime.deliver();
+        if ((await last(poster)).includes("Event photography in Brooklyn")) break;
+      }
+      const posterProbe = await last(poster);
+      expect(posterProbe).toContain("Event photography in Brooklyn");
+      expect(posterProbe).toContain("event photo");
+      expect(posterProbe).not.toContain("[object Object]");
+      expect(posterProbe).not.toContain("a role gig");
+    } finally { await s.close(); }
+  }, T);
+});
+
+describe("peon postings: bare hiring intake (Mini)", () => {
+  test("a bare hiring text with a title and pay range posts on yes while non-posts stay unhandled", async () => {
+    const saved: JobPosting[] = [];
+    const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30, area: "Greenpoint", interests: ["climbing"], skills: ["sql"] }], {
+      plans: false, hooks: { postings: true }, onPosting: p => { saved.push(p); },
+    });
+    await w.onboard("mgr");
+    const lastOut = () => w.to("mgr").at(-1)?.body ?? "";
+
+    for (const nonPost of [
+      "Hiring a data analyst is expensive",
+      "Hiring is hard these days",
+      "Are you hiring a data analyst?",
+      "My friend is hiring a data analyst, $90k-$120k",
+      "hiring freeze, salaries $90k-$120k",
+      "Hiring freezes suck, but a data analyst, $90k-$120k",
+      "Hiring managers pay $90k-$120k for this role",
+      "Hiring a data analyst, $90k-$120k?",
+      "Hiring a data analyst is expensive, $90k-$120k",
+      "Hiring 2 baristas, $18-$22/hr",
+    ]) {
+      expect(isPostingCommand(nonPost), nonPost).toBe(false);
+      expect(readPostingText(nonPost, { postings: [], newId: "job-new", storedPosting: () => undefined }), nonPost).toBeUndefined();
+    }
+
+    for (const valid of [
+      "Hiring a data analyst, 2 openings, $90k-$120k, remote",
+      "Hiring 2 data analysts, $90k-$120k, remote",
+      "Hiring a data analyst role, $90k-$120k, remote",
+      "Hiring a data analyst in Brooklyn, $90k-$120k",
+      "Hiring a senior data analyst: $90k-$120k, remote",
+      "Hiring a data analyst, $90k-$120k, remote. Questions? DM me",
+    ]) {
+      expect(isPostingCommand(valid), valid).toBe(true);
+      const step = readPostingText(valid, { postings: [], newId: "job-new", storedPosting: () => undefined });
+      expect(step?.ready, valid).toBe(true);
+    }
+
+    await w.say("mgr", "Hiring a data analyst role, 2 openings, $90k-$120k, remote");
+    expect(lastOut()).toMatch(/Reply yes to post it/);
+    await w.say("mgr", "yes");
+    expect(saved.at(-1)).toMatchObject({ title: "data analyst", openings: 2, payMin: 90, payMax: 120, mode: "remote", status: "active" });
+  });
+
+  test("change and edit update a job posting while non-job posts and idioms stay unhandled", () => {
+    const stored: JobPosting = {
+      id: "job-1", managerId: "mgr", title: "data analyst", family: "data_analyst",
+      openings: 2, payMin: 90, payMax: 120, mode: "hybrid", area: "brooklyn",
+      must: [{ skill: "sql", level: 2 }], nice: [], status: "active", createdAt: 1, updatedAt: 1,
+    };
+    const postDoc: JobPosting = {
+      id: "job-2", managerId: "mgr", title: "post-doc", family: "research",
+      openings: 1, payMin: 70, payMax: 80, mode: "onsite", area: "manhattan",
+      must: [], nice: [], status: "active", createdAt: 1, updatedAt: 1,
+    };
+    const ctx = {
+      postings: [{ id: "job-1", seat: "seat-1", title: "data analyst", active: true, openings: 2 }],
+      newId: "job-new",
+      storedPosting: (id: string) => (id === "job-1" ? stored : id === "job-2" ? postDoc : undefined),
+    };
+    const cases: [string, Record<string, unknown>][] = [
+      ["Update my job post: $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Update my job post: 3 openings", { openings: 3 }],
+      ["Update my job post", { payMin: 90, payMax: 120, openings: 2 }],
+      ["Update my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Update my data analyst posting—now remote", { mode: "remote" }],
+      ["Update my data analyst posting — now remote", { mode: "remote" }],
+      ["Change the pay on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Change my data analyst posting's pay to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Change the salary on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
+      ["Edit my data analyst posting: $100k-$130k", { payMin: 100, payMax: 130 }],
+    ];
+    for (const [body, fields] of cases) {
+      const step = readPostingText(body, ctx);
+      expect(step?.ready, body).toBe(true);
+      expect(step?.draft, body).toMatchObject({ id: "job-1", title: "data analyst", ...fields });
+      expect(step?.text, body).toBe(POSTING_COPY.readBack(step!.draft!));
+    }
+
+    const postDocStep = readPostingText("change the pay on my post-doc role to $80k-$90k", {
+      postings: [{ id: "job-2", seat: "seat-2", title: "post-doc", active: true, openings: 1 }],
+      newId: "job-new",
+      storedPosting: (id: string) => (id === "job-2" ? postDoc : undefined),
+    });
+    expect(postDocStep?.ready).toBe(true);
+    expect(postDocStep?.draft).toMatchObject({ id: "job-2", title: "post-doc", payMin: 80, payMax: 90 });
+
+    const singleSalary = readPostingText("Change the salary on my data analyst posting to $100k", ctx);
+    expect(singleSalary?.ready).toBe(false);
+    expect(singleSalary?.text).toBe(POSTING_COPY.askPay);
+
+    for (const ignored of [
+      "don't update my data analyst posting",
+      "can you update my data analyst posting?",
+      "should I update my data analyst posting to remote?",
+      "change my mind about the data analyst posting",
+      "change our minds about the data analyst posting",
+      "change the subject of my data analyst posting",
+      "change my opinion about the data analyst posting",
+      "change my job, I hate it",
+      "change my post-work plans",
+      "change my job",
+      "edit my post",
+      "edit my blog post, thanks",
+      "edit my instagram post: new photo",
+      "change my social media post to public",
+      "change my career role to design",
+    ]) {
+      expect(readPostingText(ignored, ctx), ignored).toBeUndefined();
+      expect(readPostingText(ignored, { ...ctx, postings: [] }), ignored).toBeUndefined();
+    }
+  });
 });

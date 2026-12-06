@@ -143,15 +143,16 @@ export function peonGigSearchCommand(text: string): GigSearchCommand | undefined
     .replace(/^((?:confirm |cancel )?)peon gig search(?=\s|$)/, "$1gig search");
   const action = /^(confirm|cancel) gig search (gig_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
-  if (normalized === "gig search") return { kind: "draft" };
-  if (normalized.startsWith("gig search ")) return { kind: "draft", terms: gigFieldsOf(normalized.slice("gig search ".length)) };
-  const natural = naturalGigSearchTerms(text, normalized);
+  const draftText = normalized.replace(/[.!]$/, "").replace(/^peon gig search(?=\s|$)/, "gig search");
+  if (draftText === "gig search") return { kind: "draft" };
+  if (draftText.startsWith("gig search ")) return { kind: "draft", terms: gigFieldsOf(draftText.slice("gig search ".length)) };
+  const natural = naturalGigSearchTerms(text, draftText);
   if (natural) return { kind: "draft", terms: natural };
   return undefined;
 }
 
 export const namesPeonGigSearch = (text: string) =>
-  /^(?:(?:confirm|cancel) )?peon gig search(?:\s|$)/i.test(text.trim()) && !!peonGigSearchCommand(text);
+  /^(?:(?:confirm|cancel) )?peon gig search(?:\s|$|[.!]$)/i.test(text.trim()) && !!peonGigSearchCommand(text);
 
 export async function peonGigSearchCurrentOwner(tx: SQL, accounts: GigSearchAccounts, owner: MemberCommandOwner): Promise<boolean> {
   if (!isBusinessDomain(owner.app.id)) return false;
@@ -249,6 +250,16 @@ export async function applyPeonGigSearchCommand(
   if (command.kind === "cancel") return "I discarded that gig search draft.";
   await saveGigSearch(tx, id, draft, now);
   return "I saved your Peon gig search. I'll ask you before any introduction.";
+}
+
+export async function peonGigSearchReplyCurrent(tx: SQL, accounts: GigSearchAccounts, owner: MemberCommandOwner,
+  command: GigSearchCommand, reply: string, now: number): Promise<boolean> {
+  if (!await peonGigSearchCurrentOwner(tx, accounts, owner)) return false;
+  if (command.kind !== "draft" || !command.terms) return true;
+  const [draft] = await tx<GigDraftRow[]>`select reference,terms,staged_at from network.peon_gig_drafts
+    where app_id='peon' and member_id=${owner.memberId}`;
+  return !!draft && gigDraftConfirmable(true, new Date(draft.staged_at).getTime(), now, now)
+    && reply === readBackGig(draft.terms, draft.reference);
 }
 
 export async function purgePeonGigDrafts(tx: SQL, now: number): Promise<void> {
