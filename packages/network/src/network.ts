@@ -169,7 +169,7 @@ import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnO
 import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
-  directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
+  directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchCommand, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
   type InviteReviewReason, type MemberInviteEvidence, type MemberInviteRequest, type MemberInviteResult,
 } from "./invitation.ts";
 import { brandOf, buildBringAFriendInviteCopy, copy, copyFor, isSpanishText, timezoneLabel, type Copy, underMinAgeDeclineEs, whenPhrase } from "./copy.ts";
@@ -7730,7 +7730,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
-    if (directInviteVouch(body) || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
+    if (directInviteVouch(body) || inviteVouchCommand(body)) return true;
     const bring = parseBringAFriendCommand(body);
     if (bring?.friendName) return true;
     const m = this.members.get(msg.memberId);
@@ -7787,7 +7787,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (this.inviteVouchReply(m, question) === "sent") m.pendingInviteDraft = draft;
       return;
     }
-    if (/^cancel invite\s*[.!]?$/i.test(body)) {
+    if (inviteVouchCommand(body) === "cancel") {
       m.pendingInviteDraft = undefined;
       this.inviteVouchReply(m, this.copy.inviteCancelled);
       return;
@@ -7799,7 +7799,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return;
     }
     draft.riskLanguage ||= inviteVouchRisk(body);
-    const confirmed = /^confirm invite\s*[.!]?$/i.test(body);
+    const confirmed = inviteVouchCommand(body) === "confirm";
     const evidenceValid = !!draft.evidence && memberInviteEvidenceValid(draft.evidence.durationMonths, draft.evidence.depth);
     if (memberInviteConfirmationReady(direct, true, evidenceValid, confirmed) && draft.evidence) {
       m.pendingInviteDraft = undefined;

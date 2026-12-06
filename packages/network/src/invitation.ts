@@ -112,6 +112,13 @@ export function inviteReviewCommand(text: string): string | undefined {
   return /^check invite (mir_[0-9a-f]{32})[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
 }
 
+const inviteVouchCommandPattern = /^(?:please\s+)?(confirm|cancel)\s+invite(?:\s*[,;]?\s*(?:please|pls|thanks|thank\s+you|thx|ty))?\s*[.!]?$/i;
+
+/** The explicit draft command, with a polite lead or tail read as the same command. */
+export function inviteVouchCommand(body: string): "confirm" | "cancel" | undefined {
+  return inviteVouchCommandPattern.exec(body.trim())?.[1]?.toLowerCase() as "confirm" | "cancel" | undefined;
+}
+
 /** The one exact review token the contact scan may omit from the issuer's private reply. */
 export function inviteReviewContactToken(body: string, stagedReference: string | undefined): string | undefined {
   const reference = inviteReviewReference(stagedReference);
