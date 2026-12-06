@@ -33,10 +33,22 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       remove: [],
       add: ["pottery"],
     });
+    expect(parseMemberTagCommand("I started climbing recently")).toEqual({
+      kind: "natural",
+      remove: [],
+      add: ["climbing"],
+    });
+    expect(parseMemberTagCommand("stopped climbing recently")).toEqual({
+      kind: "natural",
+      remove: ["climbing"],
+      add: [],
+    });
 
     // Must not hijack normal questions or unrecognized conversation
     expect(parseMemberTagCommand("Are you into climbing?")).toBeUndefined();
     expect(parseMemberTagCommand("stopped by the coffee shop on my way home")).toBeUndefined();
+    expect(parseMemberTagCommand("my friend started climbing recently")).toBeUndefined();
+    expect(parseMemberTagCommand("started climbing recently and looking for a partner")).toBeUndefined();
   });
 
   test("parseExchangeCommand & resolveMemberExchangeTarget support numbered & title commands while keeping thread/adult guards", () => {
