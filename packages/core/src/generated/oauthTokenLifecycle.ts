@@ -30,206 +30,206 @@ export type Event =
 /** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
 export const initial: TokenFlow = { phase: "Beginning", reason: "NoReason", refresh: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: TokenFlow): boolean {
   return true;
 }
 
-/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function refuse(reason: TokenReason, flow: TokenFlow): TokenFlow {
   return { ...flow, phase: "Refused", reason: reason };
 }
 
-/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canReadCode(flow: TokenFlow): boolean {
   return flow.phase === "Beginning";
 }
 
-/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function readCode(flow: TokenFlow, clientMatches: boolean, used: boolean, live: boolean): TokenFlow {
   //@ ensures (inv(flow) && canReadCode(flow)) ==> stepTokensRequireStorage(flow, "readCode", \result)
   return !clientMatches ? refuse("InvalidGrant", flow) : (used ? ({ ...flow, phase: "RevokeGrant" } as TokenFlow) : (!live ? refuse("CodeExpired", flow) : ({ ...flow, phase: "CheckingCodeBinding" } as TokenFlow)));
 }
 
-/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canReadCodeBinding(flow: TokenFlow): boolean {
   return flow.phase === "CheckingCodeBinding";
 }
 
-/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function readCodeBinding(flow: TokenFlow, redirectMatches: boolean, verifierMatches: boolean, resourceMatches: boolean): TokenFlow {
   //@ ensures (inv(flow) && canReadCodeBinding(flow)) ==> stepTokensRequireStorage(flow, "readCodeBinding", \result)
   return !redirectMatches ? refuse("RedirectMismatch", flow) : (!verifierMatches ? refuse("VerifierMismatch", flow) : (!resourceMatches ? refuse("InvalidTarget", flow) : ({ ...flow, phase: "CheckingGrant" } as TokenFlow)));
 }
 
-/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canReadRefresh(flow: TokenFlow): boolean {
   return flow.phase === "Beginning";
 }
 
-/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Each token request must match its own credential binding (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function readRefresh(flow: TokenFlow, refreshMatches: boolean): TokenFlow {
   //@ ensures (inv(flow) && canReadRefresh(flow)) ==> stepTokensRequireStorage(flow, "readRefresh", \result)
   return refreshMatches ? ({ ...flow, phase: "CheckingGrant", refresh: true } as TokenFlow) : refuse("InvalidGrant", flow);
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function accessTokenAuthority(credentialLive: boolean, authority: TokenAuthority): TokenAuthority {
   return !credentialLive ? "Invalid" : authority;
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function lawExpiredAccessTokenIsInvalid(authority: TokenAuthority): boolean {
   //@ ensures \result === true
   return accessTokenAuthority(false, authority) === "Invalid";
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function lawBannedAccessTokenIsInvalid(credentialLive: boolean): boolean {
   //@ ensures \result === true
   return accessTokenAuthority(credentialLive, "Invalid") === "Invalid";
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canReadGrant(flow: TokenFlow): boolean {
   return flow.phase === "CheckingGrant";
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function readGrant(flow: TokenFlow, grantLive: boolean): TokenFlow {
   //@ ensures (inv(flow) && canReadGrant(flow)) ==> stepTokensRequireStorage(flow, "readGrant", \result)
   return grantLive ? ({ ...flow, phase: "CheckingAuthority" } as TokenFlow) : refuse("InvalidGrant", flow);
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canReadAuthority(flow: TokenFlow): boolean {
   return flow.phase === "CheckingAuthority";
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function readAuthority(flow: TokenFlow, credentialLive: boolean, authority: TokenAuthority): TokenFlow {
   //@ ensures (inv(flow) && canReadAuthority(flow)) ==> stepTokensRequireStorage(flow, "readAuthority", \result)
   return !credentialLive ? refuse("InvalidGrant", flow) : (authority === "Unavailable" ? ({ ...flow, phase: "RetryAuthority" } as TokenFlow) : (authority === "Invalid" ? refuse("InvalidGrant", flow) : ({ ...flow, phase: flow.refresh ? "CheckingRefreshBinding" : "AwaitingConsumption" } as TokenFlow)));
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canReadRefreshBinding(flow: TokenFlow): boolean {
   return flow.phase === "CheckingRefreshBinding";
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function readRefreshBinding(flow: TokenFlow, scopeAllowed: boolean, resourceMatches: boolean, bothLive: boolean): TokenFlow {
   //@ ensures (inv(flow) && canReadRefreshBinding(flow)) ==> stepTokensRequireStorage(flow, "readRefreshBinding", \result)
   return !scopeAllowed ? refuse("InvalidScope", flow) : (!resourceMatches ? refuse("InvalidTarget", flow) : (!bothLive ? refuse("InvalidGrant", flow) : ({ ...flow, phase: "AwaitingRotation" } as TokenFlow)));
 }
 
-/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / The request needs current grant authority and must stay within its consent (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function codeCanBeConsumed(flow: TokenFlow, bothLive: boolean): boolean {
   return flow.phase === "AwaitingConsumption" && bothLive;
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function codeExchangeMayCommit(grantExactAndUnrevoked: boolean, codeExact: boolean, codeUnused: boolean, at: number, grantEndsAt: number, codeEndsAt: number): boolean {
   return grantExactAndUnrevoked && codeExact && codeUnused && at < grantEndsAt && at < codeEndsAt;
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function lawEndedGrantCannotCommitCode(codeExact: boolean, codeUnused: boolean, at: number, grantEndsAt: number, codeEndsAt: number): boolean {
   //@ ensures \result === true
   return !codeExchangeMayCommit(false, codeExact, codeUnused, at, grantEndsAt, codeEndsAt);
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canReadCodeExchange(flow: TokenFlow): boolean {
   return flow.phase === "AwaitingConsumption";
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function readCodeExchange(flow: TokenFlow, result: CodeExchangeResult): TokenFlow {
   //@ ensures (inv(flow) && canReadCodeExchange(flow)) ==> stepTokensRequireStorage(flow, "readCodeExchange", \result)
   return result === "CodeAlreadyUsed" ? ({ ...flow, phase: "RevokeGrant" } as TokenFlow) : (result === "CodePairCommitted" ? ({ ...flow, phase: "TokensReady" } as TokenFlow) : refuse("InvalidGrant", flow));
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function refreshStoredAuthorityCurrent(grantExactAndUnrevoked: boolean, refreshExactAndUnrevoked: boolean, at: number, grantEndsAt: number, refreshEndsAt: number): boolean {
   return grantExactAndUnrevoked && refreshExactAndUnrevoked && at < grantEndsAt && at < refreshEndsAt;
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function lawExpiredRefreshCannotBeCommitted(grantExactAndUnrevoked: boolean, refreshExactAndUnrevoked: boolean, at: number, grantEndsAt: number, refreshEndsAt: number): boolean {
   //@ ensures \result === true
   return !(refreshEndsAt <= at) || !refreshStoredAuthorityCurrent(grantExactAndUnrevoked, refreshExactAndUnrevoked, at, grantEndsAt, refreshEndsAt);
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function canRecordRotation(flow: TokenFlow): boolean {
   return flow.phase === "AwaitingRotation";
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function recordRotation(flow: TokenFlow, result: RefreshRotationResult): TokenFlow {
   //@ ensures (inv(flow) && canRecordRotation(flow)) ==> stepTokensRequireStorage(flow, "recordRotation", \result)
   return result === "RefreshAlreadyUsed" ? ({ ...flow, phase: "RevokeGrant" } as TokenFlow) : (result === "RefreshPairCommitted" ? ({ ...flow, phase: "TokensReady" } as TokenFlow) : refuse("InvalidGrant", flow));
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function lawOnlyLiveRefreshReuseEndsGrant(flow: TokenFlow, result: RefreshRotationResult): boolean {
   //@ ensures \result === true
   return (recordRotation(flow, result).phase === "RevokeGrant") === (result === "RefreshAlreadyUsed");
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function stepTokensRequireStorage(before: TokenFlow, via: string, after: TokenFlow): boolean {
   return !(after.phase === "TokensReady") || ((via === "readCodeExchange" && before.phase === "AwaitingConsumption") || (via === "recordRotation" && before.phase === "AwaitingRotation"));
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesCanIssue(flow: TokenFlow): boolean {
   return flow.phase === "TokensReady" && !flow.refresh;
 }
 
-/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Token issuance requires consumption or rotation in storage (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesCanRefresh(flow: TokenFlow): boolean {
   return flow.phase === "TokensReady" && flow.refresh;
 }
 
-/** Story: Use and renew an approved connector grant / Revocation affects credentials owned by the authenticated client (spec/oauthTokenLifecycle.md) */
+/** Story: Use and renew an approved connector grant / Revocation affects credentials owned by the authenticated client (spec/oauthTokenLifecycle.md) @throws {never} */
 //@ pure
 export function tokenRevocation(clientOwns: boolean, refresh: boolean): Revocation {
   return !clientOwns ? "NoChange" : (refresh ? "EndGrant" : "EndAccess");
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: TokenFlow, event: Event): boolean {
   if (event.type === "readCode") return canReadCode(current);
@@ -243,7 +243,7 @@ export function enabled(current: TokenFlow, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: TokenFlow, event: Event): TokenFlow {
   //@ requires inv(current)
@@ -262,7 +262,7 @@ export function step(current: TokenFlow, event: Event): TokenFlow {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -286,9 +286,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): TokenFlow | undefined {

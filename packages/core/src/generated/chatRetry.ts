@@ -17,19 +17,19 @@ export type Event =
 /** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) */
 export const initial: RetryRun = { phase: "Unconfigured", attemptLimit: 0, unbounded: false, attemptsStarted: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: RetryRun): boolean {
   return alwaysRetriesBounded(current) && alwaysExhaustionUsesBudget(current);
 }
 
-/** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function canConfigure(r: RetryRun, attemptLimit: number): boolean {
   return r.phase === "Unconfigured" && attemptLimit >= 0;
 }
 
-/** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function configure(r: RetryRun, attemptLimit: number, unbounded: boolean): RetryRun {
   //@ ensures (inv(r) && canConfigure(r, attemptLimit)) ==> alwaysRetriesBounded(\result)
@@ -40,31 +40,31 @@ export function configure(r: RetryRun, attemptLimit: number, unbounded: boolean)
   return { ...r, attemptLimit: attemptLimit, unbounded: unbounded, phase: unbounded || attemptLimit > 0 ? "Ready" : "Exhausted" };
 }
 
-/** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / The configured attempt budget limits how many requests start (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function alwaysRetriesBounded(r: RetryRun): boolean {
   return r.attemptsStarted >= 0 && r.attemptLimit >= 0 && (r.unbounded || r.attemptsStarted <= r.attemptLimit) && (!(r.phase === "Unconfigured") || r.attemptsStarted === 0) && (!(r.phase === "Ready") || (r.unbounded || r.attemptsStarted < r.attemptLimit));
 }
 
-/** Story: Finish a structured request within its budget / Only a positive configured timeout sets a deadline (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Only a positive configured timeout sets a deadline (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function hasDeadline(isSet: boolean, deadlineMs: number): boolean {
   return isSet && deadlineMs > 0;
 }
 
-/** Story: Finish a structured request within its budget / Only a positive configured timeout sets a deadline (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Only a positive configured timeout sets a deadline (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function deadlineExpired(hasLimit: boolean, left: number): boolean {
   return hasLimit && left <= 0;
 }
 
-/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function canStopBeforeAttempt(r: RetryRun): boolean {
   return r.phase === "Ready";
 }
 
-/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function stopBeforeAttempt(r: RetryRun): RetryRun {
   //@ ensures (inv(r) && canStopBeforeAttempt(r)) ==> alwaysRetriesBounded(\result)
@@ -75,13 +75,13 @@ export function stopBeforeAttempt(r: RetryRun): RetryRun {
   return { ...r, phase: "CallbackStopped" };
 }
 
-/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function canPreflight(r: RetryRun): boolean {
   return r.phase === "Ready";
 }
 
-/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function preflight(r: RetryRun, cancelled: boolean, expired: boolean): RetryRun {
   //@ ensures (inv(r) && canPreflight(r)) ==> alwaysRetriesBounded(\result)
@@ -92,19 +92,19 @@ export function preflight(r: RetryRun, cancelled: boolean, expired: boolean): Re
   return cancelled ? ({ ...r, phase: "Aborted" } as RetryRun) : (expired ? ({ ...r, phase: "Expired" } as RetryRun) : ({ ...r, phase: "Requesting", attemptsStarted: exact_chatRetry(r.attemptsStarted + 1) } as RetryRun));
 }
 
-/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Caller cancellation wins over a deadline (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function stepOnlyStartConsumesAnAttempt(before: RetryRun, via: string, after: RetryRun): boolean {
   return via === "preflight" && after.phase === "Requesting" ? after.attemptsStarted === exact_chatRetry(before.attemptsStarted + 1) : after.attemptsStarted === before.attemptsStarted;
 }
 
-/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function canAcceptReply(r: RetryRun): boolean {
   return r.phase === "Requesting";
 }
 
-/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function acceptReply(r: RetryRun): RetryRun {
   //@ ensures (inv(r) && canAcceptReply(r)) ==> alwaysRetriesBounded(\result)
@@ -115,31 +115,31 @@ export function acceptReply(r: RetryRun): RetryRun {
   return { ...r, phase: "Accepted" };
 }
 
-/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function stepOkOnlyAfterValidation(before: RetryRun, via: string, after: RetryRun): boolean {
   return !(after.phase === "Accepted" && before.phase !== "Accepted") || (before.phase === "Requesting" && via === "acceptReply");
 }
 
-/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / A validated reply completes the request (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function sometimesValidated(r: RetryRun): boolean {
   return r.phase === "Accepted";
 }
 
-/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function isFinalCode(code: string): boolean {
   return code === "aborted" || code === "deadline" || code === "budget";
 }
 
-/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function canRejectReply(r: RetryRun): boolean {
   return r.phase === "Requesting";
 }
 
-/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function rejectReply(r: RetryRun, terminal: boolean): RetryRun {
   //@ ensures (inv(r) && canRejectReply(r)) ==> alwaysRetriesBounded(\result)
@@ -150,31 +150,31 @@ export function rejectReply(r: RetryRun, terminal: boolean): RetryRun {
   return { ...r, phase: terminal ? "TerminalFailure" : (r.unbounded || r.attemptsStarted < r.attemptLimit ? "Ready" : "Exhausted") };
 }
 
-/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function alwaysExhaustionUsesBudget(r: RetryRun): boolean {
   return !(r.phase === "Exhausted") || (!r.unbounded && r.attemptsStarted === r.attemptLimit);
 }
 
-/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function stepTerminalPhasesStayClosed(before: RetryRun, after: RetryRun): boolean {
   return !(before.phase !== "Unconfigured" && before.phase !== "Ready" && before.phase !== "Requesting") || after.phase === before.phase;
 }
 
-/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function sometimesRetry(r: RetryRun): boolean {
   return r.phase === "Ready" && r.attemptsStarted > 0;
 }
 
-/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) */
+/** Story: Finish a structured request within its budget / Terminal errors stop the retry loop (spec/chatRetry.md) @throws {never} */
 //@ pure
 export function sometimesExhaustedAfterRequest(r: RetryRun): boolean {
   return r.phase === "Exhausted" && r.attemptsStarted > 0;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: RetryRun, event: Event): boolean {
   if (event.type === "configure") return canConfigure(current, event.attemptLimit);
@@ -185,7 +185,7 @@ export function enabled(current: RetryRun, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: RetryRun, event: Event): RetryRun {
   //@ requires inv(current)
@@ -201,7 +201,7 @@ export function step(current: RetryRun, event: Event): RetryRun {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -222,9 +222,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): RetryRun | undefined {
@@ -246,5 +246,5 @@ export function initialHolds(): RetryRun {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_chatRetry(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

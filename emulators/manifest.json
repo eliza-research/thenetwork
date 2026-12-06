@@ -1225,6 +1225,9 @@
       "contractHash": "de9f8fbeb422fafc551d2484291bd08c124adc5136b8644d1bf494e7d8a600d3"
     }
   ],
+  "ignoreDirs": [
+    "packages/mock-services/src"
+  ],
   "ignoredServices": [
     "astral",
     "brooklynmuseum",

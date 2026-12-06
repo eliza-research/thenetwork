@@ -19,104 +19,104 @@ export const initial: PromptRun = { phase: "AwaitingProfile", reason: "" };
 /** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) */
 export const readbackReason: string = "slop_readback";
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PromptRun): boolean {
   return alwaysReadyHasReason(current);
 }
 
-/** Story: Review the information used for dating / Keep a match preference separate from self-description (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Keep a match preference separate from self-description (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function slopSelfShorthandAllowed(namesTarget: boolean, startsRange: boolean): boolean {
   return !(namesTarget || startsRange);
 }
 
-/** Story: Review the information used for dating / Keep a match preference separate from self-description (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Keep a match preference separate from self-description (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawSlopTargetShorthandDoesNotDescribeMember(startsRange: boolean): boolean {
   //@ ensures \result === true
   return !slopSelfShorthandAllowed(true, startsRange);
 }
 
-/** Story: Review the information used for dating / Keep a match preference separate from self-description (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Keep a match preference separate from self-description (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawSlopRangeDoesNotSetOwnAge(namesTarget: boolean): boolean {
   //@ ensures \result === true
   return !slopSelfShorthandAllowed(namesTarget, true);
 }
 
-/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function slopRadiusContextAllowed(askedDistance: boolean, distanceContext: boolean, exerciseContext: boolean, bareDigitRadius: boolean): boolean {
   return askedDistance || (distanceContext && !exerciseContext) || bareDigitRadius;
 }
 
-/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function slopRadiusMilesInBounds(miles: number): boolean {
   return miles >= 1 && miles <= 200;
 }
 
-/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawSlopExerciseDistanceNeedsAQueryOrBareRadius(distanceContext: boolean): boolean {
   //@ ensures \result === true
   return !slopRadiusContextAllowed(false, distanceContext, true, false);
 }
 
-/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawSlopRadiusRejectsMilesOutsideBounds(miles: number): boolean {
   //@ ensures \result === true
   return !(miles < 1 || miles > 200) || !slopRadiusMilesInBounds(miles);
 }
 
-/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Read a spelled distance as the same numeric preference (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawSlopRadiusIncludesBoundaries(upper: boolean): boolean {
   //@ ensures \result === true
   return slopRadiusMilesInBounds(upper ? 200 : 1);
 }
 
-/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function slopHomeSpellingAllowed(explicitHome: boolean, letters: number, matches: number): boolean {
   return matches === 1 && letters >= (explicitHome ? 4 : 5);
 }
 
-/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function slopHomeZipNeedsClarification(locationRead: boolean, recognized: boolean): boolean {
   return locationRead && !recognized;
 }
 
-/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawAmbiguousHomeSpellingIsRefused(explicitHome: boolean, letters: number, matches: number): boolean {
   //@ ensures \result === true
   return !(matches !== 1) || !slopHomeSpellingAllowed(explicitHome, letters, matches);
 }
 
-/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawKnownHomeNeedsNoZipClarification(locationRead: boolean): boolean {
   //@ ensures \result === true
   return !slopHomeZipNeedsClarification(locationRead, true);
 }
 
-/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function canRouteProfile(p: PromptRun): boolean {
   return p.phase === "AwaitingProfile";
 }
 
-/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function readbackEligible(hardComplete: boolean, confirmed: boolean, skipped: boolean, belowAskCap: boolean): boolean {
   return hardComplete && !confirmed && !skipped && belowAskCap;
 }
 
-/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function routeProfile(p: PromptRun, restricted: boolean, hardComplete: boolean, confirmed: boolean, skipped: boolean, belowAskCap: boolean): PromptRun {
   //@ ensures (inv(p) && canRouteProfile(p)) ==> alwaysReadyHasReason(\result)
@@ -124,13 +124,13 @@ export function routeProfile(p: PromptRun, restricted: boolean, hardComplete: bo
   return { ...p, phase: restricted ? "Withheld" : (readbackEligible(hardComplete, confirmed, skipped, belowAskCap) ? "ReadbackOffered" : "QuestionSearch") };
 }
 
-/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function canResolveReadback(p: PromptRun): boolean {
   return p.phase === "ReadbackOffered";
 }
 
-/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function resolveReadback(p: PromptRun, textAvailable: boolean): PromptRun {
   //@ ensures (inv(p) && canResolveReadback(p)) ==> alwaysReadyHasReason(\result)
@@ -138,19 +138,19 @@ export function resolveReadback(p: PromptRun, textAvailable: boolean): PromptRun
   return textAvailable ? ({ phase: "ReadbackReady", reason: readbackReason } as PromptRun) : ({ ...p, phase: "QuestionSearch" } as PromptRun);
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function nextQuestionReason(facts: QuestionFacts, unavailable: string[]): string {
   return facts.ageMissing && !unavailable.includes("slop_age") ? "slop_age" : (facts.genderMissing && facts.seeksMissing && !unavailable.includes("slop_orientation") ? "slop_orientation" : (facts.seeksMissing && !unavailable.includes("slop_seeks") ? "slop_seeks" : (facts.seeksMissing && facts.orientationStated && !unavailable.includes("slop_seeks_genders") ? "slop_seeks_genders" : (facts.genderMissing && !unavailable.includes("slop_gender") ? "slop_gender" : (facts.ageRangeMissing && !unavailable.includes("slop_age_range") ? "slop_age_range" : (facts.distanceMissing && !unavailable.includes("slop_distance") ? "slop_distance" : (facts.locationMissing && facts.unknownZip && !unavailable.includes("slop_zip") ? "slop_zip" : (facts.locationMissing && !unavailable.includes("slop_location") ? "slop_location" : (facts.transOpennessMissing && !unavailable.includes("slop_trans_openness") ? "slop_trans_openness" : (facts.shownToMissing && !unavailable.includes("slop_shown_to") ? "slop_shown_to" : (facts.dealbreakersMissing && facts.goalMissing && !unavailable.includes("slop_basics") ? "slop_basics" : (facts.goalMissing && !unavailable.includes("slop_goal") ? "slop_goal" : (facts.interestsMissing && !unavailable.includes("slop_interests") ? "slop_interests" : (facts.activitiesMissing && !unavailable.includes("slop_activities") ? "slop_activities" : (facts.freeMissing && !unavailable.includes("slop_free") ? "slop_free" : "")))))))))))))));
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function canChooseQuestion(p: PromptRun): boolean {
   return p.phase === "QuestionSearch";
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function chooseQuestion(p: PromptRun, facts: QuestionFacts, unavailable: string[]): PromptRun {
   //@ ensures (inv(p) && canChooseQuestion(p)) ==> alwaysReadyHasReason(\result)
@@ -159,84 +159,84 @@ export function chooseQuestion(p: PromptRun, facts: QuestionFacts, unavailable: 
   return { phase: local_0 === "" ? "NoQuestion" : "QuestionReady", reason: local_0 };
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function alwaysReadyHasReason(p: PromptRun): boolean {
   return (p.phase === "ReadbackReady" || p.phase === "QuestionReady") === (p.reason !== "");
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function stepRestrictedStaysWithheld(before: PromptRun, after: PromptRun): boolean {
   return !(before.phase === "Withheld") || after.phase === "Withheld";
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawStatedLabelIsAskedPlainlyNotDefaulted(facts: QuestionFacts): boolean {
   //@ ensures \result === true
   return !(facts.seeksMissing && facts.orientationStated && !facts.ageMissing && !facts.genderMissing) || nextQuestionReason(facts, (["slop_seeks"] as string[])) === "slop_seeks_genders";
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function sometimesReadback(p: PromptRun): boolean {
   return p.phase === "ReadbackReady";
 }
 
-/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Ask the first missing field that can still be requested (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function sometimesQuestion(p: PromptRun): boolean {
   return p.phase === "QuestionReady";
 }
 
-/** Story: Review the information used for dating / A correction needs another confirmation (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / A correction needs another confirmation (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function confirmationAfterAnswer(changed: boolean, affirmative: boolean, restricted: boolean): boolean {
   return !changed && affirmative && !restricted;
 }
 
-/** Story: Review the information used for dating / A correction needs another confirmation (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / A correction needs another confirmation (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function countAfterPrompt(previous: number): number {
   return exact_slopOnboarding(previous + 1);
 }
 
-/** Story: Review the information used for dating / A correction needs another confirmation (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / A correction needs another confirmation (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawCorrectionNeedsConfirmation(affirmative: boolean, restricted: boolean): boolean {
   //@ ensures \result === true
   return !confirmationAfterAnswer(true, affirmative, restricted);
 }
 
-/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function readbackAffirmed(answeredYes: boolean, answeredNo: boolean, qualified: boolean, bareAffirmation: boolean): boolean {
   return !qualified && !answeredNo && (answeredYes || bareAffirmation);
 }
 
-/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawQualifiedReadbackAnswerNeverConfirms(changed: boolean, answeredYes: boolean, answeredNo: boolean, bareAffirmation: boolean, restricted: boolean): boolean {
   //@ ensures \result === true
   return !confirmationAfterAnswer(changed, readbackAffirmed(answeredYes, answeredNo, true, bareAffirmation), restricted);
 }
 
-/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawRefusedReadbackNeverConfirms(changed: boolean, answeredYes: boolean, qualified: boolean, bareAffirmation: boolean, restricted: boolean): boolean {
   //@ ensures \result === true
   return !confirmationAfterAnswer(changed, readbackAffirmed(answeredYes, true, qualified, bareAffirmation), restricted);
 }
 
-/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) */
+/** Story: Review the information used for dating / Only a plain yes confirms the read-back (spec/slopOnboarding.md) @throws {never} */
 //@ pure
 export function lawPlainYesConfirmsUnchangedReadback(answeredNo: boolean, restricted: boolean): boolean {
   //@ ensures \result === true
   return confirmationAfterAnswer(false, readbackAffirmed(true, answeredNo, false, false), restricted) === (!answeredNo && !restricted);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PromptRun, event: Event): boolean {
   if (event.type === "routeProfile") return canRouteProfile(current);
@@ -245,7 +245,7 @@ export function enabled(current: PromptRun, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PromptRun, event: Event): PromptRun {
   //@ requires inv(current)
@@ -259,7 +259,7 @@ export function step(current: PromptRun, event: Event): PromptRun {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -279,9 +279,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PromptRun | undefined {
@@ -303,5 +303,5 @@ export function initialHolds(): PromptRun {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_slopOnboarding(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

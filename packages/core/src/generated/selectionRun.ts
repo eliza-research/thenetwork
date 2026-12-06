@@ -23,21 +23,21 @@ export type Event =
 /** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
 export const selectionGreedyBoundStart: number = 1000000000;
 /** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
-export const initial: SelectionRun = { phase: "Exposure", selectedCount: 0, selectedKeys: ({} as Record<string, boolean>), usedPairs: ({} as Record<string, boolean>), byCity: ({} as Record<string, number>), proactive: ({} as Record<string, number>), contribution: ({} as Record<string, number>), greedyBound: selectionGreedyBoundStart, refusals: ([] as SelectionRefusal[]) };
+export const initial: SelectionRun = { phase: "Exposure", selectedCount: 0, selectedKeys: mapNew_selectionRun<string, boolean>(), usedPairs: mapNew_selectionRun<string, boolean>(), byCity: mapNew_selectionRun<string, number>(), proactive: mapNew_selectionRun<string, number>(), contribution: mapNew_selectionRun<string, number>(), greedyBound: selectionGreedyBoundStart, refusals: ([] as SelectionRefusal[]) };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: SelectionRun): boolean {
   return alwaysSelectedCountIsNonnegative(current) && alwaysRefusedMemberStaysFull(current);
 }
 
-/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function canBeginExploration(s: SelectionRun): boolean {
   return s.phase === "Exposure";
 }
 
-/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function beginExploration(s: SelectionRun): SelectionRun {
   //@ ensures (inv(s) && canBeginExploration(s)) ==> alwaysSelectedCountIsNonnegative(\result)
@@ -49,13 +49,13 @@ export function beginExploration(s: SelectionRun): SelectionRun {
   return { ...s, phase: "Exploration" };
 }
 
-/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function canBeginGreedy(s: SelectionRun): boolean {
   return s.phase === "Exploration";
 }
 
-/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function beginGreedy(s: SelectionRun): SelectionRun {
   //@ ensures (inv(s) && canBeginGreedy(s)) ==> alwaysSelectedCountIsNonnegative(\result)
@@ -67,13 +67,13 @@ export function beginGreedy(s: SelectionRun): SelectionRun {
   return { ...s, phase: "Greedy" };
 }
 
-/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function canCompleteRun(s: SelectionRun): boolean {
   return s.phase === "Greedy";
 }
 
-/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function completeRun(s: SelectionRun): SelectionRun {
   //@ ensures (inv(s) && canCompleteRun(s)) ==> alwaysSelectedCountIsNonnegative(\result)
@@ -85,85 +85,85 @@ export function completeRun(s: SelectionRun): SelectionRun {
   return { ...s, phase: "Complete" };
 }
 
-/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Exposure selection precedes exploration and greedy selection (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function stepCompletedRunStaysClosed(before: SelectionRun, after: SelectionRun): boolean {
   return !(before.phase === "Complete") || after.phase === "Complete";
 }
 
-/** Story: Select compatible proposals within the run’s limits / Greedy decisions never rise in value (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Greedy decisions never rise in value (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function selectionValueInOrder(s: SelectionRun, value: number): boolean {
   return s.phase !== "Greedy" || value <= s.greedyBound;
 }
 
-/** Story: Select compatible proposals within the run’s limits / Greedy decisions never rise in value (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Greedy decisions never rise in value (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function stepGreedyValuesNeverRise(before: SelectionRun, after: SelectionRun): boolean {
   return after.greedyBound <= before.greedyBound;
 }
 
-/** Story: Select compatible proposals within the run’s limits / Greedy decisions never rise in value (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Greedy decisions never rise in value (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function sometimesGreedyBoundLowered(s: SelectionRun): boolean {
   return s.greedyBound < selectionGreedyBoundStart;
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function numberUsed(counts: Record<string, number>, key: string): number {
   return lookup0_selectionRun(counts, key, 0);
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function selectedBefore(s: SelectionRun, candidateKey: string): boolean {
   return lookup1_selectionRun(s.selectedKeys, candidateKey, false);
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function pairAlreadyUsed(s: SelectionRun, pair: string): boolean {
   return lookup1_selectionRun(s.usedPairs, pair, false);
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function proactiveUsed(s: SelectionRun, id: string): number {
   return numberUsed(s.proactive, id);
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function memberHasRoom(s: SelectionRun, m: SelectionMember): boolean {
   return !m.unavailable && !(exact_selectionRun(exact_selectionRun(m.priorProactive + proactiveUsed(s, m.id)) + 1) > m.proactiveLimit) && (!m.contributor || !(exact_selectionRun(exact_selectionRun(m.priorContribution + numberUsed(s.contribution, m.id)) + 1) > m.contributionLimit));
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function selectionMemberRefused(s: SelectionRun, id: string): boolean {
   return s.refusals.some((r: SelectionRefusal) => r.member.id === id);
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function choiceHasRoom(s: SelectionRun, choice: SelectionChoice): boolean {
   return s.phase !== "Complete" && !selectedBefore(s, choice.candidateKey) && !(numberUsed(s.byCity, choice.city) >= choice.cityLimit) && !choice.members.some((m: SelectionMember) => !(memberHasRoom(s, m) && !selectionMemberRefused(s, m.id))) && !choice.pairKeys.some((pair: string) => !(!pairAlreadyUsed(s, pair)));
 }
 
-/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Each reservation checks the city, pair, and member limits (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function canReserveSelection(s: SelectionRun, choice: SelectionChoice, timeFree: boolean, exploring: boolean, packAllows: boolean, value: number): boolean {
   return packAllows && timeFree && exploring === (s.phase === "Exploration") && selectionValueInOrder(s, value) && choiceHasRoom(s, choice);
 }
 
-/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function addUse(counts: Record<string, number>, key: string): Record<string, number> {
-  return ({ ...counts, ["$" + key]: exact_selectionRun(numberUsed(counts, key) + 1) } as Record<string, number>);
+  return mapPut_selectionRun(counts, key, exact_selectionRun(numberUsed(counts, key) + 1));
 }
 
-/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function reserveSelection(s: SelectionRun, choice: SelectionChoice, timeFree: boolean, exploring: boolean, packAllows: boolean, value: number): SelectionRun {
   //@ ensures (inv(s) && canReserveSelection(s, choice, timeFree, exploring, packAllows, value)) ==> alwaysSelectedCountIsNonnegative(\result)
@@ -172,56 +172,56 @@ export function reserveSelection(s: SelectionRun, choice: SelectionChoice, timeF
   //@ ensures (inv(s) && canReserveSelection(s, choice, timeFree, exploring, packAllows, value)) ==> stepGreedyValuesNeverRise(s, \result)
   //@ ensures (inv(s) && canReserveSelection(s, choice, timeFree, exploring, packAllows, value)) ==> stepOnlyReserveIncreasesSelections(s, "reserveSelection", \result)
   //@ ensures (inv(s) && canReserveSelection(s, choice, timeFree, exploring, packAllows, value)) ==> stepRefusedMemberGetsNoReservation(s, \result)
-  const local_0 = choice.pairKeys.reduce((pairs: Record<string, boolean>, pair: string) => ({ ...pairs, ["$" + pair]: true } as Record<string, boolean>), s.usedPairs);
+  const local_0 = choice.pairKeys.reduce((pairs: Record<string, boolean>, pair: string) => mapPut_selectionRun(pairs, pair, true), s.usedPairs);
   const local_1 = choice.members.reduce((counts: Record<string, number>, m: SelectionMember) => addUse(counts, m.id), s.proactive);
   const local_2 = choice.members.reduce((counts: Record<string, number>, m: SelectionMember) => m.contributor ? addUse(counts, m.id) : counts, s.contribution);
   const local_3 = s.phase === "Greedy" ? value : s.greedyBound;
-  return { ...s, selectedCount: exact_selectionRun(s.selectedCount + 1), selectedKeys: ({ ...s.selectedKeys, ["$" + choice.candidateKey]: true } as Record<string, boolean>), usedPairs: local_0, byCity: addUse(s.byCity, choice.city), proactive: local_1, contribution: local_2, greedyBound: local_3 };
+  return { ...s, selectedCount: exact_selectionRun(s.selectedCount + 1), selectedKeys: mapPut_selectionRun(s.selectedKeys, choice.candidateKey, true), usedPairs: local_0, byCity: addUse(s.byCity, choice.city), proactive: local_1, contribution: local_2, greedyBound: local_3 };
 }
 
-/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function alwaysSelectedCountIsNonnegative(s: SelectionRun): boolean {
   return s.selectedCount >= 0;
 }
 
-/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function stepOnlyReserveIncreasesSelections(before: SelectionRun, via: string, after: SelectionRun): boolean {
   return via === "reserveSelection" ? after.selectedCount === exact_selectionRun(before.selectedCount + 1) : after.selectedCount === before.selectedCount;
 }
 
-/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function sometimesSelected(s: SelectionRun): boolean {
   return s.selectedCount > 0;
 }
 
-/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / Reserving a proposal consumes its slots together (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function sometimesFinishedWithSelection(s: SelectionRun): boolean {
   return s.phase === "Complete" && s.selectedCount > 0;
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function selectionMemberFullAt(m: SelectionMember, proactive: number, contribution: number): boolean {
   return m.unavailable || exact_selectionRun(exact_selectionRun(m.priorProactive + proactive) + 1) > m.proactiveLimit || (m.contributor && exact_selectionRun(exact_selectionRun(m.priorContribution + contribution) + 1) > m.contributionLimit);
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function selectionChoiceHasMember(choice: SelectionChoice, m: SelectionMember): boolean {
   return choice.members.some((x: SelectionMember) => x.id === m.id && x.unavailable === m.unavailable && x.priorProactive === m.priorProactive && x.proactiveLimit === m.proactiveLimit && x.contributor === m.contributor && x.priorContribution === m.priorContribution && x.contributionLimit === m.contributionLimit);
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function canRefuseSelection(s: SelectionRun, choice: SelectionChoice, value: number, blockedMember: SelectionMember): boolean {
   return s.phase === "Greedy" && value <= s.greedyBound && !selectedBefore(s, choice.candidateKey) && selectionChoiceHasMember(choice, blockedMember) && !memberHasRoom(s, blockedMember);
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function refuseSelection(s: SelectionRun, choice: SelectionChoice, value: number, blockedMember: SelectionMember): SelectionRun {
   //@ ensures (inv(s) && canRefuseSelection(s, choice, value, blockedMember)) ==> alwaysSelectedCountIsNonnegative(\result)
@@ -234,32 +234,32 @@ export function refuseSelection(s: SelectionRun, choice: SelectionChoice, value:
   return { ...s, greedyBound: value, refusals: s.refusals.concat([local_4]) };
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function lawSelectionFullMemberStaysFull(blockedMember: SelectionMember, proactive: number, contribution: number, laterProactive: number, laterContribution: number): boolean {
   //@ ensures \result === true
   return !(selectionMemberFullAt(blockedMember, proactive, contribution) && proactive <= laterProactive && contribution <= laterContribution) || selectionMemberFullAt(blockedMember, laterProactive, laterContribution);
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function alwaysRefusedMemberStaysFull(s: SelectionRun): boolean {
   return !s.refusals.some((r: SelectionRefusal) => !(selectionMemberFullAt(r.member, r.proactiveAtRefusal, r.contributionAtRefusal) && r.proactiveAtRefusal <= proactiveUsed(s, r.member.id) && r.contributionAtRefusal <= numberUsed(s.contribution, r.member.id) && selectionMemberFullAt(r.member, proactiveUsed(s, r.member.id), numberUsed(s.contribution, r.member.id))));
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function stepRefusedMemberGetsNoReservation(before: SelectionRun, after: SelectionRun): boolean {
   return !before.refusals.some((r: SelectionRefusal) => !(proactiveUsed(after, r.member.id) === proactiveUsed(before, r.member.id) && numberUsed(after.contribution, r.member.id) === numberUsed(before.contribution, r.member.id)));
 }
 
-/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) */
+/** Story: Select compatible proposals within the run’s limits / A greedy refusal names a member who stays without room (spec/selectionRun.md) @throws {never} */
 //@ pure
 export function sometimesRefusedAfterReservation(s: SelectionRun): boolean {
   return s.refusals.some((r: SelectionRefusal) => r.proactiveAtRefusal > 0);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SelectionRun, event: Event): boolean {
   if (event.type === "beginExploration") return canBeginExploration(current);
@@ -270,7 +270,7 @@ export function enabled(current: SelectionRun, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: SelectionRun, event: Event): SelectionRun {
   //@ requires inv(current)
@@ -286,7 +286,7 @@ export function step(current: SelectionRun, event: Event): SelectionRun {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -309,16 +309,27 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): SelectionRun | undefined {
+  return adapter_state_selectionRun(x, false);
+}
+
+/** Decode state persisted by Vibestack 0.3.4 and earlier, where every string map key has one extra "$". @throws {never} */
+//@ skip
+export function parseLegacyState(x: unknown): SelectionRun | undefined {
+  return adapter_state_selectionRun(x, true);
+}
+
+//@ skip
+function adapter_state_selectionRun(x: unknown, legacyMapKeys: boolean): SelectionRun | undefined {
   try {
     const parse_SelectionMember = (v: unknown): SelectionMember | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "id") ? o0["id"] : undefined; const f0_v0 = typeof f0_r0 === "string" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "unavailable") ? o0["unavailable"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "priorProactive") ? o0["priorProactive"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "proactiveLimit") ? o0["proactiveLimit"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "contributor") ? o0["contributor"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "priorContribution") ? o0["priorContribution"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "contributionLimit") ? o0["contributionLimit"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { id: f0_v0, unavailable: f0_v1, priorProactive: f0_v2, proactiveLimit: f0_v3, contributor: f0_v4, priorContribution: f0_v5, contributionLimit: f0_v6 }; };
     const parse_SelectionRefusal = (v: unknown): SelectionRefusal | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "member") ? o0["member"] : undefined; const f0_v0 = parse_SelectionMember(f0_r0); if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "proactiveAtRefusal") ? o0["proactiveAtRefusal"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "contributionAtRefusal") ? o0["contributionAtRefusal"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { member: f0_v0, proactiveAtRefusal: f0_v1, contributionAtRefusal: f0_v2 }; };
-    const parse_SelectionRun = (v: unknown): SelectionRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 9) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Exposure" || f0_r0 === "Exploration" || f0_r0 === "Greedy" || f0_r0 === "Complete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "selectedCount") ? o0["selectedCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "selectedKeys") ? o0["selectedKeys"] : undefined; const f0_v2 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, boolean>; })(f0_r2); if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "usedPairs") ? o0["usedPairs"] : undefined; const f0_v3 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, boolean>; })(f0_r3); if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "byCity") ? o0["byCity"] : undefined; const f0_v4 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, number>; })(f0_r4); if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "proactive") ? o0["proactive"] : undefined; const f0_v5 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, number>; })(f0_r5); if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "contribution") ? o0["contribution"] : undefined; const f0_v6 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, number>; })(f0_r6); if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "greedyBound") ? o0["greedyBound"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "refusals") ? o0["refusals"] : undefined; const f0_v8 = ((v1: unknown): SelectionRefusal[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: SelectionRefusal[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = parse_SelectionRefusal(r1); if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r8); if (f0_v8 === undefined) return undefined; return { phase: f0_v0, selectedCount: f0_v1, selectedKeys: f0_v2, usedPairs: f0_v3, byCity: f0_v4, proactive: f0_v5, contribution: f0_v6, greedyBound: f0_v7, refusals: f0_v8 }; };
+    const parse_SelectionRun = (v: unknown): SelectionRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 9) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Exposure" || f0_r0 === "Exploration" || f0_r0 === "Greedy" || f0_r0 === "Complete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "selectedCount") ? o0["selectedCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "selectedKeys") ? o0["selectedKeys"] : undefined; const f0_v2 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r2); if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "usedPairs") ? o0["usedPairs"] : undefined; const f0_v3 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, boolean>; })(f0_r3); if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "byCity") ? o0["byCity"] : undefined; const f0_v4 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r4); if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "proactive") ? o0["proactive"] : undefined; const f0_v5 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r5); if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "contribution") ? o0["contribution"] : undefined; const f0_v6 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r6); if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "greedyBound") ? o0["greedyBound"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "refusals") ? o0["refusals"] : undefined; const f0_v8 = ((v1: unknown): SelectionRefusal[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: SelectionRefusal[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = parse_SelectionRefusal(r1); if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r8); if (f0_v8 === undefined) return undefined; return { phase: f0_v0, selectedCount: f0_v1, selectedKeys: f0_v2, usedPairs: f0_v3, byCity: f0_v4, proactive: f0_v5, contribution: f0_v6, greedyBound: f0_v7, refusals: f0_v8 }; };
     const parsed: SelectionRun | undefined = parse_SelectionRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -332,22 +343,53 @@ export function initialHolds(): SelectionRun {
   return initial;
 }
 
-/** What a map holds for a key, or `otherwise` if it holds nothing for it. */
-//@ pure
-export function lookup0_selectionRun(m: Record<string, number>, k: string, otherwise: number): number {
-  const key = "$" + k;
-  return key in m ? m[key] : otherwise;
+/** Decode versioned local storage or a state written by Vibestack 0.3.4 and earlier. @throws {never} */
+//@ skip
+export function parseStoredState(x: unknown): SelectionRun | undefined {
+  try {
+    return Array.isArray(x) && x.length === 2 && x[0] === "vibestack.state/1"
+      ? parseState(x[1]) : parseLegacyState(x);
+  } catch {
+    return undefined;
+  }
 }
 
-/** What a map holds for a key, or `otherwise` if it holds nothing for it. */
+/** Record the format of string map keys in generated Machine storage. @throws {never} */
+//@ skip
+export function encodeStoredState(current: SelectionRun): string {
+  return JSON.stringify(["vibestack.state/1", current]);
+}
+
+/** What a map holds for a key, or `otherwise` if it holds nothing for it. @throws {never} */
+//@ pure
+export function lookup0_selectionRun(m: Record<string, number>, k: string, otherwise: number): number {
+  const key = k;
+  return Object.hasOwn(m, key) ? m[key] : otherwise;
+}
+
+/** What a map holds for a key, or `otherwise` if it holds nothing for it. @throws {never} */
 //@ pure
 export function lookup1_selectionRun(m: Record<string, boolean>, k: string, otherwise: boolean): boolean {
-  const key = "$" + k;
-  return key in m ? m[key] : otherwise;
+  const key = k;
+  return Object.hasOwn(m, key) ? m[key] : otherwise;
+}
+
+/** A prototype-free map holding the given entries, safe for any string key including `__proto__` and `constructor`. @throws {never} */
+export function mapNew_selectionRun<K extends string | number, V>(entries?: readonly (readonly [K, V])[]): Record<K, V> {
+  const m = Object.create(null) as Record<K, V>;
+  if (entries) for (const [k, v] of entries) m[k] = v;
+  return m;
+}
+
+/** Copy a map with one key set, keeping a null prototype so no key can touch `Object.prototype`. @throws {never} */
+export function mapPut_selectionRun<K extends string | number, V>(m: Record<K, V>, k: K, v: V): Record<K, V> {
+  const next = Object.assign(Object.create(null), m) as Record<K, V>;
+  next[k] = v;
+  return next;
 }
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_selectionRun(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

@@ -51,105 +51,105 @@ export const initial: TextJoin = { phase: "AwaitingBan", ageAllowed: false, hasN
 /** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
 export const completedAnswer: JoinAnswerFacts = { hasAge: true, hasName: true, invalidHome: false, floorRefused: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: TextJoin): boolean {
   return alwaysInviteRefusalKeepsStatedAge(current) && alwaysStatedAgeRecordedFirst(current) && alwaysRefusedFloorOnlyDeclines(current) && alwaysMembershipRequiresCompletedEligibleAnswer(current);
 }
 
-/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function checkExplicitRoute(routing: TextRoute, explicitFacts: ExplicitFacts): TextRoute {
   return routing.phase !== "AwaitingExplicitRoute" ? routing : (explicitFacts.dedicated ? ({ phase: "DedicatedRoute" } as TextRoute) : (explicitFacts.profileApp ? ({ phase: "ProfileRoute" } as TextRoute) : (explicitFacts.surveyApp ? ({ phase: "SurveyRoute" } as TextRoute) : (explicitFacts.pendingEnrollmentAnswer ? ({ phase: "LookingForRoute" } as TextRoute) : (explicitFacts.appKeyword ? ({ phase: "KeywordRoute" } as TextRoute) : ({ phase: "AwaitingFallbackRoute" } as TextRoute))))));
 }
 
-/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawDedicatedLineTakesPrecedence(profileApp: boolean, surveyApp: boolean, pendingEnrollmentAnswer: boolean, appKeyword: boolean): boolean {
   //@ ensures \result === true
   return checkExplicitRoute(initialRoute, ({ dedicated: true, profileApp: profileApp, surveyApp: surveyApp, pendingEnrollmentAnswer: pendingEnrollmentAnswer, appKeyword: appKeyword } as ExplicitFacts)).phase === "DedicatedRoute";
 }
 
-/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawProfileReadTakesPrecedence(surveyApp: boolean, pendingEnrollmentAnswer: boolean, appKeyword: boolean): boolean {
   //@ ensures \result === true
   return checkExplicitRoute(initialRoute, ({ dedicated: false, profileApp: true, surveyApp: surveyApp, pendingEnrollmentAnswer: pendingEnrollmentAnswer, appKeyword: appKeyword } as ExplicitFacts)).phase === "ProfileRoute";
 }
 
-/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSurveyReplyTakesPrecedence(pendingEnrollmentAnswer: boolean, appKeyword: boolean): boolean {
   //@ ensures \result === true
   return checkExplicitRoute(initialRoute, ({ dedicated: false, profileApp: false, surveyApp: true, pendingEnrollmentAnswer: pendingEnrollmentAnswer, appKeyword: appKeyword } as ExplicitFacts)).phase === "SurveyRoute";
 }
 
-/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawPendingEnrollmentAnswerTakesPrecedence(appKeyword: boolean): boolean {
   //@ ensures \result === true
   return checkExplicitRoute(initialRoute, ({ dedicated: false, profileApp: false, surveyApp: false, pendingEnrollmentAnswer: true, appKeyword: appKeyword } as ExplicitFacts)).phase === "LookingForRoute";
 }
 
-/** Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function preparedPeonTextNamesApp(header: string, profilePresent: boolean): boolean {
   return header === preparedPeonTextHeader && profilePresent;
 }
 
-/** Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A prepared Peon signup names its app on a separate first line (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawPreparedPeonTextRequiresExplicitHeader(header: string, profilePresent: boolean): boolean {
   //@ ensures \result === true
   return preparedPeonTextNamesApp(header, profilePresent) === (header === preparedPeonTextHeader && profilePresent);
 }
 
-/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawClosedOpportunityCannotSupplyRoute(opportunityState: string): boolean {
   //@ ensures \result === true
   return !(opportunityState === "CANCELLED" || opportunityState === "SKIPPED") || !openRouteOpportunityStates.includes(opportunityState);
 }
 
-/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function shouldReadPendingAnswer(hasPendingJoin: boolean, alreadyInPendingApp: boolean, hasMembership: boolean): boolean {
   return hasPendingJoin && !alreadyInPendingApp && hasMembership;
 }
 
-/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function checkFallbackRoute(routing: TextRoute, fallbackFacts: FallbackFacts): TextRoute {
   return routing.phase !== "AwaitingFallbackRoute" ? routing : (fallbackFacts.safetyClaim ? ({ phase: "SafetyRoute" } as TextRoute) : (fallbackFacts.hasPendingJoin && !fallbackFacts.alreadyInPendingApp && (!fallbackFacts.hasMembership || fallbackFacts.answerHasAge) ? ({ phase: "PendingJoinRoute" } as TextRoute) : (fallbackFacts.hasOpenItem ? ({ phase: "OpenItemRoute" } as TextRoute) : (fallbackFacts.hasMembership ? ({ phase: "RecentAppRoute" } as TextRoute) : ({ phase: "DefaultNetworkRoute" } as TextRoute)))));
 }
 
-/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function pendingMatchesApp(pendingApp: string, routedApp: string): boolean {
   return pendingApp === routedApp;
 }
 
-/** Story: Text the Network to join an app / A safety claim routes before every other fallback (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A safety claim routes before every other fallback (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSafetyClaimRoutesFirst(hasPendingJoin: boolean, alreadyInPendingApp: boolean, hasMembership: boolean, answerHasAge: boolean, hasOpenItem: boolean): boolean {
   //@ ensures \result === true
   return checkFallbackRoute(({ phase: "AwaitingFallbackRoute" } as TextRoute), ({ safetyClaim: true, hasPendingJoin: hasPendingJoin, alreadyInPendingApp: alreadyInPendingApp, hasMembership: hasMembership, answerHasAge: answerHasAge, hasOpenItem: hasOpenItem } as FallbackFacts)).phase === "SafetyRoute";
 }
 
-/** Story: Text the Network to join an app / A safety claim routes before every other fallback (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A safety claim routes before every other fallback (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawExplicitRouteKeepsSafetyClaimOut(dedicated: boolean, profileApp: boolean, surveyApp: boolean, pendingEnrollmentAnswer: boolean, appKeyword: boolean): boolean {
   //@ ensures \result === true
   return !(dedicated || profileApp || surveyApp || pendingEnrollmentAnswer || appKeyword) || checkFallbackRoute(checkExplicitRoute(initialRoute, ({ dedicated: dedicated, profileApp: profileApp, surveyApp: surveyApp, pendingEnrollmentAnswer: pendingEnrollmentAnswer, appKeyword: appKeyword } as ExplicitFacts)), ({ safetyClaim: true, hasPendingJoin: false, alreadyInPendingApp: false, hasMembership: true, answerHasAge: false, hasOpenItem: false } as FallbackFacts)).phase !== "SafetyRoute";
 }
 
-/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function canCheckJoinBan(joining: TextJoin): boolean {
   return joining.phase === "AwaitingBan";
 }
 
-/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function checkJoinBan(joining: TextJoin, banned: boolean): TextJoin {
   //@ ensures (inv(joining) && canCheckJoinBan(joining)) ==> alwaysInviteRefusalKeepsStatedAge(\result)
@@ -159,13 +159,13 @@ export function checkJoinBan(joining: TextJoin, banned: boolean): TextJoin {
   return { ...joining, phase: banned ? "JoinHeld" : "AwaitingInvite" };
 }
 
-/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function canCheckInvitation(joining: TextJoin): boolean {
   return joining.phase === "AwaitingInvite";
 }
 
-/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function checkInvitation(joining: TextJoin, inviteOnly: boolean, invited: boolean, sharedNetwork: boolean, hasAge: boolean): TextJoin {
   //@ ensures (inv(joining) && canCheckInvitation(joining)) ==> alwaysInviteRefusalKeepsStatedAge(\result)
@@ -175,25 +175,25 @@ export function checkInvitation(joining: TextJoin, inviteOnly: boolean, invited:
   return inviteOnly && !invited && !sharedNetwork ? ({ ...joining, hasAge: hasAge, phase: hasAge ? "AwaitingInviteAgeRecord" : "InviteRequired" } as TextJoin) : ({ ...joining, phase: "AwaitingAnswer" } as TextJoin);
 }
 
-/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function alwaysInviteRefusalKeepsStatedAge(joining: TextJoin): boolean {
   return !(joining.phase === "InviteRequired" && joining.hasAge) || joining.ageRecorded;
 }
 
-/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesInviteRefusalRecordsAge(joining: TextJoin): boolean {
   return joining.phase === "InviteRequired" && joining.ageRecorded;
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function canReadJoinAnswer(joining: TextJoin): boolean {
   return joining.phase === "AwaitingAnswer";
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function readJoinAnswer(joining: TextJoin, answerFacts: JoinAnswerFacts): TextJoin {
   //@ ensures (inv(joining) && canReadJoinAnswer(joining)) ==> alwaysInviteRefusalKeepsStatedAge(\result)
@@ -203,13 +203,13 @@ export function readJoinAnswer(joining: TextJoin, answerFacts: JoinAnswerFacts):
   return { ...joining, hasName: answerFacts.hasName, invalidHome: answerFacts.invalidHome, hasAge: answerFacts.hasAge, floorRefused: answerFacts.floorRefused, phase: answerFacts.hasAge ? "AwaitingAgeRecord" : (answerFacts.floorRefused ? "RefuseAge" : (answerFacts.invalidHome ? "AskForHome" : "AskForAge")) };
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function canRecordStatedAge(joining: TextJoin): boolean {
   return joining.phase === "AwaitingAgeRecord" || joining.phase === "AwaitingInviteAgeRecord";
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function recordStatedAge(joining: TextJoin): TextJoin {
   //@ ensures (inv(joining) && canRecordStatedAge(joining)) ==> alwaysInviteRefusalKeepsStatedAge(\result)
@@ -219,13 +219,13 @@ export function recordStatedAge(joining: TextJoin): TextJoin {
   return { ...joining, ageRecorded: true, phase: joining.phase === "AwaitingInviteAgeRecord" ? "InviteRequired" : "AwaitingJoinAge" };
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function canCheckTextJoinAge(joining: TextJoin): boolean {
   return joining.phase === "AwaitingJoinAge";
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function checkTextJoinAge(joining: TextJoin, ageAllowed: boolean): TextJoin {
   //@ ensures (inv(joining) && canCheckTextJoinAge(joining)) ==> alwaysInviteRefusalKeepsStatedAge(\result)
@@ -235,97 +235,97 @@ export function checkTextJoinAge(joining: TextJoin, ageAllowed: boolean): TextJo
   return { ...joining, ageAllowed: ageAllowed, phase: !ageAllowed || joining.floorRefused ? "RefuseAge" : (joining.invalidHome ? "AskForHome" : (joining.hasName ? "AwaitingMember" : "AskForName")) };
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function joinAnswerSettled(phase: JoinPhase): boolean {
   return phase === "AwaitingJoinAge" || phase === "RefuseAge" || phase === "AskForAge" || phase === "AskForHome" || phase === "AskForName" || phase === "AwaitingMember" || phase === "AwaitingWelcome" || phase === "JoinedWaitlist" || phase === "JoinedWithShare" || phase === "JoinedWithLookingFor" || phase === "JoinedWithoutFollowUp";
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function alwaysStatedAgeRecordedFirst(joining: TextJoin): boolean {
   return !(joining.hasAge && joinAnswerSettled(joining.phase)) || joining.ageRecorded;
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function alwaysRefusedFloorOnlyDeclines(joining: TextJoin): boolean {
   return !(joining.floorRefused && joinAnswerSettled(joining.phase)) || (joining.phase === "RefuseAge" || joining.phase === "AwaitingJoinAge");
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesRecordsStatedAge(joining: TextJoin): boolean {
   return joining.phase === "AwaitingAgeRecord";
 }
 
-/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / Confirm age before creating a member (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesDeclinesRecordedFloor(joining: TextJoin): boolean {
   return joining.phase === "RefuseAge" && joining.floorRefused && !joining.hasAge;
 }
 
-/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function textJoinKeepsMemberId(membership: JoinMembership): boolean {
   return membership === "InvitedMembership" || membership === "LiveMembership";
 }
 
-/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawNoMembershipGetsNewMemberId(membership: JoinMembership): boolean {
   //@ ensures \result === true
   return !(membership === "NoMembership") || !textJoinKeepsMemberId(membership);
 }
 
-/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawRemovedMembershipGetsNewMemberId(membership: JoinMembership): boolean {
   //@ ensures \result === true
   return !(membership === "RemovedMembership") || !textJoinKeepsMemberId(membership);
 }
 
-/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawLiveMembershipKeepsItsMemberId(membership: JoinMembership): boolean {
   //@ ensures \result === true
   return !(membership === "LiveMembership") || textJoinKeepsMemberId(membership);
 }
 
-/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A text join keeps the member id of a membership that is not removed (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawInvitedMembershipKeepsItsMemberId(membership: JoinMembership): boolean {
   //@ ensures \result === true
   return !(membership === "InvitedMembership") || textJoinKeepsMemberId(membership);
 }
 
-/** Story: Text the Network to join an app / A recorded-age decline without a stated age is sent at most once a day (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A recorded-age decline without a stated age is sent at most once a day (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function sendAgeDecline(statedAge: boolean, declinedInLastDay: boolean): boolean {
   return statedAge || !declinedInLastDay;
 }
 
-/** Story: Text the Network to join an app / A recorded-age decline without a stated age is sent at most once a day (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A recorded-age decline without a stated age is sent at most once a day (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawStatedAgeDeclineIsAlwaysSent(declinedInLastDay: boolean): boolean {
   //@ ensures \result === true
   return sendAgeDecline(true, declinedInLastDay);
 }
 
-/** Story: Text the Network to join an app / A recorded-age decline without a stated age is sent at most once a day (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / A recorded-age decline without a stated age is sent at most once a day (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawRecordedAgeDeclineAtMostOnceADay(statedAge: boolean): boolean {
   //@ ensures \result === true
   return !(!statedAge) || !sendAgeDecline(statedAge, true);
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function canRecordTextMembership(joining: TextJoin): boolean {
   return joining.phase === "AwaitingMember" && joining.ageAllowed && joining.hasName && !joining.invalidHome;
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function recordTextMembership(joining: TextJoin, membershipActive: boolean): TextJoin {
   //@ ensures (inv(joining) && canRecordTextMembership(joining)) ==> alwaysInviteRefusalKeepsStatedAge(\result)
@@ -335,13 +335,13 @@ export function recordTextMembership(joining: TextJoin, membershipActive: boolea
   return { ...joining, phase: membershipActive ? "AwaitingWelcome" : "JoinedWaitlist" };
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function canRecordWelcome(joining: TextJoin): boolean {
   return joining.phase === "AwaitingWelcome" && joining.ageAllowed && joining.hasName && !joining.invalidHome;
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function recordWelcome(joining: TextJoin, hasOtherApp: boolean, sharedNetwork: boolean, invited: boolean): TextJoin {
   //@ ensures (inv(joining) && canRecordWelcome(joining)) ==> alwaysInviteRefusalKeepsStatedAge(\result)
@@ -351,370 +351,370 @@ export function recordWelcome(joining: TextJoin, hasOtherApp: boolean, sharedNet
   return { ...joining, phase: hasOtherApp ? "JoinedWithShare" : (sharedNetwork && !invited ? "JoinedWithLookingFor" : "JoinedWithoutFollowUp") };
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function alwaysMembershipRequiresCompletedEligibleAnswer(joining: TextJoin): boolean {
   return !(joining.phase === "AwaitingMember" || joining.phase === "AwaitingWelcome" || joining.phase === "JoinedWaitlist" || joining.phase === "JoinedWithShare" || joining.phase === "JoinedWithLookingFor" || joining.phase === "JoinedWithoutFollowUp") || (joining.ageAllowed && joining.hasName && !joining.invalidHome);
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesAsksAge(joining: TextJoin): boolean {
   return joining.phase === "AskForAge";
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesRefusesAge(joining: TextJoin): boolean {
   return joining.phase === "RefuseAge";
 }
 
-/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) */
+/** Story: Text the Network to join an app / An active membership gets its welcome and at most one follow-up (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesAsksWhatTheyWant(joining: TextJoin): boolean {
   return joining.phase === "JoinedWithLookingFor";
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function shouldReadLookingFor(hasKeyword: boolean, profileRead: boolean, isNetwork: boolean): boolean {
   return !(hasKeyword || profileRead) && isNetwork;
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function namedOtherApp(appName: string, running: boolean): boolean {
   return appName !== "ntwrk" && running;
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function networkEnrollmentAllowed(hasPerson: boolean, hasNetworkMembership: boolean, banned: boolean): boolean {
   return hasPerson && hasNetworkMembership && !banned;
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function otherAppAllowed(appName: string, adult: boolean): boolean {
   return adult || (appName !== "slop" && appName !== "peon");
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function otherAppEnrollment(existingMember: boolean, ageEligible: boolean): OtherAppOutcome {
   return existingMember ? "KeepOtherApp" : (ageEligible ? "CreateOtherApp" : "SkipOtherApp");
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function bindTextJoinMember(sameRoutedApp: boolean, samePerson: boolean): boolean {
   return sameRoutedApp && samePerson;
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawAnotherAppCannotRebindTextJoin(samePerson: boolean): boolean {
   //@ ensures \result === true
   return !bindTextJoinMember(false, samePerson);
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSlopEnrollmentRequiresAdult(adult: boolean): boolean {
   //@ ensures \result === true
   return !otherAppAllowed("slop", adult) || adult;
 }
 
-/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A current Network member's answer controls other-app enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawMinorEnrollsOnlyInFriendApps(appName: string): boolean {
   //@ ensures \result === true
   return !otherAppAllowed(appName, false) || (appName !== "slop" && appName !== "peon");
 }
 
-/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function firstContactMayCheckAge(signedTurn: boolean, nonMember: boolean, banned: boolean): boolean {
   return signedTurn && nonMember && !banned;
 }
 
-/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function firstContactNoticeAllowed(signedTurn: boolean, nonMember: boolean, banned: boolean, joinAgeAllowed: boolean, ageFloorAllowed: boolean): boolean {
   return firstContactMayCheckAge(signedTurn, nonMember, banned) && joinAgeAllowed && ageFloorAllowed;
 }
 
-/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawFirstContactNoticeRequiresEligibleNumber(signedTurn: boolean, nonMember: boolean, banned: boolean, joinAgeAllowed: boolean, ageFloorAllowed: boolean): boolean {
   //@ ensures \result === true
   return !firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed) || (signedTurn && nonMember && !banned && joinAgeAllowed && ageFloorAllowed);
 }
 
-/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) */
+/** Story: Choose other apps from The Network / A first-contact notice cannot substitute for enrollment (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawMemberOrBannedGetsNoNotice(signedTurn: boolean, nonMember: boolean, banned: boolean, joinAgeAllowed: boolean, ageFloorAllowed: boolean): boolean {
   //@ ensures \result === true
   return !(!nonMember || banned || !signedTurn) || !firstContactNoticeAllowed(signedTurn, nonMember, banned, joinAgeAllowed, ageFloorAllowed);
 }
 
-/** Story: Tell a teen what the text line does with their age / A birthday is kept only for a person who can join (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A birthday is kept only for a person who can join (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function birthdayRecorded(birthKey: number, minDay: number): boolean {
   return memberAge_joinableAge(memberAge_ageOnDay(birthKey, minDay));
 }
 
-/** Story: Tell a teen what the text line does with their age / A birthday is kept only for a person who can join (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A birthday is kept only for a person who can join (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawUnderThirteenBirthdayIsNotRecorded(birthKey: number, minDay: number): boolean {
   //@ ensures \result === true
   return !(memberAge_ageOnDay(birthKey, minDay) < memberAge_minMemberAge) || !birthdayRecorded(birthKey, minDay);
 }
 
-/** Story: Tell a teen what the text line does with their age / A birthday is kept only for a person who can join (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A birthday is kept only for a person who can join (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawThirteenBirthdayIsRecorded(minDay: number): boolean {
   //@ ensures \result === true
   return birthdayRecorded(exact_textEnrollment(minDay - exact_textEnrollment(13 * memberAge_dayKeyYear)), minDay);
 }
 
-/** Story: Tell a teen what the text line does with their age / A typed age rises only on the anniversary of the day it was stated (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A typed age rises only on the anniversary of the day it was stated (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function statedAgeNow(selfAge: number, statedDay: number, minDay: number): number {
   return memberAge_ageOnDay(memberAge_statedAgeUpper(selfAge, statedDay), minDay);
 }
 
-/** Story: Tell a teen what the text line does with their age / A typed age rises only on the anniversary of the day it was stated (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A typed age rises only on the anniversary of the day it was stated (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawStatedAgeNeverFallsBelowTheStatement(selfAge: number, statedDay: number, minDay: number): boolean {
   //@ ensures \result === true
   return !(selfAge >= 0 && minDay >= statedDay) || statedAgeNow(selfAge, statedDay, minDay) >= selfAge;
 }
 
-/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function numericDateAmbiguous(firstNumber: number, secondNumber: number): boolean {
   return firstNumber >= 1 && firstNumber <= 12 && secondNumber >= 1 && secondNumber <= 12 && firstNumber !== secondNumber;
 }
 
-/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSameNumbersAreClear(firstNumber: number): boolean {
   //@ ensures \result === true
   return !numericDateAmbiguous(firstNumber, firstNumber);
 }
 
-/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawDayAfterTwelveIsClear(firstNumber: number, secondNumber: number): boolean {
   //@ ensures \result === true
   return !(secondNumber > 12) || !numericDateAmbiguous(firstNumber, secondNumber);
 }
 
-/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSwappedNumbersAreAlsoAmbiguous(firstNumber: number, secondNumber: number): boolean {
   //@ ensures \result === true
   return numericDateAmbiguous(firstNumber, secondNumber) === numericDateAmbiguous(secondNumber, firstNumber);
 }
 
-/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A numeric birthday is read only when its month is clear (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawJanuaryTwelfthIsAmbiguous(firstNumber: number): boolean {
   //@ ensures \result === true
   return !(firstNumber === 1) || numericDateAmbiguous(firstNumber, 12);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function joinBirthDateKept(hasTypedAge: boolean, typedAge: number, birthAge: number, otherNumber: boolean): boolean {
   return hasTypedAge ? exact_textEnrollment(typedAge - birthAge) <= 1 && exact_textEnrollment(birthAge - typedAge) <= 1 : !otherNumber;
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawBirthdayAloneIsKept(typedAge: number, birthAge: number): boolean {
   //@ ensures \result === true
   return joinBirthDateKept(false, typedAge, birthAge, false);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawBirthdayBesideAnotherNumberIsDropped(typedAge: number, birthAge: number): boolean {
   //@ ensures \result === true
   return !joinBirthDateKept(false, typedAge, birthAge, true);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawAgreeingTypedAgeKeepsTheBirthday(typedAge: number, otherNumber: boolean): boolean {
   //@ ensures \result === true
   return joinBirthDateKept(true, typedAge, typedAge, otherNumber) && joinBirthDateKept(true, typedAge, exact_textEnrollment(typedAge + 1), otherNumber);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps its birthday only when nothing else in it contradicts it (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawFarTypedAgeDropsTheBirthday(typedAge: number, birthAge: number, otherNumber: boolean): boolean {
   //@ ensures \result === true
   return !(exact_textEnrollment(typedAge - birthAge) > 1 || exact_textEnrollment(birthAge - typedAge) > 1) || !joinBirthDateKept(true, typedAge, birthAge, otherNumber);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function joinTypedAgeKept(hasBirthAge: boolean, typedAge: number, birthAge: number): boolean {
   return !hasBirthAge || joinBirthDateKept(true, typedAge, birthAge, true) || !memberAge_joinableAge(typedAge);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawTypedAgeAloneIsKept(typedAge: number, birthAge: number): boolean {
   //@ ensures \result === true
   return joinTypedAgeKept(false, typedAge, birthAge);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawTypedChildAgeIsKept(hasBirthAge: boolean, birthAge: number): boolean {
   //@ ensures \result === true
   return joinTypedAgeKept(hasBirthAge, 12, birthAge);
 }
 
-/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A join answer keeps a contradicted typed age only when it is under 13 (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawFarJoinableTypedAgeIsDropped(typedAge: number): boolean {
   //@ ensures \result === true
   return !memberAge_joinableAge(typedAge) || !joinTypedAgeKept(true, typedAge, exact_textEnrollment(typedAge + 2));
 }
 
-/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function teenBirthDateContradicted(birthExact: boolean, birthKey: number, minDay: number, maxDay: number, selfAge: number): boolean {
   return birthExact && friendIntroAge_teenPartnerAge(birthKey, minDay, maxDay) && (selfAge > friendIntroAge_teenFriendMaxAge || selfAge > exact_textEnrollment(memberAge_ageOnDay(birthKey, maxDay) + 1));
 }
 
-/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawAdultStatementContradictsATeenBirthDate(selfAge: number): boolean {
   //@ ensures \result === true
   return !(selfAge > friendIntroAge_teenFriendMaxAge) || teenBirthDateContradicted(true, 20100315, 20261122, 20261122, selfAge);
 }
 
-/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawTwoYearsOlderContradictsATeenBirthDate(selfAge: number): boolean {
   //@ ensures \result === true
   return !(selfAge >= 18) || teenBirthDateContradicted(true, 20100315, 20261122, 20261122, selfAge);
 }
 
-/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawOneYearOlderIsNoContradiction(birthExact: boolean): boolean {
   //@ ensures \result === true
   return !teenBirthDateContradicted(birthExact, 20100315, 20261122, 20261122, 17);
 }
 
-/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawCloseTeenStatementIsNoContradiction(birthExact: boolean, birthKey: number, minDay: number, maxDay: number, selfAge: number): boolean {
   //@ ensures \result === true
   return !(selfAge <= friendIntroAge_teenFriendMaxAge && selfAge <= exact_textEnrollment(memberAge_ageOnDay(birthKey, maxDay) + 1)) || !teenBirthDateContradicted(birthExact, birthKey, minDay, maxDay, selfAge);
 }
 
-/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / An older age from a teen with a birth date is a contradiction (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawTypedAgeIsNoContradiction(birthKey: number, minDay: number, maxDay: number, selfAge: number): boolean {
   //@ ensures \result === true
   return !teenBirthDateContradicted(false, birthKey, minDay, maxDay, selfAge);
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function minorNoticeFor(app: string, teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): MinorNotice {
   return app === "slop" ? "MinorSlopNotice" : (app === "peon" ? "MinorPeonNotice" : (doubtStored ? "MinorSinglePlayerNotice" : (matchLane_teenFriendApp(app) && teenIntros && teenReady ? "MinorTeenFriendNotice" : (matchLane_teenFriendApp(app) && teenIntros && !birthExact ? "MinorBirthdayNotice" : "MinorSinglePlayerNotice"))));
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSlopMinorHearsNoDates(teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
   return minorNoticeFor("slop", teenIntros, teenReady, birthExact, doubtStored) === "MinorSlopNotice";
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawPeonMinorHearsNoWork(teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
   return minorNoticeFor("peon", teenIntros, teenReady, birthExact, doubtStored) === "MinorPeonNotice";
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawSwitchOffKeepsTheMinorNotice(app: string, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
   return !(app !== "slop" && app !== "peon") || minorNoticeFor(app, false, teenReady, birthExact, doubtStored) === "MinorSinglePlayerNotice";
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawNoFriendPromiseWithDoubt(app: string, teenIntros: boolean, teenReady: boolean, birthExact: boolean): boolean {
   //@ ensures \result === true
   return minorNoticeFor(app, teenIntros, teenReady, birthExact, true) !== "MinorBirthdayNotice" && minorNoticeFor(app, teenIntros, teenReady, birthExact, true) !== "MinorTeenFriendNotice";
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor hears which introductions the app makes (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawTeenFriendNoticeNeedsAReadyTeen(app: string, teenIntros: boolean, teenReady: boolean, birthExact: boolean, doubtStored: boolean): boolean {
   //@ ensures \result === true
   return !(minorNoticeFor(app, teenIntros, teenReady, birthExact, doubtStored) === "MinorTeenFriendNotice") || (matchLane_teenFriendApp(app) && teenIntros && teenReady && !doubtStored);
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function soloTeenApp(app: string): boolean {
   return app === "slop" || app === "peon";
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function minorScopeNoticeDue(minorNow: boolean, soloApp: boolean, alreadyTold: boolean): boolean {
   return minorNow && soloApp && !alreadyTold;
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawScopeNoticeOnce(minorNow: boolean, soloApp: boolean): boolean {
   //@ ensures \result === true
   return !minorScopeNoticeDue(minorNow, soloApp, true);
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawAdultHearsNoScopeNotice(soloApp: boolean, alreadyTold: boolean): boolean {
   //@ ensures \result === true
   return !minorScopeNoticeDue(false, soloApp, alreadyTold);
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function scopeNoticeTurnOpens(turnOpen: boolean, toldThisTurn: boolean): boolean {
   return turnOpen && !toldThisTurn;
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawScopeNoticeAnswersTheTurn(turnOpen: boolean): boolean {
   //@ ensures \result === true
   return !scopeNoticeTurnOpens(turnOpen, true);
 }
 
-/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) */
+/** Story: Tell a teen what the text line does with their age / A minor on slop.date or peon.biz hears once what they get (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawFriendAppsAreNotSolo(app: string): boolean {
   //@ ensures \result === true
   return !matchLane_teenFriendApp(app) || !soloTeenApp(app);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: TextJoin, event: Event): boolean {
   if (event.type === "checkJoinBan") return canCheckJoinBan(current);
@@ -727,7 +727,7 @@ export function enabled(current: TextJoin, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: TextJoin, event: Event): TextJoin {
   //@ requires inv(current)
@@ -745,7 +745,7 @@ export function step(current: TextJoin, event: Event): TextJoin {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -769,9 +769,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): TextJoin | undefined {
@@ -793,5 +793,5 @@ export function initialHolds(): TextJoin {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_textEnrollment(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

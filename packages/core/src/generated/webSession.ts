@@ -26,13 +26,13 @@ export const sessionStepUpMs: number = exact_webSession(10 * 60000);
 /** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
 export const initial: SessionFlow = { phase: "Beginning", revokeAt: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: SessionFlow): boolean {
   return true;
 }
 
-/** Story: Stay signed in to the app where I proved my phone / A session has an absolute limit from sign-in (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / A session has an absolute limit from sign-in (spec/webSession.md) @throws {never} */
 //@ pure
 export function sessionDeadline(createdAt: number, startedAt: number, ttl: number, maxAge: number, limited: boolean, expiresBefore: number): number {
   const local_0 = exact_webSession(createdAt + ttl);
@@ -41,123 +41,123 @@ export function sessionDeadline(createdAt: number, startedAt: number, ttl: numbe
   return limited && expiresBefore < local_2 ? expiresBefore : local_2;
 }
 
-/** Story: Stay signed in to the app where I proved my phone / A session has an absolute limit from sign-in (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / A session has an absolute limit from sign-in (spec/webSession.md) @throws {never} */
 //@ pure
 export function lawCloudDeadlineCapsSession(createdAt: number, startedAt: number, ttl: number, maxAge: number, expiresBefore: number): boolean {
   //@ ensures \result === true
   return sessionDeadline(createdAt, startedAt, ttl, maxAge, true, expiresBefore) <= expiresBefore;
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function canReadToken(flow: SessionFlow): boolean {
   return flow.phase === "Beginning";
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function readToken(flow: SessionFlow, tokenPresent: boolean, tokenLength: number): SessionFlow {
   //@ ensures (inv(flow) && canReadToken(flow)) ==> stepRotationRequiresAReplacement(flow, "readToken", \result)
   return { ...flow, phase: tokenPresent && tokenLength <= 128 ? "LookingUp" : "Refused" };
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function canReadRow(flow: SessionFlow): boolean {
   return flow.phase === "LookingUp";
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function readRow(flow: SessionFlow, sameAppRow: boolean, expired: boolean, hasRevocation: boolean, revocationDue: boolean, banned: boolean, rotationRequested: boolean, oldEnough: boolean, at: number): SessionFlow {
   //@ ensures (inv(flow) && canReadRow(flow)) ==> stepRotationRequiresAReplacement(flow, "readRow", \result)
   return !sameAppRow || expired || revocationDue || banned ? ({ ...flow, phase: "Refused" } as SessionFlow) : (!rotationRequested || hasRevocation || !oldEnough ? ({ ...flow, phase: "Usable" } as SessionFlow) : ({ phase: "RevokingOld", revokeAt: exact_webSession(at + sessionGraceMs) } as SessionFlow));
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function sessionRowLive(sameApp: boolean, expiresAt: number, revoked: boolean, revokedAt: number, now: number): boolean {
   return sameApp && expiresAt > now && !(revoked && revokedAt <= now);
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function canRecordRevocation(flow: SessionFlow): boolean {
   return flow.phase === "RevokingOld";
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function recordRevocation(flow: SessionFlow, rowLive: boolean, rotatedMeanwhile: boolean): SessionFlow {
   //@ ensures (inv(flow) && canRecordRevocation(flow)) ==> stepRotationRequiresAReplacement(flow, "recordRevocation", \result)
   return !rowLive ? ({ ...flow, phase: "Refused" } as SessionFlow) : (rotatedMeanwhile ? ({ ...flow, phase: "Usable" } as SessionFlow) : ({ ...flow, phase: "IssuingReplacement" } as SessionFlow));
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function canRecordReplacement(flow: SessionFlow): boolean {
   return flow.phase === "IssuingReplacement";
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function recordReplacement(flow: SessionFlow): SessionFlow {
   //@ ensures (inv(flow) && canRecordReplacement(flow)) ==> stepRotationRequiresAReplacement(flow, "recordReplacement", \result)
   return { ...flow, phase: "Rotated" };
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function stepRotationRequiresAReplacement(before: SessionFlow, via: string, after: SessionFlow): boolean {
   return !(after.phase === "Rotated") || (before.phase === "IssuingReplacement" && via === "recordReplacement");
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function sometimesRotates(flow: SessionFlow): boolean {
   return flow.phase === "Rotated";
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function lawErasedRowIssuesNoReplacement(rotatedMeanwhile: boolean, revokeAt: number): boolean {
   //@ ensures \result === true
   return recordRevocation(({ phase: "RevokingOld", revokeAt: revokeAt } as SessionFlow), false, rotatedMeanwhile).phase === "Refused";
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Only a live token on the requested app can authenticate (spec/webSession.md) @throws {never} */
 //@ pure
 export function lawBannedSessionIsRefused(sameAppRow: boolean, expired: boolean, hasRevocation: boolean, revocationDue: boolean, rotationRequested: boolean, oldEnough: boolean, at: number): boolean {
   //@ ensures \result === true
   return readRow(({ phase: "LookingUp", revokeAt: 0 } as SessionFlow), sameAppRow, expired, hasRevocation, revocationDue, true, rotationRequested, oldEnough, at).phase === "Refused";
 }
 
-/** Story: Stay signed in to the app where I proved my phone / Sensitive account changes require a fresh sign-in (spec/webSession.md) */
+/** Story: Stay signed in to the app where I proved my phone / Sensitive account changes require a fresh sign-in (spec/webSession.md) @throws {never} */
 //@ pure
 export function freshSignIn(elapsed: number): boolean {
   return elapsed <= sessionStepUpMs;
 }
 
-/** Story: Keep an earlier holder's sign-in away from my new account / A session without a person never outlives its number getting a person (spec/webSession.md) */
+/** Story: Keep an earlier holder's sign-in away from my new account / A session without a person never outlives its number getting a person (spec/webSession.md) @throws {never} */
 //@ pure
 export function unboundSessionTakesNewPerson(numberHasPerson: boolean, provedSinceArrival: boolean): boolean {
   return numberHasPerson && provedSinceArrival;
 }
 
-/** Story: Keep an earlier holder's sign-in away from my new account / A session without a person never outlives its number getting a person (spec/webSession.md) */
+/** Story: Keep an earlier holder's sign-in away from my new account / A session without a person never outlives its number getting a person (spec/webSession.md) @throws {never} */
 //@ pure
 export function unboundSessionEnds(numberHasPerson: boolean, provedSinceArrival: boolean): boolean {
   return numberHasPerson && !provedSinceArrival;
 }
 
-/** Story: Keep an earlier holder's sign-in away from my new account / A session without a person never outlives its number getting a person (spec/webSession.md) */
+/** Story: Keep an earlier holder's sign-in away from my new account / A session without a person never outlives its number getting a person (spec/webSession.md) @throws {never} */
 //@ pure
 export function lawNoUnboundSessionBesideAPerson(numberHasPerson: boolean, provedSinceArrival: boolean): boolean {
   //@ ensures \result === true
   return (!numberHasPerson || unboundSessionTakesNewPerson(numberHasPerson, provedSinceArrival) !== unboundSessionEnds(numberHasPerson, provedSinceArrival)) && (!(!numberHasPerson) || !(unboundSessionTakesNewPerson(numberHasPerson, provedSinceArrival) || unboundSessionEnds(numberHasPerson, provedSinceArrival)));
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SessionFlow, event: Event): boolean {
   if (event.type === "readToken") return canReadToken(current);
@@ -167,7 +167,7 @@ export function enabled(current: SessionFlow, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: SessionFlow, event: Event): SessionFlow {
   //@ requires inv(current)
@@ -182,7 +182,7 @@ export function step(current: SessionFlow, event: Event): SessionFlow {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -202,9 +202,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): SessionFlow | undefined {
@@ -226,5 +226,5 @@ export function initialHolds(): SessionFlow {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_webSession(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

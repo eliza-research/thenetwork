@@ -47,96 +47,96 @@ export const otpChecksPerPhoneHour: number = 10;
 /** Story: Prove ownership of my phone / Code checks also have limits shared across apps (spec/otpLimits.md) */
 export const otpChecksPerIpHour: number = 30;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ChallengeFlow): boolean {
   return true;
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function otpBucketAllows(used: number, limit: number): boolean {
   return used < limit;
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function otpGapLeft(hasLast: boolean, lastCountedAt: number, at: number, minGapMs: number): number {
   return hasLast ? exact_otpLimits(minGapMs - exact_otpLimits(at - lastCountedAt)) : 0;
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function otpPhoneHourAllows(used: number, limit: number, gapLeft: number): boolean {
   return otpBucketAllows(used, limit) && gapLeft <= 0;
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canRequestCode(flow: ChallengeFlow): boolean {
   return flow.phase === "Beginning";
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function requestCode(flow: ChallengeFlow): ChallengeFlow {
   //@ ensures (inv(flow) && canRequestCode(flow)) ==> stepVerificationRequiresConsume(flow, "requestCode", \result)
   return { ...flow, phase: "SendAddress" };
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canReadSendAddress(flow: ChallengeFlow): boolean {
   return flow.phase === "SendAddress";
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function readSendAddress(flow: ChallengeFlow, allowed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canReadSendAddress(flow)) ==> stepVerificationRequiresConsume(flow, "readSendAddress", \result)
   return allowed ? ({ ...flow, phase: "SendPhoneHour" } as ChallengeFlow) : ({ phase: "Refused", reason: "LimitedHour" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canReadSendPhoneHour(flow: ChallengeFlow): boolean {
   return flow.phase === "SendPhoneHour";
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function readSendPhoneHour(flow: ChallengeFlow, allowed: boolean, gapLeft: number): ChallengeFlow {
   //@ ensures (inv(flow) && canReadSendPhoneHour(flow)) ==> stepVerificationRequiresConsume(flow, "readSendPhoneHour", \result)
   return allowed ? ({ ...flow, phase: "SendPhoneDay" } as ChallengeFlow) : ({ phase: "Refused", reason: gapLeft > 0 ? "LimitedGap" : "LimitedHour" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canReadSendPhoneDay(flow: ChallengeFlow): boolean {
   return flow.phase === "SendPhoneDay";
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function readSendPhoneDay(flow: ChallengeFlow, allowed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canReadSendPhoneDay(flow)) ==> stepVerificationRequiresConsume(flow, "readSendPhoneDay", \result)
   return allowed ? ({ ...flow, phase: "SendGlobal" } as ChallengeFlow) : ({ phase: "Refused", reason: "LimitedDay" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canReadSendGlobal(flow: ChallengeFlow): boolean {
   return flow.phase === "SendGlobal";
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function readSendGlobal(flow: ChallengeFlow, allowed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canReadSendGlobal(flow)) ==> stepVerificationRequiresConsume(flow, "readSendGlobal", \result)
   return allowed ? ({ ...flow, phase: "Sending" } as ChallengeFlow) : ({ phase: "Refused", reason: "LimitedGlobal" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function otpSendDecision(addressAllows: boolean, phoneHourAllows: boolean, gapLeft: number, dayAllows: boolean, globalAllows: boolean): ChallengeFlow {
   const local_0: ChallengeFlow = readSendAddress(requestCode(initial), addressAllows);
@@ -145,20 +145,20 @@ export function otpSendDecision(addressAllows: boolean, phoneHourAllows: boolean
   return canReadSendGlobal(local_2) ? readSendGlobal(local_2, globalAllows) : local_2;
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function otpStartCounts(flow: ChallengeFlow): boolean {
   return flow.phase === "Sending";
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function lawStartCountsOnlyWhenAllFourAllow(addressAllows: boolean, phoneHourAllows: boolean, gapLeft: number, dayAllows: boolean, globalAllows: boolean): boolean {
   //@ ensures \result === true
   return otpStartCounts(otpSendDecision(addressAllows, phoneHourAllows, gapLeft, dayAllows, globalAllows)) === (addressAllows && phoneHourAllows && dayAllows && globalAllows);
 }
 
-/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Code sends have limits shared across apps (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function lawRefusedStartHasLimitReason(addressAllows: boolean, phoneHourAllows: boolean, gapLeft: number, dayAllows: boolean, globalAllows: boolean): boolean {
   //@ ensures \result === true
@@ -166,155 +166,155 @@ export function lawRefusedStartHasLimitReason(addressAllows: boolean, phoneHourA
   return !(!otpStartCounts(local_3)) || (local_3.phase === "Refused" && local_3.reason !== "NoReason" && local_3.reason !== "VerificationFailed");
 }
 
-/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canRecordSend(flow: ChallengeFlow): boolean {
   return flow.phase === "Sending";
 }
 
-/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function recordSend(flow: ChallengeFlow, providerAccepted: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canRecordSend(flow)) ==> stepVerificationRequiresConsume(flow, "recordSend", \result)
   return { ...flow, phase: providerAccepted ? "RecordingChallenge" : "StartComplete" };
 }
 
-/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canWithholdSend(flow: ChallengeFlow): boolean {
   return flow.phase === "Sending";
 }
 
-/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function withholdSend(flow: ChallengeFlow): ChallengeFlow {
   //@ ensures (inv(flow) && canWithholdSend(flow)) ==> stepVerificationRequiresConsume(flow, "withholdSend", \result)
   return { ...flow, phase: "StartComplete" };
 }
 
-/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canFinishStart(flow: ChallengeFlow): boolean {
   return flow.phase === "RecordingChallenge";
 }
 
-/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function finishStart(flow: ChallengeFlow): ChallengeFlow {
   //@ ensures (inv(flow) && canFinishStart(flow)) ==> stepVerificationRequiresConsume(flow, "finishStart", \result)
   return { ...flow, phase: "StartComplete" };
 }
 
-/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Start keeps its public response private (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function sometimesStarts(flow: ChallengeFlow): boolean {
   return flow.phase === "StartComplete";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canBeginVerification(flow: ChallengeFlow): boolean {
   return flow.phase === "Beginning";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function beginVerification(flow: ChallengeFlow, codeWellFormed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canBeginVerification(flow)) ==> stepVerificationRequiresConsume(flow, "beginVerification", \result)
   return codeWellFormed ? ({ ...flow, phase: "CheckAddress" } as ChallengeFlow) : ({ phase: "Refused", reason: "VerificationFailed" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canReadCheckAddress(flow: ChallengeFlow): boolean {
   return flow.phase === "CheckAddress";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function readCheckAddress(flow: ChallengeFlow, allowed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canReadCheckAddress(flow)) ==> stepVerificationRequiresConsume(flow, "readCheckAddress", \result)
   return allowed ? ({ ...flow, phase: "CheckPhone" } as ChallengeFlow) : ({ phase: "Refused", reason: "VerificationFailed" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canReadCheckPhone(flow: ChallengeFlow): boolean {
   return flow.phase === "CheckPhone";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function readCheckPhone(flow: ChallengeFlow, allowed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canReadCheckPhone(flow)) ==> stepVerificationRequiresConsume(flow, "readCheckPhone", \result)
   return allowed ? ({ ...flow, phase: "ReadingChallenge" } as ChallengeFlow) : ({ phase: "Refused", reason: "VerificationFailed" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canReadChallenge(flow: ChallengeFlow): boolean {
   return flow.phase === "ReadingChallenge";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function readChallenge(flow: ChallengeFlow, matchingProvider: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canReadChallenge(flow)) ==> stepVerificationRequiresConsume(flow, "readChallenge", \result)
   return matchingProvider ? ({ ...flow, phase: "ClaimingAttempt" } as ChallengeFlow) : ({ phase: "Refused", reason: "VerificationFailed" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canClaimAttempt(flow: ChallengeFlow): boolean {
   return flow.phase === "ClaimingAttempt";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function claimAttempt(flow: ChallengeFlow, claimed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canClaimAttempt(flow)) ==> stepVerificationRequiresConsume(flow, "claimAttempt", \result)
   return claimed ? ({ ...flow, phase: "CheckingCode" } as ChallengeFlow) : ({ phase: "Refused", reason: "VerificationFailed" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canCheckCode(flow: ChallengeFlow): boolean {
   return flow.phase === "CheckingCode";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function checkCode(flow: ChallengeFlow, correct: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canCheckCode(flow)) ==> stepVerificationRequiresConsume(flow, "checkCode", \result)
   return correct ? ({ ...flow, phase: "ConsumingChallenge" } as ChallengeFlow) : ({ phase: "Refused", reason: "VerificationFailed" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function canConsumeChallenge(flow: ChallengeFlow): boolean {
   return flow.phase === "ConsumingChallenge";
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function consumeChallenge(flow: ChallengeFlow, consumed: boolean): ChallengeFlow {
   //@ ensures (inv(flow) && canConsumeChallenge(flow)) ==> stepVerificationRequiresConsume(flow, "consumeChallenge", \result)
   return consumed ? ({ ...flow, phase: "Verified" } as ChallengeFlow) : ({ phase: "Refused", reason: "VerificationFailed" } as ChallengeFlow);
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function stepVerificationRequiresConsume(before: ChallengeFlow, via: string, after: ChallengeFlow): boolean {
   return !(after.phase === "Verified") || (before.phase === "ConsumingChallenge" && via === "consumeChallenge");
 }
 
-/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) */
+/** Story: Prove ownership of my phone / Verification needs a claimed attempt, the right code, and a successful consume (spec/otpLimits.md) @throws {never} */
 //@ pure
 export function sometimesVerifies(flow: ChallengeFlow): boolean {
   return flow.phase === "Verified";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ChallengeFlow, event: Event): boolean {
   if (event.type === "requestCode") return canRequestCode(current);
@@ -335,7 +335,7 @@ export function enabled(current: ChallengeFlow, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ChallengeFlow, event: Event): ChallengeFlow {
   //@ requires inv(current)
@@ -361,7 +361,7 @@ export function step(current: ChallengeFlow, event: Event): ChallengeFlow {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -392,9 +392,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ChallengeFlow | undefined {
@@ -416,5 +416,5 @@ export function initialHolds(): ChallengeFlow {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_otpLimits(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

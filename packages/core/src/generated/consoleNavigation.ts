@@ -59,31 +59,31 @@ export const maxPicks: number = 6;
 /** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
 export const initial: ConsoleNav = { page: "AppPage", stage: "MapStage", subject: "Overview", depth: 0, wantedTab: "FeedTab", drawerOpen: true, popoverOpen: false, queryChars: 0, picks: 0, viewer: ({ known: false, mode: "SimulatedMode", appsHeld: 0, crossApp: false, admin: false, analyst: false, simRole: false, safety: false, realOnly: false } as Viewer), queues: ({ reviewItems: false, requestsKnown: false } as QueueFacts) };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ConsoleNav): boolean {
   return alwaysAppPageNeedsAnApp(current) && alwaysAllAppsPageNeedsTwoAppsOrCrossApp(current) && alwaysNoRolePageOnlyWithoutRoles(current) && alwaysPersonPageNeedsCrossAppInReal(current) && alwaysAdminHoldsEveryRole(current) && alwaysRealOnlyServerStaysReal(current) && alwaysHistoryIsBounded(current) && alwaysOverviewHasNoHistory(current) && alwaysQueryClassIsBounded(current) && alwaysPicksNeedTheSimulatedWorld(current) && alwaysPicksAreBounded(current);
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function allAppsAllowed(heldApps: number, crossAppRole: boolean): boolean {
   return heldApps >= 2 || crossAppRole;
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function pageForViewer(page: ConsolePage, heldApps: number, crossAppRole: boolean, viewMode: ConsoleMode): ConsolePage {
   return heldApps <= 0 && !crossAppRole ? "NoRolePage" : (page === "PersonPage" && crossAppRole && viewMode === "RealMode" ? "PersonPage" : (heldApps <= 0 ? "AllAppsPage" : ((page === "AllAppsPage" || page === "PersonPage") && allAppsAllowed(heldApps, crossAppRole) ? "AllAppsPage" : "AppPage")));
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canReceiveViewer(nav: ConsoleNav, viewMode: ConsoleMode, heldApps: number, crossAppRole: boolean, adminRole: boolean, realOnlyServer: boolean): boolean {
   return heldApps >= 0 && !(realOnlyServer && viewMode === "SimulatedMode") && (!adminRole || (crossAppRole && heldApps >= 2));
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function receiveViewer(nav: ConsoleNav, viewMode: ConsoleMode, heldApps: number, crossAppRole: boolean, adminRole: boolean, analystRole: boolean, simRoleHeld: boolean, safetyRole: boolean, realOnlyServer: boolean): ConsoleNav {
   //@ ensures (inv(nav) && canReceiveViewer(nav, viewMode, heldApps, crossAppRole, adminRole, realOnlyServer)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -109,7 +109,7 @@ export function receiveViewer(nav: ConsoleNav, viewMode: ConsoleMode, heldApps: 
   return { ...nav, page: pageForViewer(nav.page, heldApps, crossAppRole, viewMode), subject: local_1 ? nav.subject : "Overview", depth: local_1 ? nav.depth : 0, picks: local_0 && local_1 ? nav.picks : 0, viewer: ({ known: true, mode: viewMode, appsHeld: heldApps, crossApp: crossAppRole, admin: adminRole, analyst: analystRole || adminRole, simRole: simRoleHeld || adminRole, safety: safetyRole || adminRole, realOnly: realOnlyServer } as Viewer) };
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawViewerPageIsCovered(page: ConsolePage, heldApps: number, crossAppRole: boolean, viewMode: ConsoleMode): boolean {
   //@ ensures \result === true
@@ -117,49 +117,49 @@ export function lawViewerPageIsCovered(page: ConsolePage, heldApps: number, cros
   return (!(local_2 === "AppPage") || heldApps > 0) && (!(local_2 === "AllAppsPage") || allAppsAllowed(heldApps, crossAppRole)) && (!(local_2 === "PersonPage") || (crossAppRole && viewMode === "RealMode")) && (local_2 === "NoRolePage") === (heldApps <= 0 && !crossAppRole);
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysAppPageNeedsAnApp(nav: ConsoleNav): boolean {
   return !(nav.viewer.known && nav.page === "AppPage") || nav.viewer.appsHeld > 0;
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysAllAppsPageNeedsTwoAppsOrCrossApp(nav: ConsoleNav): boolean {
   return !(nav.page === "AllAppsPage") || (nav.viewer.known && allAppsAllowed(nav.viewer.appsHeld, nav.viewer.crossApp));
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysNoRolePageOnlyWithoutRoles(nav: ConsoleNav): boolean {
   return !(nav.page === "NoRolePage") || (nav.viewer.known && nav.viewer.appsHeld <= 0 && !nav.viewer.crossApp);
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysPersonPageNeedsCrossAppInReal(nav: ConsoleNav): boolean {
   return !(nav.page === "PersonPage") || (nav.viewer.known && nav.viewer.crossApp && nav.viewer.mode === "RealMode");
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysAdminHoldsEveryRole(nav: ConsoleNav): boolean {
   return !nav.viewer.admin || (nav.viewer.crossApp && nav.viewer.appsHeld >= 2 && nav.viewer.analyst && nav.viewer.simRole && nav.viewer.safety);
 }
 
-/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The viewer answer selects a page that the roles cover (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysRealOnlyServerStaysReal(nav: ConsoleNav): boolean {
   return !nav.viewer.realOnly || nav.viewer.mode === "RealMode";
 }
 
-/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canOpenAllApps(nav: ConsoleNav): boolean {
   return nav.viewer.known && allAppsAllowed(nav.viewer.appsHeld, nav.viewer.crossApp);
 }
 
-/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function openAllApps(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav) && canOpenAllApps(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -183,13 +183,13 @@ export function openAllApps(nav: ConsoleNav): ConsoleNav {
   return { ...nav, page: "AllAppsPage" };
 }
 
-/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canSelectApp(nav: ConsoleNav): boolean {
   return nav.viewer.known && nav.viewer.appsHeld > 0;
 }
 
-/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function selectApp(nav: ConsoleNav, sameApp: boolean): ConsoleNav {
   //@ ensures (inv(nav) && canSelectApp(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -213,31 +213,31 @@ export function selectApp(nav: ConsoleNav, sameApp: boolean): ConsoleNav {
   return sameApp ? ({ ...nav, page: "AppPage" } as ConsoleNav) : ({ ...nav, page: "AppPage", subject: "Overview", depth: 0, picks: 0 } as ConsoleNav);
 }
 
-/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function switcherShown(nav: ConsoleNav): boolean {
   return nav.viewer.known && allAppsAllowed(nav.viewer.appsHeld, nav.viewer.crossApp);
 }
 
-/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesAllAppsPage(nav: ConsoleNav): boolean {
   return nav.page === "AllAppsPage";
 }
 
-/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The app switcher opens one app or the all-apps page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesNoRolePage(nav: ConsoleNav): boolean {
   return nav.page === "NoRolePage";
 }
 
-/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canOpenPerson(nav: ConsoleNav): boolean {
   return nav.viewer.known && nav.viewer.crossApp && nav.viewer.mode === "RealMode" && nav.page !== "NoRolePage";
 }
 
-/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function openPerson(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav) && canOpenPerson(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -261,13 +261,13 @@ export function openPerson(nav: ConsoleNav): ConsoleNav {
   return { ...nav, page: "PersonPage" };
 }
 
-/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canClosePerson(nav: ConsoleNav): boolean {
   return nav.page === "PersonPage";
 }
 
-/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function closePerson(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav) && canClosePerson(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -291,37 +291,37 @@ export function closePerson(nav: ConsoleNav): ConsoleNav {
   return { ...nav, page: "AllAppsPage" };
 }
 
-/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function personLookupShown(nav: ConsoleNav): boolean {
   return nav.page === "AllAppsPage" && nav.viewer.crossApp && nav.viewer.mode === "RealMode";
 }
 
-/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / Only a cross-app viewer in real mode opens one person across apps (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesPersonPage(nav: ConsoleNav): boolean {
   return nav.page === "PersonPage";
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function afterModeChange(viewMode: ConsoleMode, nav: ConsoleNav): ConsoleNav {
   return { ...nav, viewer: ({ ...nav.viewer, mode: viewMode } as Viewer), picks: 0, subject: "Overview", depth: 0, wantedTab: viewMode === "RealMode" && nav.wantedTab === "GameTab" ? "FeedTab" : nav.wantedTab, page: nav.page === "PersonPage" && viewMode === "SimulatedMode" ? "AllAppsPage" : nav.page };
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function modeSwitchShown(nav: ConsoleNav): boolean {
   return nav.viewer.known && nav.viewer.admin && !nav.viewer.realOnly;
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canSwitchMode(nav: ConsoleNav, viewMode: ConsoleMode): boolean {
   return modeSwitchShown(nav) && viewMode !== nav.viewer.mode;
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function switchMode(nav: ConsoleNav, viewMode: ConsoleMode): ConsoleNav {
   //@ ensures (inv(nav) && canSwitchMode(nav, viewMode)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -345,13 +345,13 @@ export function switchMode(nav: ConsoleNav, viewMode: ConsoleMode): ConsoleNav {
   return afterModeChange(viewMode, nav);
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canReceiveModeChange(nav: ConsoleNav, viewMode: ConsoleMode): boolean {
   return nav.viewer.known && viewMode !== nav.viewer.mode && !(nav.viewer.realOnly && viewMode === "SimulatedMode");
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function receiveModeChange(nav: ConsoleNav, viewMode: ConsoleMode): ConsoleNav {
   //@ ensures (inv(nav) && canReceiveModeChange(nav, viewMode)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -375,63 +375,63 @@ export function receiveModeChange(nav: ConsoleNav, viewMode: ConsoleMode): Conso
   return afterModeChange(viewMode, nav);
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stepModeChangeClearsSubject(before: ConsoleNav, after: ConsoleNav): boolean {
   return !(after.viewer.mode !== before.viewer.mode) || (after.subject === "Overview" && after.depth === 0 && after.picks === 0);
 }
 
-/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / A mode change clears the subject and the picks (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesRealMode(nav: ConsoleNav): boolean {
   return nav.viewer.known && nav.viewer.mode === "RealMode";
 }
 
-/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function viewFor(nav: ConsoleNav): ConsoleView {
   return !nav.viewer.known ? "LoadingView" : (nav.page === "NoRolePage" ? "NoRoleView" : (nav.page === "AllAppsPage" ? "AllAppsView" : (nav.page === "PersonPage" ? "PersonView" : "WorkspaceView")));
 }
 
-/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function onAppPage(nav: ConsoleNav): boolean {
   return viewFor(nav) === "WorkspaceView";
 }
 
-/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stageShown(nav: ConsoleNav): boolean {
   return onAppPage(nav);
 }
 
-/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawOnlyTheAppPageShowsTheStage(page: ConsolePage): boolean {
   //@ ensures \result === true
   return stageShown(({ ...initial, page: page, viewer: ({ ...initial.viewer, known: true } as Viewer) } as ConsoleNav)) === (page === "AppPage");
 }
 
-/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) */
+/** Story: Know which page I am on / The console view follows the page (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawNothingShowsBeforeTheViewer(page: ConsolePage): boolean {
   //@ ensures \result === true
   return viewFor(({ ...initial, page: page } as ConsoleNav)) === "LoadingView";
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function withFocus(target: Subject, nav: ConsoleNav, sameAsShown: boolean): ConsoleNav {
   return sameAsShown ? nav : ({ ...nav, subject: target, depth: nav.subject === "Overview" ? nav.depth : (nav.depth >= maxFocusHistory ? maxFocusHistory : exact_consoleNavigation(nav.depth + 1)) } as ConsoleNav);
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canFocusOn(nav: ConsoleNav, target: Subject, sameAsShown: boolean): boolean {
   return onAppPage(nav) && target !== "Overview" && (!sameAsShown || target === nav.subject);
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function focusOn(nav: ConsoleNav, target: Subject, sameAsShown: boolean): ConsoleNav {
   //@ ensures (inv(nav) && canFocusOn(nav, target, sameAsShown)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -455,13 +455,13 @@ export function focusOn(nav: ConsoleNav, target: Subject, sameAsShown: boolean):
   return withFocus(target, nav, sameAsShown);
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canReplaceFocus(nav: ConsoleNav, target: Subject): boolean {
   return onAppPage(nav) && target !== "Overview";
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function replaceFocus(nav: ConsoleNav, target: Subject): ConsoleNav {
   //@ ensures (inv(nav) && canReplaceFocus(nav, target)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -485,61 +485,61 @@ export function replaceFocus(nav: ConsoleNav, target: Subject): ConsoleNav {
   return { ...nav, subject: target };
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stepFocusAddsAtMostOneEntry(before: ConsoleNav, via: string, after: ConsoleNav): boolean {
   return !(via === "focusOn" || via === "pickHit") || (after.depth === before.depth || after.depth === exact_consoleNavigation(before.depth + 1));
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysHistoryIsBounded(nav: ConsoleNav): boolean {
   return nav.depth >= 0 && nav.depth <= maxFocusHistory;
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysOverviewHasNoHistory(nav: ConsoleNav): boolean {
   return !(nav.subject === "Overview") || nav.depth === 0;
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesMemberShown(nav: ConsoleNav): boolean {
   return nav.subject === "MemberSubject";
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesOpportunityShown(nav: ConsoleNav): boolean {
   return nav.subject === "OpportunitySubject";
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesNeighborhoodShown(nav: ConsoleNav): boolean {
   return nav.subject === "NeighborhoodSubject";
 }
 
-/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Focus on a new subject keeps the last one in a short history (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesHistoryHasTwo(nav: ConsoleNav): boolean {
   return nav.depth >= 2;
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function backShown(nav: ConsoleNav): boolean {
   return onAppPage(nav) && nav.depth > 0;
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canGoBack(nav: ConsoleNav, previous: Subject): boolean {
   return backShown(nav) && previous !== "Overview";
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function goBack(nav: ConsoleNav, previous: Subject): ConsoleNav {
   //@ ensures (inv(nav) && canGoBack(nav, previous)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -563,13 +563,13 @@ export function goBack(nav: ConsoleNav, previous: Subject): ConsoleNav {
   return { ...nav, subject: previous, depth: exact_consoleNavigation(nav.depth - 1) };
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canClearFocus(nav: ConsoleNav): boolean {
   return nav.subject !== "Overview";
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function clearFocus(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav) && canClearFocus(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -593,13 +593,13 @@ export function clearFocus(nav: ConsoleNav): ConsoleNav {
   return { ...nav, subject: "Overview", depth: 0 };
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canDropMissingSubjects(nav: ConsoleNav, droppedEntries: number): boolean {
   return droppedEntries >= 0 && droppedEntries <= nav.depth;
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function dropMissingSubjects(nav: ConsoleNav, subjectExists: boolean, droppedEntries: number): ConsoleNav {
   //@ ensures (inv(nav) && canDropMissingSubjects(nav, droppedEntries)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -623,13 +623,13 @@ export function dropMissingSubjects(nav: ConsoleNav, subjectExists: boolean, dro
   return subjectExists ? ({ ...nav, depth: exact_consoleNavigation(nav.depth - droppedEntries) } as ConsoleNav) : ({ ...nav, subject: "Overview", depth: 0 } as ConsoleNav);
 }
 
-/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Back returns to the last subject and clear returns to the overview (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesBackAfterHistory(nav: ConsoleNav): boolean {
   return backShown(nav) && nav.subject !== "Overview";
 }
 
-/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function toggleHelp(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -653,7 +653,7 @@ export function toggleHelp(nav: ConsoleNav): ConsoleNav {
   return { ...nav, popoverOpen: !nav.popoverOpen };
 }
 
-/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function pressEscape(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -677,49 +677,49 @@ export function pressEscape(nav: ConsoleNav): ConsoleNav {
   return nav.popoverOpen ? ({ ...nav, popoverOpen: false } as ConsoleNav) : (nav.queryChars > 0 ? ({ ...nav, queryChars: 0 } as ConsoleNav) : (nav.picks > 0 ? ({ ...nav, picks: 0 } as ConsoleNav) : ({ ...nav, subject: "Overview", depth: 0 } as ConsoleNav)));
 }
 
-/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stepEscapeKeepsSubjectWhileSomethingIsOpen(before: ConsoleNav, via: string, after: ConsoleNav): boolean {
   return !(via === "pressEscape" && (before.popoverOpen || before.queryChars > 0 || before.picks > 0)) || (after.subject === before.subject && after.depth === before.depth);
 }
 
-/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Escape closes one thing at a time (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stepEscapeClosesTheMenuFirst(before: ConsoleNav, via: string, after: ConsoleNav): boolean {
   return !(via === "pressEscape" && before.popoverOpen) || (!after.popoverOpen && after.queryChars === before.queryChars && after.picks === before.picks);
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function queryClass(characters: number): number {
   return characters <= 0 ? 0 : (characters >= 3 ? 3 : characters);
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function hitGroups(queryChars: number): HitGroups {
   return queryChars >= 3 ? "NamesPlacesAndIds" : (queryChars >= 2 ? "NamesAndPlaces" : "NoHits");
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function conversationSearchShown(safetyRole: boolean, queryChars: number): boolean {
   return safetyRole && queryChars >= 2;
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function searchShown(nav: ConsoleNav): boolean {
   return onAppPage(nav);
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canTypeQuery(nav: ConsoleNav): boolean {
   return searchShown(nav);
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function typeQuery(nav: ConsoleNav, characters: number): ConsoleNav {
   //@ ensures (inv(nav) && canTypeQuery(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -743,13 +743,13 @@ export function typeQuery(nav: ConsoleNav, characters: number): ConsoleNav {
   return { ...nav, queryChars: queryClass(characters) };
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canPickHit(nav: ConsoleNav, target: Subject, sameAsShown: boolean): boolean {
   return searchShown(nav) && nav.queryChars >= 2 && target !== "Overview" && (!sameAsShown || target === nav.subject);
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function pickHit(nav: ConsoleNav, target: Subject, sameAsShown: boolean): ConsoleNav {
   //@ ensures (inv(nav) && canPickHit(nav, target, sameAsShown)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -774,39 +774,39 @@ export function pickHit(nav: ConsoleNav, target: Subject, sameAsShown: boolean):
   return { ...local_3, queryChars: 0 };
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawIdsNeedThreeCharacters(characters: number): boolean {
   //@ ensures \result === true
   return (hitGroups(queryClass(characters)) === "NamesPlacesAndIds") === characters >= 3;
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawNamesNeedTwoCharacters(characters: number): boolean {
   //@ ensures \result === true
   return (hitGroups(queryClass(characters)) === "NoHits") === characters < 2;
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysQueryClassIsBounded(nav: ConsoleNav): boolean {
   return nav.queryChars >= 0 && nav.queryChars <= 3;
 }
 
-/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Search offers names and places from two characters and ids from three (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesIdsOffered(nav: ConsoleNav): boolean {
   return searchShown(nav) && hitGroups(nav.queryChars) === "NamesPlacesAndIds";
 }
 
-/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canTogglePick(nav: ConsoleNav, alreadyPicked: boolean, minorMember: boolean): boolean {
   return onAppPage(nav) && nav.viewer.mode === "SimulatedMode" && nav.viewer.simRole && (alreadyPicked ? nav.picks > 0 : !minorMember);
 }
 
-/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function togglePick(nav: ConsoleNav, alreadyPicked: boolean, minorMember: boolean): ConsoleNav {
   //@ ensures (inv(nav) && canTogglePick(nav, alreadyPicked, minorMember)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -830,31 +830,31 @@ export function togglePick(nav: ConsoleNav, alreadyPicked: boolean, minorMember:
   return { ...nav, picks: alreadyPicked ? exact_consoleNavigation(nav.picks - 1) : (nav.picks >= maxPicks ? maxPicks : exact_consoleNavigation(nav.picks + 1)) };
 }
 
-/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysPicksNeedTheSimulatedWorld(nav: ConsoleNav): boolean {
   return !(nav.picks > 0) || (nav.viewer.mode === "SimulatedMode" && nav.viewer.simRole);
 }
 
-/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function alwaysPicksAreBounded(nav: ConsoleNav): boolean {
   return nav.picks >= 0 && nav.picks <= maxPicks;
 }
 
-/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) */
+/** Story: Follow one subject / Picks exist only for a viewer who plays the simulated world (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesTwoPicks(nav: ConsoleNav): boolean {
   return nav.picks >= 2;
 }
 
-/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canShowStage(nav: ConsoleNav, target: ConsoleStage): boolean {
   return target !== nav.stage;
 }
 
-/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function showStage(nav: ConsoleNav, target: ConsoleStage): ConsoleNav {
   //@ ensures (inv(nav) && canShowStage(nav, target)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -878,13 +878,13 @@ export function showStage(nav: ConsoleNav, target: ConsoleStage): ConsoleNav {
   return { ...nav, stage: target };
 }
 
-/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canFlyToVenue(nav: ConsoleNav): boolean {
   return onAppPage(nav);
 }
 
-/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function flyToVenue(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav) && canFlyToVenue(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -908,49 +908,49 @@ export function flyToVenue(nav: ConsoleNav): ConsoleNav {
   return { ...nav, stage: "MapStage" };
 }
 
-/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stepVenueOpensTheMap(before: ConsoleNav, via: string, after: ConsoleNav): boolean {
   return !(via === "flyToVenue") || after.stage === "MapStage";
 }
 
-/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The stage shows the map or the graph (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesGraphStage(nav: ConsoleNav): boolean {
   return nav.stage === "GraphStage" && onAppPage(nav);
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function tabVisible(tab: DrawerTab, facts: TabFacts): boolean {
   return tab === "ReviewTab" ? facts.reviewItems : (tab === "GameTab" ? facts.simulated : (tab === "RequestsTab" ? facts.requestsKnown : (tab === "LabTab" ? facts.analystRole && !facts.realOnlyServer : (tab === "ConfigTab" ? facts.analystRole : true))));
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function shownTab(wanted: DrawerTab, facts: TabFacts): DrawerTab {
   return tabVisible(wanted, facts) ? wanted : "FeedTab";
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function factsOf(nav: ConsoleNav): TabFacts {
   return { simulated: nav.viewer.mode === "SimulatedMode", analystRole: nav.viewer.analyst, realOnlyServer: nav.viewer.realOnly, reviewItems: nav.queues.reviewItems, requestsKnown: nav.queues.requestsKnown };
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function tabNow(nav: ConsoleNav): DrawerTab {
   return shownTab(nav.wantedTab, factsOf(nav));
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canReceiveQueues(nav: ConsoleNav): boolean {
   return nav.viewer.known;
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function receiveQueues(nav: ConsoleNav, reviewItems: boolean, requestsKnown: boolean): ConsoleNav {
   //@ ensures (inv(nav) && canReceiveQueues(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -974,41 +974,41 @@ export function receiveQueues(nav: ConsoleNav, reviewItems: boolean, requestsKno
   return { ...nav, queues: ({ reviewItems: reviewItems, requestsKnown: requestsKnown } as QueueFacts) };
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawShownTabIsVisible(wanted: DrawerTab, facts: TabFacts): boolean {
   //@ ensures \result === true
   return tabVisible(shownTab(wanted, facts), facts);
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawFeedAlwaysShows(facts: TabFacts): boolean {
   //@ ensures \result === true
   return tabVisible("FeedTab", facts);
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawGameTabNeedsTheSimulatedWorld(facts: TabFacts): boolean {
   //@ ensures \result === true
   return tabVisible("GameTab", facts) === facts.simulated;
 }
 
-/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / Each drawer tab shows only where it applies (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawLabNeedsAnAnalystOffARealOnlyServer(facts: TabFacts): boolean {
   //@ ensures \result === true
   return tabVisible("LabTab", facts) === (facts.analystRole && !facts.realOnlyServer);
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canChooseTab(nav: ConsoleNav, tab: DrawerTab): boolean {
   return onAppPage(nav) && tabVisible(tab, factsOf(nav));
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function chooseTab(nav: ConsoleNav, tab: DrawerTab): ConsoleNav {
   //@ ensures (inv(nav) && canChooseTab(nav, tab)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -1032,13 +1032,13 @@ export function chooseTab(nav: ConsoleNav, tab: DrawerTab): ConsoleNav {
   return { ...nav, wantedTab: tab, drawerOpen: tabNow(nav) !== tab || !nav.drawerOpen };
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canJumpToTab(nav: ConsoleNav, tab: DrawerTab): boolean {
   return onAppPage(nav) && tabVisible(tab, factsOf(nav));
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function jumpToTab(nav: ConsoleNav, tab: DrawerTab): ConsoleNav {
   //@ ensures (inv(nav) && canJumpToTab(nav, tab)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -1062,13 +1062,13 @@ export function jumpToTab(nav: ConsoleNav, tab: DrawerTab): ConsoleNav {
   return { ...nav, wantedTab: tab, drawerOpen: true };
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function canToggleDrawer(nav: ConsoleNav): boolean {
   return onAppPage(nav);
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function toggleDrawer(nav: ConsoleNav): ConsoleNav {
   //@ ensures (inv(nav) && canToggleDrawer(nav)) ==> alwaysAppPageNeedsAnApp(\result)
@@ -1092,76 +1092,76 @@ export function toggleDrawer(nav: ConsoleNav): ConsoleNav {
   return { ...nav, drawerOpen: !nav.drawerOpen };
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stepJumpOpensTheDrawer(before: ConsoleNav, via: string, after: ConsoleNav): boolean {
   return !(via === "jumpToTab") || after.drawerOpen;
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function stepChosenTabShowsUnlessItCollapses(before: ConsoleNav, via: string, after: ConsoleNav): boolean {
   return !(via === "chooseTab" && after.drawerOpen) || tabVisible(after.wantedTab, factsOf(after));
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesLabTabShows(nav: ConsoleNav): boolean {
   return onAppPage(nav) && nav.drawerOpen && tabNow(nav) === "LabTab";
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesGameTabShows(nav: ConsoleNav): boolean {
   return onAppPage(nav) && nav.drawerOpen && tabNow(nav) === "GameTab";
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesReviewTabShows(nav: ConsoleNav): boolean {
   return onAppPage(nav) && nav.drawerOpen && tabNow(nav) === "ReviewTab";
 }
 
-/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / A tab choice opens the drawer, and the open tab collapses it (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function sometimesDrawerCollapsed(nav: ConsoleNav): boolean {
   return onAppPage(nav) && !nav.drawerOpen;
 }
 
-/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function filterApplies(tab: DrawerTab, filterKey: FilterKey): boolean {
   return tab === "ReviewTab" ? filterKey === "BoroughKey" || filterKey === "MembersKey" || filterKey === "OriginKey" || filterKey === "DomainsKey" : (tab === "FeedTab" ? filterKey !== "StateKey" : (tab === "PipelineTab" ? true : (tab === "EngineTab" ? filterKey === "RangeKey" || filterKey === "DomainsKey" : (tab === "SafetyTab" || tab === "RequestsTab" ? filterKey === "RangeKey" || filterKey === "BoroughKey" || filterKey === "MembersKey" || filterKey === "DomainsKey" : (tab === "MetricsTab" ? filterKey === "RangeKey" || filterKey === "BoroughKey" || filterKey === "OriginKey" || filterKey === "DomainsKey" : false)))));
 }
 
-/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function filterDimmed(drawerOpen: boolean, tab: DrawerTab, filterKey: FilterKey): boolean {
   return drawerOpen && !filterApplies(tab, filterKey);
 }
 
-/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawToolTabsUseNoFilter(filterKey: FilterKey): boolean {
   //@ ensures \result === true
   return !filterApplies("LabTab", filterKey) && !filterApplies("ConfigTab", filterKey) && !filterApplies("GameTab", filterKey);
 }
 
-/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawPipelineUsesEveryFilter(filterKey: FilterKey): boolean {
   //@ ensures \result === true
   return filterApplies("PipelineTab", filterKey);
 }
 
-/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) */
+/** Story: Use the stage and the drawer / The filter bar dims the filters that do not apply to the open tab (spec/consoleNavigation.md) @throws {never} */
 //@ pure
 export function lawCollapsedDrawerDimsNothing(tab: DrawerTab, filterKey: FilterKey): boolean {
   //@ ensures \result === true
   return !filterDimmed(false, tab, filterKey);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ConsoleNav, event: Event): boolean {
   if (event.type === "receiveViewer") return canReceiveViewer(current, event.viewMode, event.heldApps, event.crossAppRole, event.adminRole, event.realOnlyServer);
@@ -1190,7 +1190,7 @@ export function enabled(current: ConsoleNav, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ConsoleNav, event: Event): ConsoleNav {
   //@ requires inv(current)
@@ -1224,7 +1224,7 @@ export function step(current: ConsoleNav, event: Event): ConsoleNav {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -1263,9 +1263,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ConsoleNav | undefined {
@@ -1289,5 +1289,5 @@ export function initialHolds(): ConsoleNav {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_consoleNavigation(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

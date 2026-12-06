@@ -41,25 +41,25 @@ export const checkSlotsMax: number = 6;
 /** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
 export const checkSetMax: number = 3;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhotoCheck): boolean {
   return alwaysEndedScreensCloseTheLink(current) && alwaysLoadingOnlyWhileOpening(current) && alwaysShownHoldsOneToThree(current) && alwaysPhotosOnlyOnTheStep(current) && alwaysSeenOnlyOnTheProposal(current) && alwaysSendingNeedsASeenProposal(current) && alwaysChoosingNeedsAFittingPick(current) && alwaysPickedWithinThePhotos(current) && alwaysSendOnlyOnAnOpenLink(current);
 }
 
-/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function proposalEnded(screen: ProposalScreen): boolean {
   return screen === "ProposalBadLink" || screen === "ProposalSent" || screen === "ProposalClosed" || screen === "ProposalLapsed" || screen === "ProposalChanged" || screen === "ProposalRefused" || screen === "ProposalOtherDevice";
 }
 
-/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canReadCheckLink(page: PhotoCheck): boolean {
   return page.screen === "ProposalOpening" && page.pending === "ProposalIdle" && !page.linkOpen;
 }
 
-/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function readCheckLink(page: PhotoCheck, tokenWellFormed: boolean): PhotoCheck {
   //@ ensures (inv(page) && canReadCheckLink(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -80,49 +80,49 @@ export function readCheckLink(page: PhotoCheck, tokenWellFormed: boolean): Photo
   return tokenWellFormed ? ({ ...page, pending: "ProposalLoading", linkOpen: true } as PhotoCheck) : ({ ...page, screen: "ProposalBadLink", linkOpen: false } as PhotoCheck);
 }
 
-/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysEndedScreensCloseTheLink(page: PhotoCheck): boolean {
   return !proposalEnded(page.screen) || !page.linkOpen;
 }
 
-/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page reads the token from the fragment once and opens the link only for a well-formed token (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysLoadingOnlyWhileOpening(page: PhotoCheck): boolean {
   return !(page.pending === "ProposalLoading") || (page.screen === "ProposalOpening" && page.linkOpen);
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function photosFit(photoCount: number): boolean {
   return photoCount >= 1 && photoCount <= checkSlotsMax;
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function proposalFits(photoCount: number, proposedCount: number): boolean {
   return photosFit(photoCount) && proposedCount >= 1 && proposedCount <= checkSetMax && proposedCount <= photoCount;
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function screenForOpen(kind: CheckOpenAnswerKind, photoCount: number, proposedCount: number): ProposalScreen {
   return kind === "CheckOpenShown" ? (proposalFits(photoCount, proposedCount) ? "ProposalShown" : (photosFit(photoCount) && proposedCount === 0 ? "ProposalPicking" : "ProposalOpenFailed")) : (kind === "CheckOpenGone" ? "ProposalClosed" : (kind === "CheckOpenExpired" ? "ProposalLapsed" : (kind === "CheckOpenOtherDevice" ? "ProposalOtherDevice" : "ProposalOpenFailed")));
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function openErrorFor(kind: CheckOpenAnswerKind, photoCount: number, proposedCount: number): ProposalError {
   return screenForOpen(kind, photoCount, proposedCount) !== "ProposalOpenFailed" ? "ProposalNoError" : (kind === "CheckOpenUnreachable" ? "ProposalUnreachable" : "ProposalRequestFailed");
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canAnswerOpen(page: PhotoCheck): boolean {
   return page.pending === "ProposalLoading";
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function answerOpen(page: PhotoCheck, opened: CheckOpenAnswer): PhotoCheck {
   //@ ensures (inv(page) && canAnswerOpen(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -145,13 +145,13 @@ export function answerOpen(page: PhotoCheck, opened: CheckOpenAnswer): PhotoChec
   return { ...page, screen: local_0, pending: "ProposalIdle", error: openErrorFor(opened.kind, opened.photoCount, opened.proposedCount), linkOpen: !proposalEnded(local_0), photoCount: local_1 ? opened.photoCount : 0, proposedCount: local_0 === "ProposalShown" ? opened.proposedCount : 0, picked: 0, seen: false };
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canRetryOpen(page: PhotoCheck): boolean {
   return page.screen === "ProposalOpenFailed" && page.pending === "ProposalIdle" && page.linkOpen;
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function retryOpen(page: PhotoCheck): PhotoCheck {
   //@ ensures (inv(page) && canRetryOpen(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -172,53 +172,53 @@ export function retryOpen(page: PhotoCheck): PhotoCheck {
   return { ...page, screen: "ProposalOpening", pending: "ProposalLoading", error: "ProposalNoError" };
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function lawEmptyProposalOpensThePicker(photoCount: number): boolean {
   //@ ensures \result === true
   return !photosFit(photoCount) || screenForOpen("CheckOpenShown", photoCount, 0) === "ProposalPicking";
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function lawProposalNeverAboveThree(photoCount: number, proposedCount: number): boolean {
   //@ ensures \result === true
   return !(screenForOpen("CheckOpenShown", photoCount, proposedCount) === "ProposalShown") || (proposedCount >= 1 && proposedCount <= checkSetMax && proposedCount <= photoCount);
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function lawOnlyAShownAnswerShowsPhotos(kind: CheckOpenAnswerKind, photoCount: number, proposedCount: number): boolean {
   //@ ensures \result === true
   return !(screenForOpen(kind, photoCount, proposedCount) === "ProposalShown" || screenForOpen(kind, photoCount, proposedCount) === "ProposalPicking") || kind === "CheckOpenShown";
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function lawOpenFailureShowsAnError(kind: CheckOpenAnswerKind, photoCount: number, proposedCount: number): boolean {
   //@ ensures \result === true
   return (screenForOpen(kind, photoCount, proposedCount) === "ProposalOpenFailed") === (openErrorFor(kind, photoCount, proposedCount) !== "ProposalNoError");
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysShownHoldsOneToThree(page: PhotoCheck): boolean {
   return !(page.screen === "ProposalShown") || proposalFits(page.photoCount, page.proposedCount);
 }
 
-/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The open answer shows the proposal, the photos to choose from, or why the link does not work (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysPhotosOnlyOnTheStep(page: PhotoCheck): boolean {
   return !(page.photoCount > 0) || (page.screen === "ProposalShown" || page.screen === "ProposalPicking");
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canSeeProposal(page: PhotoCheck): boolean {
   return page.screen === "ProposalShown" && page.pending === "ProposalIdle";
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function seeProposal(page: PhotoCheck, loaded: boolean): PhotoCheck {
   //@ ensures (inv(page) && canSeeProposal(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -239,13 +239,13 @@ export function seeProposal(page: PhotoCheck, loaded: boolean): PhotoCheck {
   return { ...page, seen: loaded };
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canSendProposal(page: PhotoCheck): boolean {
   return page.screen === "ProposalShown" && page.pending === "ProposalIdle" && page.linkOpen && page.seen && proposalFits(page.photoCount, page.proposedCount);
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sendProposal(page: PhotoCheck): PhotoCheck {
   //@ ensures (inv(page) && canSendProposal(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -266,43 +266,43 @@ export function sendProposal(page: PhotoCheck): PhotoCheck {
   return { ...page, pending: "ProposalSending", error: "ProposalNoError" };
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysSeenOnlyOnTheProposal(page: PhotoCheck): boolean {
   return !page.seen || page.screen === "ProposalShown";
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysSendingNeedsASeenProposal(page: PhotoCheck): boolean {
   return !(page.pending === "ProposalSending") || (page.screen === "ProposalShown" && page.seen && page.linkOpen && proposalFits(page.photoCount, page.proposedCount));
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function stepOnlyTheSendTapSends(before: PhotoCheck, via: string, after: PhotoCheck): boolean {
   return !(after.pending === "ProposalSending" && before.pending !== "ProposalSending") || (via === "sendProposal" && before.seen);
 }
 
-/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The page sends only the proposal that the person saw, and only when the person taps "Send" (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function stepANewProposalIsSeenAgain(before: PhotoCheck, after: PhotoCheck): boolean {
   return !(after.screen === "ProposalShown" && before.screen !== "ProposalShown") || !after.seen;
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function pickFits(photoCount: number, picked: number): boolean {
   return picked >= 1 && picked <= checkSetMax && picked <= photoCount;
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canShowOthers(page: PhotoCheck): boolean {
   return page.screen === "ProposalShown" && page.pending === "ProposalIdle";
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function showOthers(page: PhotoCheck): PhotoCheck {
   //@ ensures (inv(page) && canShowOthers(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -323,13 +323,13 @@ export function showOthers(page: PhotoCheck): PhotoCheck {
   return { ...page, screen: "ProposalPicking", picked: 0, seen: false, error: "ProposalNoError" };
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canPickPhotos(page: PhotoCheck, picked: number): boolean {
   return page.screen === "ProposalPicking" && page.pending === "ProposalIdle" && picked >= 0 && picked <= page.photoCount;
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function pickPhotos(page: PhotoCheck, picked: number): PhotoCheck {
   //@ ensures (inv(page) && canPickPhotos(page, picked)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -350,13 +350,13 @@ export function pickPhotos(page: PhotoCheck, picked: number): PhotoCheck {
   return { ...page, picked: picked, error: picked > checkSetMax ? "ProposalPickCount" : "ProposalNoError" };
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canChoosePicked(page: PhotoCheck): boolean {
   return page.screen === "ProposalPicking" && page.pending === "ProposalIdle" && page.linkOpen;
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function choosePicked(page: PhotoCheck): PhotoCheck {
   //@ ensures (inv(page) && canChoosePicked(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -377,50 +377,50 @@ export function choosePicked(page: PhotoCheck): PhotoCheck {
   return pickFits(page.photoCount, page.picked) ? ({ ...page, pending: "ProposalChoosing", error: "ProposalNoError" } as PhotoCheck) : ({ ...page, error: "ProposalPickCount" } as PhotoCheck);
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function lawPickOutsideOneToThreeIsNeverSent(photoCount: number, picked: number): boolean {
   //@ ensures \result === true
   return !(picked < 1 || picked > checkSetMax) || !pickFits(photoCount, picked);
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysChoosingNeedsAFittingPick(page: PhotoCheck): boolean {
   return !(page.pending === "ProposalChoosing") || (page.screen === "ProposalPicking" && pickFits(page.photoCount, page.picked) && page.linkOpen);
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysPickedWithinThePhotos(page: PhotoCheck): boolean {
   return page.picked >= 0 && page.picked <= page.photoCount;
 }
 
-/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / "Not this one" lets the person choose 1 to 3 other photos, and the page shows the new proposal before any send (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function stepOneRequestAtATime(before: PhotoCheck, after: PhotoCheck): boolean {
   return !(after.pending !== "ProposalIdle" && after.pending !== before.pending) || before.pending === "ProposalIdle";
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function endedScreenFor(answerKind: CheckAnswerKind): ProposalScreen {
   return answerKind === "CheckChanged" ? "ProposalChanged" : (answerKind === "CheckLapsed" ? "ProposalLapsed" : (answerKind === "CheckRefused" ? "ProposalRefused" : (answerKind === "CheckClosed" ? "ProposalClosed" : (answerKind === "CheckOtherDevice" ? "ProposalOtherDevice" : "ProposalOpening"))));
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function answerEndsTheStep(answerKind: CheckAnswerKind): boolean {
   return endedScreenFor(answerKind) !== "ProposalOpening";
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function canAnswerCheck(page: PhotoCheck): boolean {
   return page.pending === "ProposalSending" || page.pending === "ProposalChoosing";
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function answerCheck(page: PhotoCheck, answer: CheckAnswer): PhotoCheck {
   //@ ensures (inv(page) && canAnswerCheck(page)) ==> alwaysEndedScreensCloseTheLink(\result)
@@ -443,153 +443,153 @@ export function answerCheck(page: PhotoCheck, answer: CheckAnswer): PhotoCheck {
   return answer.kind === "CheckOffered" && page.pending === "ProposalSending" ? ({ ...local_3, screen: "ProposalSent" } as PhotoCheck) : (answer.kind === "CheckProposed" && proposalFits(page.photoCount, answer.proposedCount) ? ({ ...local_2, screen: "ProposalShown", proposedCount: answer.proposedCount, picked: 0, seen: false, error: "ProposalNoError" } as PhotoCheck) : (answerEndsTheStep(answer.kind) ? ({ ...local_3, screen: endedScreenFor(answer.kind) } as PhotoCheck) : (answer.kind === "CheckUnreachable" ? ({ ...local_2, error: "ProposalUnreachable" } as PhotoCheck) : ({ ...local_2, error: "ProposalRequestFailed" } as PhotoCheck))));
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function lawEveryEndingAnswerIsAnEndedScreen(answerKind: CheckAnswerKind): boolean {
   //@ ensures \result === true
   return !answerEndsTheStep(answerKind) || proposalEnded(endedScreenFor(answerKind));
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function lawRetryAnswersKeepTheStep(answerKind: CheckAnswerKind): boolean {
   //@ ensures \result === true
   return !(answerKind === "CheckUnreachable" || answerKind === "CheckInvalid") || !answerEndsTheStep(answerKind);
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function stepSentOnlyAfterTheSendTap(before: PhotoCheck, via: string, after: PhotoCheck): boolean {
   return !(after.screen === "ProposalSent" && before.screen !== "ProposalSent") || (via === "answerCheck" && before.pending === "ProposalSending" && before.seen);
 }
 
-/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) */
+/** Story: Check my photo before it goes to my match / The answer to "Send" or "Choose these" decides between sent, a new proposal, changed, timed out, refused and closed (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function stepEndedStepNeverChanges(before: PhotoCheck, after: PhotoCheck): boolean {
   return !proposalEnded(before.screen) || equal_photosCheckPage(after, before);
 }
 
-/** Story: A closed proposal sends nothing / An ended step never opens again (spec/photosCheckPage.md) */
+/** Story: A closed proposal sends nothing / An ended step never opens again (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function photoCheckOffersSend(page: PhotoCheck): boolean {
   return canSendProposal(page);
 }
 
-/** Story: A closed proposal sends nothing / An ended step never opens again (spec/photosCheckPage.md) */
+/** Story: A closed proposal sends nothing / An ended step never opens again (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function alwaysSendOnlyOnAnOpenLink(page: PhotoCheck): boolean {
   return !photoCheckOffersSend(page) || page.linkOpen;
 }
 
-/** Story: A closed proposal sends nothing / An ended step never opens again (spec/photosCheckPage.md) */
+/** Story: A closed proposal sends nothing / An ended step never opens again (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function stepLinkNeverReopens(before: PhotoCheck, after: PhotoCheck): boolean {
   return !(!before.linkOpen && before.screen !== "ProposalOpening") || !after.linkOpen;
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesWaitingForThePhotos(page: PhotoCheck): boolean {
   return page.screen === "ProposalShown" && !page.seen;
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesReadyToSend(page: PhotoCheck): boolean {
   return canSendProposal(page);
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesSending(page: PhotoCheck): boolean {
   return page.pending === "ProposalSending";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesSent(page: PhotoCheck): boolean {
   return page.screen === "ProposalSent";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesPicking(page: PhotoCheck): boolean {
   return page.screen === "ProposalPicking" && page.picked >= 1;
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesChoosing(page: PhotoCheck): boolean {
   return page.pending === "ProposalChoosing";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesPickCount(page: PhotoCheck): boolean {
   return page.error === "ProposalPickCount";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesNewProposalAfterAPick(page: PhotoCheck): boolean {
   return page.screen === "ProposalShown" && page.proposedCount === 3;
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesClosed(page: PhotoCheck): boolean {
   return page.screen === "ProposalClosed";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesLapsed(page: PhotoCheck): boolean {
   return page.screen === "ProposalLapsed";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesChanged(page: PhotoCheck): boolean {
   return page.screen === "ProposalChanged";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesRefused(page: PhotoCheck): boolean {
   return page.screen === "ProposalRefused";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesOtherDevice(page: PhotoCheck): boolean {
   return page.screen === "ProposalOtherDevice";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesBadLink(page: PhotoCheck): boolean {
   return page.screen === "ProposalBadLink";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesOpenFailed(page: PhotoCheck): boolean {
   return page.screen === "ProposalOpenFailed" && page.error === "ProposalUnreachable";
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesUnreachableOnTheProposal(page: PhotoCheck): boolean {
   return page.screen === "ProposalShown" && page.error === "ProposalUnreachable" && page.seen;
 }
 
-/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) */
+/** Story: Reach every outcome / A person can send, choose other photos, and see each closed step and each error (spec/photosCheckPage.md) @throws {never} */
 //@ pure
 export function sometimesRequestFailed(page: PhotoCheck): boolean {
   return page.error === "ProposalRequestFailed" && page.linkOpen;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhotoCheck, event: Event): boolean {
   if (event.type === "readCheckLink") return canReadCheckLink(current);
@@ -604,7 +604,7 @@ export function enabled(current: PhotoCheck, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhotoCheck, event: Event): PhotoCheck {
   //@ requires inv(current)
@@ -624,7 +624,7 @@ export function step(current: PhotoCheck, event: Event): PhotoCheck {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -651,9 +651,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhotoCheck | undefined {
@@ -672,7 +672,7 @@ export function initialHolds(): PhotoCheck {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_photosCheckPage(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

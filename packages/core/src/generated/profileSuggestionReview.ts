@@ -21,25 +21,25 @@ export const initial: ReviewRequest = { phase: "Unchecked", metadataApproved: fa
 /** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) */
 export const maxSuggestions: number = 10;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ReviewRequest): boolean {
   return alwaysReviewNeedsEligibleBatch(current) && alwaysActionNeedsBoundCommand(current);
 }
 
-/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function canCheckBatch(review: ReviewRequest): boolean {
   return review.phase === "Unchecked";
 }
 
-/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function reviewBeforeExpiry(asOf: number, expiresAt: number): boolean {
   return asOf < expiresAt;
 }
 
-/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function checkBatch(review: ReviewRequest, pending: boolean, ownerMatches: boolean, batchIdValid: boolean, revision: number, asOf: number, expiresAt: number): ReviewRequest {
   //@ ensures (inv(review) && canCheckBatch(review)) ==> alwaysReviewNeedsEligibleBatch(\result)
@@ -48,33 +48,33 @@ export function checkBatch(review: ReviewRequest, pending: boolean, ownerMatches
   return { ...review, metadataApproved: local_0, phase: local_0 ? "NeedsItems" : "BatchUnavailable" };
 }
 
-/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a current batch for the same person, app and chat enters review (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function lawDeadlineDoesNotIncludeExpiry(expiresAt: number): boolean {
   //@ ensures \result === true
   return !reviewBeforeExpiry(expiresAt, expiresAt);
 }
 
-/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function observedTimeAllowed(fromCalendar: boolean, observedAt: number, asOf: number): boolean {
   return fromCalendar || observedAt <= asOf;
 }
 
-/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function lawFutureGmailRefused(asOf: number): boolean {
   //@ ensures \result === true
   return !observedTimeAllowed(false, exact_profileSuggestionReview(asOf + 1), asOf);
 }
 
-/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function canCheckItems(review: ReviewRequest): boolean {
   return review.phase === "NeedsItems" && review.metadataApproved;
 }
 
-/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / Only a bounded batch of distinct, valid suggestions can be shown (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function checkItems(review: ReviewRequest, itemCount: number, distinctIds: boolean, allItemsValid: boolean): ReviewRequest {
   //@ ensures (inv(review) && canCheckItems(review)) ==> alwaysReviewNeedsEligibleBatch(\result)
@@ -83,13 +83,13 @@ export function checkItems(review: ReviewRequest, itemCount: number, distinctIds
   return { ...review, itemsApproved: local_1, phase: local_1 ? "ReadyToReview" : "BatchUnavailable" };
 }
 
-/** Story: Review suggestions before they change my profile / A command targets this batch revision and one existing item (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A command targets this batch revision and one existing item (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function canReadCommand(review: ReviewRequest): boolean {
   return review.phase === "ReadyToReview" && review.metadataApproved && review.itemsApproved;
 }
 
-/** Story: Review suggestions before they change my profile / A command targets this batch revision and one existing item (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A command targets this batch revision and one existing item (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function readCommand(review: ReviewRequest, verb: ReviewVerb, tokenMatches: boolean, itemExists: boolean, scopeGiven: boolean, wordingGiven: boolean, wordingValid: boolean): ReviewRequest {
   //@ ensures (inv(review) && canReadCommand(review)) ==> alwaysReviewNeedsEligibleBatch(\result)
@@ -99,69 +99,69 @@ export function readCommand(review: ReviewRequest, verb: ReviewVerb, tokenMatche
   return { ...review, phase: local_3, commandBound: local_2 };
 }
 
-/** Story: Review suggestions before they change my profile / A review action requires an eligible batch and a bound command (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A review action requires an eligible batch and a bound command (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function alwaysReviewNeedsEligibleBatch(review: ReviewRequest): boolean {
   return !(review.phase === "ReadyToReview" || review.phase === "AcceptItem" || review.phase === "RejectItem" || review.phase === "PreviewEdit") || (review.metadataApproved && review.itemsApproved);
 }
 
-/** Story: Review suggestions before they change my profile / A review action requires an eligible batch and a bound command (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A review action requires an eligible batch and a bound command (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function alwaysActionNeedsBoundCommand(review: ReviewRequest): boolean {
   return !(review.phase === "AcceptItem" || review.phase === "RejectItem" || review.phase === "PreviewEdit") || review.commandBound;
 }
 
-/** Story: Review suggestions before they change my profile / A retried review command returns its stored result (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A retried review command returns its stored result (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function storedReviewReplays(stored: StoredReview, ownerExists: boolean, sameRequest: boolean, revisionCurrent: boolean, beforeExpiry: boolean): boolean {
   return ownerExists && sameRequest && (stored !== "StoredPreview" || (revisionCurrent && beforeExpiry));
 }
 
-/** Story: Review suggestions before they change my profile / A retried review command returns its stored result (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A retried review command returns its stored result (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function lawReplayNeedsOwner(sameRequest: boolean, revisionCurrent: boolean, beforeExpiry: boolean): boolean {
   //@ ensures \result === true
   return !storedReviewReplays("StoredSaved", false, sameRequest, revisionCurrent, beforeExpiry);
 }
 
-/** Story: Review suggestions before they change my profile / A retried review command returns its stored result (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A retried review command returns its stored result (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function lawStalePreviewNotReplayed(beforeExpiry: boolean): boolean {
   //@ ensures \result === true
   return !storedReviewReplays("StoredPreview", true, true, false, beforeExpiry);
 }
 
-/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function sometimesReadyToReview(review: ReviewRequest): boolean {
   return review.phase === "ReadyToReview";
 }
 
-/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function sometimesCanAccept(review: ReviewRequest): boolean {
   return review.phase === "AcceptItem";
 }
 
-/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function sometimesCanReject(review: ReviewRequest): boolean {
   return review.phase === "RejectItem";
 }
 
-/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function sometimesCanEdit(review: ReviewRequest): boolean {
   return review.phase === "PreviewEdit";
 }
 
-/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) */
+/** Story: Review suggestions before they change my profile / A member can reach review, accept, reject and edit (spec/profileSuggestionReview.md) @throws {never} */
 //@ pure
 export function sometimesBatchUnavailable(review: ReviewRequest): boolean {
   return review.phase === "BatchUnavailable";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ReviewRequest, event: Event): boolean {
   if (event.type === "checkBatch") return canCheckBatch(current);
@@ -170,7 +170,7 @@ export function enabled(current: ReviewRequest, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ReviewRequest, event: Event): ReviewRequest {
   //@ requires inv(current)
@@ -184,7 +184,7 @@ export function step(current: ReviewRequest, event: Event): ReviewRequest {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -203,9 +203,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ReviewRequest | undefined {
@@ -227,5 +227,5 @@ export function initialHolds(): ReviewRequest {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_profileSuggestionReview(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

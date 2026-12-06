@@ -17,25 +17,25 @@ export type Event =
 /** Story: Review the opportunity I selected / A changed card or revision starts a fresh draft (spec/staffReview.md) */
 export const initial: ReviewCtl = { cardKey: "", revision: 0, mode: "IdleReview", noteNeeded: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ReviewCtl): boolean {
   return alwaysRequiredNoteBelongsToRejection(current);
 }
 
-/** Story: Review the opportunity I selected / The visible card follows focus and queue order (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / The visible card follows focus and queue order (spec/staffReview.md) @throws {never} */
 //@ pure
 export function selectedReviewCard(pendingCards: string[], focusedCard: string, heldCard: string): string {
   return pendingCards.includes(focusedCard) ? focusedCard : (pendingCards.includes(heldCard) ? heldCard : (pendingCards.length > 0 ? nth_staffReview(pendingCards, 0) : ""));
 }
 
-/** Story: Review the opportunity I selected / A changed card or revision starts a fresh draft (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A changed card or revision starts a fresh draft (spec/staffReview.md) @throws {never} */
 //@ pure
 export function canBindCard(ctl: ReviewCtl, cardKey: string): boolean {
   return cardKey !== ctl.cardKey;
 }
 
-/** Story: Review the opportunity I selected / A changed card or revision starts a fresh draft (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A changed card or revision starts a fresh draft (spec/staffReview.md) @throws {never} */
 //@ pure
 export function bindCard(ctl: ReviewCtl, cardKey: string): ReviewCtl {
   //@ ensures (inv(ctl) && canBindCard(ctl, cardKey)) ==> alwaysRequiredNoteBelongsToRejection(\result)
@@ -43,13 +43,13 @@ export function bindCard(ctl: ReviewCtl, cardKey: string): ReviewCtl {
   return { cardKey: cardKey, revision: exact_staffReview(ctl.revision + 1), mode: "IdleReview", noteNeeded: false };
 }
 
-/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) @throws {never} */
 //@ pure
 export function canChangeReviewMode(ctl: ReviewCtl): boolean {
   return ctl.cardKey !== "";
 }
 
-/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) @throws {never} */
 //@ pure
 export function changeReviewMode(ctl: ReviewCtl, requestedMode: ReviewMode, togglePanel: boolean): ReviewCtl {
   //@ ensures (inv(ctl) && canChangeReviewMode(ctl)) ==> alwaysRequiredNoteBelongsToRejection(\result)
@@ -57,13 +57,13 @@ export function changeReviewMode(ctl: ReviewCtl, requestedMode: ReviewMode, togg
   return { ...ctl, mode: togglePanel && requestedMode === ctl.mode ? "IdleReview" : requestedMode, noteNeeded: false };
 }
 
-/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) @throws {never} */
 //@ pure
 export function canRequireReviewNote(ctl: ReviewCtl): boolean {
   return ctl.cardKey !== "" && ctl.mode === "RejectReview";
 }
 
-/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) @throws {never} */
 //@ pure
 export function requireReviewNote(ctl: ReviewCtl): ReviewCtl {
   //@ ensures (inv(ctl) && canRequireReviewNote(ctl)) ==> alwaysRequiredNoteBelongsToRejection(\result)
@@ -71,25 +71,25 @@ export function requireReviewNote(ctl: ReviewCtl): ReviewCtl {
   return { ...ctl, noteNeeded: true };
 }
 
-/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A mode change applies only to a bound card (spec/staffReview.md) @throws {never} */
 //@ pure
 export function alwaysRequiredNoteBelongsToRejection(ctl: ReviewCtl): boolean {
   return !ctl.noteNeeded || ctl.mode === "RejectReview";
 }
 
-/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) @throws {never} */
 //@ pure
 export function ownsReviewResponse(ctl: ReviewCtl, cardKey: string, revision: number): boolean {
   return ctl.cardKey !== "" && ctl.cardKey === cardKey && ctl.revision === revision;
 }
 
-/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) @throws {never} */
 //@ pure
 export function canSettleReview(ctl: ReviewCtl, cardKey: string, revision: number): boolean {
   return ownsReviewResponse(ctl, cardKey, revision);
 }
 
-/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) @throws {never} */
 //@ pure
 export function settleReview(ctl: ReviewCtl, cardKey: string, revision: number): ReviewCtl {
   //@ ensures (inv(ctl) && canSettleReview(ctl, cardKey, revision)) ==> alwaysRequiredNoteBelongsToRejection(\result)
@@ -97,52 +97,52 @@ export function settleReview(ctl: ReviewCtl, cardKey: string, revision: number):
   return { ...ctl, revision: exact_staffReview(ctl.revision + 1), mode: "IdleReview", noteNeeded: false };
 }
 
-/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) @throws {never} */
 //@ pure
 export function stepRevisionNeverFalls(before: ReviewCtl, after: ReviewCtl): boolean {
   return after.revision >= before.revision;
 }
 
-/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / An old response cannot clear or move a newer selection (spec/staffReview.md) @throws {never} */
 //@ pure
 export function sometimesReviewDraftOpens(ctl: ReviewCtl): boolean {
   return ctl.mode === "EditReview";
 }
 
-/** Story: Review the opportunity I selected / A plan preview belongs to the open revision under review (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A plan preview belongs to the open revision under review (spec/staffReview.md) @throws {never} */
 //@ pure
 export function reviewPlanPreviewCurrent(pending: boolean, hasPlan: boolean, seenRevision: number, currentRevision: number, currentTime: number, deadline: number): boolean {
   return pending && hasPlan && reviewDeadline_reviewRevisionCurrent(seenRevision, currentRevision) && !reviewDeadline_reviewLate(currentTime, deadline);
 }
 
-/** Story: Review the opportunity I selected / A plan preview belongs to the open revision under review (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A plan preview belongs to the open revision under review (spec/staffReview.md) @throws {never} */
 //@ pure
 export function lawPlanPreviewClosesAtDeadline(pending: boolean, hasPlan: boolean, revision: number, deadline: number): boolean {
   //@ ensures \result === true
   return !reviewPlanPreviewCurrent(pending, hasPlan, revision, revision, deadline, deadline);
 }
 
-/** Story: Review the opportunity I selected / A plan preview belongs to the open revision under review (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / A plan preview belongs to the open revision under review (spec/staffReview.md) @throws {never} */
 //@ pure
 export function lawPlanPreviewRefusesOlderRevision(currentTime: number, deadline: number, revision: number): boolean {
   //@ ensures \result === true
   return !reviewPlanPreviewCurrent(true, true, revision, exact_staffReview(revision + 1), currentTime, deadline);
 }
 
-/** Story: Review the opportunity I selected / Plan approval in the console waits for the selected preview (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / Plan approval in the console waits for the selected preview (spec/staffReview.md) @throws {never} */
 //@ pure
 export function planPreviewMatchesCard(cardApp: string, previewApp: string, cardId: string, previewId: string, cardRevision: number, previewRevision: number, cardDeadline: number, previewDeadline: number): boolean {
   return cardApp === previewApp && cardId === previewId && reviewDeadline_reviewRevisionCurrent(cardRevision, previewRevision) && cardDeadline === previewDeadline;
 }
 
-/** Story: Review the opportunity I selected / Plan approval in the console waits for the selected preview (spec/staffReview.md) */
+/** Story: Review the opportunity I selected / Plan approval in the console waits for the selected preview (spec/staffReview.md) @throws {never} */
 //@ pure
 export function lawOlderPlanPreviewCannotEnableApproval(app: string, id: string, revision: number, deadline: number): boolean {
   //@ ensures \result === true
   return !planPreviewMatchesCard(app, app, id, id, exact_staffReview(revision + 1), revision, deadline, deadline);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ReviewCtl, event: Event): boolean {
   if (event.type === "bindCard") return canBindCard(current, event.cardKey);
@@ -152,7 +152,7 @@ export function enabled(current: ReviewCtl, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ReviewCtl, event: Event): ReviewCtl {
   //@ requires inv(current)
@@ -167,7 +167,7 @@ export function step(current: ReviewCtl, event: Event): ReviewCtl {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -187,9 +187,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ReviewCtl | undefined {
@@ -211,7 +211,7 @@ export function initialHolds(): ReviewCtl {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_staffReview(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
 /** An element of a list, which must hold it. */

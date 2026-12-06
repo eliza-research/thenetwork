@@ -1407,6 +1407,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
 
     const rawHeaders = normalizeWebHeaders(req.headers);
     const redactedHeaders = redactHeaders(rawHeaders);
+    const redactedRawBody = capturedBodyText ? redactStringSecrets(capturedBodyText.slice(0, 8192)) : "";
     const parsedForLog: ParsedRequest = {
       method: req.method.toUpperCase(),
       url,
@@ -1416,13 +1417,12 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       cookies: {},
       query: queryToRecord(url),
       headers: redactedHeaders,
-      rawBody: capturedBodyText ? redactStringSecrets(capturedBodyText.slice(0, 8192)) : "",
+      rawBody: redactedRawBody,
+      rawBytes: Buffer.from(redactedRawBody, "utf8"),
       body:
         capturedBodyJson !== null
           ? redactPayload(capturedBodyJson)
-          : capturedBodyText
-            ? redactStringSecrets(capturedBodyText.slice(0, 8192))
-            : undefined,
+          : redactedRawBody || undefined,
       params: {},
     };
     const recorded = requests.record(parsedForLog) as ReturnType<RequestLog["record"]> & {

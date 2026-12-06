@@ -22,6 +22,28 @@ export declare const Schemas: {
     TurnWatchReceipt: adapter_codec.Codec<T.TurnWatchReceipt, T.TurnWatchReceipt, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly FiringPlan: import("effect/StandardSchema").StandardSchemaV1<T.FiringPlan, T.FiringPlan> & adapter_codec.Codec<T.FiringPlan, T.FiringPlan, never, never>;
+    readonly FiringEvidence: import("effect/StandardSchema").StandardSchemaV1<T.FiringEvidence, T.FiringEvidence> & adapter_codec.Codec<T.FiringEvidence, T.FiringEvidence, never, never>;
+    readonly MissingPlan: import("effect/StandardSchema").StandardSchemaV1<T.MissingPlan, T.MissingPlan> & adapter_codec.Codec<T.MissingPlan, T.MissingPlan, never, never>;
+    readonly DispatchPhase: import("effect/StandardSchema").StandardSchemaV1<T.DispatchPhase, T.DispatchPhase> & adapter_codec.Codec<T.DispatchPhase, T.DispatchPhase, never, never>;
+    readonly AlertDispatch: import("effect/StandardSchema").StandardSchemaV1<T.AlertDispatch, T.AlertDispatch> & adapter_codec.Codec<T.AlertDispatch, T.AlertDispatch, never, never>;
+    readonly RoundReport: import("effect/StandardSchema").StandardSchemaV1<T.RoundReport, T.RoundReport> & adapter_codec.Codec<T.RoundReport, T.RoundReport, never, never>;
+    readonly TurnWatchCondition: import("effect/StandardSchema").StandardSchemaV1<T.TurnWatchCondition, T.TurnWatchCondition> & adapter_codec.Codec<T.TurnWatchCondition, T.TurnWatchCondition, never, never>;
+    readonly TurnWatchReceipt: import("effect/StandardSchema").StandardSchemaV1<T.TurnWatchReceipt, T.TurnWatchReceipt> & adapter_codec.Codec<T.TurnWatchReceipt, T.TurnWatchReceipt, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly FiringPlan: import("effect/StandardSchema").StandardJSONSchemaV1<T.FiringPlan, T.FiringPlan> & adapter_codec.Codec<T.FiringPlan, T.FiringPlan, never, never>;
+    readonly FiringEvidence: import("effect/StandardSchema").StandardJSONSchemaV1<T.FiringEvidence, T.FiringEvidence> & adapter_codec.Codec<T.FiringEvidence, T.FiringEvidence, never, never>;
+    readonly MissingPlan: import("effect/StandardSchema").StandardJSONSchemaV1<T.MissingPlan, T.MissingPlan> & adapter_codec.Codec<T.MissingPlan, T.MissingPlan, never, never>;
+    readonly DispatchPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.DispatchPhase, T.DispatchPhase> & adapter_codec.Codec<T.DispatchPhase, T.DispatchPhase, never, never>;
+    readonly AlertDispatch: import("effect/StandardSchema").StandardJSONSchemaV1<T.AlertDispatch, T.AlertDispatch> & adapter_codec.Codec<T.AlertDispatch, T.AlertDispatch, never, never>;
+    readonly RoundReport: import("effect/StandardSchema").StandardJSONSchemaV1<T.RoundReport, T.RoundReport> & adapter_codec.Codec<T.RoundReport, T.RoundReport, never, never>;
+    readonly TurnWatchCondition: import("effect/StandardSchema").StandardJSONSchemaV1<T.TurnWatchCondition, T.TurnWatchCondition> & adapter_codec.Codec<T.TurnWatchCondition, T.TurnWatchCondition, never, never>;
+    readonly TurnWatchReceipt: import("effect/StandardSchema").StandardJSONSchemaV1<T.TurnWatchReceipt, T.TurnWatchReceipt> & adapter_codec.Codec<T.TurnWatchReceipt, T.TurnWatchReceipt, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

@@ -33,19 +33,19 @@ export type Event =
 /** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) */
 export const initial: PhonePage = { screen: "PhoneOpening", signIn: oneStepPage_signInStart, pending: "PhoneIdle", error: "PhoneNoError", notice: "NoStepNotice", changeStarted: false, moved: false, doneSignedOut: false, retryKnown: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhonePage): boolean {
   return alwaysSignInConsistent(current) && alwaysSignInBusyOnlyOnSignIn(current) && alwaysWaitOnlyWithTooManyTries(current) && alwaysDoneOnlyAfterMove(current) && alwaysSignedOutDoneOnlyWithCloud(current) && alwaysChangeNeedsKnownMode(current) && alwaysCodeNeedsChange(current) && alwaysSignInAgainHasNoChange(current) && alwaysRequestBelongsToItsScreen(current);
 }
 
-/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canOpenPhonePage(p: PhonePage): boolean {
   return p.screen === "PhoneOpening";
 }
 
-/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) @throws {never} */
 //@ pure
 export function openPhonePage(p: PhonePage): PhonePage {
   //@ ensures (inv(p) && canOpenPhonePage(p)) ==> alwaysSignInConsistent(\result)
@@ -62,13 +62,13 @@ export function openPhonePage(p: PhonePage): PhonePage {
   return { ...p, screen: "PhoneLoading" };
 }
 
-/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canPhoneLoaded(p: PhonePage): boolean {
   return p.screen === "PhoneLoading";
 }
 
-/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneLoaded(p: PhonePage, session: oneStepPage_StepSession, cloudReturn: oneStepPage_CloudReturn): PhonePage {
   //@ ensures (inv(p) && canPhoneLoaded(p)) ==> alwaysSignInConsistent(\result)
@@ -85,19 +85,19 @@ export function phoneLoaded(p: PhonePage, session: oneStepPage_StepSession, clou
   return { ...p, screen: session === "SessionSignedIn" ? "PhoneNewNumber" : "PhoneSignIn", notice: oneStepPage_noticeOnOpen(session, cloudReturn), changeStarted: false };
 }
 
-/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The page reads the session when it opens (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneScreenWaiting(p: PhonePage): boolean {
   return p.screen === "PhoneOpening" || p.screen === "PhoneLoading" || p.screen === "PhoneChecking";
 }
 
-/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canMoveSignIn(p: PhonePage, attempt: oneStepPage_SignInAttempt): boolean {
   return oneStepPage_signInAttemptAllowed(p.signIn, attempt) && (attempt.kind === "AttemptReadMode" ? p.screen !== "PhoneOpening" && p.screen !== "PhoneLoading" : p.screen === "PhoneSignIn");
 }
 
-/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) @throws {never} */
 //@ pure
 export function moveSignIn(p: PhonePage, attempt: oneStepPage_SignInAttempt): PhonePage {
   //@ ensures (inv(p) && canMoveSignIn(p, attempt)) ==> alwaysSignInConsistent(\result)
@@ -115,19 +115,19 @@ export function moveSignIn(p: PhonePage, attempt: oneStepPage_SignInAttempt): Ph
   return { ...p, signIn: local_0, screen: attempt.kind === "AttemptAnswerVerify" && local_0.stage === "SignInVerified" ? "PhoneChecking" : p.screen };
 }
 
-/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneSignInAgain(notice: oneStepPage_StepNotice, p: PhonePage): PhonePage {
   return { ...p, screen: "PhoneSignIn", signIn: oneStepPage_signInAgain(p.signIn), pending: "PhoneIdle", error: "PhoneNoError", notice: notice, changeStarted: false, retryKnown: false };
 }
 
-/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canPhoneSessionRead(p: PhonePage): boolean {
   return p.screen === "PhoneChecking";
 }
 
-/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneSessionRead(p: PhonePage, session: oneStepPage_StepSession): PhonePage {
   //@ ensures (inv(p) && canPhoneSessionRead(p)) ==> alwaysSignInConsistent(\result)
@@ -144,31 +144,31 @@ export function phoneSessionRead(p: PhonePage, session: oneStepPage_StepSession)
   return session === "SessionSignedIn" ? ({ ...p, screen: "PhoneNewNumber", notice: "NoStepNotice", error: "PhoneNoError", retryKnown: false } as PhonePage) : phoneSignInAgain(oneStepPage_noticeForSession(session), p);
 }
 
-/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysSignInConsistent(p: PhonePage): boolean {
   return oneStepPage_signInConsistent(p.signIn);
 }
 
-/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The sign-in step confirms the current number and then reads the session again (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysSignInBusyOnlyOnSignIn(p: PhonePage): boolean {
   return !oneStepPage_signInBusy(p.signIn) || p.screen === "PhoneSignIn";
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneNumberFormWaiting(p: PhonePage): boolean {
   return p.screen === "PhoneNewNumber" && p.signIn.auth === "SignInModePending";
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canSubmitNewNumber(p: PhonePage): boolean {
   return p.screen === "PhoneNewNumber" && p.pending === "PhoneIdle" && p.signIn.auth !== "SignInModePending";
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function submitNewNumber(p: PhonePage, numberValid: boolean): PhonePage {
   //@ ensures (inv(p) && canSubmitNewNumber(p)) ==> alwaysSignInConsistent(\result)
@@ -185,20 +185,20 @@ export function submitNewNumber(p: PhonePage, numberValid: boolean): PhonePage {
   return numberValid ? ({ ...p, pending: "PhoneStarting", error: "PhoneNoError", retryKnown: false } as PhonePage) : ({ ...p, error: "PhoneInvalidNumber", retryKnown: false } as PhonePage);
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneAfterStart(startAnswer: PhoneStartAnswer, retryKnown: boolean, resend: boolean, p: PhonePage): PhonePage {
   const local_1: PhonePage = { ...p, pending: "PhoneIdle", retryKnown: false };
   return startAnswer === "PhoneStartSent" ? (resend ? ({ ...local_1, error: "PhoneNewCodeSent", notice: "NoStepNotice" } as PhonePage) : ({ ...local_1, screen: "PhoneCode", error: "PhoneNoError", notice: "NoStepNotice", changeStarted: true } as PhonePage)) : (startAnswer === "PhoneStartInvalidPhone" ? ({ ...local_1, error: "PhoneInvalidNumber", notice: "NoStepNotice" } as PhonePage) : (startAnswer === "PhoneStartSameNumber" ? ({ ...local_1, error: "PhoneSameNumber", notice: "NoStepNotice" } as PhonePage) : (startAnswer === "PhoneStartRateLimited" ? ({ ...local_1, error: "PhoneRateLimited", notice: "NoStepNotice", retryKnown: retryKnown } as PhonePage) : (startAnswer === "PhoneStartFailed" ? ({ ...local_1, error: "PhoneRequestFailed", notice: "NoStepNotice" } as PhonePage) : (startAnswer === "PhoneStartReauth" ? phoneSignInAgain("StepSignInAgain", local_1) : (startAnswer === "PhoneStartNoPerson" || startAnswer === "PhoneStartSignedOut" ? phoneSignInAgain("StepSessionEnded", local_1) : (startAnswer === "PhoneStartReview" ? ({ ...local_1, screen: "PhoneHeld", error: "PhoneNoError", notice: "NoStepNotice", changeStarted: false } as PhonePage) : ({ ...local_1, notice: "StepUnreachable" } as PhonePage))))))));
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canAnswerNumberStart(p: PhonePage): boolean {
   return p.pending === "PhoneStarting";
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function answerNumberStart(p: PhonePage, startAnswer: PhoneStartAnswer, retryKnown: boolean): PhonePage {
   //@ ensures (inv(p) && canAnswerNumberStart(p)) ==> alwaysSignInConsistent(\result)
@@ -215,20 +215,20 @@ export function answerNumberStart(p: PhonePage, startAnswer: PhoneStartAnswer, r
   return phoneAfterStart(startAnswer, retryKnown, false, p);
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function lawWaitShowsOnlyWithTooManyTries(p: PhonePage, startAnswer: PhoneStartAnswer, retryKnown: boolean): boolean {
   //@ ensures \result === true
   return !answerNumberStart(p, startAnswer, retryKnown).retryKnown || (startAnswer === "PhoneStartRateLimited" && retryKnown);
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysWaitOnlyWithTooManyTries(p: PhonePage): boolean {
   return !p.retryKnown || p.error === "PhoneRateLimited";
 }
 
-/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The new number goes to the server only when it is valid and the mode is known (spec/phonePage.md) @throws {never} */
 //@ pure
 export function lawReauthAsksForSignIn(p: PhonePage): boolean {
   //@ ensures \result === true
@@ -236,19 +236,19 @@ export function lawReauthAsksForSignIn(p: PhonePage): boolean {
   return local_2.screen === "PhoneSignIn" && local_2.notice === "StepSignInAgain" && local_2.signIn.stage === "SignInNumber";
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneChangeCodeAccepted(codeDigits: number): boolean {
   return codeDigits >= 4 && codeDigits <= 10;
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canSubmitChangeCode(p: PhonePage): boolean {
   return p.screen === "PhoneCode" && p.pending === "PhoneIdle";
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function submitChangeCode(p: PhonePage, codeDigits: number): PhonePage {
   //@ ensures (inv(p) && canSubmitChangeCode(p)) ==> alwaysSignInConsistent(\result)
@@ -265,13 +265,13 @@ export function submitChangeCode(p: PhonePage, codeDigits: number): PhonePage {
   return phoneChangeCodeAccepted(codeDigits) ? ({ ...p, pending: "PhoneConfirming", error: "PhoneNoError", retryKnown: false } as PhonePage) : ({ ...p, error: "PhoneCodeFormat", retryKnown: false } as PhonePage);
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canAnswerNumberConfirm(p: PhonePage): boolean {
   return p.pending === "PhoneConfirming";
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function answerNumberConfirm(p: PhonePage, confirmAnswer: PhoneConfirmAnswer): PhonePage {
   //@ ensures (inv(p) && canAnswerNumberConfirm(p)) ==> alwaysSignInConsistent(\result)
@@ -289,44 +289,44 @@ export function answerNumberConfirm(p: PhonePage, confirmAnswer: PhoneConfirmAns
   return confirmAnswer === "PhoneConfirmMoved" ? ({ ...local_3, screen: "PhoneDone", moved: true, doneSignedOut: p.signIn.auth === "SignInCloud", error: "PhoneNoError", notice: "NoStepNotice", changeStarted: false } as PhonePage) : (confirmAnswer === "PhoneConfirmInvalidCode" ? ({ ...local_3, error: "PhoneWrongCode", notice: "NoStepNotice" } as PhonePage) : (confirmAnswer === "PhoneConfirmNoPending" ? ({ ...local_3, screen: "PhoneNewNumber", error: "PhoneStartAgain", notice: "NoStepNotice", changeStarted: false } as PhonePage) : (confirmAnswer === "PhoneConfirmNumberInUse" ? ({ ...local_3, screen: "PhoneNewNumber", error: "PhoneNumberInUse", notice: "NoStepNotice", changeStarted: false } as PhonePage) : (confirmAnswer === "PhoneConfirmReview" ? ({ ...local_3, screen: "PhoneHeld", error: "PhoneNoError", notice: "NoStepNotice", changeStarted: false } as PhonePage) : (confirmAnswer === "PhoneConfirmNoPerson" || confirmAnswer === "PhoneConfirmSignedOut" ? phoneSignInAgain("StepSessionEnded", local_3) : (confirmAnswer === "PhoneConfirmFailed" ? ({ ...local_3, error: "PhoneRequestFailed", notice: "NoStepNotice" } as PhonePage) : ({ ...local_3, notice: "StepUnreachable" } as PhonePage)))))));
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function lawChangeCodeNeedsFourToTenDigits(p: PhonePage, codeDigits: number): boolean {
   //@ ensures \result === true
   return !(codeDigits < 4 || codeDigits > 10) || submitChangeCode(p, codeDigits).pending === p.pending;
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysDoneOnlyAfterMove(p: PhonePage): boolean {
   return (p.screen === "PhoneDone") === p.moved;
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysSignedOutDoneOnlyWithCloud(p: PhonePage): boolean {
   return !p.doneSignedOut || (p.screen === "PhoneDone" && p.signIn.auth === "SignInCloud");
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysChangeNeedsKnownMode(p: PhonePage): boolean {
   return !(p.pending !== "PhoneIdle" || p.screen === "PhoneCode" || p.screen === "PhoneDone") || p.signIn.auth !== "SignInModePending";
 }
 
-/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / Only a well-formed change code goes to the server, and only a moved number shows the result (spec/phonePage.md) @throws {never} */
 //@ pure
 export function stepMoveOnlyFromConfirm(before: PhonePage, via: string, after: PhonePage): boolean {
   return !(after.moved && !before.moved) || (via === "answerNumberConfirm" && before.pending === "PhoneConfirming");
 }
 
-/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canResendChangeCode(p: PhonePage): boolean {
   return p.screen === "PhoneCode" && p.pending === "PhoneIdle";
 }
 
-/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) @throws {never} */
 //@ pure
 export function resendChangeCode(p: PhonePage): PhonePage {
   //@ ensures (inv(p) && canResendChangeCode(p)) ==> alwaysSignInConsistent(\result)
@@ -343,13 +343,13 @@ export function resendChangeCode(p: PhonePage): PhonePage {
   return { ...p, pending: "PhoneResending", error: "PhoneNoError", retryKnown: false };
 }
 
-/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canAnswerChangeResend(p: PhonePage): boolean {
   return p.pending === "PhoneResending";
 }
 
-/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) @throws {never} */
 //@ pure
 export function answerChangeResend(p: PhonePage, startAnswer: PhoneStartAnswer, retryKnown: boolean): PhonePage {
   //@ ensures (inv(p) && canAnswerChangeResend(p)) ==> alwaysSignInConsistent(\result)
@@ -366,13 +366,13 @@ export function answerChangeResend(p: PhonePage, startAnswer: PhoneStartAnswer, 
   return phoneAfterStart(startAnswer, retryKnown, true, p);
 }
 
-/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) @throws {never} */
 //@ pure
 export function canChangeNewNumber(p: PhonePage): boolean {
   return p.screen === "PhoneCode" && p.pending === "PhoneIdle";
 }
 
-/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) @throws {never} */
 //@ pure
 export function changeNewNumber(p: PhonePage): PhonePage {
   //@ ensures (inv(p) && canChangeNewNumber(p)) ==> alwaysSignInConsistent(\result)
@@ -389,176 +389,176 @@ export function changeNewNumber(p: PhonePage): PhonePage {
   return { ...p, screen: "PhoneNewNumber", error: "PhoneNoError", changeStarted: false, retryKnown: false };
 }
 
-/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) */
+/** Story: Change my number from the link in my conversation / The code step can send a new code or go back to the new number (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysCodeNeedsChange(p: PhonePage): boolean {
   return !(p.screen === "PhoneCode" || p.pending === "PhoneConfirming" || p.pending === "PhoneResending") || p.changeStarted;
 }
 
-/** Story: Sign in again when my sign-in is old / A sign-in that is too old starts the sign-in again on the same page (spec/phonePage.md) */
+/** Story: Sign in again when my sign-in is old / A sign-in that is too old starts the sign-in again on the same page (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysSignInAgainHasNoChange(p: PhonePage): boolean {
   return !(p.screen === "PhoneSignIn" || p.screen === "PhoneChecking") || (!p.changeStarted && p.pending === "PhoneIdle");
 }
 
-/** Story: Sign in again when my sign-in is old / A sign-in that is too old starts the sign-in again on the same page (spec/phonePage.md) */
+/** Story: Sign in again when my sign-in is old / A sign-in that is too old starts the sign-in again on the same page (spec/phonePage.md) @throws {never} */
 //@ pure
 export function lawSignInAgainKeepsMode(p: PhonePage): boolean {
   //@ ensures \result === true
   return answerNumberStart(p, "PhoneStartReauth", false).signIn.auth === p.signIn.auth;
 }
 
-/** Story: Send each request only once / A form that waits for an answer refuses a second submit (spec/phonePage.md) */
+/** Story: Send each request only once / A form that waits for an answer refuses a second submit (spec/phonePage.md) @throws {never} */
 //@ pure
 export function phoneBusy(p: PhonePage): boolean {
   return p.pending !== "PhoneIdle";
 }
 
-/** Story: Send each request only once / A form that waits for an answer refuses a second submit (spec/phonePage.md) */
+/** Story: Send each request only once / A form that waits for an answer refuses a second submit (spec/phonePage.md) @throws {never} */
 //@ pure
 export function stepOneRequestAtATime(before: PhonePage, after: PhonePage): boolean {
   return !(after.pending !== "PhoneIdle" && after.pending !== before.pending) || before.pending === "PhoneIdle";
 }
 
-/** Story: Send each request only once / A form that waits for an answer refuses a second submit (spec/phonePage.md) */
+/** Story: Send each request only once / A form that waits for an answer refuses a second submit (spec/phonePage.md) @throws {never} */
 //@ pure
 export function alwaysRequestBelongsToItsScreen(p: PhonePage): boolean {
   return (!(p.pending === "PhoneStarting") || p.screen === "PhoneNewNumber") && (!(p.pending === "PhoneConfirming" || p.pending === "PhoneResending") || p.screen === "PhoneCode");
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesMoved(p: PhonePage): boolean {
   return p.screen === "PhoneDone";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesMovedOnCloud(p: PhonePage): boolean {
   return p.screen === "PhoneDone" && p.doneSignedOut;
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesMovedWithTextCodes(p: PhonePage): boolean {
   return p.screen === "PhoneDone" && !p.doneSignedOut;
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesHeld(p: PhonePage): boolean {
   return p.screen === "PhoneHeld";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesSameNumber(p: PhonePage): boolean {
   return p.screen === "PhoneNewNumber" && p.error === "PhoneSameNumber";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesInvalidNumber(p: PhonePage): boolean {
   return p.error === "PhoneInvalidNumber";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesNumberInUse(p: PhonePage): boolean {
   return p.screen === "PhoneNewNumber" && p.error === "PhoneNumberInUse";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesStartAgain(p: PhonePage): boolean {
   return p.screen === "PhoneNewNumber" && p.error === "PhoneStartAgain";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesReauth(p: PhonePage): boolean {
   return p.screen === "PhoneSignIn" && p.notice === "StepSignInAgain";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesSessionEnded(p: PhonePage): boolean {
   return p.screen === "PhoneSignIn" && p.notice === "StepSessionEnded";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesRateLimited(p: PhonePage): boolean {
   return p.error === "PhoneRateLimited" && !p.retryKnown;
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesRateLimitedWithTime(p: PhonePage): boolean {
   return p.error === "PhoneRateLimited" && p.retryKnown;
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesCloudSignInRefused(p: PhonePage): boolean {
   return p.screen === "PhoneSignIn" && p.notice === "StepSignInRefused";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesCloudSignInExpired(p: PhonePage): boolean {
   return p.screen === "PhoneSignIn" && p.notice === "StepSignInExpired";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesCloudSignInUnavailable(p: PhonePage): boolean {
   return p.screen === "PhoneSignIn" && p.notice === "StepSignInUnavailable";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesUnreachable(p: PhonePage): boolean {
   return p.notice === "StepUnreachable";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesNewCodeSent(p: PhonePage): boolean {
   return p.screen === "PhoneCode" && p.error === "PhoneNewCodeSent";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesWrongCode(p: PhonePage): boolean {
   return p.screen === "PhoneCode" && p.error === "PhoneWrongCode";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesCodeFormat(p: PhonePage): boolean {
   return p.error === "PhoneCodeFormat";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesRequestFailed(p: PhonePage): boolean {
   return p.error === "PhoneRequestFailed";
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesSignInRateLimitedWithTime(p: PhonePage): boolean {
   return p.screen === "PhoneSignIn" && p.signIn.error === "SignInRateLimited" && p.signIn.retryKnown;
 }
 
-/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) */
+/** Story: Reach every outcome / A person can change the number, be held, sign in again or see each error (spec/phonePage.md) @throws {never} */
 //@ pure
 export function sometimesLeftForCloud(p: PhonePage): boolean {
   return p.screen === "PhoneSignIn" && p.signIn.stage === "SignInLeftForCloud";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhonePage, event: Event): boolean {
   if (event.type === "openPhonePage") return canOpenPhonePage(current);
@@ -575,7 +575,7 @@ export function enabled(current: PhonePage, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhonePage, event: Event): PhonePage {
   //@ requires inv(current)
@@ -597,7 +597,7 @@ export function step(current: PhonePage, event: Event): PhonePage {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -625,9 +625,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhonePage | undefined {

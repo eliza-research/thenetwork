@@ -28,19 +28,19 @@ export const initial: PhotoChange = { phase: "ChoosingChange", rerateAfterRemova
 /** Story: Add and remove photos for private matching / The retention tick finishes unfinished photo changes (spec/photoRetention.md) */
 export const photoChangeStaleMs: number = 900000;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhotoChange): boolean {
   return true;
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canBeginUpload(c: PhotoChange): boolean {
   return c.phase === "ChoosingChange";
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function beginUpload(c: PhotoChange, appAllowed: boolean, consentCurrent: boolean): PhotoChange {
   //@ ensures (inv(c) && canBeginUpload(c)) ==> stepBytesRequireReservedRow(c, "beginUpload", \result)
@@ -50,13 +50,13 @@ export function beginUpload(c: PhotoChange, appAllowed: boolean, consentCurrent:
   return { ...c, phase: !appAllowed ? "UnsupportedApp" : (!consentCurrent ? "ConsentMissing" : "CheckingUploader") };
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canCheckUploader(c: PhotoChange): boolean {
   return c.phase === "CheckingUploader";
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function checkUploader(c: PhotoChange, eligible: boolean): PhotoChange {
   //@ ensures (inv(c) && canCheckUploader(c)) ==> stepBytesRequireReservedRow(c, "checkUploader", \result)
@@ -66,13 +66,13 @@ export function checkUploader(c: PhotoChange, eligible: boolean): PhotoChange {
   return { ...c, phase: eligible ? "ScreeningFile" : "ChangeRefused" };
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canScreenFile(c: PhotoChange): boolean {
   return c.phase === "ScreeningFile";
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function screenFile(c: PhotoChange, tooLarge: boolean, typeKnown: boolean): PhotoChange {
   //@ ensures (inv(c) && canScreenFile(c)) ==> stepBytesRequireReservedRow(c, "screenFile", \result)
@@ -82,13 +82,13 @@ export function screenFile(c: PhotoChange, tooLarge: boolean, typeKnown: boolean
   return { ...c, phase: tooLarge ? "SizeExceeded" : (typeKnown ? "CheckingSlots" : "ChangeRefused") };
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canCheckSlots(c: PhotoChange): boolean {
   return c.phase === "CheckingSlots";
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function checkSlots(c: PhotoChange, available: boolean): PhotoChange {
   //@ ensures (inv(c) && canCheckSlots(c)) ==> stepBytesRequireReservedRow(c, "checkSlots", \result)
@@ -98,13 +98,13 @@ export function checkSlots(c: PhotoChange, available: boolean): PhotoChange {
   return { ...c, phase: available ? "CleaningImage" : "ChangeRefused" };
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canCleanImage(c: PhotoChange): boolean {
   return c.phase === "CleaningImage";
 }
 
-/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Consent, adult eligibility, and a valid image precede storage (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function cleanImage(c: PhotoChange, cleaned: boolean): PhotoChange {
   //@ ensures (inv(c) && canCleanImage(c)) ==> stepBytesRequireReservedRow(c, "cleanImage", \result)
@@ -114,13 +114,13 @@ export function cleanImage(c: PhotoChange, cleaned: boolean): PhotoChange {
   return { ...c, phase: cleaned ? "ReservingRow" : "ChangeRefused" };
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canReserveRow(c: PhotoChange): boolean {
   return c.phase === "ReservingRow";
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function reserveRow(c: PhotoChange, admitted: boolean): PhotoChange {
   //@ ensures (inv(c) && canReserveRow(c)) ==> stepBytesRequireReservedRow(c, "reserveRow", \result)
@@ -130,13 +130,13 @@ export function reserveRow(c: PhotoChange, admitted: boolean): PhotoChange {
   return { ...c, phase: admitted ? "WritingBytes" : "ChangeRefused" };
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canRecordUploadBytes(c: PhotoChange): boolean {
   return c.phase === "WritingBytes";
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function recordUploadBytes(c: PhotoChange): PhotoChange {
   //@ ensures (inv(c) && canRecordUploadBytes(c)) ==> stepBytesRequireReservedRow(c, "recordUploadBytes", \result)
@@ -146,13 +146,13 @@ export function recordUploadBytes(c: PhotoChange): PhotoChange {
   return { ...c, phase: "WritingRow" };
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canRecordUploadRow(c: PhotoChange): boolean {
   return c.phase === "WritingRow";
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function recordUploadRow(c: PhotoChange, confirmed: boolean): PhotoChange {
   //@ ensures (inv(c) && canRecordUploadRow(c)) ==> stepBytesRequireReservedRow(c, "recordUploadRow", \result)
@@ -162,13 +162,13 @@ export function recordUploadRow(c: PhotoChange, confirmed: boolean): PhotoChange
   return { ...c, phase: confirmed ? "Rerating" : "DiscardingUpload" };
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canRecordUploadDiscard(c: PhotoChange): boolean {
   return c.phase === "DiscardingUpload";
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function recordUploadDiscard(c: PhotoChange): PhotoChange {
   //@ ensures (inv(c) && canRecordUploadDiscard(c)) ==> stepBytesRequireReservedRow(c, "recordUploadDiscard", \result)
@@ -178,13 +178,13 @@ export function recordUploadDiscard(c: PhotoChange): PhotoChange {
   return { ...c, phase: "ChangeRefused" };
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canFinishRerate(c: PhotoChange): boolean {
   return c.phase === "Rerating";
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function finishRerate(c: PhotoChange): PhotoChange {
   //@ ensures (inv(c) && canFinishRerate(c)) ==> stepBytesRequireReservedRow(c, "finishRerate", \result)
@@ -194,31 +194,31 @@ export function finishRerate(c: PhotoChange): PhotoChange {
   return { ...c, phase: "ChangeFinished" };
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function stepBytesRequireReservedRow(before: PhotoChange, via: string, after: PhotoChange): boolean {
   return !(after.phase === "WritingBytes") || (before.phase === "ReservingRow" && via === "reserveRow");
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function stepRowWriteRequiresBytes(before: PhotoChange, via: string, after: PhotoChange): boolean {
   return !(after.phase === "WritingRow") || (before.phase === "WritingBytes" && via === "recordUploadBytes");
 }
 
-/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Reserve the photo row under the person lock before the bytes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function sometimesDiscardsUpload(c: PhotoChange): boolean {
   return c.phase === "DiscardingUpload";
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canBeginRemoval(c: PhotoChange): boolean {
   return c.phase === "ChoosingChange";
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function beginRemoval(c: PhotoChange, owned: boolean, rerate: boolean): PhotoChange {
   //@ ensures (inv(c) && canBeginRemoval(c)) ==> stepBytesRequireReservedRow(c, "beginRemoval", \result)
@@ -228,13 +228,13 @@ export function beginRemoval(c: PhotoChange, owned: boolean, rerate: boolean): P
   return { phase: owned ? "ClearingRating" : "ChangeRefused", rerateAfterRemoval: rerate };
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canRecordRatingClear(c: PhotoChange): boolean {
   return c.phase === "ClearingRating";
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function recordRatingClear(c: PhotoChange): PhotoChange {
   //@ ensures (inv(c) && canRecordRatingClear(c)) ==> stepBytesRequireReservedRow(c, "recordRatingClear", \result)
@@ -244,13 +244,13 @@ export function recordRatingClear(c: PhotoChange): PhotoChange {
   return { ...c, phase: "RemovingBytes" };
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canRecordRemovedBytes(c: PhotoChange): boolean {
   return c.phase === "RemovingBytes";
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function recordRemovedBytes(c: PhotoChange): PhotoChange {
   //@ ensures (inv(c) && canRecordRemovedBytes(c)) ==> stepBytesRequireReservedRow(c, "recordRemovedBytes", \result)
@@ -260,13 +260,13 @@ export function recordRemovedBytes(c: PhotoChange): PhotoChange {
   return { ...c, phase: "RemovingRow" };
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function canRecordRemovedRow(c: PhotoChange): boolean {
   return c.phase === "RemovingRow";
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function recordRemovedRow(c: PhotoChange): PhotoChange {
   //@ ensures (inv(c) && canRecordRemovedRow(c)) ==> stepBytesRequireReservedRow(c, "recordRemovedRow", \result)
@@ -276,90 +276,90 @@ export function recordRemovedRow(c: PhotoChange): PhotoChange {
   return { ...c, phase: c.rerateAfterRemoval ? "Rerating" : "ChangeFinished" };
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function stepBytesRemovalRequiresRatingClear(before: PhotoChange, via: string, after: PhotoChange): boolean {
   return !(after.phase === "RemovingBytes") || (before.phase === "ClearingRating" && via === "recordRatingClear");
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function stepRowRemovalRequiresBytesRemoval(before: PhotoChange, via: string, after: PhotoChange): boolean {
   return !(after.phase === "RemovingRow") || (before.phase === "RemovingBytes" && via === "recordRemovedBytes");
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function sometimesCompletesChange(c: PhotoChange): boolean {
   return c.phase === "ChangeFinished";
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function sometimesWritesPhoto(c: PhotoChange): boolean {
   return c.phase === "WritingRow";
 }
 
-/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Drop the old rating before erasing bytes and metadata (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function sometimesRemovesPhoto(c: PhotoChange): boolean {
   return c.phase === "RemovingRow";
 }
 
-/** Story: Add and remove photos for private matching / The retention tick finishes unfinished photo changes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / The retention tick finishes unfinished photo changes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function unfinishedPhotoDue(reserved: boolean, hidden: boolean, changedAt: number, at: number): boolean {
   return (reserved || hidden) && at >= changedAt && exact_photoRetention(at - changedAt) >= photoChangeStaleMs;
 }
 
-/** Story: Add and remove photos for private matching / The retention tick finishes unfinished photo changes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / The retention tick finishes unfinished photo changes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function lawStoredPhotoIsNeverSwept(changedAt: number, at: number): boolean {
   //@ ensures \result === true
   return !unfinishedPhotoDue(false, false, changedAt, at);
 }
 
-/** Story: Add and remove photos for private matching / The retention tick finishes unfinished photo changes (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / The retention tick finishes unfinished photo changes (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function lawFreshChangeIsLeftToItsRequest(reserved: boolean, hidden: boolean, changedAt: number): boolean {
   //@ ensures \result === true
   return !unfinishedPhotoDue(reserved, hidden, changedAt, exact_photoRetention(exact_photoRetention(changedAt + photoChangeStaleMs) - 1));
 }
 
-/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function photoHoldAllowed(personLive: boolean, adult: boolean, appAdultCheckPassed: boolean, liveMembership: boolean): boolean {
   return personLive && adult && appAdultCheckPassed && liveMembership;
 }
 
-/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function ratingHoldAllowed(photosAllowed: boolean, storedPhotos: number): boolean {
   return photosAllowed && storedPhotos > 0;
 }
 
-/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function lawMinorKeepsNoPhoto(personLive: boolean, appAdultCheckPassed: boolean, liveMembership: boolean): boolean {
   //@ ensures \result === true
   return !photoHoldAllowed(personLive, false, appAdultCheckPassed, liveMembership);
 }
 
-/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function lawFailedAgeCheckKeepsNoPhoto(personLive: boolean, adult: boolean, liveMembership: boolean): boolean {
   //@ ensures \result === true
   return !photoHoldAllowed(personLive, adult, false, liveMembership);
 }
 
-/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) */
+/** Story: Add and remove photos for private matching / Only a live adult member keeps photos and a rating (spec/photoRetention.md) @throws {never} */
 //@ pure
 export function lawRatingNeedsAPhoto(photosAllowed: boolean): boolean {
   //@ ensures \result === true
   return !ratingHoldAllowed(photosAllowed, 0);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhotoChange, event: Event): boolean {
   if (event.type === "beginUpload") return canBeginUpload(current);
@@ -379,7 +379,7 @@ export function enabled(current: PhotoChange, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhotoChange, event: Event): PhotoChange {
   //@ requires inv(current)
@@ -404,7 +404,7 @@ export function step(current: PhotoChange, event: Event): PhotoChange {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -434,9 +434,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhotoChange | undefined {
@@ -458,5 +458,5 @@ export function initialHolds(): PhotoChange {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_photoRetention(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

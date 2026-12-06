@@ -70,58 +70,58 @@ export const landingItems: LandingItem[] = ["BrandMarkItem", "HeadlineItem", "Pr
 /** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
 export const neverOnLanding: LandingItem[] = (["SignInItem", "SettingsItem", "DashboardItem", "SafetyNoticeItem", "ComplianceItem", "ExplainerItem"] as LandingItem[]);
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: Landing): boolean {
   return alwaysCopyButtonNeedsScript(current) && alwaysDeviceKnownOnlyWithScript(current) && alwaysFollowedAgentHasLink(current) && alwaysNoDesktopAgentOnPhone(current) && alwaysAgentStatusNamesPressedAgent(current) && alwaysWaitOnlyWhereMessagesOpens(current) && alwaysLinkFollowedOnlyWithoutScript(current) && alwaysFallbackNeedsScript(current) && alwaysStatusNeedsScript(current);
 }
 
-/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function promptCarriesVersion(app: brandIdentity_AppKey): boolean {
   return false;
 }
 
-/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function promptDomain(app: brandIdentity_AppKey): string {
   return brandIdentity_brandFor(app).domain;
 }
 
-/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawPromptNeverCarriesVersion(app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
   return !promptCarriesVersion(app);
 }
 
-/** Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function promptHost(app: brandIdentity_AppKey, siteHost: string): string {
   return siteHost === "" ? promptDomain(app) : siteHost;
 }
 
-/** Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawProductionPromptNamesBrandDomain(app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
   return promptHost(app, "") === brandIdentity_brandFor(app).domain;
 }
 
-/** Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawStagingPromptNamesItsHost(app: brandIdentity_AppKey, siteHost: string): boolean {
   //@ ensures \result === true
   return !(siteHost !== "") || promptHost(app, siteHost) === siteHost;
 }
 
-/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function canMount(s: Landing, device: DeviceKind): boolean {
   return !s.mounted && device !== "NotDetected" && s.messages === "MessagesIdle" && !s.agentFollowed;
 }
 
-/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function mount(s: Landing, device: DeviceKind): Landing {
   //@ ensures (inv(s) && canMount(s, device)) ==> alwaysCopyButtonNeedsScript(\result)
@@ -138,45 +138,45 @@ export function mount(s: Landing, device: DeviceKind): Landing {
   return { ...s, mounted: true, device: device, copy: "CopyReady" };
 }
 
-/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysCopyButtonNeedsScript(s: Landing): boolean {
   return s.mounted === (s.copy !== "CopyHidden");
 }
 
-/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysDeviceKnownOnlyWithScript(s: Landing): boolean {
   return s.mounted === (s.device !== "NotDetected");
 }
 
-/** Story: Take the signup prompt to my agent / A phone user agent or a touch Mac is a phone (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / A phone user agent or a touch Mac is a phone (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function deviceFor(phoneUserAgent: boolean, macUserAgent: boolean, touchPoints: number): DeviceKind {
   return phoneUserAgent || (macUserAgent && touchPoints > 1) ? "Phone" : (macUserAgent ? "MacDesktop" : "OtherDesktop");
 }
 
-/** Story: Take the signup prompt to my agent / A phone user agent or a touch Mac is a phone (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / A phone user agent or a touch Mac is a phone (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawTouchMacIsPhone(touchPoints: number): boolean {
   //@ ensures \result === true
   return !(touchPoints > 1) || deviceFor(false, true, touchPoints) === "Phone";
 }
 
-/** Story: Take the signup prompt to my agent / A phone user agent or a touch Mac is a phone (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / A phone user agent or a touch Mac is a phone (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawDeviceIsAlwaysDetected(phoneUserAgent: boolean, macUserAgent: boolean, touchPoints: number): boolean {
   //@ ensures \result === true
   return deviceFor(phoneUserAgent, macUserAgent, touchPoints) !== "NotDetected";
 }
 
-/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function canPressCopy(s: Landing): boolean {
   return s.mounted && s.copy !== "CopyHidden";
 }
 
-/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function pressCopy(s: Landing, copied: boolean): Landing {
   //@ ensures (inv(s) && canPressCopy(s)) ==> alwaysCopyButtonNeedsScript(\result)
@@ -193,145 +193,145 @@ export function pressCopy(s: Landing, copied: boolean): Landing {
   return { ...s, copy: copied ? "CopyCopied" : "CopySelected" };
 }
 
-/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function copyLabel(copyState: CopyState): string {
   return copyState === "CopyCopied" ? "Copied" : (copyState === "CopySelected" ? "Selected: press copy" : "Copy");
 }
 
-/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function stepCopyLabelChangesOnlyByCopy(before: Landing, via: string, after: Landing): boolean {
   return !(after.copy !== before.copy) || (via === "mount" || via === "pressCopy");
 }
 
-/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesCopied(s: Landing): boolean {
   return s.copy === "CopyCopied";
 }
 
-/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) */
+/** Story: Take the signup prompt to my agent / Copy puts the prompt on the clipboard, or selects it when the clipboard refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesSelectedForHandCopy(s: Landing): boolean {
   return s.copy === "CopySelected";
 }
 
-/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function tileKindFor(agent: AgentId): TileKind {
   return agent === "Muse" ? "CopyOnly" : (agent === "Gemini" ? "OpensForPaste" : (agent === "OpenClaw" || agent === "Hermes" ? "OpensInstalledApp" : "OpensWithPrompt"));
 }
 
-/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function agentName(agent: AgentId): string {
   return agent === "ChatGpt" ? "ChatGPT" : (agent === "Claude" ? "Claude" : (agent === "Grok" ? "Grok" : (agent === "Muse" ? "Muse" : (agent === "Gemini" ? "Gemini" : (agent === "Perplexity" ? "Perplexity" : (agent === "Cursor" ? "Cursor" : (agent === "OpenClaw" ? "OpenClaw" : "Hermes")))))));
 }
 
-/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function agentLogo(agent: AgentId): string {
   return agent === "ChatGpt" ? "openai" : (agent === "Claude" ? "claude" : (agent === "Grok" ? "grok" : (agent === "Muse" ? "muse" : (agent === "Gemini" ? "gemini" : (agent === "Perplexity" ? "perplexity" : (agent === "Cursor" ? "cursor" : (agent === "OpenClaw" ? "openclaw" : "hermesagent")))))));
 }
 
-/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function agentLinkTemplate(agent: AgentId): string {
   return agent === "ChatGpt" ? "https://chatgpt.com/?q={q}" : (agent === "Claude" ? "https://claude.ai/new?q={q}" : (agent === "Grok" ? "https://grok.com/?q={q}" : (agent === "Gemini" ? "https://gemini.google.com/app?q={q}" : (agent === "Perplexity" ? "https://www.perplexity.ai/search?q={q}" : (agent === "Cursor" ? "https://cursor.com/link/prompt?text={q}" : (agent === "OpenClaw" ? "openclaw://agent?message={q}" : (agent === "Hermes" ? "hermes://skill/install?identifier={skill}" : "")))))));
 }
 
-/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function tileLabelLead(agent: AgentId): string {
   return tileKindFor(agent) === "CopyOnly" ? copyTileLabelLead : openTileLabelLead;
 }
 
-/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row lists nine agents in a fixed order, each with a kind, a name, a logo and a link (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawOnlyCopyOnlyTilesHaveNoLink(agent: AgentId): boolean {
   //@ ensures \result === true
   return (tileKindFor(agent) === "CopyOnly") === (agentLinkTemplate(agent) === "");
 }
 
-/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function agentConnectorSurface(agent: AgentId): AgentSurface {
   return agent === "ChatGpt" ? "OpenAiConnectorSurface" : "FullConnectorSurface";
 }
 
-/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function surfaceServesApp(surface: AgentSurface, app: brandIdentity_AppKey): boolean {
   return (surface === "FullConnectorSurface" || surface === "OpenAiConnectorSurface") && (app === "Ntwrk" || app === "Slop" || app === "Peon" || app === "Friends");
 }
 
-/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function landingAgentOffered(app: brandIdentity_AppKey, agent: AgentId): boolean {
   return surfaceServesApp(agentConnectorSurface(agent), app);
 }
 
-/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawRefusedAgentIsNeverOffered(app: brandIdentity_AppKey, agent: AgentId): boolean {
   //@ ensures \result === true
   return !(!surfaceServesApp(agentConnectorSurface(agent), app)) || !landingAgentOffered(app, agent);
 }
 
-/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawEveryPageOffersChatGpt(app: brandIdentity_AppKey): boolean {
   //@ ensures \result === true
   return landingAgentOffered(app, "ChatGpt");
 }
 
-/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / The agent row never shows an agent that the app's connector refuses (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawOnlyChatGptCanBeRefused(app: brandIdentity_AppKey, agent: AgentId): boolean {
   //@ ensures \result === true
   return !(agent !== "ChatGpt") || landingAgentOffered(app, agent);
 }
 
-/** Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function desktopOnlyAgent(agent: AgentId): boolean {
   return agent === "Cursor";
 }
 
-/** Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function tileShown(agent: AgentId, mounted: boolean, device: DeviceKind): boolean {
   return (tileKindFor(agent) !== "CopyOnly" || mounted) && !(desktopOnlyAgent(agent) && device === "Phone");
 }
 
-/** Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawCopyOnlyTileNeedsScript(agent: AgentId, device: DeviceKind): boolean {
   //@ ensures \result === true
   return !(tileKindFor(agent) === "CopyOnly") || !tileShown(agent, false, device);
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function toastFor(agent: AgentId): StatusLine {
   const local_0: TileKind = tileKindFor(agent);
   return local_0 === "OpensWithPrompt" ? "AgentOpening" : (local_0 === "OpensInstalledApp" ? "SendToAgentApp" : "PasteInAgent");
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function agentToastText(agent: AgentId): string {
   return agent === "ChatGpt" ? "Opening ChatGPT. The prompt is copied too." : (agent === "Claude" ? "Opening Claude. The prompt is copied too." : (agent === "Grok" ? "Opening Grok. The prompt is copied too." : (agent === "Muse" ? "Copied. Paste it into Muse." : (agent === "Gemini" ? "Copied. Paste it into Gemini." : (agent === "Perplexity" ? "Opening Perplexity. The prompt is copied too." : (agent === "Cursor" ? "Opening Cursor. The prompt is copied too." : (agent === "OpenClaw" ? "Copied. If OpenClaw did not open, send it the prompt." : "Copied. If Hermes did not open, send it the prompt.")))))));
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function canChooseAgent(s: Landing, agent: AgentId): boolean {
   return tileShown(agent, s.mounted, s.device);
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function chooseAgent(s: Landing, agent: AgentId, copied: boolean): Landing {
   //@ ensures (inv(s) && canChooseAgent(s, agent)) ==> alwaysCopyButtonNeedsScript(\result)
@@ -349,85 +349,85 @@ export function chooseAgent(s: Landing, agent: AgentId, copied: boolean): Landin
   return { ...s, agentFollowed: s.agentFollowed || local_1, lastAgent: local_1 ? agent : s.lastAgent, statusAgent: s.mounted ? agent : s.statusAgent, status: !s.mounted ? s.status : (copied ? toastFor(agent) : "CopyByHand") };
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysFollowedAgentHasLink(s: Landing): boolean {
   return !s.agentFollowed || tileKindFor(s.lastAgent) !== "CopyOnly";
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysNoDesktopAgentOnPhone(s: Landing): boolean {
   return !(s.agentFollowed && s.device === "Phone") || !desktopOnlyAgent(s.lastAgent);
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysAgentStatusNamesPressedAgent(s: Landing): boolean {
   return !(s.status === "AgentOpening" || s.status === "PasteInAgent" || s.status === "SendToAgentApp") || toastFor(s.statusAgent) === s.status;
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesAgentOpening(s: Landing): boolean {
   return s.agentFollowed && s.status === "AgentOpening";
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesPasteOnlyAgent(s: Landing): boolean {
   return !s.agentFollowed && s.status === "PasteInAgent";
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesInstalledAppAgent(s: Landing): boolean {
   return s.status === "SendToAgentApp";
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesCopyByHand(s: Landing): boolean {
   return s.status === "CopyByHand";
 }
 
-/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) */
+/** Story: Open my agent from its tile / A tile copies the prompt, opens its link, and the status line says what to do next (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesAgentWithoutScript(s: Landing): boolean {
   return !s.mounted && s.agentFollowed;
 }
 
-/** Story: Start in Messages instead / The Messages entry writes `join <keyword>` to the shared line (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The Messages entry writes `join <keyword>` to the shared line (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function joinKeyword(app: brandIdentity_AppKey): string {
   return brandIdentity_brandFor(app).keyword;
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function messagesOpensHere(device: DeviceKind): boolean {
   return device === "Phone" || device === "MacDesktop";
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function messagesFallbackStatus(copied: boolean): StatusLine {
   return copied ? "MessageCopied" : "TextTheNumber";
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function messagesFallbackTemplate(copied: boolean): string {
   return messagesFallbackStatus(copied) === "MessageCopied" ? messageCopiedTemplate : textTheNumberTemplate;
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function canChooseMessages(s: Landing): boolean {
   return s.messages !== "MessagesWaiting";
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function chooseMessages(s: Landing, copied: boolean): Landing {
   //@ ensures (inv(s) && canChooseMessages(s)) ==> alwaysCopyButtonNeedsScript(\result)
@@ -444,31 +444,31 @@ export function chooseMessages(s: Landing, copied: boolean): Landing {
   return !s.mounted ? ({ ...s, messages: "MessagesLinkFollowed" } as Landing) : (!messagesOpensHere(s.device) ? ({ ...s, messages: "MessagesFallback", messageCopied: copied, status: messagesFallbackStatus(copied) } as Landing) : ({ ...s, messages: "MessagesWaiting", messageCopied: copied } as Landing));
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysWaitOnlyWhereMessagesOpens(s: Landing): boolean {
   return !(s.messages === "MessagesWaiting" || s.messages === "MessagesOpened") || (s.mounted && messagesOpensHere(s.device));
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysLinkFollowedOnlyWithoutScript(s: Landing): boolean {
   return !(s.messages === "MessagesLinkFollowed") || !s.mounted;
 }
 
-/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) */
+/** Story: Start in Messages instead / The device decides whether the entry opens Messages or shows the number (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysFallbackNeedsScript(s: Landing): boolean {
   return !(s.messages === "MessagesFallback") || s.mounted;
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function canSettleMessages(s: Landing): boolean {
   return s.messages === "MessagesWaiting";
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function settleMessages(s: Landing, pageLeft: boolean): Landing {
   //@ ensures (inv(s) && canSettleMessages(s)) ==> alwaysCopyButtonNeedsScript(\result)
@@ -485,94 +485,94 @@ export function settleMessages(s: Landing, pageLeft: boolean): Landing {
   return pageLeft ? ({ ...s, messages: "MessagesOpened" } as Landing) : ({ ...s, messages: "MessagesFallback", status: messagesFallbackStatus(s.messageCopied) } as Landing);
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function stepMessagesFallbackShowsNumber(before: Landing, via: string, after: Landing): boolean {
   return !((via === "chooseMessages" || via === "settleMessages") && after.messages === "MessagesFallback") || (after.status === "MessageCopied" || after.status === "TextTheNumber");
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function leadsToMessagesSettled(s: Landing, later: Landing): boolean {
   return !(s.messages === "MessagesWaiting") || later.messages !== "MessagesWaiting";
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesMessagesOpened(s: Landing): boolean {
   return s.messages === "MessagesOpened";
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesMessageCopiedFallback(s: Landing): boolean {
   return s.messages === "MessagesFallback" && s.status === "MessageCopied";
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesTextTheNumber(s: Landing): boolean {
   return s.status === "TextTheNumber";
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesMessagesWithoutScript(s: Landing): boolean {
   return s.messages === "MessagesLinkFollowed";
 }
 
-/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) */
+/** Story: Start in Messages instead / When Messages does not open in 1.5 seconds, the status line shows the number and the message (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function sometimesDesktopShowsNumberAtOnce(s: Landing): boolean {
   return s.messages === "MessagesFallback" && s.device === "OtherDesktop";
 }
 
-/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
+/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function landingWordsAllowed(words: number): boolean {
   return words >= 0 && words < landingWordLimit;
 }
 
-/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
+/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function landingHeadingsAllowed(headings: number): boolean {
   return headings === landingHeadingCount;
 }
 
-/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
+/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function landingShows(landingItem: LandingItem): boolean {
   return landingItems.includes(landingItem);
 }
 
-/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
+/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawLandingHasNoAccountPortal(landingItem: LandingItem): boolean {
   //@ ensures \result === true
   return !(landingItem === "SignInItem" || landingItem === "SettingsItem" || landingItem === "DashboardItem") || !landingShows(landingItem);
 }
 
-/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
+/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawLandingHasNoSafetyOrComplianceText(landingItem: LandingItem): boolean {
   //@ ensures \result === true
   return !(landingItem === "SafetyNoticeItem" || landingItem === "ComplianceItem" || landingItem === "ExplainerItem") || !landingShows(landingItem);
 }
 
-/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
+/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function lawLandingShowsEveryOtherItem(landingItem: LandingItem): boolean {
   //@ ensures \result === true
   return landingShows(landingItem) === !neverOnLanding.includes(landingItem);
 }
 
-/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) */
+/** Story: See only what I need to start / The landing page shows the brand, the prompt, the agents, the Messages entry, the status line and two legal links (spec/landingEntry.md) @throws {never} */
 //@ pure
 export function alwaysStatusNeedsScript(s: Landing): boolean {
   return !(!s.mounted) || s.status === "StatusEmpty";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: Landing, event: Event): boolean {
   if (event.type === "mount") return canMount(current, event.device);
@@ -583,7 +583,7 @@ export function enabled(current: Landing, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: Landing, event: Event): Landing {
   //@ requires inv(current)
@@ -599,7 +599,7 @@ export function step(current: Landing, event: Event): Landing {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -620,9 +620,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): Landing | undefined {

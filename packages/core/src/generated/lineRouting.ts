@@ -36,25 +36,25 @@ export const initial: LineGate = { phase: "LineAwaitingCommand", command: "LineN
 /** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
 export const maxWhoAnswerWords: number = 4;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: LineGate): boolean {
   return alwaysStopGoesNoFurther(current) && alwaysBannedPassesOnlyToLeave(current) && alwaysUnderagePassesOnlyToLeave(current) && alwaysHeldNumberIsNotBanned(current);
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lineCommandStops(command: LineCommand): boolean {
   return command === "LineStop";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function canReadLineCommand(gate: LineGate): boolean {
   return gate.phase === "LineAwaitingCommand";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function readLineCommand(gate: LineGate, command: LineCommand, leaveNamed: boolean): LineGate {
   //@ ensures (inv(gate) && canReadLineCommand(gate)) ==> alwaysStopGoesNoFurther(\result)
@@ -64,37 +64,37 @@ export function readLineCommand(gate: LineGate, command: LineCommand, leaveNamed
   return { ...gate, command: command, leaveNamed: leaveNamed, phase: lineCommandStops(command) ? "LineStopped" : "LineAwaitingBan" };
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function alwaysStopGoesNoFurther(gate: LineGate): boolean {
   return !lineCommandStops(gate.command) || gate.phase === "LineStopped";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / STOP ends the message before any other check (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesLineStopped(gate: LineGate): boolean {
   return gate.phase === "LineStopped";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lineCompliance(command: LineCommand, leaveNamed: boolean): boolean {
   return command === "LineHelp" || leaveNamed;
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function linePastBan(phase: LineGatePhase): boolean {
   return phase === "LineAwaitingAge" || phase === "LineAwaitingInviteDecline" || phase === "LineAwaitingNumberHold" || phase === "LineInviteDeclined" || phase === "LineNumberHeld" || phase === "LineContinue";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function canCheckLineBan(gate: LineGate): boolean {
   return gate.phase === "LineAwaitingBan";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function checkLineBan(gate: LineGate, banned: boolean): LineGate {
   //@ ensures (inv(gate) && canCheckLineBan(gate)) ==> alwaysStopGoesNoFurther(\result)
@@ -104,43 +104,43 @@ export function checkLineBan(gate: LineGate, banned: boolean): LineGate {
   return { ...gate, banned: banned, phase: !safetyCase_inboundAllowedAfterBan(banned, lineCompliance(gate.command, gate.leaveNamed)) ? "LineBannedIgnored" : (banned && gate.command === "LineHelp" ? "LineBannedHelp" : "LineAwaitingAge") };
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function alwaysBannedPassesOnlyToLeave(gate: LineGate): boolean {
   return !(linePastBan(gate.phase) && gate.banned) || (gate.leaveNamed && gate.command !== "LineHelp");
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesBannedLeaves(gate: LineGate): boolean {
   return gate.phase === "LineContinue" && gate.banned;
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesBannedIgnored(gate: LineGate): boolean {
   return gate.phase === "LineBannedIgnored";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A banned number gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesBannedGetsHelp(gate: LineGate): boolean {
   return gate.phase === "LineBannedHelp";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function linePastAge(phase: LineGatePhase): boolean {
   return phase === "LineAwaitingInviteDecline" || phase === "LineAwaitingNumberHold" || phase === "LineInviteDeclined" || phase === "LineNumberHeld" || phase === "LineContinue";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function canCheckLineAge(gate: LineGate): boolean {
   return gate.phase === "LineAwaitingAge";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function checkLineAge(gate: LineGate, age: number): LineGate {
   //@ ensures (inv(gate) && canCheckLineAge(gate)) ==> alwaysStopGoesNoFurther(\result)
@@ -150,44 +150,44 @@ export function checkLineAge(gate: LineGate, age: number): LineGate {
   return { ...gate, underage: memberAge_confirmedUnderage(age), phase: !memberAge_textUseAllowedAtAge(age, lineCompliance(gate.command, gate.leaveNamed)) ? "LineAgeDeclined" : (memberAge_confirmedUnderage(age) && gate.command === "LineHelp" ? "LineUnderageHelp" : "LineAwaitingInviteDecline") };
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function alwaysUnderagePassesOnlyToLeave(gate: LineGate): boolean {
   return !(linePastAge(gate.phase) && gate.underage) || (gate.leaveNamed && gate.command !== "LineHelp");
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawUnderageStartIsDeclined(age: number): boolean {
   //@ ensures \result === true
   return !memberAge_confirmedUnderage(age) || checkLineAge(({ phase: "LineAwaitingAge", command: "LineStart", leaveNamed: false, banned: false, underage: false } as LineGate), age).phase === "LineAgeDeclined";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesUnderageLeaves(gate: LineGate): boolean {
   return gate.phase === "LineContinue" && gate.underage;
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesAgeDeclined(gate: LineGate): boolean {
   return gate.phase === "LineAgeDeclined";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / A confirmed age under 13 gets only HELP and app leave (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesUnderageGetsHelp(gate: LineGate): boolean {
   return gate.phase === "LineUnderageHelp";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function canCheckLineInviteDecline(gate: LineGate): boolean {
   return gate.phase === "LineAwaitingInviteDecline";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function checkLineInviteDecline(gate: LineGate, declines: boolean): LineGate {
   //@ ensures (inv(gate) && canCheckLineInviteDecline(gate)) ==> alwaysStopGoesNoFurther(\result)
@@ -197,19 +197,19 @@ export function checkLineInviteDecline(gate: LineGate, declines: boolean): LineG
   return { ...gate, phase: declines ? "LineInviteDeclined" : "LineAwaitingNumberHold" };
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lineNumberHoldReadNeeded(banned: boolean): boolean {
   return !banned;
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function canCheckLineNumberHold(gate: LineGate): boolean {
   return gate.phase === "LineAwaitingNumberHold";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function checkLineNumberHold(gate: LineGate, held: boolean): LineGate {
   //@ ensures (inv(gate) && canCheckLineNumberHold(gate)) ==> alwaysStopGoesNoFurther(\result)
@@ -219,70 +219,70 @@ export function checkLineNumberHold(gate: LineGate, held: boolean): LineGate {
   return { ...gate, phase: held && lineNumberHoldReadNeeded(gate.banned) ? "LineNumberHeld" : "LineContinue" };
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lineHeldNumberGetsHelp(phase: LineGatePhase, command: LineCommand): boolean {
   return phase === "LineNumberHeld" && command === "LineHelp";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function alwaysHeldNumberIsNotBanned(gate: LineGate): boolean {
   return !(gate.phase === "LineNumberHeld") || !gate.banned;
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesInviteDeclined(gate: LineGate): boolean {
   return gate.phase === "LineInviteDeclined";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesNumberHeld(gate: LineGate): boolean {
   return gate.phase === "LineNumberHeld";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / An invitation decline and a held number come before any flow (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function sometimesLineContinues(gate: LineGate): boolean {
   return gate.phase === "LineContinue" && !gate.banned && !gate.underage;
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function leaveReply(routedMember: boolean, membershipInvited: boolean, membershipRemoved: boolean, hasMembership: boolean): LeaveReply {
   return routedMember || (hasMembership && !membershipInvited && !membershipRemoved) ? "LeftAppReply" : "NotInAppReply";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawStrangerHearsNotInApp(membershipInvited: boolean, membershipRemoved: boolean): boolean {
   //@ ensures \result === true
   return leaveReply(false, membershipInvited, membershipRemoved, false) === "NotInAppReply";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawInvitedOrRemovedHearsNotInApp(membershipInvited: boolean, membershipRemoved: boolean): boolean {
   //@ ensures \result === true
   return !(membershipInvited || membershipRemoved) || leaveReply(false, membershipInvited, membershipRemoved, true) === "NotInAppReply";
 }
 
-/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) */
+/** Story: Keep carrier commands, bans and age ahead of every other reading / Every app leave gets one honest reply (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawRoutedMemberHearsLeft(membershipInvited: boolean, membershipRemoved: boolean, hasMembership: boolean): boolean {
   //@ ensures \result === true
   return leaveReply(true, membershipInvited, membershipRemoved, hasMembership) === "LeftAppReply";
 }
 
-/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
+/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lookingForWants(mention: LookingForMention, everything: boolean): boolean {
   return mention === "MentionWanted" || (everything && mention === "MentionAbsent");
 }
 
-/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
+/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lookingForApps(reading: LookingForReading): string[] {
   const local_0 = lookingForWants(reading.friends, reading.everything) ? (["friends"] as string[]) : ([] as string[]);
@@ -291,149 +291,149 @@ export function lookingForApps(reading: LookingForReading): string[] {
   return local_0.concat(local_1, local_2);
 }
 
-/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
+/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawRefusedMentionIsNeverWanted(everything: boolean): boolean {
   //@ ensures \result === true
   return !lookingForWants("MentionRefused", everything);
 }
 
-/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
+/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawRefusedDatingNeverEnrollsSlop(friends: LookingForMention, work: LookingForMention, everything: boolean): boolean {
   //@ ensures \result === true
   return !lookingForApps(({ friends: friends, dating: "MentionRefused", work: work, everything: everything } as LookingForReading)).includes("slop");
 }
 
-/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) */
+/** Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with "all of them" (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawEverythingAddsUnrefusedApps(friends: LookingForMention, dating: LookingForMention, work: LookingForMention): boolean {
   //@ ensures \result === true
   return !(friends !== "MentionRefused" && dating !== "MentionRefused" && work !== "MentionRefused") || equal_lineRouting(lookingForApps(({ friends: friends, dating: dating, work: work, everything: true } as LookingForReading)), (["friends", "slop", "peon"] as string[]));
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function safetyRouteReadNeeded(memberApps: number, safetyCommand: boolean, words: number): boolean {
   return memberApps > 1 && (safetyCommand || words <= maxWhoAnswerWords);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function safetyAppReadNeeded(safetyCommand: boolean, questionStored: boolean): boolean {
   return safetyCommand || questionStored;
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function safetyCommandClaims(meetingAt: number): boolean {
   return meetingAt >= 0;
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function safetyAnswerClaims(pendingSafetyAt: number, newestOtherMessageAt: number, joinAnswerWithAge: boolean): boolean {
   return pendingSafetyAt >= 0 && pendingSafetyAt >= newestOtherMessageAt && !joinAnswerWithAge;
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function safetyClaimLeads(claims: boolean, at: number, leadAt: number): boolean {
   return claims && at > leadAt;
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawOneAppNeedsNoSafetyRead(safetyCommand: boolean, words: number): boolean {
   //@ ensures \result === true
   return !safetyRouteReadNeeded(1, safetyCommand, words);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawLongTextIsNoWhoAnswer(memberApps: number, words: number): boolean {
   //@ ensures \result === true
   return !(words > maxWhoAnswerWords) || !safetyRouteReadNeeded(memberApps, false, words);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawCommandIsReadForSeveralApps(memberApps: number, words: number): boolean {
   //@ ensures \result === true
   return !(memberApps > 1) || safetyRouteReadNeeded(memberApps, true, words);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawCommandReadsEveryApp(questionStored: boolean): boolean {
   //@ ensures \result === true
   return safetyAppReadNeeded(true, questionStored);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawNoStoredQuestionNoAnswerRead(questionStored: boolean): boolean {
   //@ ensures \result === true
   return !(!questionStored) || !safetyAppReadNeeded(false, questionStored);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawNoMeetingNoCommandClaim(meetingAt: number): boolean {
   //@ ensures \result === true
   return !(meetingAt < 0) || !safetyCommandClaims(meetingAt);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawNoQuestionNoAnswerClaim(newestOtherMessageAt: number, joinAnswerWithAge: boolean): boolean {
   //@ ensures \result === true
   return !safetyAnswerClaims(-1, newestOtherMessageAt, joinAnswerWithAge);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawNewerMessageElsewhereKeepsTheAnswer(pendingSafetyAt: number, newestOtherMessageAt: number, joinAnswerWithAge: boolean): boolean {
   //@ ensures \result === true
   return !(newestOtherMessageAt > pendingSafetyAt) || !safetyAnswerClaims(pendingSafetyAt, newestOtherMessageAt, joinAnswerWithAge);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawJoinAnswerWithAgeKeepsTheAnswer(pendingSafetyAt: number, newestOtherMessageAt: number): boolean {
   //@ ensures \result === true
   return !safetyAnswerClaims(pendingSafetyAt, newestOtherMessageAt, true);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawQuestionAfterEveryMessageClaims(pendingSafetyAt: number, newestOtherMessageAt: number): boolean {
   //@ ensures \result === true
   return !(pendingSafetyAt >= 0 && newestOtherMessageAt <= pendingSafetyAt) || safetyAnswerClaims(pendingSafetyAt, newestOtherMessageAt, false);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawNoClaimNeverLeads(at: number, leadAt: number): boolean {
   //@ ensures \result === true
   return !safetyClaimLeads(false, at, leadAt);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawFirstClaimLeads(at: number): boolean {
   //@ ensures \result === true
   return !(at >= 0) || safetyClaimLeads(true, at, -1);
 }
 
-/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) */
+/** Story: Report a person in the app where I met them / A block, a report and the answer to "Who do you mean?" go to the app where they belong (spec/lineRouting.md) @throws {never} */
 //@ pure
 export function lawEqualTimeKeepsTheLead(at: number): boolean {
   //@ ensures \result === true
   return !safetyClaimLeads(true, at, at);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: LineGate, event: Event): boolean {
   if (event.type === "readLineCommand") return canReadLineCommand(current);
@@ -444,7 +444,7 @@ export function enabled(current: LineGate, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: LineGate, event: Event): LineGate {
   //@ requires inv(current)
@@ -460,7 +460,7 @@ export function step(current: LineGate, event: Event): LineGate {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -481,9 +481,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): LineGate | undefined {
@@ -502,7 +502,7 @@ export function initialHolds(): LineGate {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_lineRouting(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

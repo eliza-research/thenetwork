@@ -78,38 +78,38 @@ export const codeDigitsMax: number = 8;
 /** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
 export const formToday: authorizationPages_CalendarDate = { year: 2026, month: 11, day: 22 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: JoinPage): boolean {
   return alwaysAddressCleanAfterOpening(current) && alwaysPhoneStepsHaveNoAccount(current) && alwaysAccountStepsHaveAccount(current) && alwaysBlockedHasReason(current) && alwaysCheckOnlyWithTextCodes(current) && alwaysCodeStepUsesTextCodes(current) && alwaysResendWithoutCheckOnly(current) && alwaysBirthdayOnlyOnProfile(current) && alwaysDoneNeedsConsent(current) && alwaysRequestBelongsToItsStep(current);
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function fragmentNameKept(nameLength: number): number {
   return nameLength > fragmentNameMax ? fragmentNameMax : nameLength;
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawFragmentNameKeptWithinLimit(nameLength: number): boolean {
   //@ ensures \result === true
   return fragmentNameKept(nameLength) <= fragmentNameMax;
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function fragmentAgeAccepted(ageDigitsOnly: boolean, ageDigitCount: number, fragmentAge: number): boolean {
   return ageDigitsOnly && ageDigitCount >= 1 && ageDigitCount <= 3 && fragmentAge <= 120;
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canOpenPage(page: JoinPage): boolean {
   return page.screen === "Opening";
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function openPage(page: JoinPage, viaAgent: boolean, fragmentName: boolean): JoinPage {
   //@ ensures (inv(page) && canOpenPage(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -132,75 +132,75 @@ export function openPage(page: JoinPage, viaAgent: boolean, fragmentName: boolea
   return { ...page, screen: "Loading", viaAgent: viaAgent, addressClean: true, formHasValues: fragmentName, birthdayGiven: false };
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawFragmentNeverGivesBirthday(page: JoinPage, viaAgent: boolean, fragmentName: boolean): boolean {
   //@ ensures \result === true
   return !openPage(page, viaAgent, fragmentName).birthdayGiven;
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysAddressCleanAfterOpening(page: JoinPage): boolean {
   return !(page.screen !== "Opening") || page.addressClean;
 }
 
-/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) */
+/** Story: Open the join page from my agent's link / The page takes the approved name from the fragment and then removes the fragment (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawFragmentAgeNeverAboveLimit(ageDigitsOnly: boolean, ageDigitCount: number, fragmentAge: number): boolean {
   //@ ensures \result === true
   return !(!ageDigitsOnly || ageDigitCount < 1 || ageDigitCount > 3 || fragmentAge > 120) || !fragmentAgeAccepted(ageDigitsOnly, ageDigitCount, fragmentAge);
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function signedInResult(result: SessionResult): boolean {
   return result === "MayJoin" || result === "AlreadyIn" || result === "MayNotJoin";
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sessionConsistent(view: SessionView): boolean {
   return signedInResult(view.result) ? view.account > 0 : view.account === 0;
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function screenFor(view: SessionView): JoinScreen {
   return view.result === "MayJoin" ? "Profile" : (view.result === "AlreadyIn" ? "Member" : (view.result === "MayNotJoin" ? "Blocked" : "Phone"));
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function blockReasonFor(reason: BlockReason, inviteOnly: boolean): BlockReason {
   return reason === "NoBlock" ? (inviteOnly ? "InviteOnly" : "OtherReason") : reason;
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function reasonFor(view: SessionView, inviteOnly: boolean): BlockReason {
   return view.result === "MayNotJoin" ? blockReasonFor(view.reason, inviteOnly) : "NoBlock";
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function routed(view: SessionView, page: JoinPage, inviteOnly: boolean): JoinPage {
   return { ...page, screen: screenFor(view), reason: reasonFor(view, inviteOnly), account: view.account, inviteOnly: inviteOnly, pending: "Idle", formError: "NoError" };
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function minJoinAgeShown(appRead: boolean, appMinAge: number, pageMinAge: number): number {
   return appRead ? appMinAge : pageMinAge;
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canLoaded(page: JoinPage, view: SessionView): boolean {
   return page.screen === "Loading" && sessionConsistent(view);
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function loaded(page: JoinPage, view: SessionView, appUnreachable: boolean, inviteOnly: boolean): JoinPage {
   //@ ensures (inv(page) && canLoaded(page, view)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -224,57 +224,57 @@ export function loaded(page: JoinPage, view: SessionView, appUnreachable: boolea
   return { ...local_0, notice: appUnreachable ? "ApiUnreachable" : "NoNotice" };
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawSignedOutSeesPhone(view: SessionView): boolean {
   //@ ensures \result === true
   return !(!signedInResult(view.result)) || screenFor(view) === "Phone";
 }
 
-/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / The page shows the step that the current session allows (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawBlockedAlwaysHasReason(reason: BlockReason, inviteOnly: boolean): boolean {
   //@ ensures \result === true
   return blockReasonFor(reason, inviteOnly) !== "NoBlock";
 }
 
-/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function screenHasNoAccount(screen: JoinScreen): boolean {
   return screen === "Opening" || screen === "Loading" || screen === "Phone" || screen === "Code" || screen === "Checking" || screen === "LeftForCloud";
 }
 
-/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysPhoneStepsHaveNoAccount(page: JoinPage): boolean {
   return !screenHasNoAccount(page.screen) || page.account === 0;
 }
 
-/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysAccountStepsHaveAccount(page: JoinPage): boolean {
   return !(!screenHasNoAccount(page.screen)) || page.account > 0;
 }
 
-/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) */
+/** Story: See where I stand before I do anything / Only a signed-out page asks for a phone, and only a signed-in page shows a profile (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysBlockedHasReason(page: JoinPage): boolean {
   return (page.screen === "Blocked") === (page.reason !== "NoBlock");
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function authModeFor(lookup: AuthLookup): AuthMode {
   return lookup === "ModeCloud" ? "CloudMode" : "OtpMode";
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canReadAuthMode(page: JoinPage): boolean {
   return page.auth === "AuthPending" && page.screen !== "Opening" && page.screen !== "Loading";
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function readAuthMode(page: JoinPage, lookup: AuthLookup, checkOn: boolean): JoinPage {
   //@ ensures (inv(page) && canReadAuthMode(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -297,45 +297,45 @@ export function readAuthMode(page: JoinPage, lookup: AuthLookup, checkOn: boolea
   return { ...page, auth: authModeFor(lookup), check: authModeFor(lookup) === "OtpMode" && checkOn ? "CheckRunning" : "NoCheck" };
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function phoneFormWaiting(page: JoinPage): boolean {
   return page.screen === "Phone" && page.auth === "AuthPending";
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function showsNumberForm(page: JoinPage): boolean {
   return page.screen === "Phone" && page.auth === "OtpMode";
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function showsCloudButton(page: JoinPage): boolean {
   return page.screen === "Phone" && page.auth === "CloudMode";
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysCheckOnlyWithTextCodes(page: JoinPage): boolean {
   return !(page.check !== "NoCheck") || page.auth === "OtpMode";
 }
 
-/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page asks the server which sign-in to use and uses text codes when it cannot tell (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawOnlyCloudAnswerUsesCloud(lookup: AuthLookup): boolean {
   //@ ensures \result === true
   return (authModeFor(lookup) === "CloudMode") === (lookup === "ModeCloud");
 }
 
-/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function phoneStepParts(formWaiting: boolean, numberForm: boolean, cloudButton: boolean, loading: boolean): PhoneStepParts {
   const local_1 = loading || formWaiting;
   return { numberField: !cloudButton && (numberForm || formWaiting), check: numberForm && !cloudButton, busy: local_1, button: formWaiting ? "PhoneButtonWaiting" : (cloudButton ? (loading ? "PhoneButtonOpening" : "PhoneButtonCloud") : (loading ? "PhoneButtonSending" : "PhoneButtonSend")), submit: local_1 ? "NoPhoneSubmit" : (cloudButton ? "ContinueWithCloud" : "SendTheNumber") };
 }
 
-/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawCloudSignInShowsNoNumberField(formWaiting: boolean, numberForm: boolean, loading: boolean): boolean {
   //@ ensures \result === true
@@ -343,27 +343,27 @@ export function lawCloudSignInShowsNoNumberField(formWaiting: boolean, numberFor
   return !local_2.numberField && !local_2.check;
 }
 
-/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawBusyPhoneStepSendsNothing(numberForm: boolean, cloudButton: boolean): boolean {
   //@ ensures \result === true
   return phoneStepParts(true, numberForm, cloudButton, false).submit === "NoPhoneSubmit" && phoneStepParts(false, numberForm, cloudButton, true).submit === "NoPhoneSubmit";
 }
 
-/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The phone step shows its parts from the sign-in mode (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawCheckNeedsTheNumberForm(formWaiting: boolean, numberForm: boolean, cloudButton: boolean, loading: boolean): boolean {
   //@ ensures \result === true
   return !phoneStepParts(formWaiting, numberForm, cloudButton, loading).check || (numberForm && !cloudButton);
 }
 
-/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canSettleCheck(page: JoinPage): boolean {
   return page.check === "CheckRunning";
 }
 
-/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function settleCheck(page: JoinPage, passed: boolean): JoinPage {
   //@ ensures (inv(page) && canSettleCheck(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -388,13 +388,13 @@ export function settleCheck(page: JoinPage, passed: boolean): JoinPage {
   return { ...page, check: passed ? "CheckPassed" : "CheckBroken", formError: local_4 };
 }
 
-/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canExpireCheck(page: JoinPage): boolean {
   return page.check === "CheckPassed";
 }
 
-/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function expireCheck(page: JoinPage): JoinPage {
   //@ ensures (inv(page) && canExpireCheck(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -417,13 +417,13 @@ export function expireCheck(page: JoinPage): JoinPage {
   return { ...page, check: "CheckRunning" };
 }
 
-/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canSubmitPhone(page: JoinPage): boolean {
   return page.screen === "Phone" && page.auth === "OtpMode" && page.pending === "Idle";
 }
 
-/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function submitPhone(page: JoinPage, phoneValid: boolean): JoinPage {
   //@ ensures (inv(page) && canSubmitPhone(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -446,25 +446,25 @@ export function submitPhone(page: JoinPage, phoneValid: boolean): JoinPage {
   return !phoneValid ? ({ ...page, formError: "InvalidPhone" } as JoinPage) : (page.check === "CheckRunning" ? ({ ...page, formError: "CheckPending" } as JoinPage) : (page.check === "CheckBroken" ? ({ ...page, formError: "CheckFailed" } as JoinPage) : ({ ...page, pending: "StartingCode", formError: "NoError" } as JoinPage)));
 }
 
-/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) */
+/** Story: Confirm my own phone / The page sends a number only when it is valid and the security check passed (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function stepCodeRequestNeedsPassedCheck(before: JoinPage, via: string, after: JoinPage): boolean {
   return !(via === "submitPhone" && after.pending === "StartingCode") || (before.check === "CheckPassed" || before.check === "NoCheck");
 }
 
-/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function startError(started: StartResult): InlineError {
   return started === "CodeSent" ? "NewCodeSent" : (started === "StartRateLimited" ? "RateLimited" : (started === "StartCheckRejected" ? "CheckRejected" : "RequestFailed"));
 }
 
-/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canAnswerCodeStart(page: JoinPage): boolean {
   return page.pending === "StartingCode";
 }
 
-/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function answerCodeStart(page: JoinPage, started: StartResult): JoinPage {
   //@ ensures (inv(page) && canAnswerCodeStart(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -488,31 +488,31 @@ export function answerCodeStart(page: JoinPage, started: StartResult): JoinPage 
   return started === "CodeSent" ? ({ ...page, pending: "Idle", check: local_5, screen: "Code", formError: "NoError" } as JoinPage) : ({ ...page, pending: "Idle", check: local_5, formError: startError(started) } as JoinPage);
 }
 
-/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function stepCheckSpentAfterCodeStart(before: JoinPage, via: string, after: JoinPage): boolean {
   return !(via === "answerCodeStart") || after.check !== "CheckPassed";
 }
 
-/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A sent code opens the code step, and each answer uses up the security check (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysCodeStepUsesTextCodes(page: JoinPage): boolean {
   return !(page.screen === "Code") || page.auth === "OtpMode";
 }
 
-/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function codeLengthAccepted(codeDigitCount: number): boolean {
   return codeDigitCount >= codeDigitsMin && codeDigitCount <= codeDigitsMax;
 }
 
-/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canSubmitCode(page: JoinPage): boolean {
   return page.screen === "Code" && page.pending === "Idle";
 }
 
-/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function submitCode(page: JoinPage, codeDigitCount: number): JoinPage {
   //@ ensures (inv(page) && canSubmitCode(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -535,20 +535,20 @@ export function submitCode(page: JoinPage, codeDigitCount: number): JoinPage {
   return codeLengthAccepted(codeDigitCount) ? ({ ...page, pending: "VerifyingCode" } as JoinPage) : ({ ...page, formError: "CodeFormat" } as JoinPage);
 }
 
-/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawCodeOutsideLimitsNeverVerified(page: JoinPage, codeDigitCount: number): boolean {
   //@ ensures \result === true
   return !(codeDigitCount < codeDigitsMin || codeDigitCount > codeDigitsMax) || submitCode(page, codeDigitCount).pending === page.pending;
 }
 
-/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canAnswerVerify(page: JoinPage): boolean {
   return page.pending === "VerifyingCode";
 }
 
-/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Only a well-formed code goes to the server, and only a verified code signs the person in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function answerVerify(page: JoinPage, verifyAnswer: VerifyResult): JoinPage {
   //@ ensures (inv(page) && canAnswerVerify(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -571,13 +571,13 @@ export function answerVerify(page: JoinPage, verifyAnswer: VerifyResult): JoinPa
   return verifyAnswer === "Verified" ? ({ ...page, pending: "Idle", screen: "Checking", notice: "NoNotice", formError: "NoError" } as JoinPage) : (verifyAnswer === "WrongCode" ? ({ ...page, pending: "Idle", formError: "InvalidCode" } as JoinPage) : (verifyAnswer === "VerifyRateLimited" ? ({ ...page, pending: "Idle", formError: "RateLimited" } as JoinPage) : ({ ...page, pending: "Idle", formError: "RequestFailed" } as JoinPage)));
 }
 
-/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canResendCode(page: JoinPage): boolean {
   return page.screen === "Code" && page.pending === "Idle";
 }
 
-/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function resendCode(page: JoinPage): JoinPage {
   //@ ensures (inv(page) && canResendCode(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -600,13 +600,13 @@ export function resendCode(page: JoinPage): JoinPage {
   return page.check !== "NoCheck" ? ({ ...page, screen: "Phone", formError: "CheckAgain" } as JoinPage) : ({ ...page, pending: "ResendingCode" } as JoinPage);
 }
 
-/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canAnswerResend(page: JoinPage): boolean {
   return page.pending === "ResendingCode";
 }
 
-/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function answerResend(page: JoinPage, resent: StartResult): JoinPage {
   //@ ensures (inv(page) && canAnswerResend(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -629,13 +629,13 @@ export function answerResend(page: JoinPage, resent: StartResult): JoinPage {
   return { ...page, pending: "Idle", formError: startError(resent) };
 }
 
-/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canChangeNumber(page: JoinPage): boolean {
   return page.screen === "Code" && page.pending === "Idle";
 }
 
-/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function changeNumber(page: JoinPage): JoinPage {
   //@ ensures (inv(page) && canChangeNumber(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -658,19 +658,19 @@ export function changeNumber(page: JoinPage): JoinPage {
   return { ...page, screen: "Phone", formError: "NoError" };
 }
 
-/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) */
+/** Story: Confirm my own phone / A new code needs a new security check when the check is on (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysResendWithoutCheckOnly(page: JoinPage): boolean {
   return !(page.pending === "ResendingCode") || page.check === "NoCheck";
 }
 
-/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canContinueWithPhone(page: JoinPage): boolean {
   return page.screen === "Phone" && page.auth === "CloudMode" && page.pending === "Idle";
 }
 
-/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function continueWithPhone(page: JoinPage): JoinPage {
   //@ ensures (inv(page) && canContinueWithPhone(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -693,13 +693,13 @@ export function continueWithPhone(page: JoinPage): JoinPage {
   return { ...page, pending: "OpeningCloud" };
 }
 
-/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canAnswerCloudStart(page: JoinPage): boolean {
   return page.pending === "OpeningCloud";
 }
 
-/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) */
+/** Story: Confirm my own phone / Cloud sign-in leaves the page to confirm the phone (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function answerCloudStart(page: JoinPage, opened: boolean): JoinPage {
   //@ ensures (inv(page) && canAnswerCloudStart(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -722,13 +722,13 @@ export function answerCloudStart(page: JoinPage, opened: boolean): JoinPage {
   return opened ? ({ ...page, pending: "Idle", screen: "LeftForCloud" } as JoinPage) : ({ ...page, pending: "Idle", formError: "CloudUnavailable" } as JoinPage);
 }
 
-/** Story: Confirm my own phone / After sign-in the page reads the session again and shows its step (spec/browserJoin.md) */
+/** Story: Confirm my own phone / After sign-in the page reads the session again and shows its step (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canRecheck(page: JoinPage, view: SessionView): boolean {
   return page.screen === "Checking" && sessionConsistent(view);
 }
 
-/** Story: Confirm my own phone / After sign-in the page reads the session again and shows its step (spec/browserJoin.md) */
+/** Story: Confirm my own phone / After sign-in the page reads the session again and shows its step (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function recheck(page: JoinPage, view: SessionView): JoinPage {
   //@ ensures (inv(page) && canRecheck(page, view)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -752,19 +752,19 @@ export function recheck(page: JoinPage, view: SessionView): JoinPage {
   return { ...local_6, notice: signedInResult(view.result) || page.notice === "AccountChanged" ? page.notice : (view.result === "SignedOut" ? "SessionEnded" : "ApiUnreachable") };
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function profileComplete(form: ProfileForm): boolean {
   return form.nameGiven && authorizationPages_birthdateAccepted(form.birthday, form.today) && form.consentTicked;
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canEditProfile(page: JoinPage): boolean {
   return page.screen === "Profile" && page.pending === "Idle";
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function editProfile(page: JoinPage, birthdayGiven: boolean): JoinPage {
   //@ ensures (inv(page) && canEditProfile(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -787,13 +787,13 @@ export function editProfile(page: JoinPage, birthdayGiven: boolean): JoinPage {
   return { ...page, formHasValues: true, birthdayGiven: birthdayGiven };
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canSubmitProfile(page: JoinPage): boolean {
   return page.screen === "Profile" && page.pending === "Idle";
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function submitProfile(page: JoinPage, form: ProfileForm): JoinPage {
   //@ ensures (inv(page) && canSubmitProfile(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -816,40 +816,40 @@ export function submitProfile(page: JoinPage, form: ProfileForm): JoinPage {
   return profileComplete(form) ? ({ ...page, pending: "SavingProfile", consented: true, formError: "NoError" } as JoinPage) : (form.nameGiven && form.consentTicked ? ({ ...page, formError: "InvalidBirthdate" } as JoinPage) : ({ ...page, formError: "ProfileIncomplete" } as JoinPage));
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawProfileNeedsConsent(form: ProfileForm): boolean {
   //@ ensures \result === true
   return !profileComplete(form) || form.consentTicked;
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawProfileNeedsRealPastBirthday(form: ProfileForm): boolean {
   //@ ensures \result === true
   return !profileComplete(form) || (authorizationPages_calendarDateExists(form.birthday) && !authorizationPages_dateBefore(form.today, form.birthday));
 }
 
-/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawYoungBirthdayReachesServer(form: ProfileForm): boolean {
   //@ ensures \result === true
   return !(form.nameGiven && form.consentTicked && authorizationPages_birthdateAccepted(form.birthday, form.today) && authorizationPages_ageOnDate(form.birthday, form.today) < 18) || profileComplete(form);
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function joinRefusal(joinAnswer: JoinOutcome): BlockReason {
   return joinAnswer === "JoinUnderAge" ? "UnderAge" : (joinAnswer === "JoinInviteOnly" ? "InviteOnly" : (joinAnswer === "JoinReview" ? "InReview" : (joinAnswer === "JoinInvalidInvitation" ? "NotValid" : "NoBlock")));
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canAnswerJoin(page: JoinPage): boolean {
   return page.pending === "SavingProfile";
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function answerJoin(page: JoinPage, joinAnswer: JoinOutcome): JoinPage {
   //@ ensures (inv(page) && canAnswerJoin(page)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -875,25 +875,25 @@ export function answerJoin(page: JoinPage, joinAnswer: JoinOutcome): JoinPage {
   return joinAnswer === "JoinedOk" ? ({ ...local_8, screen: "Done", notice: "NoNotice" } as JoinPage) : (local_9 !== "NoBlock" ? ({ ...local_8, screen: "Blocked", reason: local_9 } as JoinPage) : (joinAnswer === "JoinInvalidBirthdate" ? ({ ...local_8, formError: "InvalidBirthdate" } as JoinPage) : (joinAnswer === "JoinAccountChanged" ? ({ ...local_8, screen: "Checking", account: 0, formHasValues: false, consented: false, notice: "AccountChanged", formError: "NoError" } as JoinPage) : (joinAnswer === "JoinUnauthorized" ? ({ ...local_8, screen: "Phone", account: 0, formHasValues: false, consented: false, notice: "SessionEnded", formError: "NoError" } as JoinPage) : ({ ...local_7, formError: "RequestFailed" } as JoinPage)))));
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function birthdateErrorShown(page: JoinPage): boolean {
   return page.screen === "Profile" && page.formError === "InvalidBirthdate";
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function stepJoinAnswerClearsBirthday(before: JoinPage, via: string, after: JoinPage): boolean {
   return !(via === "answerJoin" && after.formError !== "RequestFailed") || !after.birthdayGiven;
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysBirthdayOnlyOnProfile(page: JoinPage): boolean {
   return !page.birthdayGiven || (page.screen === "Profile" && page.formHasValues);
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawRefusedBirthdateKeepsOwnedProfile(page: JoinPage): boolean {
   //@ ensures \result === true
@@ -901,7 +901,7 @@ export function lawRefusedBirthdateKeepsOwnedProfile(page: JoinPage): boolean {
   return !(page.screen === "Profile" && canAnswerJoin(page)) || (canSubmitProfile(local_10) && birthdateErrorShown(local_10) && !local_10.birthdayGiven && local_10.account === page.account && local_10.formHasValues === page.formHasValues && local_10.consented === page.consented);
 }
 
-/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The server answer decides between done, blocked and a new sign-in (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawFailedSaveKeepsOwnedProfile(page: JoinPage): boolean {
   //@ ensures \result === true
@@ -909,31 +909,31 @@ export function lawFailedSaveKeepsOwnedProfile(page: JoinPage): boolean {
   return !(page.screen === "Profile" && canAnswerJoin(page)) || (canSubmitProfile(local_11) && local_11.account === page.account && local_11.birthdayGiven === page.birthdayGiven && local_11.formHasValues === page.formHasValues && local_11.consented === page.consented);
 }
 
-/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function browserInvitationMayBind(peonApp: boolean, verifiedView: boolean): boolean {
   return peonApp && verifiedView;
 }
 
-/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function browserInvitationMaySubmit(boundAccount: boolean, addressClean: boolean, consented: boolean): boolean {
   return boundAccount && addressClean && consented;
 }
 
-/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function browserInvitationKeepsAccount(beforeAccount: number, afterAccount: number): boolean {
   return beforeAccount === 0 || beforeAccount === afterAccount;
 }
 
-/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function browserInvitationMayRetry(joinAnswer: JoinOutcome): boolean {
   return joinAnswer === "JoinFailed" || joinAnswer === "JoinInvalidBirthdate";
 }
 
-/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawBrowserInvitationNeedsCleanConsentedAccount(page: JoinPage, form: ProfileForm, boundAccount: boolean): boolean {
   //@ ensures \result === true
@@ -941,72 +941,72 @@ export function lawBrowserInvitationNeedsCleanConsentedAccount(page: JoinPage, f
   return !(canSubmitProfile(page) && canAnswerJoin(local_12) && browserInvitationMaySubmit(boundAccount, local_12.addressClean, local_12.consented)) || (boundAccount && page.addressClean && profileComplete(form) && local_12.consented);
 }
 
-/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawBrowserInvitationKeptOnlyForRetry(joinAnswer: JoinOutcome): boolean {
   //@ ensures \result === true
   return !browserInvitationMayRetry(joinAnswer) || (joinRefusal(joinAnswer) === "NoBlock" && answerJoin(initial, joinAnswer).screen === initial.screen);
 }
 
-/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) */
+/** Story: Confirm my details and join / A Peon invitation stays in memory until the verified account agrees to join (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawBrowserInvitationCannotRideAnotherAccount(beforeAccount: number, afterAccount: number): boolean {
   //@ ensures \result === true
   return !(beforeAccount > 0 && beforeAccount !== afterAccount) || !browserInvitationKeepsAccount(beforeAccount, afterAccount);
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function stepFormClearedWhenAccountLeaves(before: JoinPage, after: JoinPage): boolean {
   return !(before.account > 0 && after.account !== before.account) || !after.formHasValues;
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function stepSignInKeepsFormValues(before: JoinPage, via: string, after: JoinPage): boolean {
   return !(before.account === 0 && (via === "changeNumber" || via === "resendCode" || via === "answerVerify" || via === "recheck")) || after.formHasValues === before.formHasValues;
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function cloudJoinPrefillCanRead(eligible: boolean, receiptMatches: boolean, sessionMatches: boolean, asOf: number, expiresAt: number): boolean {
   return eligible && receiptMatches && sessionMatches && asOf < expiresAt;
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawCloudPrefillNeedsOwnLiveHandoff(eligible: boolean, receiptMatches: boolean, sessionMatches: boolean, asOf: number, expiresAt: number): boolean {
   //@ ensures \result === true
   return !(!receiptMatches || !sessionMatches || asOf >= expiresAt) || !cloudJoinPrefillCanRead(eligible, receiptMatches, sessionMatches, asOf, expiresAt);
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function browserPrefillMayPresentReceipt(fromAgent: boolean, linkName: boolean, linkInvitation: boolean): boolean {
   return !(fromAgent || linkName || linkInvitation);
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawInvitationLinkDoesNotPresentPriorPrefillReceipt(fromAgent: boolean, linkName: boolean): boolean {
   //@ ensures \result === true
   return !browserPrefillMayPresentReceipt(fromAgent, linkName, true);
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function canRestoreCloudPrefill(page: JoinPage, view: SessionView): boolean {
   return page.screen === "Loading" && view.result === "MayJoin" && sessionConsistent(view) && !page.formHasValues && !page.viaAgent;
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawCloudPrefillKeepsFreshFields(page: JoinPage, view: SessionView): boolean {
   //@ ensures \result === true
   return !(page.formHasValues || page.viaAgent) || !canRestoreCloudPrefill(page, view);
 }
 
-/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) */
+/** Story: Confirm my details and join / Profile values never pass from one account to another (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function restoreCloudPrefill(page: JoinPage, view: SessionView, fromAgent: boolean, hasFields: boolean): JoinPage {
   //@ ensures (inv(page) && canRestoreCloudPrefill(page, view)) ==> alwaysAddressCleanAfterOpening(\result)
@@ -1029,218 +1029,218 @@ export function restoreCloudPrefill(page: JoinPage, view: SessionView, fromAgent
   return { ...page, viaAgent: fromAgent, formHasValues: hasFields, birthdayGiven: false, consented: false };
 }
 
-/** Story: Confirm my details and join / The done step comes only from a saved profile with consent (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The done step comes only from a saved profile with consent (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function agentReturnShown(page: JoinPage): boolean {
   return page.screen === "Done" && page.viaAgent;
 }
 
-/** Story: Confirm my details and join / The done step comes only from a saved profile with consent (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The done step comes only from a saved profile with consent (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysDoneNeedsConsent(page: JoinPage): boolean {
   return !(page.screen === "Done") || (page.consented && page.account > 0 && page.notice === "NoNotice");
 }
 
-/** Story: Confirm my details and join / The done step comes only from a saved profile with consent (spec/browserJoin.md) */
+/** Story: Confirm my details and join / The done step comes only from a saved profile with consent (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function stepDoneFollowsSavedProfile(before: JoinPage, via: string, after: JoinPage): boolean {
   return !(after.screen === "Done" && before.screen !== "Done") || (via === "answerJoin" && before.pending === "SavingProfile");
 }
 
-/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) */
+/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function formBusy(page: JoinPage): boolean {
   return page.pending !== "Idle";
 }
 
-/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) */
+/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function lawSavingProfilePreventsEditsAndSubmissions(page: JoinPage): boolean {
   //@ ensures \result === true
   return !(page.pending === "SavingProfile") || (!canEditProfile(page) && !canSubmitProfile(page));
 }
 
-/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) */
+/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function stepOneRequestAtATime(before: JoinPage, after: JoinPage): boolean {
   return !(after.pending !== "Idle" && after.pending !== before.pending) || before.pending === "Idle";
 }
 
-/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) */
+/** Story: Send each form only once / A form that waits for an answer refuses a second submit (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function alwaysRequestBelongsToItsStep(page: JoinPage): boolean {
   return (!(page.pending === "StartingCode") || (page.screen === "Phone" && page.auth === "OtpMode")) && (!(page.pending === "OpeningCloud") || (page.screen === "Phone" && page.auth === "CloudMode")) && (!(page.pending === "VerifyingCode" || page.pending === "ResendingCode") || (page.screen === "Code" && page.auth === "OtpMode")) && (!(page.pending === "SavingProfile") || (page.screen === "Profile" && page.consented));
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesJoined(page: JoinPage): boolean {
   return page.screen === "Done";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesJoinedFromAgent(page: JoinPage): boolean {
   return agentReturnShown(page);
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesJoinedWithoutAgentLine(page: JoinPage): boolean {
   return page.screen === "Done" && !page.viaAgent;
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesAlreadyMember(page: JoinPage): boolean {
   return page.screen === "Member";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesUnderAge(page: JoinPage): boolean {
   return page.screen === "Blocked" && page.reason === "UnderAge";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesInviteOnly(page: JoinPage): boolean {
   return page.screen === "Blocked" && page.reason === "InviteOnly";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesInReview(page: JoinPage): boolean {
   return page.screen === "Blocked" && page.reason === "InReview";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesNotValid(page: JoinPage): boolean {
   return page.screen === "Blocked" && page.reason === "NotValid";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesOtherReason(page: JoinPage): boolean {
   return page.screen === "Blocked" && page.reason === "OtherReason";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesCheckRejected(page: JoinPage): boolean {
   return page.screen === "Phone" && page.formError === "CheckRejected";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesCodeFormat(page: JoinPage): boolean {
   return page.formError === "CodeFormat";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesProfileIncomplete(page: JoinPage): boolean {
   return page.formError === "ProfileIncomplete";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesInvalidBirthdate(page: JoinPage): boolean {
   return birthdateErrorShown(page);
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesBirthdayTyped(page: JoinPage): boolean {
   return page.birthdayGiven;
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesRequestFailed(page: JoinPage): boolean {
   return page.formError === "RequestFailed";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesLeftForCloud(page: JoinPage): boolean {
   return page.screen === "LeftForCloud";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesCloudUnavailable(page: JoinPage): boolean {
   return page.formError === "CloudUnavailable";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesApiUnreachable(page: JoinPage): boolean {
   return page.notice === "ApiUnreachable";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesSessionEnded(page: JoinPage): boolean {
   return page.screen === "Phone" && page.notice === "SessionEnded";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesAccountChanged(page: JoinPage): boolean {
   return page.screen !== "Checking" && page.notice === "AccountChanged";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesInvalidPhone(page: JoinPage): boolean {
   return page.formError === "InvalidPhone";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesCheckPending(page: JoinPage): boolean {
   return page.formError === "CheckPending";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesCheckFailed(page: JoinPage): boolean {
   return page.formError === "CheckFailed";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesCheckAgain(page: JoinPage): boolean {
   return page.screen === "Phone" && page.formError === "CheckAgain";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesRateLimited(page: JoinPage): boolean {
   return page.formError === "RateLimited";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesInvalidCode(page: JoinPage): boolean {
   return page.formError === "InvalidCode";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesNewCodeSent(page: JoinPage): boolean {
   return page.formError === "NewCodeSent";
 }
 
-/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) */
+/** Story: Reach every outcome / A person can join, find they are in, be blocked, leave for cloud sign-in or see each error (spec/browserJoin.md) @throws {never} */
 //@ pure
 export function sometimesPrefilledProfile(page: JoinPage): boolean {
   return page.screen === "Profile" && page.formHasValues;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: JoinPage, event: Event): boolean {
   if (event.type === "openPage") return canOpenPage(current);
@@ -1265,7 +1265,7 @@ export function enabled(current: JoinPage, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: JoinPage, event: Event): JoinPage {
   //@ requires inv(current)
@@ -1295,7 +1295,7 @@ export function step(current: JoinPage, event: Event): JoinPage {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -1333,9 +1333,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): JoinPage | undefined {

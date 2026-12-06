@@ -92,92 +92,92 @@ export const defaultScopes: Scope[] = ["AppsRead", "MembershipRead", "ProfileWri
 /** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
 export const scopes: Scope[] = ["AppsRead", "MembershipRead", "ProfileWrite", "ProfileRead", "PhotosUse"];
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: AuthPage): boolean {
   return alwaysSecurityCheckOnlyOnPhonePage(current) && alwaysFieldErrorStaysOnItsPage(current) && alwaysCodePageFollowsSentCode(current) && alwaysSignupFollowsConsent(current) && alwaysConsentPageIsRecorded(current) && alwaysApprovalFollowsConsent(current);
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function viewFor(reply: Reply): AuthView {
   return reply === "ReplyPhone" || reply === "ReplyCheckFailed" || reply === "ReplyPhoneInvalid" || reply === "ReplyTooManyCodes" || reply === "ReplySendUnavailable" ? "PhoneView" : (reply === "ReplyCode" || reply === "ReplyCodeRejected" || reply === "ReplyCodeResent" || reply === "ReplyCodeResendRateLimited" || reply === "ReplyCodeResendFailed" ? "CodeView" : (reply === "ReplyConsent" ? "ConsentView" : (reply === "ReplyConsentRetry" ? "ConsentRetryView" : (reply === "ReplyCloud" ? "CloudView" : (reply === "ReplyApproved" ? "ApprovedView" : (reply === "ReplyDeclined" ? "DeclinedView" : (reply === "ReplyLinkInvalid" ? "LinkInvalidView" : (reply === "ReplyTooManyTries" ? "TooManyTriesView" : (reply === "ReplyNotAvailable" ? "NotAvailableView" : (reply === "ReplyExpired" ? "PageExpiredView" : (reply === "ReplyAlreadySignedIn" ? "AlreadySignedInView" : (reply === "ReplyCheckNumber" ? "CheckNumberView" : (reply === "ReplyConnectAgain" ? "ConnectAgainView" : (reply === "ReplyRetryLater" ? "PleaseRetryView" : (reply === "ReplySignupUnavailable" ? "SignupUnavailableView" : (reply === "ReplySignInUnavailable" ? "SignInUnavailableView" : (reply === "ReplySignupForm" || reply === "ReplySignupRefused" ? "SignupView" : "NotAllowedView")))))))))))))))));
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function errorFor(reply: Reply): FieldError {
   return reply === "ReplyCheckFailed" ? "CheckNotPassed" : (reply === "ReplyPhoneInvalid" ? "PhoneNotValid" : (reply === "ReplyTooManyCodes" ? "CodesRateLimited" : (reply === "ReplySendUnavailable" ? "CodeSendFailed" : (reply === "ReplyCodeRejected" ? "CodeNotAccepted" : (reply === "ReplyCodeResent" ? "CodeResent" : (reply === "ReplyCodeResendRateLimited" ? "CodeResendRateLimited" : (reply === "ReplyCodeResendFailed" ? "CodeResendFailed" : "NoFieldError")))))));
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function checkFor(view: AuthView, turnstileOn: boolean): SecurityCheck {
   return view === "PhoneView" && turnstileOn ? "CheckWaiting" : "CheckOff";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isConsentView(view: AuthView): boolean {
   return view === "ConsentView" || view === "ConsentRetryView";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isMessageView(view: AuthView): boolean {
   return view === "LinkInvalidView" || view === "TooManyTriesView" || view === "NotAvailableView" || view === "PageExpiredView" || view === "AlreadySignedInView" || view === "CheckNumberView" || view === "ConnectAgainView" || view === "PleaseRetryView" || view === "SignupUnavailableView" || view === "SignInUnavailableView" || view === "NotAllowedView";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isFinal(view: AuthView): boolean {
   return view === "ApprovedView" || view === "DeclinedView" || (isMessageView(view) && view !== "PleaseRetryView");
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function rendersPage(view: AuthView): boolean {
   return !(view === "Opening" || view === "CloudView" || view === "ApprovedView" || view === "DeclinedView");
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function showsPhoneField(view: AuthView): boolean {
   return view === "PhoneView";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function showsCodeField(view: AuthView): boolean {
   return view === "CodeView";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function offersFor(view: AuthView): Offers {
   return { sendCode: view === "PhoneView", continueCode: view === "CodeView", resendCode: view === "CodeView", changeNumber: view === "CodeView", allow: view === "ConsentView", retryAllow: view === "ConsentRetryView", dontAllow: isConsentView(view), cancel: view === "PhoneView" || view === "CodeView", retryLink: view === "PleaseRetryView", finishSignup: view === "SignupView", backToConsent: view === "SignupView" };
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The server reply selects the page view (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function showReply(reply: Reply, page: AuthPage): AuthPage {
   const local_0: AuthView = viewFor(reply);
   return { view: local_0, fieldError: errorFor(reply), securityCheck: checkFor(local_0, page.turnstileOn), turnstileOn: page.turnstileOn, codeSent: page.codeSent || reply === "ReplyCode", phoneChanged: page.phoneChanged, consentSeen: page.consentSeen || isConsentView(local_0), approved: page.approved || reply === "ReplyApproved" };
 }
 
-/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isOpenReply(reply: Reply): boolean {
   return reply === "ReplyPhone" || reply === "ReplyConsent" || reply === "ReplyCloud" || reply === "ReplyRetryLater" || reply === "ReplyLinkInvalid" || reply === "ReplyTooManyTries" || reply === "ReplyNotAvailable" || reply === "ReplySignInUnavailable";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canOpenPage(page: AuthPage, reply: Reply): boolean {
   return page.view === "Opening" && isOpenReply(reply);
 }
 
-/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / Opening the connection link shows sign-in, consent, Cloud sign-in or a message (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function openPage(page: AuthPage, reply: Reply, turnstileOn: boolean): AuthPage {
   //@ ensures (inv(page) && canOpenPage(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -195,19 +195,19 @@ export function openPage(page: AuthPage, reply: Reply, turnstileOn: boolean): Au
   return showReply(reply, ({ ...page, turnstileOn: turnstileOn } as AuthPage));
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isCloudReturnReply(reply: Reply): boolean {
   return reply === "ReplyConsent" || reply === "ReplyRetryLater" || reply === "ReplyExpired" || reply === "ReplyLinkInvalid" || reply === "ReplyConnectAgain";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canReturnFromCloud(page: AuthPage, reply: Reply): boolean {
   return page.view === "CloudView" && isCloudReturnReply(reply);
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function returnFromCloud(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canReturnFromCloud(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -225,13 +225,13 @@ export function returnFromCloud(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canRetryConnection(page: AuthPage, reply: Reply): boolean {
   return page.view === "PleaseRetryView" && (isOpenReply(reply) || isCloudReturnReply(reply));
 }
 
-/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / The return from Cloud sign-in and the retry link resume the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function retryConnection(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canRetryConnection(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -249,13 +249,13 @@ export function retryConnection(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: See one clear page at each step of connecting my assistant / A posted form names the page that sent it (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / A posted form names the page that sent it (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function storedStepView(stepWord: string): AuthView {
   return stepWord === "phone" ? "PhoneView" : (stepWord === "code" ? "CodeView" : (stepWord === "consent" || stepWord === "enrolling" || stepWord === "enrolled" ? "ConsentView" : "PageExpiredView"));
 }
 
-/** Story: See one clear page at each step of connecting my assistant / A posted form names the page that sent it (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / A posted form names the page that sent it (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawStoredStepShowsAFormPageOrExpires(stepWord: string): boolean {
   //@ ensures \result === true
@@ -263,20 +263,20 @@ export function lawStoredStepShowsAFormPageOrExpires(stepWord: string): boolean 
   return local_1 === "PhoneView" || local_1 === "CodeView" || local_1 === "ConsentView" || local_1 === "PageExpiredView";
 }
 
-/** Story: See one clear page at each step of connecting my assistant / A posted form names the page that sent it (spec/authorizationPages.md) */
+/** Story: See one clear page at each step of connecting my assistant / A posted form names the page that sent it (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawUnknownStepShowsNoForm(stepWord: string): boolean {
   //@ ensures \result === true
   return !(stepWord !== "phone" && stepWord !== "code" && stepWord !== "consent" && stepWord !== "enrolling" && stepWord !== "enrolled") || equal_authorizationPages(offersFor(storedStepView(stepWord)), noOffers);
 }
 
-/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canSolveCheck(page: AuthPage): boolean {
   return page.view === "PhoneView" && (page.securityCheck === "CheckWaiting" || page.securityCheck === "CheckExpired");
 }
 
-/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function solveCheck(page: AuthPage): AuthPage {
   //@ ensures (inv(page) && canSolveCheck(page)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -294,13 +294,13 @@ export function solveCheck(page: AuthPage): AuthPage {
   return { ...page, securityCheck: "CheckSolved" };
 }
 
-/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canExpireCheck(page: AuthPage): boolean {
   return page.view === "PhoneView" && page.securityCheck === "CheckSolved";
 }
 
-/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function expireCheck(page: AuthPage): AuthPage {
   //@ ensures (inv(page) && canExpireCheck(page)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -318,25 +318,25 @@ export function expireCheck(page: AuthPage): AuthPage {
   return { ...page, securityCheck: "CheckExpired" };
 }
 
-/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page shows a security check only when the site has one (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function alwaysSecurityCheckOnlyOnPhonePage(page: AuthPage): boolean {
   return (page.securityCheck !== "CheckOff") === (page.view === "PhoneView" && page.turnstileOn);
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function codeSendFailureReply(rateLimited: boolean): Reply {
   return rateLimited ? "ReplyTooManyCodes" : "ReplySendUnavailable";
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isPhoneFieldReply(reply: Reply): boolean {
   return reply === "ReplyCheckFailed" || reply === "ReplyPhoneInvalid" || reply === "ReplyTooManyCodes" || reply === "ReplySendUnavailable";
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawCodeSendFailureStaysOnThePhonePage(rateLimited: boolean): boolean {
   //@ ensures \result === true
@@ -344,26 +344,26 @@ export function lawCodeSendFailureStaysOnThePhonePage(rateLimited: boolean): boo
   return isPhoneFieldReply(local_2) && viewFor(local_2) === "PhoneView" && errorFor(local_2) !== "NoFieldError";
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawPhoneFieldReplyShowsThePhonePage(reply: Reply): boolean {
   //@ ensures \result === true
   return !isPhoneFieldReply(reply) || (viewFor(reply) === "PhoneView" && errorFor(reply) !== "NoFieldError");
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isPhoneReply(reply: Reply): boolean {
   return reply === "ReplyCode" || reply === "ReplyCheckFailed" || reply === "ReplyPhoneInvalid" || reply === "ReplyTooManyCodes" || reply === "ReplySendUnavailable" || reply === "ReplyExpired" || reply === "ReplyAlreadySignedIn" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable";
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canSubmitPhone(page: AuthPage, reply: Reply): boolean {
   return page.view === "PhoneView" && (page.securityCheck === "CheckOff" || page.securityCheck === "CheckSolved") && isPhoneReply(reply) && (!(reply === "ReplyCheckFailed") || page.turnstileOn);
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function submitPhone(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canSubmitPhone(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -381,31 +381,31 @@ export function submitPhone(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function stepPhoneSubmitNeedsSolvedCheck(before: AuthPage, via: string, after: AuthPage): boolean {
   return !(via === "submitPhone") || (before.securityCheck === "CheckOff" || before.securityCheck === "CheckSolved");
 }
 
-/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The phone page sends a code or tells why it did not (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function alwaysFieldErrorStaysOnItsPage(page: AuthPage): boolean {
   return (!(page.fieldError === "CodeNotAccepted" || page.fieldError === "CodeResent" || page.fieldError === "CodeResendRateLimited" || page.fieldError === "CodeResendFailed") || page.view === "CodeView") && (!(page.fieldError === "CheckNotPassed" || page.fieldError === "PhoneNotValid" || page.fieldError === "CodesRateLimited" || page.fieldError === "CodeSendFailed") || page.view === "PhoneView") && (!(page.fieldError === "CheckNotPassed") || page.turnstileOn);
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isCodeReply(reply: Reply): boolean {
   return reply === "ReplyConsent" || reply === "ReplyCodeRejected" || reply === "ReplyCheckNumber" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable";
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canSubmitCode(page: AuthPage, reply: Reply): boolean {
   return page.view === "CodeView" && page.codeSent && isCodeReply(reply);
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function submitCode(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canSubmitCode(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -423,19 +423,19 @@ export function submitCode(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isCodeResendReply(reply: Reply): boolean {
   return reply === "ReplyCodeResent" || reply === "ReplyCodeResendRateLimited" || reply === "ReplyCodeResendFailed" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable";
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canResendCode(page: AuthPage, reply: Reply): boolean {
   return page.view === "CodeView" && page.codeSent && isCodeResendReply(reply);
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function resendCode(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canResendCode(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -453,19 +453,19 @@ export function resendCode(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isChangePhoneReply(reply: Reply): boolean {
   return reply === "ReplyPhone" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable";
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canChangePhone(page: AuthPage, reply: Reply): boolean {
   return page.view === "CodeView" && isChangePhoneReply(reply);
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function changePhone(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canChangePhone(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -483,25 +483,25 @@ export function changePhone(page: AuthPage, reply: Reply): AuthPage {
   return { ...showReply(reply, page), codeSent: reply === "ReplyPhone" ? false : page.codeSent, phoneChanged: page.phoneChanged || reply === "ReplyPhone" };
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function alwaysCodePageFollowsSentCode(page: AuthPage): boolean {
   return !showsCodeField(page.view) || page.codeSent;
 }
 
-/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) */
+/** Story: Prove my phone on this page / The code page appears only after this request sent a code (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function stepCodePageOnlyAfterPhoneSubmit(before: AuthPage, via: string, after: AuthPage): boolean {
   return !(after.view === "CodeView" && before.view !== "CodeView") || (via === "submitPhone" && before.view === "PhoneView");
 }
 
-/** Story: Decide what my assistant can do / The consent page names the client as its claim and lists every scope (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The consent page names the client as its claim and lists every scope (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function consentParts(view: AuthView, clientNamed: boolean): ConsentParts {
   return isConsentView(view) ? ({ client: clientNamed ? "ProvidedName" : "UnnamedAssistant", claimNote: true, returnHost: true, scopeList: true, unavailableNotice: view === "ConsentRetryView" } as ConsentParts) : ({ client: "NoClientShown", claimNote: false, returnHost: false, scopeList: false, unavailableNotice: false } as ConsentParts);
 }
 
-/** Story: Decide what my assistant can do / The consent page names the client as its claim and lists every scope (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The consent page names the client as its claim and lists every scope (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawConsentNamesClientAndScopes(view: AuthView, clientNamed: boolean): boolean {
   //@ ensures \result === true
@@ -509,64 +509,64 @@ export function lawConsentNamesClientAndScopes(view: AuthView, clientNamed: bool
   return !isConsentView(view) || (local_3.client !== "NoClientShown" && local_3.claimNote && local_3.returnHost && local_3.scopeList);
 }
 
-/** Story: Decide what my assistant can do / The consent page names the client as its claim and lists every scope (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The consent page names the client as its claim and lists every scope (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawOnlyConsentPagesNameAClient(view: AuthView, clientNamed: boolean): boolean {
   //@ ensures \result === true
   return !(!isConsentView(view)) || consentParts(view, clientNamed).client === "NoClientShown";
 }
 
-/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function offersSignupConfirmation(view: AuthView, signupAvailable: boolean): boolean {
   return view === "ConsentView" && signupAvailable;
 }
 
-/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function showsSignupConfirmation(view: AuthView, signupSaved: boolean): boolean {
   return view === "ConsentView" && signupSaved;
 }
 
-/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawConsentRetryHasNoSignup(signupAvailable: boolean): boolean {
   //@ ensures \result === true
   return !offersSignupConfirmation("ConsentRetryView", signupAvailable);
 }
 
-/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawSignupNoticeRequiresSave(view: AuthView): boolean {
   //@ ensures \result === true
   return !showsSignupConfirmation(view, false);
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isSignupOpenReply(reply: Reply): boolean {
   return reply === "ReplySignupForm" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable" || reply === "ReplySignupUnavailable";
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isSignupReply(reply: Reply): boolean {
   return reply === "ReplyConsent" || reply === "ReplySignupRefused" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable" || reply === "ReplySignupUnavailable" || reply === "ReplyConnectAgain";
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isLeaveSignupReply(reply: Reply): boolean {
   return reply === "ReplyConsent" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable" || reply === "ReplySignupUnavailable";
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canOpenSignup(page: AuthPage, reply: Reply): boolean {
   return page.view === "ConsentView" && isSignupOpenReply(reply);
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function openSignup(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canOpenSignup(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -584,13 +584,13 @@ export function openSignup(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canSubmitSignup(page: AuthPage, reply: Reply): boolean {
   return page.view === "SignupView" && isSignupReply(reply);
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function submitSignup(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canSubmitSignup(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -608,13 +608,13 @@ export function submitSignup(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canLeaveSignup(page: AuthPage, reply: Reply): boolean {
   return page.view === "SignupView" && isLeaveSignupReply(reply);
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function leaveSignup(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canLeaveSignup(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -632,186 +632,186 @@ export function leaveSignup(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function alwaysSignupFollowsConsent(page: AuthPage): boolean {
   return !(page.view === "SignupView") || page.consentSeen;
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawSignupPageShowsNoCredentialField(view: AuthView): boolean {
   //@ ensures \result === true
   return !(view === "SignupView") || (!showsPhoneField(view) && !showsCodeField(view) && equal_authorizationPages(offersFor(view), ({ ...noOffers, finishSignup: true, backToConsent: true } as Offers)));
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function stepSignupNeverApproves(before: AuthPage, via: string, after: AuthPage): boolean {
   return !(via === "openSignup" || via === "submitSignup" || via === "leaveSignup") || after.approved === before.approved;
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesSignupShown(page: AuthPage): boolean {
   return page.view === "SignupView";
 }
 
-/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup page is a step of the same request (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesSignupUnavailable(page: AuthPage): boolean {
   return page.view === "SignupUnavailableView";
 }
 
-/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function consentPrimaryAction(view: AuthView, signupAvailable: boolean): ConsentPrimary {
   return offersSignupConfirmation(view, signupAvailable) ? "PrimaryFinishSignup" : (view === "ConsentView" ? "PrimaryAllow" : (view === "ConsentRetryView" ? "PrimaryTryAgain" : "NoConsentPrimary"));
 }
 
-/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawNewPersonSeesFinishSignupFirst(view: AuthView, signupAvailable: boolean): boolean {
   //@ ensures \result === true
   return !offersSignupConfirmation(view, signupAvailable) || consentPrimaryAction(view, signupAvailable) === "PrimaryFinishSignup";
 }
 
-/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawMemberConsentKeepsAllowFirst(view: AuthView): boolean {
   //@ ensures \result === true
   return !(view === "ConsentView") || consentPrimaryAction(view, false) === "PrimaryAllow";
 }
 
-/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawRetryConsentKeepsTryAgainFirst(signupAvailable: boolean): boolean {
   //@ ensures \result === true
   return consentPrimaryAction("ConsentRetryView", signupAvailable) === "PrimaryTryAgain";
 }
 
-/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / A new person sees Finish signup as the main action on the consent page (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawOnlyConsentPagesHaveAPrimaryAction(view: AuthView, signupAvailable: boolean): boolean {
   //@ ensures \result === true
   return !(!isConsentView(view)) || consentPrimaryAction(view, signupAvailable) === "NoConsentPrimary";
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function signupPrefillAllowed(d: SignupDraftBinding, r: SignupPrefillRequest): boolean {
   return !d.used && d.client === r.client && d.app === r.app && d.phone === r.phone && r.asOf < d.expiresAt && r.ageAllowed;
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function useSignupPrefill(d: SignupDraftBinding, r: SignupPrefillRequest): SignupDraftBinding {
   return signupPrefillAllowed(d, r) ? ({ ...d, used: true } as SignupDraftBinding) : d;
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function signupConsentStartsTicked(prefilled: boolean): boolean {
   return false;
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function signupDraftNoteShown(prefilled: boolean, refused: boolean): boolean {
   return prefilled && !refused;
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawPrefillOnlyForItsClientAppAndPhone(d: SignupDraftBinding, r: SignupPrefillRequest): boolean {
   //@ ensures \result === true
   return !signupPrefillAllowed(d, r) || (d.client === r.client && d.app === r.app && d.phone === r.phone);
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawPrefillAtMostOnce(d: SignupDraftBinding, r: SignupPrefillRequest, later: SignupPrefillRequest): boolean {
   //@ ensures \result === true
   return !signupPrefillAllowed(d, r) || !signupPrefillAllowed(useSignupPrefill(d, r), later);
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawExpiredPrefillIsEmpty(d: SignupDraftBinding, r: SignupPrefillRequest): boolean {
   //@ ensures \result === true
   return !(r.asOf >= d.expiresAt) || !signupPrefillAllowed(d, r);
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawAgeGuardRefusesPrefill(d: SignupDraftBinding, r: SignupPrefillRequest): boolean {
   //@ ensures \result === true
   return !(!r.ageAllowed) || !signupPrefillAllowed(d, r);
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawConsentNeverPreTicked(prefilled: boolean): boolean {
   //@ ensures \result === true
   return !signupConsentStartsTicked(prefilled);
 }
 
-/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawRefusedSignupShowsNoDraftNote(prefilled: boolean): boolean {
   //@ ensures \result === true
   return !signupDraftNoteShown(prefilled, true);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isLeapYear(year: number): boolean {
   return remainder_authorizationPages(year, 4) === 0 && (remainder_authorizationPages(year, 100) !== 0 || remainder_authorizationPages(year, 400) === 0);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function daysInMonth(year: number, month: number): number {
   return month === 2 ? (isLeapYear(year) ? 29 : 28) : (month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function calendarDateExists(date: CalendarDate): boolean {
   return date.year >= 1 && date.year <= 9999 && date.month >= 1 && date.month <= 12 && date.day >= 1 && date.day <= daysInMonth(date.year, date.month);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function dateBefore(first: CalendarDate, second: CalendarDate): boolean {
   return first.year < second.year || (first.year === second.year && (first.month < second.month || (first.month === second.month && first.day < second.day)));
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function birthdayNotYetThisYear(birth: CalendarDate, today: CalendarDate): boolean {
   return today.month < birth.month || (today.month === birth.month && today.day < birth.day);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function ageOnDate(birth: CalendarDate, today: CalendarDate): number {
   return exact_authorizationPages(exact_authorizationPages(today.year - birth.year) - (birthdayNotYetThisYear(birth, today) ? 1 : 0));
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function birthdateAccepted(birth: CalendarDate, today: CalendarDate): boolean {
   return calendarDateExists(birth) && calendarDateExists(today) && !dateBefore(today, birth) && ageOnDate(birth, today) <= 120;
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function signupClockDay(ms: number): number {
   return ms >= 43200000 ? quotient_authorizationPages(exact_authorizationPages(ms - 43200000), 86400000) : 0;
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function calendarDateOfDay(epochDay: number): CalendarDate {
   const local_4 = exact_authorizationPages((epochDay >= 0 ? epochDay : 0) + 719468);
@@ -824,135 +824,135 @@ export function calendarDateOfDay(epochDay: number): CalendarDate {
   return { year: exact_authorizationPages(exact_authorizationPages(local_7 + exact_authorizationPages(local_5 * 400)) + (local_10 <= 2 ? 1 : 0)), month: local_10, day: exact_authorizationPages(exact_authorizationPages(local_8 - quotient_authorizationPages(exact_authorizationPages(exact_authorizationPages(153 * local_9) + 2), 5)) + 1) };
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function signupAdultDate(birth: CalendarDate): CalendarDate {
   const local_11 = exact_authorizationPages(birth.year + 18);
   return birth.month === 2 && birth.day === 29 && !isLeapYear(local_11) ? ({ year: local_11, month: 3, day: 1 } as CalendarDate) : ({ year: local_11, month: birth.month, day: birth.day } as CalendarDate);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawAdultSignupDateCountsEighteen(birth: CalendarDate): boolean {
   //@ ensures \result === true
   return !calendarDateExists(birth) || ageOnDate(birth, signupAdultDate(birth)) === 18;
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawBirthdayNotYetGivesOneYearLess(birth: CalendarDate, today: CalendarDate): boolean {
   //@ ensures \result === true
   return !birthdayNotYetThisYear(birth, today) || ageOnDate(birth, today) === exact_authorizationPages(exact_authorizationPages(today.year - birth.year) - 1);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawBirthdayReachedGivesFullYears(birth: CalendarDate, today: CalendarDate): boolean {
   //@ ensures \result === true
   return !(!birthdayNotYetThisYear(birth, today)) || ageOnDate(birth, today) === exact_authorizationPages(today.year - birth.year);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawFutureBirthdateRefused(birth: CalendarDate, today: CalendarDate): boolean {
   //@ ensures \result === true
   return !dateBefore(today, birth) || !birthdateAccepted(birth, today);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawImpossibleBirthdateRefused(birth: CalendarDate, today: CalendarDate): boolean {
   //@ ensures \result === true
   return !(!calendarDateExists(birth)) || !birthdateAccepted(birth, today);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawAcceptedAgeIsBetweenZeroAnd120(birth: CalendarDate, today: CalendarDate): boolean {
   //@ ensures \result === true
   return !birthdateAccepted(birth, today) || (ageOnDate(birth, today) >= 0 && ageOnDate(birth, today) <= 120);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawLeapDayOnlyInLeapYears(year: number): boolean {
   //@ ensures \result === true
   return !(year >= 1 && year <= 9999) || calendarDateExists(({ year: year, month: 2, day: 29 } as CalendarDate)) === isLeapYear(year);
 }
 
-/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawLeapDayBirthdayCountsFromMarchFirst(year: number): boolean {
   //@ ensures \result === true
   return ageOnDate(({ year: year, month: 2, day: 29 } as CalendarDate), ({ year: exact_authorizationPages(year + 1), month: 2, day: 28 } as CalendarDate)) === 0 && ageOnDate(({ year: year, month: 2, day: 29 } as CalendarDate), ({ year: exact_authorizationPages(year + 1), month: 3, day: 1 } as CalendarDate)) === 1;
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function scopeName(scope: Scope): string {
   return scope === "AppsRead" ? "apps:read" : (scope === "MembershipRead" ? "membership:read" : (scope === "ProfileRead" ? "profile:read" : (scope === "PhotosUse" ? "photos:use" : "profile:write")));
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function scopeText(scope: Scope): string {
   return scope === "AppsRead" ? "See which Network apps are available" : (scope === "MembershipRead" ? "Read your membership status and new updates" : (scope === "ProfileRead" ? "Read the profile you saved for this app and what this app finds for you" : (scope === "PhotosUse" ? "See your slop.date photo list (numbers, names, days, who has each) and ask to send one. It never sees the photos, and you confirm each send on your phone." : "Save your profile, prepare signup details, and pause or turn back on what this app finds for you (including tags, work modes, and draft-only local exchange listings that are never auto-published)")));
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawScopeTextIsNotTheScopeName(scope: Scope): boolean {
   //@ ensures \result === true
   return scopeText(scope) !== scopeName(scope);
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawPhotosScopeIsNeverDefault(scope: Scope): boolean {
   //@ ensures \result === true
   return !defaultScopes.includes(scope) || scope !== "PhotosUse";
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function scopeOfferedOn(scope: Scope, slopHost: boolean): boolean {
   return scope !== "PhotosUse" || slopHost;
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawPhotosScopeOnlyOnSlop(scope: Scope, slopHost: boolean): boolean {
   //@ ensures \result === true
   return !(scope === "PhotosUse" && scopeOfferedOn(scope, slopHost)) || slopHost;
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawSlopOffersEveryScope(scope: Scope): boolean {
   //@ ensures \result === true
   return scopeOfferedOn(scope, true);
 }
 
-/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawDefaultScopesOfferedEverywhere(scope: Scope, slopHost: boolean): boolean {
   //@ ensures \result === true
   return !defaultScopes.includes(scope) || scopeOfferedOn(scope, slopHost);
 }
 
-/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isApproveReply(reply: Reply): boolean {
   return reply === "ReplyApproved" || reply === "ReplyConsentRetry" || reply === "ReplyConnectAgain" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable";
 }
 
-/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canApprove(page: AuthPage, reply: Reply): boolean {
   return isConsentView(page.view) && isApproveReply(reply);
 }
 
-/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function approve(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canApprove(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -970,43 +970,43 @@ export function approve(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function alwaysConsentPageIsRecorded(page: AuthPage): boolean {
   return !isConsentView(page.view) || page.consentSeen;
 }
 
-/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function alwaysApprovalFollowsConsent(page: AuthPage): boolean {
   return page.approved === (page.view === "ApprovedView") && (!page.approved || page.consentSeen);
 }
 
-/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function stepApprovalOnlyByAllow(before: AuthPage, via: string, after: AuthPage): boolean {
   return !(after.view === "ApprovedView" && before.view !== "ApprovedView") || (via === "approve" && isConsentView(before.view));
 }
 
-/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function stepConsentNeedsKnownPerson(before: AuthPage, via: string, after: AuthPage): boolean {
   return !(isConsentView(after.view) && !isConsentView(before.view)) || ((via === "openPage" && before.view === "Opening") || (via === "returnFromCloud" && before.view === "CloudView") || (via === "retryConnection" && before.view === "PleaseRetryView") || (via === "submitCode" && before.view === "CodeView") || ((via === "submitSignup" || via === "leaveSignup") && before.view === "SignupView" && before.consentSeen));
 }
 
-/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function isCancelReply(reply: Reply): boolean {
   return reply === "ReplyDeclined" || reply === "ReplyExpired" || reply === "ReplyNotAllowed" || reply === "ReplyNotAvailable";
 }
 
-/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function canCancelRequest(page: AuthPage, reply: Reply): boolean {
   return (offersFor(page.view).cancel || offersFor(page.view).dontAllow) && isCancelReply(reply);
 }
 
-/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) */
+/** Story: Decide what my assistant can do / Cancel or Don't allow returns to the assistant with a refusal (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function cancelRequest(page: AuthPage, reply: Reply): AuthPage {
   //@ ensures (inv(page) && canCancelRequest(page, reply)) ==> alwaysSecurityCheckOnlyOnPhonePage(\result)
@@ -1024,183 +1024,183 @@ export function cancelRequest(page: AuthPage, reply: Reply): AuthPage {
   return showReply(reply, page);
 }
 
-/** Story: Understand a page that stops the connection / A message page shows no credential field and at most a retry link (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / A message page shows no credential field and at most a retry link (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawMessagePagesShowNoCredentialField(view: AuthView): boolean {
   //@ ensures \result === true
   return !isMessageView(view) || (!showsPhoneField(view) && !showsCodeField(view) && equal_authorizationPages(offersFor(view), ({ ...noOffers, retryLink: view === "PleaseRetryView" } as Offers)));
 }
 
-/** Story: Understand a page that stops the connection / A message page shows no credential field and at most a retry link (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / A message page shows no credential field and at most a retry link (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function stepFinalViewsStay(before: AuthPage, after: AuthPage): boolean {
   return !isFinal(before.view) || after.view === before.view;
 }
 
-/** Story: Understand a page that stops the connection / Every page shows the brand mark and the legal links (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Every page shows the brand mark and the legal links (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function chromeFor(view: AuthView): PageChrome {
   return { brandMark: rendersPage(view), legalLinks: rendersPage(view) };
 }
 
-/** Story: Understand a page that stops the connection / Every page shows the brand mark and the legal links (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Every page shows the brand mark and the legal links (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function lawEveryPageShowsBrandAndLegalLinks(view: AuthView): boolean {
   //@ ensures \result === true
   return !rendersPage(view) || (chromeFor(view).brandMark && chromeFor(view).legalLinks);
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesApproved(page: AuthPage): boolean {
   return page.view === "ApprovedView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesDeclined(page: AuthPage): boolean {
   return page.view === "DeclinedView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesConsentRetry(page: AuthPage): boolean {
   return page.view === "ConsentRetryView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCloudSignIn(page: AuthPage): boolean {
   return page.view === "CloudView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCodeRejected(page: AuthPage): boolean {
   return page.view === "CodeView" && page.fieldError === "CodeNotAccepted";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCodeResent(page: AuthPage): boolean {
   return page.view === "CodeView" && page.fieldError === "CodeResent";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCodeResendRateLimited(page: AuthPage): boolean {
   return page.view === "CodeView" && page.fieldError === "CodeResendRateLimited";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCodeResendFailed(page: AuthPage): boolean {
   return page.view === "CodeView" && page.fieldError === "CodeResendFailed";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesChangedPhone(page: AuthPage): boolean {
   return page.view === "PhoneView" && page.phoneChanged && !page.codeSent;
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCheckRejected(page: AuthPage): boolean {
   return page.view === "PhoneView" && page.fieldError === "CheckNotPassed";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCheckExpired(page: AuthPage): boolean {
   return page.securityCheck === "CheckExpired";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesTooManyCodes(page: AuthPage): boolean {
   return page.fieldError === "CodesRateLimited";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesPhoneRejected(page: AuthPage): boolean {
   return page.fieldError === "PhoneNotValid";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesSendFailed(page: AuthPage): boolean {
   return page.fieldError === "CodeSendFailed";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesConsentAfterCode(page: AuthPage): boolean {
   return page.view === "ConsentView" && page.codeSent;
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesLinkInvalid(page: AuthPage): boolean {
   return page.view === "LinkInvalidView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesTooManyTries(page: AuthPage): boolean {
   return page.view === "TooManyTriesView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesNotAvailable(page: AuthPage): boolean {
   return page.view === "NotAvailableView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesPageExpired(page: AuthPage): boolean {
   return page.view === "PageExpiredView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesAlreadySignedIn(page: AuthPage): boolean {
   return page.view === "AlreadySignedInView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesCheckNumber(page: AuthPage): boolean {
   return page.view === "CheckNumberView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesConnectAgain(page: AuthPage): boolean {
   return page.view === "ConnectAgainView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesPleaseRetry(page: AuthPage): boolean {
   return page.view === "PleaseRetryView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesSignInUnavailable(page: AuthPage): boolean {
   return page.view === "SignInUnavailableView";
 }
 
-/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) */
+/** Story: Understand a page that stops the connection / Each page and each outcome can occur (spec/authorizationPages.md) @throws {never} */
 //@ pure
 export function sometimesNotAllowed(page: AuthPage): boolean {
   return page.view === "NotAllowedView";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AuthPage, event: Event): boolean {
   if (event.type === "openPage") return canOpenPage(current, event.reply);
@@ -1220,7 +1220,7 @@ export function enabled(current: AuthPage, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: AuthPage, event: Event): AuthPage {
   //@ requires inv(current)
@@ -1245,7 +1245,7 @@ export function step(current: AuthPage, event: Event): AuthPage {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -1275,9 +1275,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): AuthPage | undefined {
@@ -1299,10 +1299,10 @@ export function initialHolds(): AuthPage {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_authorizationPages(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_authorizationPages(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

@@ -26,38 +26,38 @@ export const initial: WebhookTurn = { phase: "WebhookQueued", attempts: 0, stopC
 /** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) */
 export const webhookAttemptLimit: number = 5;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: WebhookTurn): boolean {
   return alwaysStopNeverDropped(current);
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function webhookArrival(inserted: boolean): ArrivalResult {
   return inserted ? "DrainSender" : "DuplicateWebhook";
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function chooseWebhook(hasWaiting: boolean, complianceFound: boolean, signedTurnBlocks: boolean): QueueChoice {
   return !hasWaiting ? "QueueEmpty" : (complianceFound ? "RunCompliance" : (signedTurnBlocks ? "WaitForSignedTurn" : "RunOldest"));
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function lawComplianceGoesFirst(signedTurnBlocks: boolean): boolean {
   //@ ensures \result === true
   return chooseWebhook(true, true, signedTurnBlocks) === "RunCompliance";
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function canStartWebhook(turn: WebhookTurn, attempts: number, stopCommand: boolean): boolean {
   return turn.phase === "WebhookQueued" && attempts >= 0 && (stopCommand || attempts < webhookAttemptLimit);
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function startWebhook(turn: WebhookTurn, attempts: number, stopCommand: boolean): WebhookTurn {
   //@ ensures (inv(turn) && canStartWebhook(turn, attempts, stopCommand)) ==> alwaysStopNeverDropped(\result)
@@ -65,13 +65,13 @@ export function startWebhook(turn: WebhookTurn, attempts: number, stopCommand: b
   return { phase: "RunningWebhook", attempts: attempts, stopCommand: stopCommand };
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function canRecordHandled(turn: WebhookTurn): boolean {
   return turn.phase === "RunningWebhook";
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function recordHandled(turn: WebhookTurn): WebhookTurn {
   //@ ensures (inv(turn) && canRecordHandled(turn)) ==> alwaysStopNeverDropped(\result)
@@ -79,13 +79,13 @@ export function recordHandled(turn: WebhookTurn): WebhookTurn {
   return { ...turn, phase: turn.stopCommand ? "CancelEarlier" : "CompleteWebhook" };
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function canRecordCompletion(turn: WebhookTurn): boolean {
   return turn.phase === "CompleteWebhook" || turn.phase === "CancelEarlier";
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function recordCompletion(turn: WebhookTurn): WebhookTurn {
   //@ ensures (inv(turn) && canRecordCompletion(turn)) ==> alwaysStopNeverDropped(\result)
@@ -93,38 +93,38 @@ export function recordCompletion(turn: WebhookTurn): WebhookTurn {
   return { ...turn, phase: "WebhookDone" };
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function stepDoneRequiresCompletion(before: WebhookTurn, via: string, after: WebhookTurn): boolean {
   return !(after.phase === "WebhookDone") || (via === "recordCompletion" && canRecordCompletion(before));
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function sometimesCanCompleteWebhook(turn: WebhookTurn): boolean {
   return turn.phase === "WebhookDone";
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function earlierWebhookCancellable(selectedTurn: boolean, compliance: boolean): boolean {
   return !selectedTurn && !compliance;
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function lawNeverCancelCompliance(selectedTurn: boolean): boolean {
   //@ ensures \result === true
   return !earlierWebhookCancellable(selectedTurn, true);
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function canRecordFailure(turn: WebhookTurn): boolean {
   return turn.phase === "RunningWebhook" || canRecordCompletion(turn);
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function recordFailure(turn: WebhookTurn): WebhookTurn {
   //@ ensures (inv(turn) && canRecordFailure(turn)) ==> alwaysStopNeverDropped(\result)
@@ -132,32 +132,32 @@ export function recordFailure(turn: WebhookTurn): WebhookTurn {
   return { ...turn, attempts: exact_webhookInbox(turn.attempts + 1), phase: exact_webhookInbox(turn.attempts + 1) >= webhookAttemptLimit && !turn.stopCommand ? "DropWebhook" : "RetryWebhook" };
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function alwaysStopNeverDropped(turn: WebhookTurn): boolean {
   return !(turn.phase === "DropWebhook") || !turn.stopCommand;
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function lawStopNeverDrops(turn: WebhookTurn): boolean {
   //@ ensures \result === true
   return !turn.stopCommand || recordFailure(turn).phase === "RetryWebhook";
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / A failed STOP stays pending and other rows can exhaust their attempts (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function sometimesCanRetryWebhook(turn: WebhookTurn): boolean {
   return turn.phase === "RetryWebhook";
 }
 
-/** Story: Handle my pending messages in order while prioritizing consent / Report the received row's stored result after draining (spec/webhookInbox.md) */
+/** Story: Handle my pending messages in order while prioritizing consent / Report the received row's stored result after draining (spec/webhookInbox.md) @throws {never} */
 //@ pure
 export function webhookAnswer(done: boolean, failed: boolean): WebhookAnswer {
   return done ? "StoredWebhookAnswer" : (failed ? "StoredWebhookFailure" : "WaitForRetry");
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: WebhookTurn, event: Event): boolean {
   if (event.type === "startWebhook") return canStartWebhook(current, event.attempts, event.stopCommand);
@@ -167,7 +167,7 @@ export function enabled(current: WebhookTurn, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: WebhookTurn, event: Event): WebhookTurn {
   //@ requires inv(current)
@@ -182,7 +182,7 @@ export function step(current: WebhookTurn, event: Event): WebhookTurn {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -202,9 +202,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): WebhookTurn | undefined {
@@ -226,5 +226,5 @@ export function initialHolds(): WebhookTurn {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_webhookInbox(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
