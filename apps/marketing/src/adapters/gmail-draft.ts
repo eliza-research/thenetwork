@@ -1574,7 +1574,7 @@ export function stripQuotedEmailText(rawText: string): string {
 }
 
 const OUTREACH_REFUSAL_RE =
-  /\b(?:not\s+interested|no\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email))\b/i;
+  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email))\b/i;
 const BARE_NO_REPLY_RE = /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|today|yet))?[\s.!]*$/i;
 
 function isOutreachRefusal(cleanedSnippet: string): boolean {
