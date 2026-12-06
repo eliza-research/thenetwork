@@ -1140,6 +1140,7 @@ interface Opp {
   format?: Format; via?: MemberId;
   /** The stage it was in when it closed, and why (console). */
   closedFrom?: string; closedReason?: string;
+  forgetAfterMeeting?: true;
   minorKnew?: true;
   teenRuleAt?: number;
   sameDay: boolean;
@@ -3018,7 +3019,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!toldOthers || !booked || o.meetingAt === undefined || o.meetingAt <= now) { this.opps.delete(oid); continue; }
         o.participants = o.participants.filter(x => x !== id);
         if (o.requester === id) o.requester = undefined;
-        kept.add(oid);
+        if (o.stage === "closed") o.forgetAfterMeeting = true;
+        else kept.add(oid);
       }
       o.alternates = o.alternates.filter(x => x !== id);
       for (const set of [o.primed, o.contacted, o.reminded, o.feedbackFrom]) set.delete(id);
@@ -9600,6 +9602,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       } else this.send(m, d.body, d.meta, d.kind, d.o);
     }
     for (const o of [...this.opps.values()]) this.advance(o, now);
+    for (const [oid, o] of [...this.opps]) {
+      if (!o.forgetAfterMeeting || o.stage !== "closed" || (o.meetingAt !== undefined && now < o.meetingAt)) continue;
+      if ([...this.opps.values()].some(other => other.replacementFor === oid && OPEN_STAGES.has(other.stage))) continue;
+      this.opps.delete(oid);
+      for (const r of this.requests) if (r.oppId === oid) r.oppId = undefined;
+      for (const m of this.members.values()) if (m.awaiting?.oppId === oid) m.awaiting = undefined;
+      this.dirty = true;
+    }
     this.meetups.tick(now, { proactiveBriefs: this.opts.arrivalBriefs });
     this.checkSeats();
     for (const m of this.members.values()) {

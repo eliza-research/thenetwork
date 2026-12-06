@@ -301,11 +301,22 @@ describe("QSM ported network & core fixes", () => {
     await w.onboard("a", "b");
     w.propose(["a", "b"]);
     await w.answerProbes(["a", "b"]);
+    const opp = w.net.exportState().opps.find(o => o.stage === "scheduled")!;
+    expect(opp?.meetingAt).toBeDefined();
     w.clock.set(Date.UTC(2026, 9, 7, 3)); // 23:00 EDT (quiet hours for [21, 9])
     const mark = w.mark();
     w.net.forgetMember("a");
+    expect(w.net.exportState().opps.find(o => o.id === opp.id)).toMatchObject({
+      stage: "closed",
+      closedFrom: "scheduled",
+      participants: ["b"],
+      forgetAfterMeeting: true,
+    });
     await w.run(12 * HOUR);
     expect(w.to("b", mark).some(m => m.meta.type === "cancellation")).toBe(true);
+    const remaining = opp.meetingAt! - w.clock.now();
+    await w.run(Math.max(0, remaining) + HOUR);
+    expect(w.net.exportState().opps.some(o => o.id === opp.id)).toBe(false);
   });
 
   test("SD-267: setMatchingEnabled resets retry window on waiting people requests", async () => {
