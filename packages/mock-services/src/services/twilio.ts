@@ -26,6 +26,24 @@ function parseBasicAuth(header: string | null): { accountSid: string; authToken:
   return { accountSid, authToken };
 }
 
+export function resolveVerifyOtpTtlMs(
+  state: MockSessionState,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const configured = state.twilioVerify.verifyTtlMs;
+  if (typeof configured === "number" && Number.isFinite(configured) && configured > 0) {
+    return Math.round(configured);
+  }
+  const raw = env.MOCK_TWILIO_VERIFY_TTL_MS?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.round(parsed);
+    }
+  }
+  return VERIFY_OTP_TTL_MS;
+}
+
 export function configureTwilioVerify(
   state: MockSessionState,
   opts: {
@@ -33,6 +51,7 @@ export function configureTwilioVerify(
     authToken?: string;
     serviceSid?: string;
     rejectCustomFriendlyName?: boolean;
+    verifyTtlMs?: number;
   },
 ): void {
   if ("accountSid" in opts) state.twilioVerify.accountSid = opts.accountSid;
@@ -41,6 +60,7 @@ export function configureTwilioVerify(
   if (opts.rejectCustomFriendlyName !== undefined) {
     state.twilioVerify.rejectCustomFriendlyName = opts.rejectCustomFriendlyName;
   }
+  if ("verifyTtlMs" in opts) state.twilioVerify.verifyTtlMs = opts.verifyTtlMs;
 }
 
 export function listTwilioVerifications(state: MockSessionState): readonly TwilioVerificationRecord[] {
@@ -316,7 +336,7 @@ export async function handleTwilioRequest(
         attempts: 0,
         maxAttempts: VERIFY_DEFAULT_MAX_ATTEMPTS,
         createdAtMs: nowMs,
-        expiresAtMs: nowMs + VERIFY_OTP_TTL_MS,
+        expiresAtMs: nowMs + resolveVerifyOtpTtlMs(ctx.state),
         updatedAtMs: nowMs,
       };
       vs.records.push(record);
