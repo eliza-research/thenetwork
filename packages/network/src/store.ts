@@ -278,9 +278,26 @@ export function learnedEdges(state: NetworkState): LearnedEdgeRow[] {
       });
     }
   };
+  const oppById = new Map(state.opps.map(opp => [opp.id, opp]));
   for (const interaction of state.interactions) {
     if (interaction.outcome !== "completed") continue;
     const absent = new Set(interaction.noShowBy ?? []);
+    const marker = interaction.id.indexOf(":fb:");
+    if (marker >= 0) {
+      const opp = oppById.get(interaction.id.slice(0, marker));
+      const author = interaction.id.slice(marker + 4);
+      const post = opp?.post?.[author];
+      if (opp?.stage === "done" && opp.finalized && opp.settledAttendance) {
+        for (const id of interaction.participants) if (opp.settledAttendance[id] !== "Attended") absent.add(id);
+      } else if (post?.otherNoShow) {
+        if (post.missing?.length) {
+          for (const id of post.missing) absent.add(id);
+        } else if (interaction.participants.length === 2) {
+          for (const id of interaction.participants) if (id !== author) absent.add(id);
+        } else continue;
+      }
+      if (post && !post.came) absent.add(author);
+    }
     const attended = interaction.participants.filter(id => !absent.has(id));
     for (let i = 0; i < attended.length; i++) {
       for (let j = i + 1; j < attended.length; j++) {
