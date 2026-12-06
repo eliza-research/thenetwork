@@ -10,7 +10,7 @@ import {
   type ReliabilityEvidence,
 } from "@thenetwork/core";
 import { cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
-import { memberReliabilityMultiplier as networkReliabilityMultiplier, recordReliabilityChange } from "../../network/src/member-reliability.ts";
+import { memberReliabilityMultiplier as networkReliabilityMultiplier, recordReliabilityChange, reliabilityTierOf } from "../../network/src/member-reliability.ts";
 import { parseExchangeCommand } from "../../network/src/exchange.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
@@ -519,6 +519,27 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(networkReliabilityMultiplier({ noShows: 0, completedSinceLastNoShow: 0, strikes: 6, lateCancels24h: 1 }))
         .toBeCloseTo(networkReliabilityMultiplier({ noShows: 2, completedSinceLastNoShow: 0, strikes: 6, lateCancels24h: 1 }));
       expect(networkReliabilityMultiplier({ noShows: 0, completedSinceLastNoShow: 0, strikes: 8 })).toBeLessThan(0.55);
+    });
+
+    it("tiers counted reliability evidence like the stored strikes form", () => {
+      const tierOf = (reliability: ReliabilityEvidence) => memberReliabilityTier(new World(
+        emptyInput({ members: [baseMember("t1")], reliability: { t1: reliability } }),
+        resolveConfig({ cities: ["nyc"] }),
+        localEmbed,
+        friendsPack,
+      ), "t1");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 5 })).toBe("RelCoolOff");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 2 })).toBe("RelCoolOff");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 2, strikes: 2 })).toBe("RelConfirmRequired");
+      expect(tierOf({ noShows: 1, completedSinceLastNoShow: 0, strikes: 0 })).toBe("RelOk");
+      expect(tierOf({ noShows: 0, completedSinceLastNoShow: 0, lateCancels4h: 2, strikes: 0 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 2, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");
+      expect(reliabilityTierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 2 })).toBe("RelCoolOff");
+      expect(reliabilityTierOf({ noShows: 1, completedSinceLastNoShow: 0, strikes: 0 })).toBe("RelOk");
+      expect(tierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, lateCancels24h: 2.6 })).toBe("RelConfirmRequired");
     });
 
     it("emits belowThresholdIntents in computeCitySupplyDemand", () => {
