@@ -19,6 +19,22 @@ export declare const Schemas: {
     FailedCallbackReturnsToPageCallbackPage: adapter_codec.Codec<T.FailedCallbackReturnsToPageCallbackPage, T.FailedCallbackReturnsToPageCallbackPage, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly SignInPhase: import("effect/StandardSchema").StandardSchemaV1<T.SignInPhase, T.SignInPhase> & adapter_codec.Codec<T.SignInPhase, T.SignInPhase, never, never>;
+    readonly SignIn: import("effect/StandardSchema").StandardSchemaV1<T.SignIn, T.SignIn> & adapter_codec.Codec<T.SignIn, T.SignIn, never, never>;
+    readonly HandoffFacts: import("effect/StandardSchema").StandardSchemaV1<T.HandoffFacts, T.HandoffFacts> & adapter_codec.Codec<T.HandoffFacts, T.HandoffFacts, never, never>;
+    readonly CallbackPage: import("effect/StandardSchema").StandardSchemaV1<T.CallbackPage, T.CallbackPage> & adapter_codec.Codec<T.CallbackPage, T.CallbackPage, never, never>;
+    readonly FailedCallbackReturnsToPageCallbackPage: import("effect/StandardSchema").StandardSchemaV1<T.FailedCallbackReturnsToPageCallbackPage, T.FailedCallbackReturnsToPageCallbackPage> & adapter_codec.Codec<T.FailedCallbackReturnsToPageCallbackPage, T.FailedCallbackReturnsToPageCallbackPage, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly SignInPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.SignInPhase, T.SignInPhase> & adapter_codec.Codec<T.SignInPhase, T.SignInPhase, never, never>;
+    readonly SignIn: import("effect/StandardSchema").StandardJSONSchemaV1<T.SignIn, T.SignIn> & adapter_codec.Codec<T.SignIn, T.SignIn, never, never>;
+    readonly HandoffFacts: import("effect/StandardSchema").StandardJSONSchemaV1<T.HandoffFacts, T.HandoffFacts> & adapter_codec.Codec<T.HandoffFacts, T.HandoffFacts, never, never>;
+    readonly CallbackPage: import("effect/StandardSchema").StandardJSONSchemaV1<T.CallbackPage, T.CallbackPage> & adapter_codec.Codec<T.CallbackPage, T.CallbackPage, never, never>;
+    readonly FailedCallbackReturnsToPageCallbackPage: import("effect/StandardSchema").StandardJSONSchemaV1<T.FailedCallbackReturnsToPageCallbackPage, T.FailedCallbackReturnsToPageCallbackPage> & adapter_codec.Codec<T.FailedCallbackReturnsToPageCallbackPage, T.FailedCallbackReturnsToPageCallbackPage, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

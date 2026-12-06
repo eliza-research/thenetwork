@@ -3,6 +3,13 @@ import { buildAdversarialBundle } from "./adversarial.ts";
 import { buildSeedDatingMatches, buildSeedDatingProfiles } from "./dating.ts";
 import { buildSeedEvents } from "./events.ts";
 import { buildSeedExchangeListings } from "./exchange.ts";
+import {
+  buildSeedGithubUsers,
+  buildSeedHnComments,
+  buildSeedUpworkJobs,
+  buildSeedYcCofounders,
+  buildSeedYcJobs,
+} from "./growth.ts";
 import { buildSeedCofounders, buildSeedGigs, buildSeedJobs } from "./jobs.ts";
 import { buildSeedPersonas } from "./personas.ts";
 import type { Layer2TwinState, SeedCity, SeedProfile } from "./types.ts";
@@ -13,11 +20,18 @@ export { buildAdversarialBundle } from "./adversarial.ts";
 export { buildSeedDatingMatches, buildSeedDatingProfiles } from "./dating.ts";
 export { buildSeedEvents } from "./events.ts";
 export { buildSeedExchangeListings } from "./exchange.ts";
+export {
+  buildSeedGithubUsers,
+  buildSeedHnComments,
+  buildSeedUpworkJobs,
+  buildSeedYcCofounders,
+  buildSeedYcJobs,
+} from "./growth.ts";
 export { buildSeedCofounders, buildSeedGigs, buildSeedJobs } from "./jobs.ts";
 export { buildSeedPersonas } from "./personas.ts";
 export { buildSeedVenues } from "./venues.ts";
 
-const ALL_SEED_CITIES: readonly SeedCity[] = ["nyc", "sf", "la"];
+const ALL_SEED_CITIES: readonly SeedCity[] = ["nyc", "sf", "la", "chicago", "miami"];
 const layer2BySession = new WeakMap<MockSessionState, Layer2TwinState>();
 
 export interface SeedLayer2Options {
@@ -44,6 +58,11 @@ export function createLayer2State(
   const exchangeListings = new Map<string, ReturnType<typeof buildSeedExchangeListings>[number]>();
   const venues = new Map<string, ReturnType<typeof buildSeedVenues>[number]>();
   const adversarialTraps = new Map<string, ReturnType<typeof buildAdversarialBundle>["traps"][number]>();
+  const hnComments = new Map<string, ReturnType<typeof buildSeedHnComments>[number]>();
+  const githubUsers = new Map<string, ReturnType<typeof buildSeedGithubUsers>[number]>();
+  const upworkJobs = new Map<string, ReturnType<typeof buildSeedUpworkJobs>[number]>();
+  const ycJobs = new Map<string, ReturnType<typeof buildSeedYcJobs>[number]>();
+  const ycCofounders = new Map<string, ReturnType<typeof buildSeedYcCofounders>[number]>();
 
   const sliceLimit = profile === "minimal" ? 3 : undefined;
   for (const p of buildSeedPersonas(cities).slice(0, sliceLimit)) personas.set(p.id, p);
@@ -55,6 +74,11 @@ export function createLayer2State(
   for (const e of buildSeedEvents(startMs, cities).slice(0, sliceLimit)) events.set(e.id, e);
   for (const l of buildSeedExchangeListings(startMs, cities).slice(0, sliceLimit)) exchangeListings.set(l.id, l);
   for (const v of buildSeedVenues(cities).slice(0, sliceLimit)) venues.set(v.id, v);
+  for (const h of buildSeedHnComments(startMs, cities).slice(0, sliceLimit)) hnComments.set(h.objectID, h);
+  for (const u of buildSeedGithubUsers(cities).slice(0, sliceLimit)) githubUsers.set(u.login, u);
+  for (const uj of buildSeedUpworkJobs(startMs, cities).slice(0, sliceLimit)) upworkJobs.set(uj.id, uj);
+  for (const yj of buildSeedYcJobs(startMs, cities).slice(0, sliceLimit)) ycJobs.set(yj.id, yj);
+  for (const yc of buildSeedYcCofounders(cities).slice(0, sliceLimit)) ycCofounders.set(yc.id, yc);
 
   if (profile !== "minimal") {
     const adv = buildAdversarialBundle(startMs, cities);
@@ -74,6 +98,13 @@ export function createLayer2State(
     cofounders,
     gigs,
     jobApplications: [],
+    hnComments,
+    githubUsers,
+    upworkJobs,
+    upworkProposals: new Map(),
+    ycJobs,
+    ycCofounders,
+    ycIntros: new Map(),
     datingProfiles,
     datingMatches,
     datingLikes: [],

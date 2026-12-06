@@ -29,19 +29,19 @@ export class ProjectedSlopAssignmentRun {
   usedThisRound(id: string): boolean { return this.roundUsed.has(id); }
 
   private localView(pairKeyStr?: string, memberA?: string, memberB?: string): AssignmentRun {
-    const usedPairs: Record<string, boolean> = {};
-    const usedInRound: Record<string, boolean> = {};
-    const memberCounts: Record<string, number> = {};
-    if (pairKeyStr !== undefined && this.usedPairs.has(pairKeyStr)) usedPairs["$" + pairKeyStr] = true;
+    const usedPairs = Object.create(null) as Record<string, boolean>;
+    const usedInRound = Object.create(null) as Record<string, boolean>;
+    const memberCounts = Object.create(null) as Record<string, number>;
+    if (pairKeyStr !== undefined && this.usedPairs.has(pairKeyStr)) usedPairs[pairKeyStr] = true;
     if (memberA !== undefined) {
-      if (this.roundUsed.has(memberA)) usedInRound["$" + memberA] = true;
+      if (this.roundUsed.has(memberA)) usedInRound[memberA] = true;
       const cA = this.memberCounts.get(memberA);
-      if (cA !== undefined) memberCounts["$" + memberA] = cA;
+      if (cA !== undefined) memberCounts[memberA] = cA;
     }
     if (memberB !== undefined && memberB !== memberA) {
-      if (this.roundUsed.has(memberB)) usedInRound["$" + memberB] = true;
+      if (this.roundUsed.has(memberB)) usedInRound[memberB] = true;
       const cB = this.memberCounts.get(memberB);
-      if (cB !== undefined) memberCounts["$" + memberB] = cB;
+      if (cB !== undefined) memberCounts[memberB] = cB;
     }
     return {
       phase: this.phase,

@@ -28,240 +28,240 @@ export const initial: SignedInbox = { phase: "Claiming" };
 /** Story: Handle each signed message once without delaying consent / A completed signed row is later scrubbed and then removed (spec/signedInbox.md) */
 export const turnTombstoneKeepMs: number = exact_signedInbox(exact_signedInbox(exact_signedInbox(30 * 24) * 60) * 60000);
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: SignedInbox): boolean {
   return true;
 }
 
-/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function signedAdmissionOpen(deadlineSet: boolean, at: number, deadline: number): boolean {
   return !deadlineSet || at < deadline;
 }
 
-/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function mayStartClaimWrite(senderLock: boolean, admissionOpen: boolean): boolean {
   return senderLock && admissionOpen;
 }
 
-/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function ordinaryTurnMustWait(compliance: boolean): boolean {
   return !compliance;
 }
 
-/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function canRecordClaim(turn: SignedInbox): boolean {
   return turn.phase === "Claiming";
 }
 
-/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function recordClaim(turn: SignedInbox, inserted: boolean, senderLock: boolean, admissionOpen: boolean): SignedInbox {
   //@ ensures (inv(turn) && canRecordClaim(turn)) ==> stepRetryNeedsReleasedClaim(turn, "recordClaim", \result)
   return { phase: inserted && mayStartClaimWrite(senderLock, admissionOpen) ? "RunningTurn" : "CheckingPrior" };
 }
 
-/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A worker runs only a committed claim (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawOnlyOpenClaimCanRun(inserted: boolean, senderLock: boolean, admissionOpen: boolean): boolean {
   //@ ensures \result === true
   return !(recordClaim(initial, inserted, senderLock, admissionOpen).phase === "RunningTurn") || (inserted && senderLock && admissionOpen);
 }
 
-/** Story: Handle each signed message once without delaying consent / A replay must match a stored request (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A replay must match a stored request (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function canReadPrior(turn: SignedInbox): boolean {
   return turn.phase === "CheckingPrior";
 }
 
-/** Story: Handle each signed message once without delaying consent / A replay must match a stored request (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A replay must match a stored request (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function readPrior(turn: SignedInbox, rowPresent: boolean, sameRequest: boolean, responseAvailable: boolean, processing: boolean): SignedInbox {
   //@ ensures (inv(turn) && canReadPrior(turn)) ==> stepRetryNeedsReleasedClaim(turn, "readPrior", \result)
   return !rowPresent ? ({ phase: "Busy" } as SignedInbox) : (!sameRequest ? ({ phase: "Conflict" } as SignedInbox) : (responseAvailable ? ({ phase: "Replayed" } as SignedInbox) : ({ phase: processing ? "Busy" : "Unresolved" } as SignedInbox)));
 }
 
-/** Story: Handle each signed message once without delaying consent / A replay must match a stored request (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A replay must match a stored request (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawChangedRequestConflicts(responseAvailable: boolean, processing: boolean): boolean {
   //@ ensures \result === true
   return readPrior(({ phase: "CheckingPrior" } as SignedInbox), true, false, responseAvailable, processing).phase === "Conflict";
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function canRecordCompletion(turn: SignedInbox): boolean {
   return turn.phase === "RunningTurn";
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function recordCompletion(turn: SignedInbox, saved: boolean): SignedInbox {
   //@ ensures (inv(turn) && canRecordCompletion(turn)) ==> stepRetryNeedsReleasedClaim(turn, "recordCompletion", \result)
   return saved ? ({ phase: "Finished" } as SignedInbox) : turn;
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function firstContactNoticeInResponse(exactReplyIncluded: boolean, underageDecline: boolean): boolean {
   return exactReplyIncluded && !underageDecline;
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawDeclineCannotSpendFirstContactNotice(exactReplyIncluded: boolean): boolean {
   //@ ensures \result === true
   return !firstContactNoticeInResponse(exactReplyIncluded, true);
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function canHandleFailure(turn: SignedInbox): boolean {
   return turn.phase === "RunningTurn";
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function handleFailure(turn: SignedInbox, compliance: boolean): SignedInbox {
   //@ ensures (inv(turn) && canHandleFailure(turn)) ==> stepRetryNeedsReleasedClaim(turn, "handleFailure", \result)
   return { phase: compliance ? "CheckingRescue" : "Unresolved" };
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function canCheckRescue(turn: SignedInbox): boolean {
   return turn.phase === "CheckingRescue";
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function checkRescue(turn: SignedInbox, processing: boolean, effectCommitted: boolean): SignedInbox {
   //@ ensures (inv(turn) && canCheckRescue(turn)) ==> stepRetryNeedsReleasedClaim(turn, "checkRescue", \result)
   return !processing ? ({ phase: "Unresolved" } as SignedInbox) : ({ phase: effectCommitted ? "PreservingCompliance" : "ReleasingClaim" } as SignedInbox);
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function canRecordRescue(turn: SignedInbox): boolean {
   return turn.phase === "PreservingCompliance" || turn.phase === "ReleasingClaim";
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function recordRescue(turn: SignedInbox, changed: boolean): SignedInbox {
   //@ ensures (inv(turn) && canRecordRescue(turn)) ==> stepRetryNeedsReleasedClaim(turn, "recordRescue", \result)
   return !changed ? ({ phase: "Unresolved" } as SignedInbox) : ({ phase: turn.phase === "PreservingCompliance" ? "Finished" : "RetryCompliance" } as SignedInbox);
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function stepRetryNeedsReleasedClaim(before: SignedInbox, via: string, after: SignedInbox): boolean {
   return !(after.phase === "RetryCompliance") || (before.phase === "ReleasingClaim" && via === "recordRescue");
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function sometimesCanReplay(turn: SignedInbox): boolean {
   return turn.phase === "Replayed";
 }
 
-/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Completion and compliance recovery depend on the stored row (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function sometimesCanRetryCompliance(turn: SignedInbox): boolean {
   return turn.phase === "RetryCompliance";
 }
 
-/** Story: Handle each signed message once without delaying consent / A member command commits its result and its exact reply together (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A member command commits its result and its exact reply together (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function atomicMemberReplyMatches(expected: string, actual: string, count: number, directReply: boolean): boolean {
   return expected === actual && count === 1 && directReply;
 }
 
-/** Story: Handle each signed message once without delaying consent / A member command commits its result and its exact reply together (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A member command commits its result and its exact reply together (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawAtomicMemberReplyNeedsExactKind(expected: string, actual: string, count: number, directReply: boolean): boolean {
   //@ ensures \result === true
   return !atomicMemberReplyMatches(expected, actual, count, directReply) || (expected === actual && count === 1 && directReply);
 }
 
-/** Story: Handle each signed message once without delaying consent / A stored ordinary reply goes out only while the number stays admitted (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A stored ordinary reply goes out only while the number stays admitted (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function storedReplyAdmitted(ordinaryReply: boolean, optedOut: boolean, held: boolean, banned: boolean): boolean {
   return !ordinaryReply || !(optedOut || held || banned);
 }
 
-/** Story: Handle each signed message once without delaying consent / A stored ordinary reply goes out only while the number stays admitted (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A stored ordinary reply goes out only while the number stays admitted (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawOptedOutNumberGetsNoOrdinaryReply(held: boolean, banned: boolean): boolean {
   //@ ensures \result === true
   return !storedReplyAdmitted(true, true, held, banned);
 }
 
-/** Story: Handle each signed message once without delaying consent / A stored ordinary reply goes out only while the number stays admitted (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A stored ordinary reply goes out only while the number stays admitted (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawComplianceAlwaysReplays(optedOut: boolean, held: boolean, banned: boolean): boolean {
   //@ ensures \result === true
   return storedReplyAdmitted(false, optedOut, held, banned);
 }
 
-/** Story: Handle each signed message once without delaying consent / A direct reply in a turn is collected only when consent allows it (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A direct reply in a turn is collected only when consent allows it (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function directReplyCollectable(compliance: boolean, optedOut: boolean): boolean {
   return compliance || !optedOut;
 }
 
-/** Story: Handle each signed message once without delaying consent / A direct reply in a turn is collected only when consent allows it (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A direct reply in a turn is collected only when consent allows it (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawNoDirectOrdinaryReplyAfterOptOut(compliance: boolean): boolean {
   //@ ensures \result === true
   return !directReplyCollectable(compliance, true) || compliance;
 }
 
-/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function openReplayAnswer(admitted: boolean, sameMember: boolean, contextAvailable: boolean): OpenReplayAnswer {
   return !admitted || !sameMember ? "ReplayRefused" : (contextAvailable ? "ReplayCurrentContext" : "ReplayFixedReply");
 }
 
-/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawOpenReplayNeedsAdmission(sameMember: boolean, contextAvailable: boolean): boolean {
   //@ ensures \result === true
   return openReplayAnswer(false, sameMember, contextAvailable) === "ReplayRefused";
 }
 
-/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawAnotherMemberIsRefused(admitted: boolean, contextAvailable: boolean): boolean {
   //@ ensures \result === true
   return openReplayAnswer(admitted, false, contextAvailable) === "ReplayRefused";
 }
 
-/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / A replayed open turn answers with the current context (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawAdmittedMemberReplayIsNeverRefused(contextAvailable: boolean): boolean {
   //@ ensures \result === true
   return openReplayAnswer(true, true, contextAvailable) !== "ReplayRefused";
 }
 
-/** Story: Handle each signed message once without delaying consent / Every collected reply passes the line's leak guard (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Every collected reply passes the line's leak guard (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function collectedReplyMayLeave(leakReasons: number): boolean {
   return leakReasons === 0;
 }
 
-/** Story: Handle each signed message once without delaying consent / Every collected reply passes the line's leak guard (spec/signedInbox.md) */
+/** Story: Handle each signed message once without delaying consent / Every collected reply passes the line's leak guard (spec/signedInbox.md) @throws {never} */
 //@ pure
 export function lawLeakingReplyIsNotCollected(leakReasons: number): boolean {
   //@ ensures \result === true
   return !(leakReasons > 0) || !collectedReplyMayLeave(leakReasons);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SignedInbox, event: Event): boolean {
   if (event.type === "recordClaim") return canRecordClaim(current);
@@ -273,7 +273,7 @@ export function enabled(current: SignedInbox, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: SignedInbox, event: Event): SignedInbox {
   //@ requires inv(current)
@@ -290,7 +290,7 @@ export function step(current: SignedInbox, event: Event): SignedInbox {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -312,9 +312,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): SignedInbox | undefined {
@@ -336,5 +336,5 @@ export function initialHolds(): SignedInbox {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_signedInbox(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

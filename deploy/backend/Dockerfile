@@ -25,6 +25,7 @@ COPY apps/marketing/db/schema.sql ./apps/marketing/db/schema.sql
 COPY apps/site/public/fonts/host-grotesk.woff2 ./apps/site/public/fonts/host-grotesk.woff2
 COPY deploy ./deploy
 COPY tools/vibestack/vibestack/design ./tools/vibestack/vibestack/design
+COPY tools/vibestack/vibestack/memory.ts ./tools/vibestack/vibestack/memory.ts
 COPY tools/vibestack/vibestack/run.ts ./tools/vibestack/vibestack/run.ts
 # The fitted relay Clef weights (RELAY_CLEF_WEIGHTS_PATH=evals/relay/clef-relay-weights.json); the corpora stay out.
 COPY evals/relay/clef-relay-weights.json ./evals/relay/clef-relay-weights.json

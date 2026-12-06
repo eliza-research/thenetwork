@@ -30,6 +30,7 @@ import { importPublicEvents } from "../service/import-public-events.ts";
 import { readPublicEvents } from "../service/public-events.ts";
 import { applyBaseProfileGrants } from "../service/base-profile-share.ts";
 import { brandOf, copyFor } from "../src/copy.ts";
+import { resolveConsent } from "../../platform/src/consent.ts";
 
 const db = `network_signed_turn_${randomUUID().replaceAll("-", "")}`;
 const admin = new SQL({url:`postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`, max:1});
@@ -329,6 +330,10 @@ test.each([
   ["a direct disclosure after a closing quote", "+17185550187", "She said 'we are friends' and I'm underage.", 17, true],
   ["reported speech beginning with an elision", "+17185550188", "She said 'cause I'm underage'", 29, false],
   ["a direct disclosure after a comma and elision", "+17185550189", "I replied late, ’cause I’m underage.", 17, true],
+  ["a school year after an unfinished casual quote", "+17185550190", 'ugh "so tired. I\'m in high school', 29, true],
+  ["a grade after an unfinished casual quote", "+17185550191", 'I love "the office. anyway i\'m in 10th grade', 29, true],
+  ["a time after an unfinished casual quote", "+17185550192", 'ugh "so tired. I\'ll be 5 in a minute', 29, false],
+  ["an adult birthday after an unfinished casual quote", "+17185550193", 'I love "the office. I\'m turning 30 next month', 29, false],
 ])("a signed review attributes age evidence for %s", async (scenario, phone, text, floor, minor) => {
   const app = APPS.friends;
   await service.accounts.invite(app, phone);
@@ -638,6 +643,40 @@ test("a Network member's list command shows the standing list and posts no Local
   expect(await listings()).toEqual([{ title: "Sell commuter bike $300 in Brooklyn" }]);
   expect(await say("standing-list-sell-please", "Sell commuter bike $300 please")).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
   expect(await listings()).toEqual([{ title: "Sell commuter bike $300 in Brooklyn" }, { title: "Sell commuter bike $300 please" }]);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("a Network member's delete or cancel text closes their own Local Exchange listing", async () => {
+  const phone = "+12125550362", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  expect(await say("exchange-delete-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("exchange-delete-join", "Remy, 33");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+  const status = (ref: string) => sql`select status from network.exchange_items where member_id=${joined.memberId} and ref=${ref}`;
+  const closes: [string, (ref: string) => string][] = [
+    ["natural-delete", () => "delete my commuter bike listing"],
+    ["natural-cancel", () => "Cancel my commuter bike listing please"],
+    ["ref-delete", ref => `delete ${ref}`],
+    ["ref-cancel", ref => `cancel listing ${ref}.`],
+    ["index-delete", () => "delete 1"],
+  ];
+  for (const [id, close] of closes) {
+    const posted = await say(`exchange-delete-post-${id}`, "Sell commuter bike $300 in Brooklyn");
+    expect(posted).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+    const ref = /^Posted (EX-[A-P]{12})/.exec(posted.replies[0])![1]!;
+    expect(await status(ref)).toEqual([{ status: "active" }]);
+    expect(await say(`exchange-delete-${id}`, close(ref)), id).toMatchObject({ reason: "exchange", replies: [`Updated ${ref} (Sell commuter bike $300 in Brooklyn) to closed.`] });
+    expect(await status(ref), id).toEqual([{ status: "closed" }]);
+  }
+  expect(await say("exchange-delete-question", "delete my commuter bike listing?")).not.toMatchObject({ reason: "exchange" });
   expect(escaped).toBe(before);
 }, 60_000);
 
@@ -2653,5 +2692,42 @@ test("a member who turns Local Exchange off on the lanes page leaves exchange ma
   await lenaRow("ntwrk", { exchangeEnabled: true, publicTags: [] });
   expect(await lenaListed()).toEqual(["free desk lamp, pickup in Astoria"]);
   expect(await matched()).toEqual(["a bookshelf in Astoria", "free bookshelf, pickup in Astoria"]);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("a lanes page save after STOP does not opt the member back in", async () => {
+  const phone = "+12125550291", before = escaped;
+  const api = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
+    method: "POST", headers: { host: "localhost:5101", "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body),
+  });
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(`${phone}-${id}`, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  await say("start", "hello");
+  expect(await say("join", "Rhea, 33")).toMatchObject({ app: "ntwrk", reason: "joined" });
+  await say("apps", "friends");
+  await say("stop", "STOP");
+  const person = (await service.accounts.personFor(phone))!;
+  const state = async () => ({
+    memberships: (await service.people.memberships(person.id)).map(m => `${m.app}:${m.state}`).sort(),
+    consent: await Promise.all((["ntwrk", "friends", "slop", "peon"] as const).map(async app => resolveConsent(await service.people.lastConsent(phone, app)))),
+    members: (await sql`select app_id, opted_out from network.members where person_id=${person.id} order by app_id`).map(r => `${r.app_id}:${r.opted_out}`),
+  });
+  const stopped = await state();
+  expect(stopped).toEqual({ memberships: ["friends:paused", "ntwrk:paused"], consent: Array(4).fill("opted_out"), members: ["friends:true", "ntwrk:true"] });
+  expect((await api("/api/auth/otp/start", { phone })).status).toBe(200);
+  const login = await api("/api/auth/otp/verify", { phone, code });
+  expect(login.status).toBe(200);
+  const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+  for (const lanes of [{ enable: ["dating", "business"] }, { disable: ["friendship"] }]) {
+    clock.advance(MINUTE);
+    const saved = await api("/api/me/domains", lanes, cookie);
+    expect(saved.status).toBe(403);
+    expect(await saved.json()).toMatchObject({ ok: false, error: "stopped" });
+    expect(await state()).toEqual(stopped);
+  }
   expect(escaped).toBe(before);
 }, 60_000);

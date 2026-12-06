@@ -29,90 +29,90 @@ export const exchangeMaxActiveStandard: number = 8;
 /** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
 export const exchangeMaxActiveHighSignal: number = 15;
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangeAgeAllowed(age: number): boolean {
   return memberAge_matchableAge(age);
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangeCommandAllowed(source: string): boolean {
   return source === "thread";
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangeSubCategoryRefused(subCat: ExchangeSubCategory): boolean {
   return subCat === "SubChildcareRefused" || subCat === "SubRideshareRefused";
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) @throws {never} */
 //@ pure
 export function lawMinorNeverInExchange(age: number): boolean {
   //@ ensures \result === true
   return !(age < memberAge_adultAge) || !exchangeAgeAllowed(age);
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Local exchange is strictly for adults, direct thread commands, and reviewed peer contact (spec/localExchange.md) @throws {never} */
 //@ pure
 export function lawAssistantNeverPublishesListing(source: string): boolean {
   //@ ensures \result === true
   return !(source !== "thread") || !exchangeCommandAllowed(source);
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangeGenderPrefAllowed(subCat: ExchangeSubCategory): boolean {
   return subCat === "SubHousingRoomShared" || subCat === "SubHousingRoommateSearch";
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangePriceAllowed(mode: ExchangeMode, priceCents: number): boolean {
   return mode === "ExFree" || mode === "ExSwap" ? priceCents === 0 : priceCents >= 0;
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangeListingAllowedForTier(qualityBand: qualityAndLeague_QualityBand, priceCents: number, category: ExchangeCategory, activeCount: number): boolean {
   return qualityBand === "Q0Quarantine" ? false : (qualityBand === "Q1Probationary" ? category !== "ExHousing" && category !== "ExRentals" && priceCents >= 0 && priceCents <= exchangeMaxPriceProbationaryCents && activeCount >= 0 && activeCount < exchangeMaxActiveProbationary : (qualityBand === "Q2Standard" ? priceCents >= 0 && activeCount >= 0 && activeCount < exchangeMaxActiveStandard : priceCents >= 0 && activeCount >= 0 && activeCount < exchangeMaxActiveHighSignal));
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangeRenewalAllowed(renewalCount: number, isActiveOrExpired: boolean, safetyRemoved: boolean): boolean {
   return !safetyRemoved && isActiveOrExpired && renewalCount >= 0 && renewalCount < exchangeMaxRenewals;
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function exchangeSidesCompatible(modeA: ExchangeMode, sideA: ExchangeSide, modeB: ExchangeMode, sideB: ExchangeSide): boolean {
   return (sideA === "ExOffering" && sideB === "ExSeeking") || (sideA === "ExSeeking" && sideB === "ExOffering") || (modeA === "ExSwap" && modeB === "ExSwap");
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function lawFhaGenderPrefOnlySharedLiving(subCat: ExchangeSubCategory): boolean {
   //@ ensures \result === true
   return !exchangeGenderPrefAllowed(subCat) || (subCat === "SubHousingRoomShared" || subCat === "SubHousingRoommateSearch");
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function lawProbationaryCannotPostHousingOrRentals(priceCents: number, activeCount: number): boolean {
   //@ ensures \result === true
   return !exchangeListingAllowedForTier("Q1Probationary", priceCents, "ExHousing", activeCount) && !exchangeListingAllowedForTier("Q1Probationary", priceCents, "ExRentals", activeCount);
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function lawFreeOrSwapHasZeroPrice(mode: ExchangeMode, priceCents: number): boolean {
   //@ ensures \result === true
   return !((mode === "ExFree" || mode === "ExSwap") && exchangePriceAllowed(mode, priceCents)) || priceCents === 0;
 }
 
-/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) */
+/** Story: Exchange housing, items, rentals, and local services safely among adults / Shared-living gender preferences, zero-price free/swap modes, tier limits, and renewals obey strict bounds (spec/localExchange.md) @throws {never} */
 //@ pure
 export function lawExchangeSidesSymmetric(modeA: ExchangeMode, sideA: ExchangeSide, modeB: ExchangeMode, sideB: ExchangeSide): boolean {
   //@ ensures \result === true

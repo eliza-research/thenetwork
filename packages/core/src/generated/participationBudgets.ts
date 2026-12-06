@@ -11,52 +11,52 @@ export const planInviteBudget: OutreachBudget = { limit: 1, periodDays: 7 };
 /** Story: Receive separately budgeted plans and check-ins / Each separate lane has its own weekly cap (spec/participationBudgets.md) */
 export const availabilityCheckInBudget: OutreachBudget = { limit: 1, periodDays: 7 };
 
-/** Story: Set how often Eliza can offer opportunities / A member's state sets the default initial invite cap (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / A member's state sets the default initial invite cap (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function initialInviteBudget(participation: string): OutreachBudget {
   return participation === "open" ? ({ limit: 4, periodDays: 7 } as OutreachBudget) : (participation === "quiet" ? ({ limit: 1, periodDays: 30 } as OutreachBudget) : (participation === "paused" ? ({ limit: 0, periodDays: 7 } as OutreachBudget) : ({ limit: 2, periodDays: 7 } as OutreachBudget)));
 }
 
-/** Story: Set how often Eliza can offer opportunities / The general unsolicited state lane excludes Receiving and Paused (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / The general unsolicited state lane excludes Receiving and Paused (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function unsolicitedStateBudget(participation: string): OutreachBudget {
   return participation === "receiving" ? ({ limit: 0, periodDays: 7 } as OutreachBudget) : initialInviteBudget(participation);
 }
 
-/** Story: Set how often Eliza can offer opportunities / The general unsolicited state lane excludes Receiving and Paused (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / The general unsolicited state lane excludes Receiving and Paused (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function lawNoGeneralUnsolicitedBudgetForReceivingOrPaused(participation: string): boolean {
   //@ ensures \result === true
   return !(participation === "receiving" || participation === "paused") || unsolicitedStateBudget(participation).limit === 0;
 }
 
-/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function stricterInviteBudget(first: OutreachBudget, second: OutreachBudget): OutreachBudget {
   return exact_participationBudgets(first.limit * second.periodDays) < exact_participationBudgets(second.limit * first.periodDays) ? first : second;
 }
 
-/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function minorInviteBudget(participation: string): OutreachBudget {
   return stricterInviteBudget(minorInitialInviteBudget, initialInviteBudget(participation));
 }
 
-/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function lawMinorKeepsQuietBudget(participation: string): boolean {
   //@ ensures \result === true
   return !(participation === "quiet") || equal_participationBudgets(minorInviteBudget(participation), ({ limit: 1, periodDays: 30 } as OutreachBudget));
 }
 
-/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function lawPausedMinorGetsNoInvites(participation: string): boolean {
   //@ ensures \result === true
   return !(participation === "paused") || minorInviteBudget(participation).limit === 0;
 }
 
-/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) */
+/** Story: Set how often Eliza can offer opportunities / A minor's solo offers have a smaller default cap (spec/participationBudgets.md) @throws {never} */
 //@ pure
 export function lawMinorNeverAboveOneInvite(participation: string): boolean {
   //@ ensures \result === true
@@ -66,10 +66,10 @@ export function lawMinorNeverAboveOneInvite(participation: string): boolean {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_participationBudgets(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_participationBudgets(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

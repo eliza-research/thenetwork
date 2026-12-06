@@ -2,11 +2,12 @@
 // Docs: https://docs.blooio.com (v4 beta). Auth: `Authorization: Bearer <api key>`.
 // The API key is held privately and never included in errors, logs, or toString output.
 
-import { resolveDevLoopbackUrl, type DevLoopbackEnv } from "@thenetwork/core";
+import { RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } from "@thenetwork/core";
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt, type SendRequest, type Transport } from "../types.ts";
 
 export const BLOOIO_API_BASE = "https://api.blooio.com/v4";
 const DEFAULT_TIMEOUT_MS = 30_000;
+const REAL_CLOCK = new RealClock();
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -17,6 +18,7 @@ export interface BlooioClientOptions {
   fetch?: FetchLike;
   timeoutMs?: number;
   requireKnownSendStatus?: boolean;
+  clock?: Clock;
 }
 
 // ---- Read-only response shapes (observed live 2026-10-05; v4 is beta, so all fields are optional-tolerant) ----
@@ -115,11 +117,20 @@ async function readErrorBody(res: Response): Promise<{ code?: string; message?: 
   }
 }
 
-function parseRetryAfter(res: Response): number | undefined {
-  const h = res.headers.get("retry-after");
+const IMF_OR_RFC850_DATE_RX = /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+\d{2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+\d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2})\s+\d{2}:\d{2}:\d{2}\s+(?:GMT|UTC)$/;
+const ASCTIME_DATE_RX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(?:\s?\d|\d{2})\s+\d{2}:\d{2}:\d{2}\s+\d{4}$/;
+
+function parseRetryAfter(res: Response, clock: Clock): number | undefined {
+  const h = res.headers.get("retry-after")?.trim();
   if (!h) return undefined;
-  const secs = Number(h);
-  return Number.isFinite(secs) && secs >= 0 ? secs * 1000 : undefined;
+  if (/^\d+(?:\.\d+)?$/.test(h)) {
+    const secs = Number(h);
+    return Number.isFinite(secs) ? secs * 1000 : undefined;
+  }
+  const dateText = IMF_OR_RFC850_DATE_RX.test(h) ? h : ASCTIME_DATE_RX.test(h) ? `${h} GMT` : undefined;
+  if (!dateText) return undefined;
+  const at = Date.parse(dateText);
+  return Number.isFinite(at) ? Math.max(0, at - clock.now()) : undefined;
 }
 
 const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
@@ -134,6 +145,7 @@ export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): Deliv
 export class BlooioClient {
   readonly #apiKey: string;
   readonly #fetch: FetchLike;
+  readonly #clock: Clock;
   readonly baseUrl: string;
   readonly timeoutMs: number;
   private readonly requireKnownSendStatus: boolean;
@@ -142,6 +154,7 @@ export class BlooioClient {
     if (!opts.apiKey) throw new Error("BlooioClient requires an apiKey");
     this.#apiKey = opts.apiKey;
     this.#fetch = opts.fetch ?? ((i, init) => fetch(i, init));
+    this.#clock = opts.clock ?? REAL_CLOCK;
     const env = opts.env ?? process.env;
     this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.BLOOIO_API_BASE, BLOOIO_API_BASE, env)).replace(/\/$/, "");
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -217,7 +230,7 @@ export class BlooioClient {
       throw new ChannelSendError(`Blooio send transport error: ${cause instanceof Error ? cause.message : String(cause)}`, "retryable");
     }
     if (!res.ok) {
-      const retryAfterMs = parseRetryAfter(res);
+      const retryAfterMs = parseRetryAfter(res, this.#clock);
       const { code, message } = await readErrorBody(res);
       throw new ChannelSendError(
         `Blooio rejected send (${res.status}${code ? ` ${code}` : ""})${message ? `: ${message}` : ""}`,

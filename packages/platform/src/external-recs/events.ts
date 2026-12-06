@@ -967,6 +967,15 @@ export function singlesEventPassesRedLines(
   return eventPassesRedLines(candidate, redLines, city);
 }
 
+const SINGLES_EVENT_RE = /\b(?:singles?|speed[- ]?dat(?:ing|e)|dating\s+(?:mixer|event|night|party|social|walk|run)|matchmaking|pitch[- ]?a[- ]?friend|lock\s+and\s+key|looking\s+for\s+love|single\s+(?:professionals|mixer|night|social|walk|run|dinner|happy\s+hour))\b/i;
+
+export function isSinglesEventCandidate(
+  candidate: Pick<RawExternalCandidate, "title" | "summary" | "tags">,
+): boolean {
+  const haystack = `${candidate.title} ${candidate.summary} ${(candidate.tags ?? []).join(" ")}`;
+  return SINGLES_EVENT_RE.test(haystack);
+}
+
 export class SinglesCuratedEventsProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "singles_curated";
   readonly supportedDomains = ["dating"] as const;
@@ -1012,6 +1021,7 @@ export class SinglesCuratedEventsProvider implements ExternalRecProvider {
         return { ...res, provider: this.id };
       }
       for (const c of res.candidates) {
+        if (!isSinglesEventCandidate(c)) continue;
         candidates.push({
           ...c,
           provider: this.id,

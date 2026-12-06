@@ -89,24 +89,25 @@ const toleranceClass = (tolerance: number): number => {
 const classBound = (k: number): number => TOLERANCE_CLASSES[k] ?? Infinity;
 const homeSegment = (home: Neighborhood, k: number, gender: StatedGender): string => `${home.id}|${k}|${gender}`;
 const FRIEND_GENDERS: readonly StatedGender[] = ["GenderWoman", "GenderMan", "GenderNonbinary", "GenderUnstated"];
-const reachableByRun = new WeakMap<World, Map<string, EntitySegment>>();
+const reachableSegmentCache = new Map<string, EntitySegment>();
+const SEGMENT_CACHE_LIMIT = 8192;
 
-function friendsSegment(w: World, city: City, home: Neighborhood, tolerance: number, friend: FriendStatement): EntitySegment {
-  let reachable = reachableByRun.get(w);
-  if (!reachable) { reachable = new Map(); reachableByRun.set(w, reachable); }
-  const key = `${city}|${home.id}|${tolerance}|${friend.friendGender}|${friend.friendOpenness}`;
-  const known = reachable.get(key);
+function friendsSegment(_w: World, city: City, home: Neighborhood, tolerance: number, friend: FriendStatement): EntitySegment {
+  const neighborhoods = cityNeighborhoods(city);
+  const key = `${city}|${neighborhoods.length}|${home.id}|${tolerance}|${friend.friendGender}|${friend.friendOpenness}`;
+  const known = reachableSegmentCache.get(key);
   if (known) return known;
   const genders = FRIEND_GENDERS.filter(g => friendAdmits(friend, { friendGender: g, friendOpenness: friendOpennessUnanswered }));
   const partners = new Set<string>();
-  for (const other of cityNeighborhoods(city)) {
+  for (const other of neighborhoods) {
     const minutes = transitMinutesInCity(city, home, other);
     for (let k = 0; k <= TOLERANCE_CLASSES.length; k++) {
       if (withinTransitTolerance(minutes, tolerance, classBound(k))) for (const g of genders) partners.add(homeSegment(other, k, g));
     }
   }
   const segment = { own: homeSegment(home, toleranceClass(tolerance), friend.friendGender), partners: [...partners].sort() };
-  reachable.set(key, segment);
+  if (reachableSegmentCache.size >= SEGMENT_CACHE_LIMIT) reachableSegmentCache.clear();
+  reachableSegmentCache.set(key, segment);
   return segment;
 }
 
@@ -154,7 +155,7 @@ function warmNeighborsOf(w: World): Map<MemberId, ReadonlySet<MemberId>> {
   };
   for (const e of w.input.edges ?? []) {
     if (
-      e.type !== "vouched_for" && e.type !== "knows" && e.type !== "met"
+      e.type !== "vouched_for" && e.type !== "knows"
       && e.type !== "enjoyed" && e.type !== "would_interact_again" && e.type !== "invited_by"
     ) continue;
     const from = w.canonical(e.from);
@@ -169,7 +170,6 @@ function warmNeighborsOf(w: World): Map<MemberId, ReadonlySet<MemberId>> {
 }
 
 const FRIEND_TWO_HOP_CAP = 60;
-const FRIEND_SLOT_OVERLAP_CAP = 20;
 
 function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
   const map = warmNeighborsOf(w);
@@ -185,20 +185,10 @@ function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
   return Math.min(FRIEND_TWO_HOP_CAP, Math.round(25 * Math.log(1 + shared)));
 }
 
-function scheduleSlotOverlapBonus(w: World, a: MemberId, b: MemberId): number {
-  const masks = slotMaskMap(w);
-  const maskA = masks.get(a) ?? 0;
-  const maskB = masks.get(b) ?? 0;
-  if (maskA === 0 || maskB === 0) return 0;
-  const jaccardPm = weeklySlotJaccardPm(maskA, maskB);
-  if (jaccardPm === 0) return 0;
-  return Math.min(FRIEND_SLOT_OVERLAP_CAP, Math.round((FRIEND_SLOT_OVERLAP_CAP * jaccardPm) / pairValueScale));
-}
-
 function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const base = baseFriendUtility(a, b);
   const tagBonus = friendsTagBonus(w, a, b);
-  const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId) + scheduleSlotOverlapBonus(w, a.memberId, b.memberId);
+  const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
     const total = tagBonus + sharedContextBonus;
     return total === 0 ? base : Math.min(pairValueScale, base + total);
@@ -271,8 +261,7 @@ function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
   const clsA = a.packClass ?? 0;
   const clsB = b.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  const sharedCap = (((clsA & 4) !== 0 && (clsB & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
-    + (((clsA & 8) !== 0 && (clsB & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const sharedCap = ((clsA & 4) !== 0 && (clsB & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0;
   const commonCap = tagCap + sharedCap;
   if ((clsA & 1) === 0 && (clsB & 1) === 0) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return commonCap === 0 ? base : Math.min(pairValueScale, base + commonCap);
@@ -300,7 +289,6 @@ function friendsPackClass(w: World, entity: MatchEntity): number {
   }
   if (memberStructuredTags(w, entity.memberId, "Friend").length > 0) cls |= 2;
   if ((warmNeighborsOf(w).get(entity.memberId)?.size ?? 0) > 0) cls |= 4;
-  if ((friendsInfo(w).get(entity.memberId)?.standing.length ?? 0) > 0) cls |= 8;
   return cls;
 }
 
@@ -308,8 +296,7 @@ function friendsPackClassCap(w: World, a: MatchProfile, partnerClass: number, un
   if (!untouched) return pairValueScale;
   const clsA = a.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
-  const sharedCap = (((clsA & 4) !== 0 && (partnerClass & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0)
-    + (((clsA & 8) !== 0 && (partnerClass & 8) !== 0) ? FRIEND_SLOT_OVERLAP_CAP : 0);
+  const sharedCap = ((clsA & 4) !== 0 && (partnerClass & 4) !== 0) ? FRIEND_TWO_HOP_CAP : 0;
   const commonCap = tagCap + sharedCap;
   if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);
   if (isMinor(w, a.memberId)) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + commonCap);

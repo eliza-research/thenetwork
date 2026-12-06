@@ -121,6 +121,8 @@ describe("Canonicalization & 2-tier tag extraction", () => {
     expect(canonicalizeLegacyTag("420 friendly")).toBe("lifestyle:420_friendly");
     expect(canonicalizeLegacyTag("non-monogamous")).toBe("dating_preference:non_monogamous");
     expect(canonicalizeLegacyTag("not_a_real_tag_xyz")).toBeNull();
+    expect(canonicalizeLegacyTag("constructor")).toBeNull();
+    expect(canonicalizeLegacyTag("__proto__")).toBeNull();
     expect(projectLegacySlug("interest:bouldering")).toBe("bouldering");
     expect(projectLegacySlug("lifestyle:420_friendly")).toBeNull();
     expect(canonicalizeTagInput("bouldering")).toEqual({ tagId: "interest:bouldering" });

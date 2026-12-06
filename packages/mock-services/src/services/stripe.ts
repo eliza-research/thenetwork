@@ -76,6 +76,8 @@ export interface StripeTwinState {
   accounts: Map<string, StripeAccountRecord>;
   customers: Map<string, Record<string, unknown>>;
   paymentIntents: Map<string, Record<string, unknown>>;
+  refunds: Map<string, Record<string, unknown>>;
+  payouts: Map<string, Record<string, unknown>>;
   transfers: Map<string, StripeTransferRecord>;
   financialAccounts: Map<string, StripeTreasuryAccountRecord>;
   outboundPayments: Map<string, StripeOutboundPaymentRecord>;
@@ -118,6 +120,8 @@ export function createStripeTwinState(startMs = Date.UTC(2026, 10, 1, 14, 0, 0))
     accounts,
     customers: new Map(),
     paymentIntents: new Map(),
+    refunds: new Map(),
+    payouts: new Map(),
     transfers: new Map(),
     financialAccounts,
     outboundPayments: new Map(),
@@ -171,6 +175,8 @@ export function summarizeStripeState(state: MockSessionState): Record<string, un
     accounts: [...st.accounts.values()],
     customers: [...st.customers.values()],
     paymentIntents: [...st.paymentIntents.values()],
+    refunds: [...st.refunds.values()],
+    payouts: [...st.payouts.values()],
     transfers: [...state.stripeTransfers.values()],
     financialAccounts: [...st.financialAccounts.values()],
     outboundPayments: [...st.outboundPayments.values()],
@@ -364,7 +370,14 @@ export async function handleStripeRequest(
     }
   }
 
-  // ---- PaymentIntents ----
+  if (subPath === "/payment_intents" && req.method === "GET") {
+    return {
+      service: "stripe",
+      response: jsonResponse({ object: "list", data: [...st.paymentIntents.values()], has_more: false }, 200, headers),
+      rateLimit: rateMeta,
+    };
+  }
+
   if (subPath === "/payment_intents" && req.method === "POST") {
     const amount = Math.round(numField(body, "amount", 0));
     if (amount <= 0) {
@@ -389,6 +402,119 @@ export async function handleStripeRequest(
       rateLimit: rateMeta,
       ...(hooks.length ? { webhookTriggered: hooks } : {}),
     };
+  }
+
+  const piGetMatch = /^\/payment_intents\/([^/]+)$/.exec(subPath);
+  if (piGetMatch && req.method === "GET") {
+    const pi = st.paymentIntents.get(decodeURIComponent(piGetMatch[1]!));
+    if (!pi) {
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "No such payment_intent" } }, 404, headers), rateLimit: rateMeta };
+    }
+    return { service: "stripe", response: jsonResponse(pi, 200, headers), rateLimit: rateMeta };
+  }
+
+  const piConfirmMatch = /^\/payment_intents\/([^/]+)\/confirm$/.exec(subPath);
+  if (piConfirmMatch && req.method === "POST") {
+    const id = decodeURIComponent(piConfirmMatch[1]!);
+    const pi = st.paymentIntents.get(id);
+    if (!pi) {
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `No such payment_intent: ${id}` } }, 404, headers), rateLimit: rateMeta };
+    }
+    pi.status = "succeeded";
+    recordIdempotent(200, pi);
+    const hooks = await emitStripeEvent(ctx, "payment_intent.succeeded", pi);
+    return {
+      service: "stripe",
+      response: jsonResponse(pi, 200, headers),
+      responseSummary: { id, status: "succeeded" },
+      rateLimit: rateMeta,
+      ...(hooks.length ? { webhookTriggered: hooks } : {}),
+    };
+  }
+
+  if (subPath === "/refunds") {
+    if (req.method === "GET") {
+      return {
+        service: "stripe",
+        response: jsonResponse({ object: "list", data: [...st.refunds.values()], has_more: false }, 200, headers),
+        rateLimit: rateMeta,
+      };
+    }
+    if (req.method === "POST") {
+      const piId = strField(body, "payment_intent");
+      const pi = piId ? st.paymentIntents.get(piId) : undefined;
+      const defaultAmount = typeof pi?.amount === "number" ? pi.amount : 0;
+      const amount = Math.round(numField(body, "amount", defaultAmount));
+      if (amount <= 0) {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "refund amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      }
+      const id = ctx.registry.nextId(ctx.state, "re");
+      const refund: Record<string, unknown> = {
+        id,
+        object: "refund",
+        amount,
+        currency: strField(body, "currency", typeof pi?.currency === "string" ? pi.currency : "usd"),
+        payment_intent: piId || null,
+        reason: strField(body, "reason", "requested_by_customer"),
+        status: "succeeded",
+        created,
+      };
+      st.refunds.set(id, refund);
+      recordIdempotent(200, refund);
+      const hooks = await emitStripeEvent(ctx, "charge.refunded", refund);
+      return {
+        service: "stripe",
+        response: jsonResponse(refund, 200, headers),
+        responseSummary: { id, amount, status: "succeeded" },
+        rateLimit: rateMeta,
+        ...(hooks.length ? { webhookTriggered: hooks } : {}),
+      };
+    }
+  }
+
+  if (subPath === "/payouts") {
+    if (req.method === "GET") {
+      return {
+        service: "stripe",
+        response: jsonResponse({ object: "list", data: [...st.payouts.values()], has_more: false }, 200, headers),
+        rateLimit: rateMeta,
+      };
+    }
+    if (req.method === "POST") {
+      const amount = Math.round(numField(body, "amount", 0));
+      if (amount <= 0) {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "payout amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      }
+      if (amount > ctx.state.stripeBalanceCents) {
+        return {
+          service: "stripe",
+          response: jsonResponse({ error: { type: "invalid_request_error", code: "insufficient_funds", message: "Insufficient funds in balance for payout" } }, 402, headers),
+          rateLimit: rateMeta,
+        };
+      }
+      ctx.state.stripeBalanceCents -= amount;
+      const id = ctx.registry.nextId(ctx.state, "po");
+      const payout: Record<string, unknown> = {
+        id,
+        object: "payout",
+        amount,
+        currency: strField(body, "currency", "usd").toLowerCase(),
+        destination: strField(body, "destination", "ba_mock"),
+        description: strField(body, "description", ""),
+        status: "paid",
+        created,
+      };
+      st.payouts.set(id, payout);
+      recordIdempotent(200, payout);
+      const hooks = await emitStripeEvent(ctx, "payout.paid", payout);
+      return {
+        service: "stripe",
+        response: jsonResponse(payout, 200, headers),
+        responseSummary: { id, amount, status: "paid" },
+        rateLimit: rateMeta,
+        ...(hooks.length ? { webhookTriggered: hooks } : {}),
+      };
+    }
   }
 
   if (subPath === "/treasury/financial_accounts") {

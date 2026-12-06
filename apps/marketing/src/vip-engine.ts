@@ -19,7 +19,11 @@ import {
 } from "./constants.ts";
 export { extractVipSalutation, type VipSalutationResult };
 import type { DesireLaneId } from "./desire-lanes.ts";
-import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
+import {
+  checkContactEmailFence,
+  type NetworkCoreBridge,
+  type SupplyDeficitSignal,
+} from "./network-bridge.ts";
 import { evaluateReportRisk } from "./platform-playbooks.ts";
 import {
   evaluateContactHygiene,
@@ -508,13 +512,11 @@ export interface VipPrestigeSignals {
   readonly recentWithin18Months?: boolean;
   readonly inTargetCity?: boolean;
   readonly proofOfWorkHook?: string | null;
-  /** Optional demand-gap urgency multiplier (0.2..2.0) from city supply/demand deficits. */
+  readonly city?: string | null;
+  readonly supplyDeficits?: readonly SupplyDeficitSignal[];
   readonly demandUrgency?: number;
-  /** Optional estimated compatibility fit probability (0..1) against open internal requests. */
   readonly estimatedFitProb?: number;
-  /** Optional reply likelihood (0..1) from channel/recency/reciprocity signals. */
   readonly replyLikelihood?: number;
-  /** Optional channel ban/report risk pressure (>= 0). */
   readonly channelBanRisk?: number;
 }
 
@@ -549,6 +551,7 @@ export interface VipInviteDraftInput {
   readonly bilateralPeerSummary?: string;
   readonly sharedExactProblem?: string;
   readonly confirmedCoSeatedRoles?: readonly string[];
+  readonly supplyDeficits?: readonly SupplyDeficitSignal[];
 }
 
 export interface VipInviteValidationResult {
@@ -698,6 +701,38 @@ export function classifyVipArchetype(text: string): VipArchetypeSpec {
   return classifyVipArchetypeOrNull(text) ?? VIP_ARCHETYPES[0];
 }
 
+function findMatchingVipSupplyDeficit(
+  deficits: readonly SupplyDeficitSignal[] | undefined,
+  desireLane: DesireLaneId,
+  city?: string | null,
+): SupplyDeficitSignal | undefined {
+  if (!deficits || deficits.length === 0) return undefined;
+  const targetCity = city?.trim().toLowerCase() ?? "";
+  const targetLane = desireLane.trim().toLowerCase();
+  let best: SupplyDeficitSignal | undefined;
+  for (const d of deficits) {
+    if (d.unmetAdultBucket < 5 || d.urgencyScore <= 0) continue;
+    const dCity = d.city.trim().toLowerCase();
+    if (targetCity && dCity !== targetCity) continue;
+    const dLane = d.desireLane.trim().toLowerCase();
+    if (dLane !== targetLane) continue;
+    if (!best || d.urgencyScore > best.urgencyScore) {
+      best = d;
+    }
+  }
+  return best;
+}
+
+function formatDeficitTopicPhrase(deficit: SupplyDeficitSignal | undefined): string | undefined {
+  if (!deficit || deficit.unmetAdultBucket < 5) return undefined;
+  const cleanTags = deficit.topTags
+    .map((t) => t.trim().replace(/[_-]+/g, " ").replace(/[^a-z0-9\s/]/gi, "").trim())
+    .filter((t) => t.length >= 3 && t.length <= 28)
+    .slice(0, 2);
+  if (cleanTags.length === 0) return undefined;
+  return cleanTags.join(" and ");
+}
+
 export function scoreVipProspect(signals: VipPrestigeSignals): VipPrestigeScoreResult {
   const explicitArch = signals.archetypeSlug
     ? getVipArchetypeOrNull(signals.archetypeSlug)
@@ -728,9 +763,27 @@ export function scoreVipProspect(signals: VipPrestigeSignals): VipPrestigeScoreR
     Math.min(100, sourceAuthority + impact + recency + locality + hookSpecificity),
   );
 
-  const hasDemandContext =
+  const matchedDeficit = findMatchingVipSupplyDeficit(
+    signals.supplyDeficits,
+    archetype.desireLane,
+    signals.city,
+  );
+  const derivedDemandUrgency =
     signals.demandUrgency !== undefined
-    || signals.estimatedFitProb !== undefined
+      ? signals.demandUrgency
+      : matchedDeficit
+        ? Number((0.6 + Math.min(1, matchedDeficit.urgencyScore) * 1.4).toFixed(3))
+        : undefined;
+  const derivedFitProb =
+    signals.estimatedFitProb !== undefined
+      ? signals.estimatedFitProb
+      : matchedDeficit
+        ? Number((0.55 + Math.min(1, matchedDeficit.urgencyScore) * 0.35).toFixed(3))
+        : undefined;
+
+  const hasDemandContext =
+    derivedDemandUrgency !== undefined
+    || derivedFitProb !== undefined
     || signals.replyLikelihood !== undefined
     || signals.channelBanRisk !== undefined;
 
@@ -750,8 +803,8 @@ export function scoreVipProspect(signals: VipPrestigeSignals): VipPrestigeScoreR
     };
   }
 
-  const urgency = Math.max(0.2, Math.min(2.0, signals.demandUrgency ?? 1.0));
-  const fit = Math.max(0, Math.min(1, signals.estimatedFitProb ?? 0.6));
+  const urgency = Math.max(0.2, Math.min(2.0, derivedDemandUrgency ?? 1.0));
+  const fit = Math.max(0, Math.min(1, derivedFitProb ?? 0.6));
   const reply = Math.max(0.05, Math.min(1, signals.replyLikelihood ?? 0.5));
   const banRisk = Math.max(0, signals.channelBanRisk ?? 0);
   const priorityRaw = ((baseScore / 100) * 0.45 + 0.55 * (urgency / 2) * fit * (0.4 + 0.6 * reply)) / (1 + 0.35 * banRisk);
@@ -900,16 +953,26 @@ export class VipDiscoveryEngine {
     const confirmedRoles = (input.confirmedCoSeatedRoles ?? [])
       .map((r) => r.trim())
       .filter((r) => r.length > 0);
+    const matchedDeficit = findMatchingVipSupplyDeficit(
+      input.supplyDeficits,
+      desireLane,
+      cityPack.code,
+    );
+    const deficitTopic = formatDeficitTopicPhrase(matchedDeficit);
     const night = input.dateLabel?.trim() || `next ${archetype.preferredNight}`;
     const confirmedSeatClause =
-      confirmedRoles.length > 0 ? ` with ${confirmedRoles.join(", ")}` : "";
+      confirmedRoles.length > 0
+        ? ` with ${confirmedRoles.join(", ")}`
+        : deficitTopic
+          ? ` around ${deficitTopic}`
+          : "";
 
     let subject: string;
     let body: string;
 
     if (offerMode === "bilateral_intro") {
       const peerDesc = input.bilateralPeerSummary?.trim() || archetype.bilateralValueProp;
-      const problem = input.sharedExactProblem?.trim();
+      const problem = input.sharedExactProblem?.trim() || deficitTopic;
       subject = `Quick intro in ${neighborhood}`;
       body = [
         salutation,

@@ -19,6 +19,22 @@ export declare const Schemas: {
     WebhookAnswer: adapter_codec.Codec<T.WebhookAnswer, T.WebhookAnswer, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly ArrivalResult: import("effect/StandardSchema").StandardSchemaV1<T.ArrivalResult, T.ArrivalResult> & adapter_codec.Codec<T.ArrivalResult, T.ArrivalResult, never, never>;
+    readonly QueueChoice: import("effect/StandardSchema").StandardSchemaV1<T.QueueChoice, T.QueueChoice> & adapter_codec.Codec<T.QueueChoice, T.QueueChoice, never, never>;
+    readonly WebhookPhase: import("effect/StandardSchema").StandardSchemaV1<T.WebhookPhase, T.WebhookPhase> & adapter_codec.Codec<T.WebhookPhase, T.WebhookPhase, never, never>;
+    readonly WebhookTurn: import("effect/StandardSchema").StandardSchemaV1<T.WebhookTurn, T.WebhookTurn> & adapter_codec.Codec<T.WebhookTurn, T.WebhookTurn, never, never>;
+    readonly WebhookAnswer: import("effect/StandardSchema").StandardSchemaV1<T.WebhookAnswer, T.WebhookAnswer> & adapter_codec.Codec<T.WebhookAnswer, T.WebhookAnswer, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly ArrivalResult: import("effect/StandardSchema").StandardJSONSchemaV1<T.ArrivalResult, T.ArrivalResult> & adapter_codec.Codec<T.ArrivalResult, T.ArrivalResult, never, never>;
+    readonly QueueChoice: import("effect/StandardSchema").StandardJSONSchemaV1<T.QueueChoice, T.QueueChoice> & adapter_codec.Codec<T.QueueChoice, T.QueueChoice, never, never>;
+    readonly WebhookPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.WebhookPhase, T.WebhookPhase> & adapter_codec.Codec<T.WebhookPhase, T.WebhookPhase, never, never>;
+    readonly WebhookTurn: import("effect/StandardSchema").StandardJSONSchemaV1<T.WebhookTurn, T.WebhookTurn> & adapter_codec.Codec<T.WebhookTurn, T.WebhookTurn, never, never>;
+    readonly WebhookAnswer: import("effect/StandardSchema").StandardJSONSchemaV1<T.WebhookAnswer, T.WebhookAnswer> & adapter_codec.Codec<T.WebhookAnswer, T.WebhookAnswer, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

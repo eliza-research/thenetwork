@@ -16,25 +16,25 @@ export type Event =
 /** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) */
 export const initial: JudgmentAttempt = { phase: "LookupCache" };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: JudgmentAttempt): boolean {
   return true;
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function cacheEntryExpired(elapsedMs: number, ttlMs: number, rewound: boolean): boolean {
   return elapsedMs >= ttlMs || rewound;
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function canReadCache(a: JudgmentAttempt): boolean {
   return a.phase === "LookupCache";
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function readCache(a: JudgmentAttempt, available: boolean): JudgmentAttempt {
   //@ ensures (inv(a) && canReadCache(a)) ==> stepStorageRequiresResponse(a, \result)
@@ -42,27 +42,27 @@ export function readCache(a: JudgmentAttempt, available: boolean): JudgmentAttem
   return { phase: available ? "ReuseVerdict" : "RequestVerdict" };
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function lawTtlBoundaryExpires(ttlMs: number): boolean {
   //@ ensures \result === true
   return cacheEntryExpired(ttlMs, ttlMs, false);
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / An expired entry or a backward clock reading forces a request (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function lawRewindExpires(elapsedMs: number, ttlMs: number): boolean {
   //@ ensures \result === true
   return cacheEntryExpired(elapsedMs, ttlMs, true);
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function canReceiveVerdict(a: JudgmentAttempt): boolean {
   return a.phase === "RequestVerdict";
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function receiveVerdict(a: JudgmentAttempt): JudgmentAttempt {
   //@ ensures (inv(a) && canReceiveVerdict(a)) ==> stepStorageRequiresResponse(a, \result)
@@ -70,13 +70,13 @@ export function receiveVerdict(a: JudgmentAttempt): JudgmentAttempt {
   return { phase: "StoreVerdict" };
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function canCompleteWrite(a: JudgmentAttempt): boolean {
   return a.phase === "StoreVerdict";
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function completeWrite(a: JudgmentAttempt): JudgmentAttempt {
   //@ ensures (inv(a) && canCompleteWrite(a)) ==> stepStorageRequiresResponse(a, \result)
@@ -84,13 +84,13 @@ export function completeWrite(a: JudgmentAttempt): JudgmentAttempt {
   return { phase: "NewVerdict" };
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function canFailAttempt(a: JudgmentAttempt): boolean {
   return a.phase === "RequestVerdict" || a.phase === "StoreVerdict";
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function failAttempt(a: JudgmentAttempt): JudgmentAttempt {
   //@ ensures (inv(a) && canFailAttempt(a)) ==> stepStorageRequiresResponse(a, \result)
@@ -98,37 +98,37 @@ export function failAttempt(a: JudgmentAttempt): JudgmentAttempt {
   return { phase: "AttemptFailed" };
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function stepStorageRequiresResponse(before: JudgmentAttempt, after: JudgmentAttempt): boolean {
   return !(before.phase !== "StoreVerdict" && after.phase === "StoreVerdict") || before.phase === "RequestVerdict";
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function stepFinishedAttemptStaysClosed(before: JudgmentAttempt, after: JudgmentAttempt): boolean {
   return !(before.phase === "ReuseVerdict" || before.phase === "NewVerdict" || before.phase === "AttemptFailed") || equal_judgmentAttempt(after, before);
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function sometimesReusedVerdict(a: JudgmentAttempt): boolean {
   return a.phase === "ReuseVerdict";
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function sometimesNewVerdict(a: JudgmentAttempt): boolean {
   return a.phase === "NewVerdict";
 }
 
-/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) */
+/** Story: Reuse recent judgments and retry failures on a later run / Only a returned judgment is eligible for storage (spec/judgmentAttempt.md) @throws {never} */
 //@ pure
 export function sometimesAttemptFailed(a: JudgmentAttempt): boolean {
   return a.phase === "AttemptFailed";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: JudgmentAttempt, event: Event): boolean {
   if (event.type === "readCache") return canReadCache(current);
@@ -138,7 +138,7 @@ export function enabled(current: JudgmentAttempt, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: JudgmentAttempt, event: Event): JudgmentAttempt {
   //@ requires inv(current)
@@ -153,7 +153,7 @@ export function step(current: JudgmentAttempt, event: Event): JudgmentAttempt {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -173,9 +173,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): JudgmentAttempt | undefined {
@@ -194,7 +194,7 @@ export function initialHolds(): JudgmentAttempt {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_judgmentAttempt(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

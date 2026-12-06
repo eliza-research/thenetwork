@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { canJoin, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isMinor, localParts, validAge } from "@thenetwork/core";
+import { canJoin, CITY_TZ, escapeIcsText, foldIcsLine, getCity, isDevLoopbackAllowed, isMinor, localParts, validAge } from "@thenetwork/core";
 import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "../../core/src/generated/calendarInvite.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
@@ -189,7 +189,10 @@ export async function calendarReplyCurrent(tx: SQL, accounts: Accounts, owner: M
     const binding = await memberCommandOwner(tx, accounts, owner);
     return !!binding?.member && calendarOwnerAccess(await accounts.lowestAge(owner.e164, binding.person), owner.app) !== "none";
   }
-  const link = reply.match(/\nhttps:\/\/[^/\s]+\/api\/calendar\/invite\?code=([A-Za-z0-9_-]{43})$/)?.[1];
+  const pattern = isDevLoopbackAllowed()
+    ? /\n(?:https:\/\/[^/\s]+|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)\/api\/calendar\/invite\?code=([A-Za-z0-9_-]{43})$/
+    : /\nhttps:\/\/[^/\s]+\/api\/calendar\/invite\?code=([A-Za-z0-9_-]{43})$/;
+  const link = reply.match(pattern)?.[1];
   return !!link && !!await currentCalendarInvite(tx, accounts, owner.app, link, clock, owner);
 }
 

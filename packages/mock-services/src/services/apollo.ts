@@ -1,73 +1,78 @@
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { ApolloOrganizationRecord, ApolloPersonRecord } from "../state.ts";
+import { getCitizensRegistry, resolveCitizen, type ExternalCitizen } from "./citizens.ts";
 
 const APOLLO_RATE_LIMIT = { limit: 60, windowMs: 60_000 };
 
-interface SeedDirectoryEntry {
-  id: string;
-  first: string;
-  last: string;
-  title: string;
-  email: string;
-  orgName: string;
-  domain: string;
-  industry: string;
-  employees: number;
-  city: string;
-  state: string;
-  country: string;
+function apolloCityDisplay(city: ExternalCitizen["city"]): string {
+  switch (city) {
+    case "nyc":
+      return "New York";
+    case "sf":
+      return "San Francisco";
+    case "la":
+      return "Los Angeles";
+    case "chicago":
+      return "Chicago";
+    case "miami":
+      return "Miami";
+    case "austin":
+      return "Austin";
+    case "london":
+      return "London";
+  }
 }
 
-const APOLLO_SEED_DIRECTORY: readonly SeedDirectoryEntry[] = [
-  { id: "ap_nyc_01", first: "Maya", last: "Lin", title: "Owner & GM", email: "maya@bleeckerroasters.example", orgName: "Bleecker Roasters", domain: "bleeckerroasters.example", industry: "Hospitality", employees: 18, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_nyc_02", first: "Devon", last: "Brooks", title: "Events Director", email: "devon@prospectbooks.example", orgName: "Prospect Books & Tea", domain: "prospectbooks.example", industry: "Retail & Events", employees: 24, city: "Brooklyn", state: "NY", country: "United States" },
-  { id: "ap_nyc_03", first: "Sora", last: "Takahashi", title: "Founder", email: "sora@dimeslistening.example", orgName: "Dimes Square Listening Bar", domain: "dimeslistening.example", industry: "Hospitality", employees: 32, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_nyc_04", first: "Camila", last: "Vega", title: "Community Lead", email: "camila@hudsonrunclub.example", orgName: "Hudson Run Collective", domain: "hudsonrunclub.example", industry: "Community & Fitness", employees: 12, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_nyc_05", first: "Tariq", last: "Hassan", title: "VP Engineering", email: "tariq@meridianai.example", orgName: "Meridian Systems", domain: "meridianai.example", industry: "Software", employees: 85, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_sf_01", first: "Elena", last: "Park", title: "Founder", email: "elena@valenciafoundry.example", orgName: "Valencia Foundry Coffee", domain: "valenciafoundry.example", industry: "Hospitality", employees: 22, city: "San Francisco", state: "CA", country: "United States" },
-  { id: "ap_sf_02", first: "Noah", last: "Feldman", title: "Head of Community", email: "noah@northbeachespresso.example", orgName: "North Beach Espresso Club", domain: "northbeachespresso.example", industry: "Hospitality", employees: 15, city: "San Francisco", state: "CA", country: "United States" },
-  { id: "ap_sf_03", first: "Priya", last: "Natarajan", title: "Staff ML Engineer", email: "priya@foundrylabs.example", orgName: "Foundry Labs", domain: "foundrylabs.example", industry: "Artificial Intelligence", employees: 64, city: "San Francisco", state: "CA", country: "United States" },
-  { id: "ap_la_01", first: "Mateo", last: "Cruz", title: "General Manager", email: "mateo@silverlakevinyl.example", orgName: "Silver Lake Vinyl Cafe", domain: "silverlakevinyl.example", industry: "Hospitality", employees: 28, city: "Los Angeles", state: "CA", country: "United States" },
-  { id: "ap_la_02", first: "Chloe", last: "Bennett", title: "Creative Producer", email: "chloe@echoarts.example", orgName: "Echo Park Arts Club", domain: "echoarts.example", industry: "Media & Events", employees: 19, city: "Los Angeles", state: "CA", country: "United States" },
-  { id: "ap_chi_01", first: "Samir", last: "Patel", title: "Owner", email: "samir@loganhearth.example", orgName: "Logan Square Hearth", domain: "loganhearth.example", industry: "Hospitality", employees: 35, city: "Chicago", state: "IL", country: "United States" },
-  { id: "ap_mia_01", first: "Valeria", last: "Ortiz", title: "Partnerships Director", email: "valeria@wynwoodroasters.example", orgName: "Wynwood Courtyard Roasters", domain: "wynwoodroasters.example", industry: "Hospitality", employees: 27, city: "Miami", state: "FL", country: "United States" },
-  { id: "ap_atx_01", first: "Jordan", last: "Ellis", title: "Owner", email: "jordan@eastsixthanalog.example", orgName: "East Sixth Analog Coffee", domain: "eastsixthanalog.example", industry: "Hospitality", employees: 16, city: "Austin", state: "TX", country: "United States" },
-  { id: "ap_ldn_01", first: "Oliver", last: "Grant", title: "Managing Director", email: "oliver@shoreditchpress.example", orgName: "Shoreditch Press Cafe", domain: "shoreditchpress.example", industry: "Hospitality", employees: 40, city: "London", state: "ENG", country: "United Kingdom" },
-];
+function citizenToApolloRecord(c: ExternalCitizen): { org: ApolloOrganizationRecord; person: ApolloPersonRecord } {
+  const orgId = `org_${c.identities.apolloPersonId}`;
+  const cityLabel = apolloCityDisplay(c.city);
+  const org: ApolloOrganizationRecord = {
+    id: orgId,
+    name: c.company,
+    primary_domain: c.companyDomain,
+    website_url: `https://${c.companyDomain}`,
+    industry: c.companyIndustry,
+    estimated_num_employees: c.companyEmployees,
+    city: cityLabel,
+    state: c.stateCode,
+    country: c.country,
+  };
+  const person: ApolloPersonRecord = {
+    id: c.identities.apolloPersonId,
+    citizen_id: c.citizenId,
+    first_name: c.firstName,
+    last_name: c.lastName,
+    name: c.name,
+    title: c.role,
+    headline: `${c.role} at ${c.company}`,
+    email: c.identities.email,
+    email_status: c.identities.emailStatus,
+    linkedin_url: c.identities.linkedinUrl,
+    city: cityLabel,
+    state: c.stateCode,
+    country: c.country,
+    organization_id: orgId,
+    organization: org,
+    phone_numbers: [
+      {
+        raw_number: c.identities.phone,
+        sanitized_number: c.identities.phone,
+        type: c.archetype === "catfish_sybil_fraud" ? "voip" : "mobile",
+        status: "valid_number",
+      },
+    ],
+  };
+  return { org, person };
+}
 
 function ensureApolloSeeded(ctx: ServiceContext): void {
-  if (ctx.state.apollo.people.size > 0) return;
-  for (const item of APOLLO_SEED_DIRECTORY) {
-    const orgId = `org_${item.id}`;
-    const org: ApolloOrganizationRecord = {
-      id: orgId,
-      name: item.orgName,
-      primary_domain: item.domain,
-      website_url: `https://${item.domain}`,
-      industry: item.industry,
-      estimated_num_employees: item.employees,
-      city: item.city,
-      state: item.state,
-      country: item.country,
-    };
-    const person: ApolloPersonRecord = {
-      id: item.id,
-      first_name: item.first,
-      last_name: item.last,
-      name: `${item.first} ${item.last}`,
-      title: item.title,
-      headline: `${item.title} at ${item.orgName}`,
-      email: item.email,
-      email_status: "verified",
-      linkedin_url: `https://www.linkedin.com/in/${item.first.toLowerCase()}-${item.last.toLowerCase()}-${item.id}`,
-      city: item.city,
-      state: item.state,
-      country: item.country,
-      organization_id: orgId,
-      organization: org,
-    };
-    ctx.state.apollo.organizations.set(orgId, org);
-    ctx.state.apollo.people.set(item.id, person);
+  const reg = getCitizensRegistry(ctx.state);
+  if (ctx.state.apollo.people.size >= reg.citizens.size) return;
+  for (const citizen of reg.citizens.values()) {
+    if (ctx.state.apollo.people.has(citizen.identities.apolloPersonId)) continue;
+    const { org, person } = citizenToApolloRecord(citizen);
+    ctx.state.apollo.organizations.set(org.id, org);
+    ctx.state.apollo.people.set(person.id, person);
   }
 }
 
@@ -86,9 +91,13 @@ function toStringList(value: unknown): string[] {
   return [];
 }
 
-function sanitizeApolloPerson(person: ApolloPersonRecord): Record<string, unknown> {
-  return {
+function sanitizeApolloPerson(
+  person: ApolloPersonRecord,
+  options?: { revealPhone?: boolean },
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {
     id: person.id,
+    ...(person.citizen_id ? { citizen_id: person.citizen_id } : {}),
     first_name: person.first_name,
     last_name: person.last_name,
     name: person.name,
@@ -103,6 +112,73 @@ function sanitizeApolloPerson(person: ApolloPersonRecord): Record<string, unknow
     organization_id: person.organization_id,
     organization: person.organization,
   };
+  if (options?.revealPhone && person.phone_numbers && person.phone_numbers.length > 0) {
+    out.phone_numbers = person.phone_numbers;
+  }
+  return out;
+}
+
+function findApolloPerson(
+  ctx: ServiceContext,
+  lookup: {
+    id?: string;
+    email?: string;
+    linkedinUrl?: string;
+    firstName?: string;
+    lastName?: string;
+    orgName?: string;
+    domain?: string;
+  },
+): ApolloPersonRecord | undefined {
+  const lookupId = (lookup.id ?? "").trim();
+  const lookupEmail = (lookup.email ?? "").trim().toLowerCase();
+  const lookupLinkedin = (lookup.linkedinUrl ?? "").trim().toLowerCase();
+  const firstName = (lookup.firstName ?? "").trim();
+  const lastName = (lookup.lastName ?? "").trim();
+  const orgName = (lookup.orgName ?? "").trim();
+  const domain = (lookup.domain ?? "").trim().toLowerCase();
+
+  let found: ApolloPersonRecord | undefined;
+  if (lookupId) {
+    found = ctx.state.apollo.people.get(lookupId);
+  }
+  if (!found && (lookupId || lookupEmail || lookupLinkedin)) {
+    const citizen = resolveCitizen(ctx.state, {
+      citizenId: lookupId || undefined,
+      apolloPersonId: lookupId || undefined,
+      email: lookupEmail || undefined,
+      linkedinUrl: lookupLinkedin || undefined,
+      linkedinHandle: lookupLinkedin || undefined,
+    });
+    if (citizen) {
+      found = ctx.state.apollo.people.get(citizen.identities.apolloPersonId);
+      if (!found) {
+        const rec = citizenToApolloRecord(citizen);
+        ctx.state.apollo.organizations.set(rec.org.id, rec.org);
+        ctx.state.apollo.people.set(rec.person.id, rec.person);
+        found = rec.person;
+      }
+    }
+  }
+  if (!found && lookupEmail) {
+    found = [...ctx.state.apollo.people.values()].find((p) => p.email.toLowerCase() === lookupEmail);
+  }
+  if (!found && lookupLinkedin) {
+    const normLi = lookupLinkedin.replace(/\/+$/, "");
+    found = [...ctx.state.apollo.people.values()].find(
+      (p) => p.linkedin_url.toLowerCase().replace(/\/+$/, "") === normLi,
+    );
+  }
+  if (!found && firstName) {
+    found = [...ctx.state.apollo.people.values()].find((p) => {
+      const firstOk = p.first_name.toLowerCase() === firstName.toLowerCase();
+      const lastOk = !lastName || p.last_name.toLowerCase() === lastName.toLowerCase();
+      const domOk = !domain || p.organization.primary_domain.toLowerCase() === domain;
+      const orgOk = !orgName || p.organization.name.toLowerCase().includes(orgName.toLowerCase());
+      return firstOk && lastOk && domOk && orgOk;
+    });
+  }
+  return found;
 }
 
 export async function handleApolloRequest(
@@ -296,26 +372,17 @@ export async function handleApolloRequest(
     const lastName = strField(body, "last_name").trim();
     const orgName = strField(body, "organization_name").trim();
     const domain = strField(body, "domain").trim().toLowerCase();
+    const revealPhone = body.reveal_phone_number === true;
 
-    let found: ApolloPersonRecord | undefined;
-    if (lookupId) {
-      found = ctx.state.apollo.people.get(lookupId);
-    }
-    if (!found && lookupEmail) {
-      found = [...ctx.state.apollo.people.values()].find((p) => p.email.toLowerCase() === lookupEmail);
-    }
-    if (!found && lookupLinkedin) {
-      found = [...ctx.state.apollo.people.values()].find((p) => p.linkedin_url.toLowerCase() === lookupLinkedin);
-    }
-    if (!found && firstName) {
-      found = [...ctx.state.apollo.people.values()].find((p) => {
-        const firstOk = p.first_name.toLowerCase() === firstName.toLowerCase();
-        const lastOk = !lastName || p.last_name.toLowerCase() === lastName.toLowerCase();
-        const domOk = !domain || p.organization.primary_domain.toLowerCase() === domain;
-        const orgOk = !orgName || p.organization.name.toLowerCase().includes(orgName.toLowerCase());
-        return firstOk && lastOk && domOk && orgOk;
-      });
-    }
+    let found = findApolloPerson(ctx, {
+      id: lookupId,
+      email: lookupEmail,
+      linkedinUrl: lookupLinkedin,
+      firstName,
+      lastName,
+      orgName,
+      domain,
+    });
 
     if (!found && (firstName || lookupEmail || lookupLinkedin || domain || orgName || lookupId)) {
       const synthId = lookupId || ctx.registry.nextId(ctx.state, "ap");
@@ -356,7 +423,19 @@ export async function handleApolloRequest(
     }
 
     if (found) {
-      ctx.state.apollo.creditsUsed += 1;
+      const creditCost = 1 + (revealPhone && found.phone_numbers?.length ? 1 : 0);
+      if (ctx.state.apollo.creditsUsed + creditCost > ctx.state.apollo.creditLimit) {
+        return {
+          service: "apollo",
+          response: jsonResponse(
+            { error: "Apollo enrichment credit balance exhausted", code: "INSUFFICIENT_CREDITS" },
+            402,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      ctx.state.apollo.creditsUsed += creditCost;
     }
 
     const updatedHeaders: Record<string, string> = {
@@ -367,9 +446,72 @@ export async function handleApolloRequest(
 
     return {
       service: "apollo",
-      response: jsonResponse({ person: found ? sanitizeApolloPerson(found) : null }, 200, updatedHeaders),
-      requestSummary: { subPath, lookupId, domain },
+      response: jsonResponse(
+        { person: found ? sanitizeApolloPerson(found, { revealPhone }) : null },
+        200,
+        updatedHeaders,
+      ),
+      requestSummary: { subPath, lookupId, domain, revealPhone },
       responseSummary: { matched: Boolean(found), personId: found?.id ?? null, creditsUsed: ctx.state.apollo.creditsUsed },
+      rateLimit: rateMeta,
+    };
+  }
+
+  if (req.method === "POST" && subPath === "/people/bulk_match") {
+    const details = Array.isArray(body.details) ? (body.details as Array<Record<string, unknown>>) : [];
+    const revealPhone = body.reveal_phone_number === true;
+    const matches: Array<Record<string, unknown> | null> = [];
+    for (const item of details) {
+      if (ctx.state.apollo.creditsUsed >= ctx.state.apollo.creditLimit) {
+        return {
+          service: "apollo",
+          response: jsonResponse(
+            { error: "Apollo enrichment credit balance exhausted", code: "INSUFFICIENT_CREDITS", matches },
+            402,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      ctx.state.apollo.matchCalls += 1;
+      const found = findApolloPerson(ctx, {
+        id: strField(item, "id"),
+        email: strField(item, "email"),
+        linkedinUrl: strField(item, "linkedin_url"),
+        firstName: strField(item, "first_name"),
+        lastName: strField(item, "last_name"),
+        orgName: strField(item, "organization_name"),
+        domain: strField(item, "domain"),
+      });
+      if (found) {
+        const creditCost = 1 + (revealPhone && found.phone_numbers?.length ? 1 : 0);
+        ctx.state.apollo.creditsUsed += creditCost;
+        matches.push(sanitizeApolloPerson(found, { revealPhone }));
+      } else {
+        matches.push(null);
+      }
+    }
+    const updatedHeaders: Record<string, string> = {
+      ...headers,
+      "x-apollo-credits-used": String(ctx.state.apollo.creditsUsed),
+      "x-apollo-credits-remaining": String(Math.max(0, ctx.state.apollo.creditLimit - ctx.state.apollo.creditsUsed)),
+    };
+    return {
+      service: "apollo",
+      response: jsonResponse(
+        {
+          status: "success",
+          total_requested_enrichments: details.length,
+          unique_enriched_records: matches.filter(Boolean).length,
+          missing_records: matches.filter((m) => m === null).length,
+          credits_consumed: ctx.state.apollo.creditsUsed,
+          matches,
+        },
+        200,
+        updatedHeaders,
+      ),
+      requestSummary: { subPath, requested: details.length, revealPhone },
+      responseSummary: { matched: matches.filter(Boolean).length, creditsUsed: ctx.state.apollo.creditsUsed },
       rateLimit: rateMeta,
     };
   }

@@ -75,3 +75,44 @@ test.skipIf(!pgAvailable).each(["localhost", "127.0.0.1"])(
       expect(await admin`select datname from pg_database where datname = ${SRC}`).toEqual([{ datname: SRC }]);
     } finally { await admin.close(); }
   }, T);
+
+test.skipIf(!pgAvailable)("restore verifies marketing core tables when marketing schema is present", async () => {
+  const mktSrc = `restore_mkt_src_${process.pid}`;
+  const mktScratch = `restore_mkt_dst_${process.pid}`;
+  const mktDir = await mkdtemp(join(tmpdir(), "restore-mkt-"));
+  const admin = new SQL({ url: ADMIN, max: 1 });
+  try {
+    await admin.unsafe(`drop database if exists ${mktSrc} with (force)`);
+    await admin.unsafe(`drop database if exists ${mktScratch} with (force)`);
+    await admin.unsafe(`create database ${mktSrc}`);
+    const s = new SQL({ url: withDatabase(ADMIN, mktSrc), max: 1 });
+    try {
+      await s.unsafe("create schema marketing");
+      await s.unsafe("create table marketing.campaigns (id text primary key)");
+      await s.unsafe("create table marketing.humans (id text primary key)");
+      await s.unsafe("create table marketing.contact_suppression (contact_hash text primary key)");
+      await s.unsafe("insert into marketing.campaigns values ('camp_1')");
+      await s.unsafe("insert into marketing.humans values ('hum_1')");
+      await s.unsafe("insert into marketing.contact_suppression values ('hash_1')");
+    } finally { await s.close(); }
+
+    await backup({ url: withDatabase(ADMIN, mktSrc), outDir: mktDir, roles: false });
+    const result = await restore({ serverUrl: ADMIN, db: mktScratch, dir: mktDir });
+    expect(result.mismatches).toEqual([]);
+    expect(result.marketingCheck).toEqual({
+      present: true,
+      ok: true,
+      tables: {
+        campaigns: 1,
+        humans: 1,
+        contact_suppression: 1,
+      },
+      missingTables: [],
+    });
+  } finally {
+    await admin.unsafe(`drop database if exists ${mktScratch} with (force)`).catch(() => {});
+    await admin.unsafe(`drop database if exists ${mktSrc} with (force)`).catch(() => {});
+    await admin.close();
+    await rm(mktDir, { recursive: true, force: true });
+  }
+}, T);

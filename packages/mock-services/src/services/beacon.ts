@@ -184,6 +184,48 @@ export async function handleBeaconAndDubRequest(
     };
   }
 
+  if (dubLinkMatch && req.method === "DELETE") {
+    const id = decodeURIComponent(dubLinkMatch[1]!);
+    const link = ctx.state.dubLinks.get(id);
+    if (!link) {
+      return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
+    }
+    ctx.state.dubLinks.delete(id);
+    ctx.state.dubBySlug.delete(link.key);
+    return {
+      service: "dub",
+      response: jsonResponse({ id, key: link.key, deleted: true }, 200),
+      responseSummary: { id, deleted: true },
+    };
+  }
+
+  if (path === "/ops/dub/analytics" && req.method === "GET") {
+    const filterLinkId = url.searchParams.get("linkId")?.trim();
+    const filterKey = url.searchParams.get("key")?.trim();
+    const links = [...ctx.state.dubLinks.values()].filter(
+      (l) => (!filterLinkId || l.id === filterLinkId) && (!filterKey || l.key === filterKey),
+    );
+    const keys = new Set(links.map((l) => l.key));
+    const totalClicks = links.reduce((sum, l) => sum + l.clicks, 0);
+    const recentClicks = ctx.state.beaconEvents
+      .filter((e) => e.utmSource === "dub_qr" && (!filterLinkId && !filterKey ? true : keys.has(e.qrBatchCode)))
+      .slice(-100);
+    return {
+      service: "dub",
+      response: jsonResponse(
+        {
+          totalLinks: links.length,
+          totalClicks,
+          clicks: totalClicks,
+          links: links.map((l) => ({ id: l.id, key: l.key, shortLink: l.shortLink, clicks: l.clicks, url: l.destinationUrl })),
+          recentClicks,
+        },
+        200,
+      ),
+      responseSummary: { totalLinks: links.length, totalClicks },
+    };
+  }
+
   const goMatch = /^\/go\/([^/]+)$/.exec(path);
   if (goMatch && req.method === "GET") {
     const slug = decodeURIComponent(goMatch[1]!);

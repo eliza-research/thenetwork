@@ -17,232 +17,232 @@ export type Event =
 /** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
 export const initial: CapitalEventFlow = { phase: "CapitalEventStarting" };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: CapitalEventFlow): boolean {
   return true;
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function canValidateLedgerEvent(flow: CapitalEventFlow): boolean {
   return flow.phase === "CapitalEventStarting";
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function validateLedgerEvent(flow: CapitalEventFlow, valid: boolean): CapitalEventFlow {
   //@ ensures (inv(flow) && canValidateLedgerEvent(flow)) ==> stepApplyFollowsLedgerAppend(flow, "validateLedgerEvent", \result)
   return { phase: valid ? "InspectingCapitalEvent" : "InvalidCapitalEvent" };
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function canCheckLedgerSource(flow: CapitalEventFlow): boolean {
   return flow.phase === "InspectingCapitalEvent";
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function checkLedgerSource(flow: CapitalEventFlow, duplicate: boolean, inOrder: boolean): CapitalEventFlow {
   //@ ensures (inv(flow) && canCheckLedgerSource(flow)) ==> stepApplyFollowsLedgerAppend(flow, "checkLedgerSource", \result)
   return { phase: duplicate ? "DuplicateCapitalEvent" : (inOrder ? "AppendingCapitalEvent" : "OutOfOrderCapitalEvent") };
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function canRecordLedgerAppend(flow: CapitalEventFlow): boolean {
   return flow.phase === "AppendingCapitalEvent";
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function recordLedgerAppend(flow: CapitalEventFlow): CapitalEventFlow {
   //@ ensures (inv(flow) && canRecordLedgerAppend(flow)) ==> stepApplyFollowsLedgerAppend(flow, "recordLedgerAppend", \result)
   return { phase: "ApplyingCapitalEvent" };
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function stepApplyFollowsLedgerAppend(before: CapitalEventFlow, via: string, after: CapitalEventFlow): boolean {
   return !(after.phase === "ApplyingCapitalEvent") || (before.phase === "AppendingCapitalEvent" && via === "recordLedgerAppend");
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function sometimesAppliesLedgerEvent(flow: CapitalEventFlow): boolean {
   return flow.phase === "ApplyingCapitalEvent";
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function sometimesSkipsDuplicateLedgerEvent(flow: CapitalEventFlow): boolean {
   return flow.phase === "DuplicateCapitalEvent";
 }
 
-/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Validate and deduplicate an event before applying it (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function sometimesRejectsTimeOrder(flow: CapitalEventFlow): boolean {
   return flow.phase === "OutOfOrderCapitalEvent";
 }
 
-/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalHelpSourceMayStart(sameMember: boolean, sourceExists: boolean): boolean {
   return !sameMember && !sourceExists;
 }
 
-/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalHelpMayResolve(resolved: boolean, sameRecipient: boolean): boolean {
   return !resolved && sameRecipient;
 }
 
-/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalHelpWasUseful(useful: boolean, recipientEligible: boolean): boolean {
   return useful && recipientEligible;
 }
 
-/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalAttendanceMayResolve(accepted: boolean, resolved: boolean): boolean {
   return accepted && !resolved;
 }
 
-/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalAttendanceEvidence(hasVerification: boolean, independentlyVerified: boolean): AttendanceEvidence {
   return !hasVerification ? "AttendanceUnverified" : (independentlyVerified ? "AttendanceIndependentlyVerified" : "AttendanceByCounterpart");
 }
 
-/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function acceptsCapitalAttendanceProof(evidence: AttendanceEvidence, hasEligibleConfirmer: boolean): boolean {
   return evidence === "AttendanceIndependentlyVerified" || (evidence === "AttendanceByCounterpart" && hasEligibleConfirmer);
 }
 
-/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Participation credit needs eligible members and verified outcomes (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function mayEarnCapital(eligible: boolean, removed: boolean, positiveBase: boolean): boolean {
   return eligible && !removed && positiveBase;
 }
 
-/** Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function organizingCapitalSourceOpen(publicVenue: boolean, alreadyCredited: boolean): boolean {
   return publicVenue && !alreadyCredited;
 }
 
-/** Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function organizingCapitalQuorum(attendees: number, minimum: number): boolean {
   return attendees >= minimum;
 }
 
-/** Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / Organizing and needs use their original contribution source (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function needCapitalSourceOpen(alreadyCredited: boolean, selfConfirmed: boolean, allowedConfirmer: boolean): boolean {
   return !alreadyCredited && !selfConfirmed && allowedConfirmer;
 }
 
-/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function mayReverseCapitalEntry(sameOwner: boolean, alreadyReversed: boolean): boolean {
   return sameOwner && !alreadyReversed;
 }
 
-/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function isCapitalFraudCandidate(positiveSign: boolean, positiveAmount: boolean, alreadyReversed: boolean): boolean {
   return positiveSign && positiveAmount && !alreadyReversed;
 }
 
-/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalFraudReverses(involved: boolean, basisReversed: boolean): boolean {
   return involved || basisReversed;
 }
 
-/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function lawCapitalCannotReverseAgain(sameOwner: boolean): boolean {
   //@ ensures \result === true
   return !mayReverseCapitalEntry(sameOwner, true);
 }
 
-/** Story: Count what I contributed once and preserve its history / A reversal restores room only for a credit in the same rolling period (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A reversal restores room only for a credit in the same rolling period (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalEntryUsesPeriodCap(entryAge: number, period: number, positiveSign: boolean, reversesCurrentCredit: boolean): boolean {
   return entryAge < period && (positiveSign || reversesCurrentCredit);
 }
 
-/** Story: Count what I contributed once and preserve its history / A reversal restores room only for a credit in the same rolling period (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A reversal restores room only for a credit in the same rolling period (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function capitalPeriodRoom(remaining: number): number {
   return remaining <= 0 ? 0 : remaining;
 }
 
-/** Story: Count what I contributed once and preserve its history / A reversal restores room only for a credit in the same rolling period (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A reversal restores room only for a credit in the same rolling period (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function lawCapitalPeriodRoomIsNonnegative(remaining: number): boolean {
   //@ ensures \result === true
   return capitalPeriodRoom(remaining) >= 0;
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function vouchValueCounts(inviteeEligible: boolean, voucherEligible: boolean, inviteeRemoved: boolean, voucherRemoved: boolean): boolean {
   return inviteeEligible && voucherEligible && !inviteeRemoved && !voucherRemoved;
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function vouchCreditMayEarn(activated: boolean, valueCounted: boolean, safetyFlagged: boolean, removed: boolean, credited: boolean, stakeTaken: boolean, withinWindow: boolean, inviteeEligible: boolean, voucherEligible: boolean, voucherRemoved: boolean): boolean {
   return activated && valueCounted && !safetyFlagged && !removed && !credited && !stakeTaken && withinWindow && inviteeEligible && voucherEligible && !voucherRemoved;
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function lawVouchCreditAtMostOnce(activated: boolean, valueCounted: boolean, safetyFlagged: boolean, removed: boolean, stakeTaken: boolean, withinWindow: boolean, inviteeEligible: boolean, voucherEligible: boolean, voucherRemoved: boolean): boolean {
   //@ ensures \result === true
   return !vouchCreditMayEarn(activated, valueCounted, safetyFlagged, removed, true, stakeTaken, withinWindow, inviteeEligible, voucherEligible, voucherRemoved);
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch credit does not back-fill ineligible time (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function lawVouchValueWhileIneligibleDoesNotCount(inviteeRemoved: boolean, voucherRemoved: boolean): boolean {
   //@ ensures \result === true
   return !vouchValueCounts(false, true, inviteeRemoved, voucherRemoved) && !vouchValueCounts(true, false, inviteeRemoved, voucherRemoved);
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function vouchStakeMayDefer(seriousAbuse: boolean, vouched: boolean, stakeTaken: boolean, withinWindow: boolean, voucherEligible: boolean): boolean {
   return seriousAbuse && vouched && !stakeTaken && withinWindow && !voucherEligible;
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function vouchStakeMayTake(pending: boolean, stakeTaken: boolean, voucherEligible: boolean): boolean {
   return pending && !stakeTaken && voucherEligible;
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function lawVouchStakeTakenAtMostOnce(seriousAbuse: boolean, vouched: boolean, withinWindow: boolean, pending: boolean, voucherEligible: boolean): boolean {
   //@ ensures \result === true
   return !vouchStakeMayDefer(seriousAbuse, vouched, true, withinWindow, voucherEligible) && !vouchStakeMayTake(pending, true, voucherEligible);
 }
 
-/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) */
+/** Story: Count what I contributed once and preserve its history / A vouch stake waits when the voucher is ineligible at removal (spec/capitalLedger.md) @throws {never} */
 //@ pure
 export function lawVouchStakeNotDeferredAndTaken(seriousAbuse: boolean, vouched: boolean, stakeTaken: boolean, withinWindow: boolean, pending: boolean, voucherEligible: boolean): boolean {
   //@ ensures \result === true
   return !(vouchStakeMayDefer(seriousAbuse, vouched, stakeTaken, withinWindow, voucherEligible) && vouchStakeMayTake(pending, stakeTaken, voucherEligible));
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: CapitalEventFlow, event: Event): boolean {
   if (event.type === "validateLedgerEvent") return canValidateLedgerEvent(current);
@@ -251,7 +251,7 @@ export function enabled(current: CapitalEventFlow, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: CapitalEventFlow, event: Event): CapitalEventFlow {
   //@ requires inv(current)
@@ -265,7 +265,7 @@ export function step(current: CapitalEventFlow, event: Event): CapitalEventFlow 
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -284,9 +284,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): CapitalEventFlow | undefined {

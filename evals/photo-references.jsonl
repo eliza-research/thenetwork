@@ -99,6 +99,13 @@
 {"ctx": "H", "text": "text her my sunset pic", "expect": {"kind": "send", "pick": "ProposePhotos", "numbers": [4]}}
 {"ctx": "H", "text": "show her the first one", "expect": {"kind": "send", "pick": "ProposePhotos", "numbers": [1]}}
 {"ctx": "H", "text": "which photos has Maya seen?", "expect": {"kind": "holdings", "firstName": "Maya"}}
+{"ctx": "H", "text": "what photos has Maya seen?", "expect": {"kind": "holdings", "firstName": "Maya"}}
+{"ctx": "H", "text": "what pics did Maya see", "expect": {"kind": "holdings", "firstName": "Maya"}}
+{"ctx": "H", "text": "which photos does Maya have?", "expect": {"kind": "holdings", "firstName": "Maya"}}
+{"ctx": "H", "text": "what pictures does Maya have", "expect": {"kind": "holdings", "firstName": "Maya"}}
+{"ctx": "H", "text": "what photos does she have?", "expect": {"kind": "none"}}
+{"ctx": "H", "text": "what photos does Sam have?", "expect": {"kind": "none"}}
+{"ctx": "H", "text": "what pics did Sam see", "expect": {"kind": "none"}}
 {"ctx": "H", "text": "call photo 2 sexy", "expect": {"kind": "name_refused", "reason": "looks"}}
 {"ctx": "H", "text": "call photo 2 my gym", "expect": {"kind": "name_refused", "reason": "format"}}
 {"ctx": "H", "text": "call her tonight", "expect": {"kind": "none"}}

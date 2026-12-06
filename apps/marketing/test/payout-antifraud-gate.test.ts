@@ -79,7 +79,7 @@ describe("proof payout anti-fraud gate", () => {
       status: "hired",
     });
     const engine = new CrowdsourcingEngine({ store, clock });
-    return { store, engine, task };
+    return { store, engine, task, worker: human };
   }
 
   const inventedProof = {
@@ -167,11 +167,8 @@ describe("proof payout anti-fraud gate", () => {
     expect(after?.status).toBe("paid");
   });
 
-  // W-9 attestation is not stored anywhere the gate can read, so the
-  // W-9 reason alone must not block a wage payout yet: a blocked
-  // worker would have no recorded way to clear it.
-  test("worker over the W-9 annual threshold still pays", async () => {
-    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+  test("worker over the W-9 annual threshold requires W-9 verification before paying", async () => {
+    const { store, engine, task, worker } = await setupWorker("postpaid", "approved", {
       tier: 4,
       amountCents: 25_000,
       extraClaims: [
@@ -180,9 +177,20 @@ describe("proof payout anti-fraud gate", () => {
         { amountCents: 25_000, status: "approved" },
       ],
     });
-    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
-    expect(res.approved).toBe(true);
-    expect(res.payoutAuthorized).toBe(true);
+    const blocked = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
+    expect(blocked.approved).toBe(true);
+    expect(blocked.payoutAuthorized).toBe(false);
+    expect(blocked.payoutError ?? "").toContain("w9_required_over_50000c");
+    expect((await store.getTask(task.id))?.status).not.toBe("paid");
+
+    await store.markHumanW9Verified(worker.id, true);
+    const cleared = await engine.submitAndEvaluateProof({
+      taskId: task.id,
+      ...inventedProof,
+      checkinMediaHashes: ["hash-w9-cleared-1", "hash-w9-cleared-2"],
+    });
+    expect(cleared.approved).toBe(true);
+    expect(cleared.payoutAuthorized).toBe(true);
     const after = await store.getTask(task.id);
     expect(after?.status).toBe("paid");
   });

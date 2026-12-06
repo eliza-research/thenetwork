@@ -12,7 +12,6 @@ import {
   shouldSuppressFromGmailPoll,
 } from "../../../../packages/core/src/generated/marketingPolicy.ts";
 import { type LeakGuard } from "../../../../packages/core/src/guard.ts";
-import { parseOptOut } from "../../../../packages/core/src/replies.ts";
 import { findExecutable, spawnProcess } from "../../../../packages/core/src/runtime/process.ts";
 import {
   checkLiveSendAllowlist,
@@ -21,9 +20,10 @@ import {
   MarketingComplianceRuntime,
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
-import { detectUnderageText, marketingLeakAllowlist } from "../constants.ts";
+import { marketingLeakAllowlist, type SocialObjectionKey } from "../constants.ts";
+import { classifyInboundMessage, isBareNoText, stripQuotedInboundText } from "../inbound-classifier.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
-import { createMarketingLeakGuard, isGlobalOptOutText, keyedContactHash } from "../policy.ts";
+import { createMarketingLeakGuard, keyedContactHash } from "../policy.ts";
 import type { MarketingStore } from "../store.ts";
 import type { Clock } from "../types.ts";
 
@@ -87,6 +87,9 @@ export interface GmailDriverRawMessage {
   readonly subject: string;
   readonly snippet: string;
   readonly receivedLabel: string;
+  readonly headers?: Readonly<Record<string, string | undefined>>;
+  readonly bounceType?: string | null;
+  readonly dsnCode?: string | null;
 }
 
 export interface GmailDriverRequest {
@@ -202,7 +205,17 @@ export interface GmailLocalSendResult {
 
 export interface GmailPolledMessage {
   readonly threadId: string;
-  readonly kind: "reply" | "bounce" | "stop" | "underage" | "self" | "ignored";
+  readonly kind:
+    | "reply"
+    | "bounce"
+    | "soft_bounce"
+    | "ooo"
+    | "stop"
+    | "soft_decline"
+    | "objection"
+    | "underage"
+    | "self"
+    | "ignored";
   readonly fromEmail: string;
   readonly bouncedRecipient?: string | null;
   readonly subject: string;
@@ -210,18 +223,26 @@ export interface GmailPolledMessage {
   readonly receivedLabel: string;
   readonly isOptOut: boolean;
   readonly isMinorSignal: boolean;
+  readonly isHardStop?: boolean;
+  readonly isSoftDecline?: boolean;
+  readonly isOoo?: boolean;
+  readonly isSoftBounce?: boolean;
+  readonly isObjection?: boolean;
+  readonly isReadyToJoin?: boolean;
+  readonly objectionKey?: SocialObjectionKey | null;
   readonly isTracked?: boolean;
   readonly matchedOutreachId?: string | null;
 }
 
 export function canReconcileGmailPollMessage(message: GmailPolledMessage): boolean {
-  if (message.kind === "reply") return message.isTracked === true;
+  if (message.kind === "ooo" || message.kind === "soft_bounce") return false;
+  if (message.kind === "reply" || message.kind === "objection") return message.isTracked === true;
   return shouldSuppressFromGmailPoll(
     message.kind === "bounce",
     message.kind === "self",
     message.kind === "ignored",
     message.isTracked === true,
-    message.kind === "stop",
+    message.kind === "stop" || message.kind === "soft_decline",
     message.kind === "underage",
   );
 }
@@ -241,6 +262,10 @@ export interface GmailLocalPollResult {
   readonly events: readonly GmailPolledMessage[];
   readonly repliesCount: number;
   readonly bouncesCount: number;
+  readonly softBouncesCount?: number;
+  readonly oooCount?: number;
+  readonly softDeclinesCount?: number;
+  readonly objectionsCount?: number;
   readonly stopsCount: number;
   readonly minorsCount: number;
   readonly replies: number;
@@ -1543,48 +1568,17 @@ export function createPlaywrightGmailDriver(opts: {
 }
 
 const BOUNCE_SENDER_RE = /\b(mailer-daemon|postmaster|mail delivery subsystem)\b/i;
-const BOUNCE_TEXT_RE = /\b(address not found|delivery incomplete|undeliverable|550\s+5\.1\.1|user unknown|recipient rejected|message not delivered)\b/i;
 const EMAIL_IN_TEXT_RE = /\b([A-Z0-9_+.'%-]+@(?:[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\.)+[A-Z0-9]{2,})\b/gi;
 const BULK_NEWSLETTER_SENDER_RE =
   /^(?:no[-_.]?reply|donotreply|do[-_.]?not[-_.]?reply|newsletter|news|digest|notifications?|updates?|marketing|promo|promotions|mailer|bounce|automated)@|@(?:[\w.-]+\.)?(?:substack\.com|beehiiv\.com|mailchimp\.com|list-manage\.com|sendgrid\.net|constantcontact\.com|klaviyo\.com|convertkit\.com)$/i;
 const MAX_PERSISTED_IDEMPOTENCY_RECEIPTS = 500;
 
 export function stripQuotedEmailText(rawText: string): string {
-  let cleaned = rawText.replace(/\r\n?/g, "\n");
-  cleaned = cleaned.replace(/\bOn\s+[\s\S]{3,160}?\bwrote:[\s\S]*$/i, "");
-  cleaned = cleaned.replace(/(?:^|\n|\s)-{3,}\s*(?:Sent\s+by\b|Unsubscribe\b|Reply\s+STOP\b|Powered\s+by\b)[\s\S]*$/i, "");
-  cleaned = cleaned.replace(/(?:^|\n)--\s*\n[\s\S]*$/, "");
-  cleaned = cleaned
-    .split("\n")
-    .filter((line) => !/^\s*>/.test(line))
-    .join("\n");
-  cleaned = cleaned.replace(
-    /Sent\s+by\s+[^\n.]{1,80}?\bAI\s+assistant\b[^\n.]*\.?/gi,
-    "",
-  );
-  cleaned = cleaned.replace(
-    /Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi,
-    "",
-  );
-  cleaned = cleaned.replace(
-    /Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi,
-    "",
-  );
-  return cleaned.replace(/\s+/g, " ").trim();
-}
-
-const OUTREACH_REFUSAL_RE =
-  /\b(?:not\s+interested|no\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email))\b/i;
-const BARE_NO_REPLY_RE = /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|today|yet))?[\s.!]*$/i;
-
-function isOutreachRefusal(cleanedSnippet: string): boolean {
-  const text = cleanedSnippet.replace(/\u2019/g, "'");
-  if (/\bbut\b[^.!?]*\byes\b/i.test(text)) return false;
-  return OUTREACH_REFUSAL_RE.test(text.replace(/[^.!?]*\?/g, " "));
+  return stripQuotedInboundText(rawText);
 }
 
 export function isBareNoReply(snippet: string): boolean {
-  return BARE_NO_REPLY_RE.test(stripQuotedEmailText(snippet));
+  return isBareNoText(snippet);
 }
 
 function extractBouncedRecipient(raw: GmailDriverRawMessage, senderAccount: string | null): string | null {
@@ -1607,90 +1601,97 @@ export function classifyPolledGmailMessage(
 ): GmailPolledMessage {
   const fromLower = raw.fromEmail.trim().toLowerCase();
   const selfLower = senderAccount?.trim().toLowerCase() ?? "";
-  const combinedRaw = `${raw.subject}\n${raw.snippet}`;
-  const isBounce =
-    Boolean(raw.bouncedRecipient) ||
-    BOUNCE_SENDER_RE.test(fromLower) ||
-    BOUNCE_TEXT_RE.test(combinedRaw);
-  if (isBounce) {
-    return {
-      threadId: raw.threadId,
-      kind: "bounce",
-      fromEmail: fromLower,
-      bouncedRecipient: extractBouncedRecipient(raw, senderAccount),
-      subject: raw.subject,
-      snippet: raw.snippet,
-      receivedLabel: raw.receivedLabel,
-      isOptOut: false,
-      isMinorSignal: false,
-    };
-  }
-  if (selfLower && fromLower === selfLower) {
-    return {
-      threadId: raw.threadId,
-      kind: "self",
-      fromEmail: fromLower,
-      subject: raw.subject,
-      snippet: raw.snippet,
-      receivedLabel: raw.receivedLabel,
-      isOptOut: false,
-      isMinorSignal: false,
-    };
-  }
-  if (fromLower && BULK_NEWSLETTER_SENDER_RE.test(fromLower)) {
-    return {
-      threadId: raw.threadId,
-      kind: "ignored",
-      fromEmail: fromLower,
-      subject: raw.subject,
-      snippet: raw.snippet,
-      receivedLabel: raw.receivedLabel,
-      isOptOut: false,
-      isMinorSignal: false,
-    };
-  }
-  const cleanedSnippet = stripQuotedEmailText(raw.snippet);
-  const optOut = parseOptOut(cleanedSnippet);
-  const subjectOptOut = isGlobalOptOutText(raw.subject);
-  const isStop =
-    optOut.match !== "none" ||
-    isGlobalOptOutText(cleanedSnippet) ||
-    subjectOptOut ||
-    isOutreachRefusal(cleanedSnippet);
-  if (isStop) {
-    return {
-      threadId: raw.threadId,
-      kind: "stop",
-      fromEmail: fromLower,
-      subject: raw.subject,
-      snippet: raw.snippet,
-      receivedLabel: raw.receivedLabel,
-      isOptOut: true,
-      isMinorSignal: false,
-    };
-  }
-  const minor = detectUnderageText(`${raw.subject}\n${cleanedSnippet}`);
-  if (minor.isMinor) {
-    return {
-      threadId: raw.threadId,
-      kind: "underage",
-      fromEmail: fromLower,
-      subject: raw.subject,
-      snippet: raw.snippet,
-      receivedLabel: raw.receivedLabel,
-      isOptOut: false,
-      isMinorSignal: true,
-    };
-  }
-  return {
+  const base = {
     threadId: raw.threadId,
-    kind: "reply",
     fromEmail: fromLower,
     subject: raw.subject,
     snippet: raw.snippet,
     receivedLabel: raw.receivedLabel,
+  };
+
+  if (selfLower && fromLower === selfLower) {
+    return { ...base, kind: "self", isOptOut: false, isMinorSignal: false };
+  }
+
+  const classified = classifyInboundMessage({
+    channel: "gmail_local",
+    from: fromLower,
+    subject: raw.subject,
+    text: raw.snippet,
+    bouncedRecipient: raw.bouncedRecipient,
+    bounceType: raw.bounceType,
+    dsnCode: raw.dsnCode,
+    headers: raw.headers,
+    stripQuoted: true,
+  });
+
+  if (classified.isHardBounce) {
+    return {
+      ...base,
+      kind: "bounce",
+      bouncedRecipient: extractBouncedRecipient(raw, senderAccount),
+      isOptOut: false,
+      isMinorSignal: false,
+      isSoftBounce: false,
+    };
+  }
+  if (classified.isSoftBounce) {
+    return {
+      ...base,
+      kind: "soft_bounce",
+      bouncedRecipient: extractBouncedRecipient(raw, senderAccount),
+      isOptOut: false,
+      isMinorSignal: false,
+      isSoftBounce: true,
+    };
+  }
+  if (fromLower && BULK_NEWSLETTER_SENDER_RE.test(fromLower)) {
+    return { ...base, kind: "ignored", isOptOut: false, isMinorSignal: false };
+  }
+  if (classified.isMinor) {
+    return { ...base, kind: "underage", isOptOut: false, isMinorSignal: true };
+  }
+  if (classified.isOoo) {
+    return { ...base, kind: "ooo", isOptOut: false, isMinorSignal: false, isOoo: true };
+  }
+  if (classified.isHardStop) {
+    return { ...base, kind: "stop", isOptOut: true, isMinorSignal: false, isHardStop: true };
+  }
+  if (classified.isSoftDecline) {
+    if (classified.isRefusalDecline) {
+      return {
+        ...base,
+        kind: "soft_decline",
+        isOptOut: false,
+        isMinorSignal: false,
+        isHardStop: false,
+        isSoftDecline: true,
+      };
+    }
+    return {
+      ...base,
+      kind: "reply",
+      isOptOut: false,
+      isMinorSignal: false,
+      isSoftDecline: true,
+    };
+  }
+  if (classified.isObjection) {
+    return {
+      ...base,
+      kind: "objection",
+      isOptOut: false,
+      isMinorSignal: false,
+      isObjection: true,
+      objectionKey: classified.objectionKey,
+    };
+  }
+  return {
+    ...base,
+    kind: "reply",
     isOptOut: false,
     isMinorSignal: false,
+    isReadyToJoin: classified.isReadyToJoin,
   };
 }
 
@@ -2544,6 +2545,10 @@ export class GmailLocalAdapter {
       const classified: GmailPolledMessage[] = [];
       let repliesCount = 0;
       let bouncesCount = 0;
+      let softBouncesCount = 0;
+      let oooCount = 0;
+      let softDeclinesCount = 0;
+      let objectionsCount = 0;
       let stopsCount = 0;
       let minorsCount = 0;
 
@@ -2559,7 +2564,7 @@ export class GmailLocalAdapter {
           matchedOutreachId = byPrefixed?.id ?? null;
         }
         const contactToCheck =
-          baseMsg.kind === "bounce"
+          baseMsg.kind === "bounce" || baseMsg.kind === "soft_bounce"
             ? (baseMsg.bouncedRecipient ?? "").trim().toLowerCase()
             : baseMsg.fromEmail.trim().toLowerCase();
         const isKnownContact = Boolean(contactToCheck && knownContactEmails.has(contactToCheck));
@@ -2570,11 +2575,24 @@ export class GmailLocalAdapter {
           matchedOutreachId,
         };
         classified.push(msg);
+
+        if (msg.kind === "soft_bounce") {
+          softBouncesCount += 1;
+          continue;
+        }
+        if (msg.kind === "ooo") {
+          oooCount += 1;
+          continue;
+        }
         if (!canReconcileGmailPollMessage(msg)) continue;
 
         if (msg.kind === "bounce") bouncesCount += 1;
         else if (msg.kind === "stop") stopsCount += 1;
-        else if (msg.kind === "underage") minorsCount += 1;
+        else if (msg.kind === "soft_decline") {
+          softDeclinesCount += 1;
+          stopsCount += 1;
+        } else if (msg.kind === "underage") minorsCount += 1;
+        else if (msg.kind === "objection") objectionsCount += 1;
         else repliesCount += 1;
 
         if (opts.reconcile === false) continue;
@@ -2634,6 +2652,30 @@ export class GmailLocalAdapter {
               });
             }
           }
+        } else if (msg.kind === "soft_decline" && msg.fromEmail && isGmailMailbox(msg.fromEmail)) {
+          this.compliance.suppression.suppress({
+            kind: "email",
+            value: msg.fromEmail,
+            scope: "global",
+            reason: "gmail_reply_soft_decline",
+            source: "gmail_local",
+          });
+          if (this.store) {
+            const hash = keyedContactHash("email", msg.fromEmail, this.env);
+            if (hash) {
+              await this.store.recordContactSuppression({
+                contactHash: hash,
+                reason: "gmail_reply_soft_decline",
+                sourceChannel: "gmail_local",
+                isMinor: false,
+              });
+              await this.store.cancelPendingOutreachForContact({
+                contactHash: hash,
+                contactEmail: msg.fromEmail,
+                reason: "gmail_reply_soft_decline",
+              });
+            }
+          }
         } else if (msg.kind === "underage" && msg.fromEmail && isGmailMailbox(msg.fromEmail)) {
           this.compliance.suppression.suppress({
             kind: "email",
@@ -2674,6 +2716,10 @@ export class GmailLocalAdapter {
         events: classified,
         repliesCount,
         bouncesCount,
+        softBouncesCount,
+        oooCount,
+        softDeclinesCount,
+        objectionsCount,
         stopsCount,
         minorsCount,
         replies: repliesCount,

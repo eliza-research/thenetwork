@@ -12,12 +12,15 @@ import {
   type SeedExchangeAction,
   type SeedExchangeListing,
 } from "../seeds/index.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 function normalizeCity(raw: string): SeedCity | "" {
   const s = raw.trim().toLowerCase();
   if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
   if (s === "sf" || s.includes("san francisco") || s.includes("sfbay")) return "sf";
   if (s === "la" || s.includes("los angeles")) return "la";
+  if (s === "chicago" || s === "chi") return "chicago";
+  if (s === "miami" || s === "mia") return "miami";
   return "";
 }
 
@@ -122,12 +125,20 @@ export async function handleExchangeRequest(
       fromEmail: strField(body, "email", "renter@ntwrk.local"),
       message: strField(body, "message", "Interested in scheduling a tour."),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.inquiry", {
+      type: "exchange.inquiry",
+      site: "streeteasy",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, inquiry: action }, 201),
       requestSummary: { site: "streeteasy", op: "inquiry", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -143,25 +154,36 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/zillow/v1/contact" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "zil_msg"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "zillow",
       kind: "inquiry",
       fromName: strField(body, "name", "Renter"),
       fromEmail: strField(body, "email", "renter@ntwrk.local"),
       message: strField(body, "message", "Requesting tour availability."),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.inquiry", {
+      type: "exchange.inquiry",
+      site: "zillow",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, contact: action }, 201),
       requestSummary: { site: "zillow", op: "contact", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
-  // ── 3. SpareRoom ────────────────────────────────────────────────────────
   if (path === "/exchange/spareroom/v1/rooms" && method === "GET") {
     const rooms = filterListings(l2.exchangeListings.values(), "spareroom", url);
     return {
@@ -173,25 +195,36 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/spareroom/v1/inquiries" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "sr_inq"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "spareroom",
       kind: "inquiry",
       fromName: strField(body, "name", "Roommate Seeker"),
       fromEmail: strField(body, "email", "seeker@ntwrk.local"),
       message: strField(body, "message", "Hi, would love to view the room."),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.inquiry", {
+      type: "exchange.inquiry",
+      site: "spareroom",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, inquiry: action }, 201),
       requestSummary: { site: "spareroom", op: "inquiry", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
-  // ── 4. Facebook Marketplace ─────────────────────────────────────────────
   if (path === "/exchange/fb-marketplace/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "fb-marketplace", url);
     return {
@@ -203,25 +236,36 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/fb-marketplace/v1/messages" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "fbm_msg"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "fb-marketplace",
       kind: "message",
       fromName: strField(body, "name", "Buyer"),
       fromEmail: strField(body, "email", "buyer@ntwrk.local"),
       message: strField(body, "message", "Is this still available?"),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.message", {
+      type: "exchange.message",
+      site: "fb-marketplace",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, message: action }, 201),
       requestSummary: { site: "fb-marketplace", op: "message", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
-  // ── 5. OfferUp ──────────────────────────────────────────────────────────
   if (path === "/exchange/offerup/v1/items" && method === "GET") {
     const items = filterListings(l2.exchangeListings.values(), "offerup", url);
     return {
@@ -233,21 +277,33 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/offerup/v1/offers" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "ou_offer"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "offerup",
       kind: "offer",
       fromName: strField(body, "name", "Buyer"),
       fromEmail: strField(body, "email", "buyer@ntwrk.local"),
       message: strField(body, "message", `Offer $${Math.round(numField(body, "offerCents", 0) / 100)}`),
       createdAtMs: nowMs,
+      status: "sent",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const listing = l2.exchangeListings.get(listingId);
+    const owner = listing ? resolveCitizen(ctx.state, { email: listing.contactEmail }) : undefined;
+    if (owner) onCitizenOutboundTouch(ctx, { surface: "email", citizen: owner, text: action.message });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.offer", {
+      type: "exchange.offer",
+      site: "offerup",
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, offer: action }, 201),
       requestSummary: { site: "offerup", op: "offer", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -272,12 +328,20 @@ export async function handleExchangeRequest(
       fromEmail: strField(body, "email", "host@ntwrk.local"),
       message: strField(body, "message", "Space booking request"),
       createdAtMs: nowMs,
+      status: "pending_host_approval",
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.booking", {
+      type: "exchange.booking",
+      site: "peerspace",
+      action,
+    });
     return {
       service: "exchange",
-      response: jsonResponse({ ok: true, booking: action, status: "pending_host_approval" }, 201),
+      response: jsonResponse({ ok: true, booking: action, status: action.status }, 201),
       requestSummary: { site: "peerspace", op: "booking", listingId: action.listingId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -328,10 +392,99 @@ export async function handleExchangeRequest(
       fromEmail: strField(body, "email", "applicant@ntwrk.local"),
       message: strField(body, "message", "Hello, replying to your Craigslist post."),
     });
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", "exchange.reply", {
+      type: "exchange.reply",
+      site: "craigslist",
+      listingId,
+      emailId,
+      action,
+    });
     return {
       service: "exchange",
       response: jsonResponse({ ok: true, reply: action, relayEmailId: emailId, to: listing.contactEmail }, 201),
       requestSummary: { site: "craigslist", op: "reply", listingId, emailId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const genericPostMatch = /^\/exchange\/(streeteasy|zillow|spareroom|fb-marketplace|offerup|peerspace|leasebreak|listingsproject|furnishedfinder)\/v1\/listings\/?$/.exec(path);
+  if (genericPostMatch && method === "POST") {
+    const site = genericPostMatch[1] as SeedExchangeListing["site"];
+    const body = await parseJsonBody(req);
+    const city = normalizeCity(strField(body, "city", "nyc")) || "nyc";
+    const id = ctx.registry.nextId(ctx.state, `${site.slice(0, 3)}_${city}`);
+    const created: SeedExchangeListing = {
+      id,
+      site,
+      city,
+      category: (strField(body, "category", "items") as SeedExchangeListing["category"]),
+      title: strField(body, "title", `${site} Listing`),
+      summary: strField(body, "summary", "") || strField(body, "body", "Listing details"),
+      neighborhood: strField(body, "neighborhood", "Downtown"),
+      priceCents: numField(body, "priceCents", 0),
+      contactEmail: strField(body, "contactEmail", `${id}@${site}.local`),
+      url: `${ctx.baseUrl}/web/exchange/${site}/item/${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : [site, city],
+    };
+    l2.exchangeListings.set(id, created);
+    return {
+      service: "exchange",
+      response: jsonResponse({ ok: true, listing: created }, 201),
+      requestSummary: { site, op: "post_listing", city, id },
+    };
+  }
+
+  const actionUpdateMatch = /^\/exchange\/([^/]+)\/v1\/(?:actions|bookings|inquiries)\/([^/]+)(?:\/(cancel|reply|accept|complete))?\/?$/.exec(path);
+  if (actionUpdateMatch && (method === "PATCH" || method === "POST")) {
+    const site = decodeURIComponent(actionUpdateMatch[1]!) as SeedExchangeListing["site"];
+    const actionId = decodeURIComponent(actionUpdateMatch[2]!);
+    const verb = actionUpdateMatch[3];
+    const existing = l2.exchangeActions.find((a) => a.id === actionId);
+    if (!existing) {
+      return {
+        service: "exchange",
+        response: jsonResponse({ error: "action_not_found", actionId }, 404),
+      };
+    }
+    const body = await parseJsonBody(req);
+    const requestedStatus = verb === "cancel"
+      ? "cancelled"
+      : verb === "accept"
+        ? "accepted"
+        : verb === "complete"
+          ? "completed"
+          : strField(body, "status", existing.status ?? "accepted");
+    if (
+      requestedStatus === "requested" ||
+      requestedStatus === "sent" ||
+      requestedStatus === "accepted" ||
+      requestedStatus === "completed" ||
+      requestedStatus === "cancelled" ||
+      requestedStatus === "pending_host_approval"
+    ) {
+      existing.status = requestedStatus;
+    }
+    const replyText = strField(body, "replyText", "") || strField(body, "message", "");
+    if (replyText) {
+      existing.replyText = replyText;
+    }
+    existing.updatedAtMs = nowMs;
+    const eventType = verb === "cancel" || existing.status === "cancelled"
+      ? "exchange.booking.cancelled"
+      : replyText
+        ? "exchange.reply"
+        : `exchange.action.${existing.status ?? "updated"}`;
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "exchange", eventType, {
+      type: eventType,
+      site,
+      action: existing,
+    });
+    return {
+      service: "exchange",
+      response: jsonResponse({ ok: true, action: existing, status: existing.status }, 200),
+      requestSummary: { site, op: verb ?? "update_action", actionId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

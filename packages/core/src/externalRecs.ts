@@ -26,6 +26,7 @@ import {
 import { computeDensityTier } from "./generated/suggestionFlow.ts";
 import { LeakGuard } from "./guard.ts";
 import { hammingDistance64, simHash64 } from "./pacing/compliance.ts";
+import { canBeMatched, isMinor } from "./policy.ts";
 import { listedEventMinimumAge } from "./public-event-age.ts";
 import type { MemberRedLines } from "./redLines.ts";
 import { directedTagAffinityPm } from "./tags/affinity.ts";
@@ -83,7 +84,12 @@ export type ExternalRecProviderId =
   | "indeed_mcp"
   | "adzuna"
   | "hn_hiring"
+  | "hn_seeking"
   | "taskrabbit_thumbtack"
+  | "rentahuman"
+  | "upwork"
+  | "yc_cofounder"
+  | "github_talent"
   | "singles_curated"
   | "simulated";
 
@@ -364,6 +370,23 @@ export const ALLOWED_EXTERNAL_RULES: readonly ExternalUrlRule[] = [
     host: /^(?:www\.)?linkedin\.com$/i,
     pathPrefix: /^\/jobs\/view\/[a-z0-9_-]+(?:\/|$)/i,
   },
+  // Gig, Bounty, Freelance & Public Opt-In Talent Discovery (path-locked, no auth/settings)
+  {
+    host: /^(?:www\.)?rentahuman\.ai$/i,
+    pathPrefix: /^\/(?:bounties|tasks|gigs|jobs)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?upwork\.com$/i,
+    pathPrefix: /^\/(?:nx\/search\/jobs|jobs|freelance-jobs)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?contra\.com$/i,
+    pathPrefix: /^\/(?:discover|opportunities|projects)(?:\/|$)/i,
+  },
+  {
+    host: /^(?:www\.)?github\.com$/i,
+    pathPrefix: /^\/(?!(?:login|signup|settings|sessions|account|password_reset|orgs\/[^/]+\/settings)(?:\/|$))[a-z0-9][a-z0-9_.-]*(?:\/[a-z0-9_.-]+)?(?:\/|$)/i,
+  },
   // Venue Reservation Deep-Links Only (zero scraping)
   {
     host: /^(?:www\.)?resy\.com$/i,
@@ -529,11 +552,14 @@ export function screenExternalRecommendation(
   }
 
   // Stage 4: City x category price-outlier validation
+  if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.provider !== "local_exchange_deeplink" && (raw.priceCents === undefined || raw.priceCents === null)) {
+    return { ok: false, stage: 4, reason: "unpriced_housing" };
+  }
   if (raw.priceCents !== undefined && raw.priceCents !== null) {
     if (!Number.isFinite(raw.priceCents) || raw.priceCents < 0) {
       return { ok: false, stage: 4, reason: "negative_price" };
     }
-    if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.priceCents > 0 && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
+    if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
       return { ok: false, stage: 4, reason: "price_outlier_scam" };
     }
     if (raw.kind === "ExtJobOrGig" && raw.priceCents > MAX_GIG_PRICE_CENTS) {
@@ -635,7 +661,8 @@ export interface RankedExternalRec {
 const PROVIDER_TAGS: ReadonlySet<string> = new Set([
   "municipal_opendata", "meetup", "luma", "eventbrite", "partiful_member",
   "local_exchange_deeplink", "craigslist", "public_ats", "indeed_mcp",
-  "adzuna", "hn_hiring", "taskrabbit_thumbtack", "singles_curated", "simulated",
+  "adzuna", "hn_hiring", "hn_seeking", "taskrabbit_thumbtack", "rentahuman",
+  "upwork", "yc_cofounder", "github_talent", "singles_curated", "simulated",
 ]);
 
 const REC_ALCOHOL_RE = /\b(?:bar\s*crawl|wine\s*bar|cocktail|brewery|taproom|happy\s*hour|pub\s*crawl|beer\s*tasting|whiskey|vodka|spirits|drinks\s+mixer|open\s+bar)\b/i;
@@ -726,7 +753,7 @@ export function rankExternalRecs(
   memberCtx: ExternalRecRankContext,
   nowMs: number,
 ): RankedExternalRec[] {
-  const minor = memberCtx.isMinor === true || memberCtx.age < 18;
+  const minor = memberCtx.isMinor === true || isMinor(memberCtx.age);
   const dedup = new Set<string>(memberCtx.excludedRecIds ?? []);
   for (const fb of memberCtx.feedbackHistory ?? []) {
     if (fb.action === "dismissed" || fb.action === "reported_scam" || fb.action === "went") {
@@ -1027,8 +1054,8 @@ function defaultUtilityFloorFor(app: AppId | DomainId, lane?: string): number {
 
 export function evaluateOpportunityRoute(input: OpportunityRouteInput): OpportunityRouteDecision {
   const clamp1000 = (n: number) => Math.max(0, Math.min(1000, Math.round(Number.isFinite(n) ? n : 0)));
-  const minor = input.isMinor === true || input.age < 18;
-  const adult = !minor && input.age >= 18 && input.age <= 120;
+  const minor = input.isMinor === true || isMinor(input.age);
+  const adult = !minor && canBeMatched(input.age);
   const isDating = isDatingDomain(input.app) || input.lane?.toLowerCase() === "date";
   const isFriends = isFriendshipDomain(input.app) || input.lane?.toLowerCase() === "friend";
   const isNtwrk = input.app === "ntwrk";

@@ -7,6 +7,7 @@ export type MockServiceName =
   | "reddit"
   | "linkedin"
   | "discord"
+  | "youtube_shorts"
   | "blooio"
   | "twilio"
   | "resend"
@@ -30,6 +31,7 @@ export type MockServiceName =
   | "wda"
   | "ops"
   | "discovery"
+  | "public_events"
   | "turnstile"
   | "workers_ai"
   | "venues"
@@ -38,6 +40,8 @@ export type MockServiceName =
   | "cf_access"
   | "devices"
   | "jobs"
+  | "upwork"
+  | "yc"
   | "dating"
   | "events"
   | "exchange"
@@ -46,12 +50,13 @@ export type MockServiceName =
   | "osm_tiles"
   | "tiles"
   | "webhooks_sink"
-  | "work_comms";
+  | "work_comms"
+  | "citizens";
 
 export type MockServiceGroupName = "social" | "email" | "ads";
 
 export const MOCK_SERVICE_GROUPS: Readonly<Record<MockServiceGroupName, readonly MockServiceName[]>> = {
-  social: ["x", "instagram", "tiktok", "reddit", "linkedin", "discord"],
+  social: ["x", "instagram", "tiktok", "reddit", "linkedin", "discord", "youtube_shorts"],
   email: ["resend", "sendgrid", "postmark", "agentmail", "smtp", "gmail_web"],
   ads: ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"],
 };
@@ -79,7 +84,7 @@ export function mockServiceMatches(filter: string, target: string): boolean {
   return false;
 }
 
-export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord";
+export type SocialPlatform = "x" | "instagram" | "tiktok" | "reddit" | "linkedin" | "discord" | "youtube_shorts";
 
 export interface SocialAccountState {
   platform: SocialPlatform;
@@ -137,6 +142,38 @@ export interface SocialDmRecord {
   text: string;
   createdAtMs: number;
   delivered: boolean;
+  inmail?: boolean;
+  requestStatus?: "accepted" | "pending" | "ignored" | "blocked";
+}
+
+export interface LinkedInInvitationRecord {
+  id: string;
+  fromHandle: string;
+  toHandle: string;
+  toCitizenId?: string;
+  note: string;
+  status: "pending" | "accepted" | "ignored" | "declined" | "withdrawn" | "blocked";
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface SocialFollowRecord {
+  platform: SocialPlatform;
+  followerHandle: string;
+  targetHandle: string;
+  status: "following" | "blocked";
+  createdAtMs: number;
+}
+
+export interface SocialDmRequestRecord {
+  id: string;
+  platform: SocialPlatform;
+  fromHandle: string;
+  toHandle: string;
+  text: string;
+  status: "pending" | "accepted" | "ignored" | "blocked";
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export interface BlooioLineState {
@@ -193,7 +230,12 @@ export interface EmailMessageRecord {
   html?: string;
   inboxId?: string;
   idempotencyKey?: string;
-  status: "sent" | "delivered" | "bounced" | "complained" | "unsubscribed";
+  status: "sent" | "delivered" | "bounced" | "soft_bounced" | "complained" | "unsubscribed";
+  bounceType?: "hard" | "soft";
+  direction?: "outbound" | "inbound";
+  inReplyTo?: string;
+  autoReply?: boolean;
+  headers?: Record<string, string>;
   opened: boolean;
   clicked: boolean;
   createdAtMs: number;
@@ -282,8 +324,17 @@ export interface WebhookSubscription {
     | "reddit"
     | "linkedin"
     | "discord"
+    | "youtube_shorts"
     | "rentahuman"
-    | "tremendous";
+    | "tremendous"
+    | "work_comms"
+    | "dating"
+    | "exchange"
+    | "events"
+    | "jobs"
+    | "upwork"
+    | "yc"
+    | "ads";
   url: string;
   secret: string;
   events: string[];
@@ -415,15 +466,24 @@ export interface ApolloOrganizationRecord {
   country: string;
 }
 
+export interface ApolloPhoneNumberRecord {
+  raw_number: string;
+  sanitized_number: string;
+  type: "mobile" | "work_direct" | "voip" | "landline";
+  status: "valid_number" | "no_status";
+}
+
 export interface ApolloPersonRecord {
   id: string;
+  citizen_id?: string;
   first_name: string;
   last_name: string;
   name: string;
   title: string;
   headline: string;
   email: string;
-  email_status: "verified" | "guessed" | "unavailable";
+  email_status: "verified" | "catch_all" | "invalid" | "bounce" | "guessed" | "unavailable";
+  phone_numbers?: ApolloPhoneNumberRecord[];
   linkedin_url: string;
   city: string;
   state: string;
@@ -558,6 +618,10 @@ export interface MockSessionState {
   socialMediaContainers: Map<string, SocialMediaContainerRecord>;
   socialDmChannels: Map<string, SocialDmChannelRecord>;
   socialDms: SocialDmRecord[];
+  linkedinInvitations: Map<string, LinkedInInvitationRecord>;
+  linkedinInmailCredits: number;
+  socialFollows: Map<string, SocialFollowRecord>;
+  socialDmRequests: Map<string, SocialDmRequestRecord>;
   blooioLines: Map<string, BlooioLineState>;
   blooioMessages: Map<string, BlooioMessageRecord>;
   blooioIdempotency: Map<string, { bodyHash: string; receipt: Record<string, unknown> }>;
@@ -579,6 +643,7 @@ export interface MockSessionState {
   opsIdempotency: Map<string, OpsIdempotencyEntry>;
   stripeBalanceCents: number;
   stripeTransfers: Map<string, StripeTransferRecord>;
+  tremendousBalanceCents: number;
   rentahumanBounties: Map<string, RentAHumanBountyRecord>;
   gmailWeb: GmailWebState;
   apollo: ApolloState;
@@ -593,6 +658,16 @@ export interface MockSessionState {
   workComms: WorkCommsState;
 }
 
+export interface WorkCommsEmailReply {
+  id: string;
+  from: string;
+  subject: string;
+  text: string;
+  kind: "reply" | "ooo" | "stop" | "minor";
+  headers?: Record<string, string>;
+  receivedAtMs: number;
+}
+
 export interface WorkCommsEmailRecord {
   id: string;
   to: string[];
@@ -604,10 +679,12 @@ export interface WorkCommsEmailRecord {
   oppId?: string;
   app?: string;
   idempotencyKey?: string;
-  status: "sent" | "bounced";
+  status: "sent" | "bounced" | "soft_bounced";
+  bounceType?: "hard" | "soft";
   createdAtMs: number;
   bouncedAtMs?: number;
   bounceReason?: string;
+  replies?: WorkCommsEmailReply[];
 }
 
 export interface WorkCommsMeetingRecord {
@@ -618,6 +695,7 @@ export interface WorkCommsMeetingRecord {
   startAtMs: number;
   durationMinutes: number;
   participants: string[];
+  rsvps?: Record<string, "accepted" | "declined" | "tentative">;
   timezone?: string;
   joinUrl: string;
   hostUrl: string;
@@ -719,6 +797,10 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     socialMediaContainers: new Map(),
     socialDmChannels: new Map(),
     socialDms: [],
+    linkedinInvitations: new Map(),
+    linkedinInmailCredits: 50,
+    socialFollows: new Map(),
+    socialDmRequests: new Map(),
     blooioLines,
     blooioMessages: new Map(),
     blooioIdempotency: new Map(),
@@ -744,6 +826,7 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     opsIdempotency: new Map(),
     stripeBalanceCents: 2_500_000,
     stripeTransfers: new Map(),
+    tremendousBalanceCents: 500_000,
     rentahumanBounties: new Map(),
     gmailWeb: createDefaultGmailWebState(),
     apollo: createDefaultApolloState(),

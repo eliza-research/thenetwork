@@ -621,7 +621,7 @@ export class CompositeExternalRecProvider {
         filtered = filtered.filter((rec) => eventPassesRedLines(rec, opts.redLines, opts.city));
       }
     }
-    if (opts.kind === "ExtJobOrGig" && opts.excludedEmployers && opts.excludedEmployers.length > 0) {
+    if ((opts.kind === "ExtJobOrGig" || opts.kind === "ExtClassifiedExchange") && opts.excludedEmployers && opts.excludedEmployers.length > 0) {
       filtered = filterExcludedEmployers(filtered, opts.excludedEmployers);
     }
     if (opts.kind !== "ExtJobOrGig" && opts.maxBudgetCents !== undefined && Number.isFinite(opts.maxBudgetCents)) {

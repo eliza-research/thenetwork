@@ -55,6 +55,8 @@ function normalizeCity(raw: string): SeedCity | "" {
   if (s === "nyc" || s === "newyork" || s.includes("new york")) return "nyc";
   if (s === "sf" || s === "sfbay" || s.includes("san francisco")) return "sf";
   if (s === "la" || s === "losangeles" || s.includes("los angeles")) return "la";
+  if (s === "chicago" || s === "chi") return "chicago";
+  if (s === "miami" || s === "mia") return "miami";
   return "";
 }
 
@@ -93,7 +95,7 @@ export async function handleExchangeWeb(
   const parsed = parseExchangeRoute(url.pathname);
   if (!parsed) return null;
 
-  const captcha = checkWebCaptcha(ctx, "discovery", url.pathname);
+  const captcha = checkWebCaptcha(ctx, "exchange", url.pathname);
   if (captcha) return captcha;
 
   const { site, sub, basePath } = parsed;
@@ -143,7 +145,7 @@ export async function handleExchangeWeb(
     }
 
     return {
-      service: "discovery",
+      service: "exchange",
       response: htmlResponse(
         renderPage({
           title: `Post to Craigslist (${city.toUpperCase()})`,
@@ -186,7 +188,7 @@ export async function handleExchangeWeb(
     const listing = l2.exchangeListings.get(id);
     if (!listing || listing.site !== site) {
       return {
-        service: "discovery",
+        service: "exchange",
         response: htmlResponse(renderPage({ title: "Listing not found", brand, navLinks, session, body: "<h1>Listing not found</h1>" }), 404),
       };
     }
@@ -235,7 +237,7 @@ export async function handleExchangeWeb(
             : "Send Inquiry";
 
     return {
-      service: "discovery",
+      service: "exchange",
       response: htmlResponse(
         renderPage({
           title: listing.title,
@@ -290,7 +292,7 @@ export async function handleExchangeWeb(
     .join("\n");
 
   return {
-    service: "discovery",
+    service: "exchange",
     response: htmlResponse(
       renderPage({
         title: `${brand} Listings`,

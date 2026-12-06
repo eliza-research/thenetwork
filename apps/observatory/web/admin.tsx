@@ -139,10 +139,11 @@ import { dur, humanize, MemberLink as Member, num, OppLink as Opportunity, pct, 
 type Fetched<T> = { data?: T; status?: number; error?: string };
 
 /** Load from an endpoint on mount, when `key` changes, and every `everyMs` (0: never). */
-function useFetch<T>(load: () => Promise<{ data?: T; status: number; error?: string }>, key: unknown, everyMs = 0, scopeKey: unknown = key) {
+function useFetch<T>(load: () => Promise<{ data?: T; status: number; error?: string }>, key: unknown, everyMs = 0, scopeKey: unknown = key, enabled = true) {
   const [d, setD] = useState<{ scopeKey: unknown; data?: T; status: number; error?: string }>();
   const [n, setN] = useState(0);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     const run = () => load().then(x => {
       if (!live) return;
@@ -156,7 +157,7 @@ function useFetch<T>(load: () => Promise<{ data?: T; status: number; error?: str
     run();
     const h = everyMs ? setInterval(run, everyMs) : undefined;
     return () => { live = false; if (h) clearInterval(h); };
-  }, [key, n, everyMs, scopeKey]);
+  }, [key, n, everyMs, scopeKey, enabled]);
   const current = d && d.scopeKey === scopeKey ? d : undefined;
   return { data: current?.data, status: current?.status, error: current?.error, reload: () => setN(x => x + 1) };
 }
@@ -647,7 +648,7 @@ export function Config() {
           </Disclosure>
         </InspectorSection>
       </div>
-      {s.mode === "real" && s.canAct() && <CityOpsConsole />}
+      {s.mode === "real" && s.canAct() && (s.isAdmin() || s.can("safety") || s.can("reviewer")) && <CityOpsConsole />}
       <GatheringConsole />
       {panelAllowed("AuditPanel", viewer.staff) && <AuditLog />}
     </div>
@@ -704,6 +705,11 @@ export function TeenIntrosSwitch() {
   const canReadConfig = s.can("analyst") || s.can("safety") || s.can("admin");
   const canStop = s.can("safety") || s.isAdmin();
   const canResume = s.isAdmin();
+  useEffect(() => {
+    if (s.mode === "real") {
+      setStopped(Boolean(s.teenIntrosStopped));
+    }
+  }, [s.mode, s.teenIntrosStopped]);
   useEffect(() => {
     if (s.mode === "game" && s.game?.unified?.teenStop !== undefined) {
       setStopped(!!s.game.unified.teenStop);
@@ -793,15 +799,25 @@ const externalEventColumns: DataColumn[] = [
   { key: "action", label: "Action", hideLabel: true },
 ];
 
-function CityOpsConsole() {
+export function CityOpsConsole() {
   const s = useStore();
-  const [sub, setSub] = useState<"cities" | "venues" | "events">("cities");
+  const canCities = s.isAdmin();
+  const canVenues = s.isAdmin() || s.can("safety");
+  const canEvents = s.isAdmin() || s.can("reviewer");
+  const allowedOptions = [
+    ...(canCities ? [{ value: "cities" as const, label: "Cities" }] : []),
+    ...(canVenues ? [{ value: "venues" as const, label: "Venues" }] : []),
+    ...(canEvents ? [{ value: "events" as const, label: "External events" }] : []),
+  ];
+  const [sub, setSub] = useState<"cities" | "venues" | "events">(() => allowedOptions[0]?.value ?? "cities");
   const [venueStatus, setVenueStatus] = useState("all");
   const [eventStatus, setEventStatus] = useState("all");
+  const activeSub = allowedOptions.some(o => o.value === sub) ? sub : (allowedOptions[0]?.value ?? null);
   const cityArg = s.selectedCity === "all" ? undefined : s.selectedCity;
-  const citiesRes = useFetch<{ ok?: boolean; cities?: CityOpsRow[]; error?: string }>(() => store.staffCities(cityArg), `${s.app}|${cityArg}|cities`);
-  const venuesRes = useFetch<{ ok?: boolean; venues?: ObsVenue[]; error?: string }>(() => store.staffVenues(cityArg, venueStatus), `${s.app}|${cityArg}|${venueStatus}|venues`);
-  const eventsRes = useFetch<{ ok?: boolean; events?: ExternalEventRow[]; error?: string }>(() => store.staffExternalEvents(cityArg, eventStatus), `${s.app}|${cityArg}|${eventStatus}|events`);
+  const citiesRes = useFetch<{ ok?: boolean; cities?: CityOpsRow[]; error?: string }>(() => store.staffCities(cityArg), `${s.app}|${cityArg}|cities`, 0, `${s.app}|${cityArg}|cities`, activeSub === "cities" && canCities);
+  const venuesRes = useFetch<{ ok?: boolean; venues?: ObsVenue[]; error?: string }>(() => store.staffVenues(cityArg, venueStatus), `${s.app}|${cityArg}|${venueStatus}|venues`, 0, `${s.app}|${cityArg}|${venueStatus}|venues`, activeSub === "venues" && canVenues);
+  const eventsRes = useFetch<{ ok?: boolean; events?: ExternalEventRow[]; error?: string }>(() => store.staffExternalEvents(cityArg, eventStatus), `${s.app}|${cityArg}|${eventStatus}|events`, 0, `${s.app}|${cityArg}|${eventStatus}|events`, activeSub === "events" && canEvents);
+  if (!activeSub) return null;
 
   const setVenue = async (id: string, status: string) => {
     const r = await store.updateVenueStatus(id, status, "Console venue status update");
@@ -821,11 +837,11 @@ function CityOpsConsole() {
         <div className="flex flex-wrap items-center gap-2">
           <Segments
             aria-label="City operations view"
-            value={sub}
+            value={activeSub}
             onValueChange={v => setSub(v as "cities" | "venues" | "events")}
-            options={[{ value: "cities", label: "Cities" }, { value: "venues", label: "Venues" }, { value: "events", label: "External events" }]}
+            options={allowedOptions}
           />
-          {sub === "venues" && (
+          {activeSub === "venues" && (
             <Select className="h-8 w-40" aria-label="Venue status filter" value={venueStatus} onValueChange={setVenueStatus}>
               <SelectItem value="all">All statuses</SelectItem>
               <SelectItem value="active">Active</SelectItem>
@@ -834,7 +850,7 @@ function CityOpsConsole() {
               <SelectItem value="closed_permanent">Closed permanent</SelectItem>
             </Select>
           )}
-          {sub === "events" && (
+          {activeSub === "events" && (
             <Select className="h-8 w-40" aria-label="Event status filter" value={eventStatus} onValueChange={setEventStatus}>
               <SelectItem value="all">All statuses</SelectItem>
               <SelectItem value="pending_review">Pending review</SelectItem>
@@ -848,7 +864,7 @@ function CityOpsConsole() {
         </div>
       }
     >
-      {sub === "cities" && (
+      {activeSub === "cities" && (
         <StatusRow view={panelView("ConfigPanel", answerOf(citiesRes, !!citiesRes.data?.cities), citiesRes.data?.cities?.length ?? 0)} error={citiesRes.error ?? citiesRes.data?.error} empty="No city ops rows.">
           <DataTable columns={cityColumns}>
             {(citiesRes.data?.cities ?? []).map(c => {
@@ -870,7 +886,7 @@ function CityOpsConsole() {
           </DataTable>
         </StatusRow>
       )}
-      {sub === "venues" && (
+      {activeSub === "venues" && (
         <StatusRow view={panelView("ConfigPanel", answerOf(venuesRes, !!venuesRes.data?.venues), venuesRes.data?.venues?.length ?? 0)} error={venuesRes.error ?? venuesRes.data?.error} empty="No venues match.">
           <DataTable columns={venueColumns}>
             {(venuesRes.data?.venues ?? []).slice(0, 60).map(v => (
@@ -889,7 +905,7 @@ function CityOpsConsole() {
           </DataTable>
         </StatusRow>
       )}
-      {sub === "events" && (
+      {activeSub === "events" && (
         <StatusRow view={panelView("ConfigPanel", answerOf(eventsRes, !!eventsRes.data?.events), eventsRes.data?.events?.length ?? 0)} error={eventsRes.error ?? eventsRes.data?.error} empty="No external events.">
           <DataTable columns={externalEventColumns}>
             {(eventsRes.data?.events ?? []).slice(0, 60).map(ev => {

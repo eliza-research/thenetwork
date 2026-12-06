@@ -1903,7 +1903,7 @@ function checkProspectDealbreakers(
   return clashes;
 }
 
-function scoreExternalProspectForMember(
+export function scoreExternalProspectForMember(
   member: ExternalProspectMemberCriteria,
   prospect: ExternalProspectRecord,
   nowMs: number,
@@ -2098,7 +2098,7 @@ const clampRange = (x: number, lo: number, hi: number): number =>
  * Deterministic 6-dimension Pre-Outreach Prospect Priority Score (PPS).
  * Runs fail-closed minor/scam/bot/suppression pre-screening before spending scarce daily channel quota.
  */
-function scoreExternalProspectPps(input: ExternalProspectScoringInput): ExternalProspectScoreResult {
+export function scoreExternalProspectPps(input: ExternalProspectScoringInput): ExternalProspectScoreResult {
   const blockReasons: string[] = [];
   if (input.app === "peon" || input.app === "business") {
     blockReasons.push("app_isolation_blocked");

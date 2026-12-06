@@ -1,6 +1,6 @@
 import { parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State, type SeedDatingMatch } from "../seeds/index.ts";
-import { isBumbleMatchExpired } from "../services/dating.ts";
+import { isBumbleMatchExpired, processDatingChatTurn } from "../services/dating.ts";
 import {
   checkWebCaptcha,
   createWebSession,
@@ -48,7 +48,7 @@ export async function handleDatingWeb(
   const parsed = parseRoute(url.pathname);
   if (!parsed) return null;
 
-  const captcha = checkWebCaptcha(ctx, "discovery", url.pathname);
+  const captcha = checkWebCaptcha(ctx, "dating", url.pathname);
   if (captcha) return captcha;
 
   const { app, sub, basePath } = parsed;
@@ -65,7 +65,7 @@ export async function handleDatingWeb(
   ];
 
   if (!sub) {
-    return { service: "discovery", response: redirectResponse(`${basePath}/discover`) };
+    return { service: "dating", response: redirectResponse(`${basePath}/discover`) };
   }
 
   // ── Login ───────────────────────────────────────────────────────────────
@@ -74,12 +74,12 @@ export async function handleDatingWeb(
       const form = await parseFormBody(req);
       const { cookieHeader } = createWebSession(ctx, app, form.email || `member@${app}.local`, form.handle || "member");
       return {
-        service: "discovery",
+        service: "dating",
         response: redirectResponse(`${basePath}/discover`, 303, { "set-cookie": cookieHeader }),
       };
     }
     return {
-      service: "discovery",
+      service: "dating",
       response: htmlResponse(
         renderPage({
           title: "Sign in",
@@ -189,7 +189,7 @@ export async function handleDatingWeb(
       .join("\n");
 
     return {
-      service: "discovery",
+      service: "dating",
       response: htmlResponse(
         renderPage({
           title: app === "bumble-bff" ? "Friends & Groups" : "Discover",
@@ -239,7 +239,7 @@ export async function handleDatingWeb(
       .join("\n");
 
     return {
-      service: "discovery",
+      service: "dating",
       response: htmlResponse(
         renderPage({
           title: "Matches",
@@ -260,7 +260,7 @@ export async function handleDatingWeb(
     const match = l2.datingMatches.get(matchId);
     if (!match || match.app !== app) {
       return {
-        service: "discovery",
+        service: "dating",
         response: htmlResponse(renderPage({ title: "Match not found", brand, navLinks, session, body: "<h1>Match not found</h1>" }), 404),
       };
     }
@@ -271,7 +271,7 @@ export async function handleDatingWeb(
     if (method === "POST") {
       if (expired) {
         return {
-          service: "discovery",
+          service: "dating",
           response: htmlResponse(
             renderPage({
               title: "Match expired",
@@ -287,20 +287,7 @@ export async function handleDatingWeb(
       const form = await parseFormBody(req);
       const text = (form.text || "").trim();
       if (text) {
-        match.messages.push({
-          id: ctx.registry.nextId(ctx.state, "dmsg"),
-          sender: "agent",
-          text,
-          sentAtMs: nowMs,
-        });
-        if (profile && profile.age >= 18) {
-          match.messages.push({
-            id: ctx.registry.nextId(ctx.state, "dmsg"),
-            sender: "prospect",
-            text: `Thanks for writing! Would love to chat more around ${profile.neighborhood}.`,
-            sentAtMs: nowMs + 60_000,
-          });
-        }
+        await processDatingChatTurn(ctx, match, profile, app, text, true);
         banner = "Message sent.";
       }
     }
@@ -322,7 +309,7 @@ export async function handleDatingWeb(
         </form>`;
 
     return {
-      service: "discovery",
+      service: "dating",
       response: htmlResponse(
         renderPage({
           title: `Chat with ${profile?.firstName ?? match.profileId}`,

@@ -465,15 +465,17 @@ export function resolveRouterTurnstileScriptUrl(env: Pick<Env, "PLATFORM_ENV" | 
   try {
     const parsed = new URL(raw);
     if (
-      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.protocol !== "http:" ||
       parsed.username ||
       parsed.password ||
+      parsed.search ||
       parsed.hash ||
+      parsed.pathname !== "/turnstile/v0/api.js" ||
       !isRouterLoopbackHost(parsed.hostname)
     ) {
       return "";
     }
-    return parsed.href.replace(/\/+$/, "");
+    return `${parsed.origin}${parsed.pathname}`;
   } catch {
     return "";
   }

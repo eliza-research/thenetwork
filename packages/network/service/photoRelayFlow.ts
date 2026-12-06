@@ -140,7 +140,7 @@ export class PhotoRelayFlow {
 
   async turn(input: { rt: NetworkRuntime; e164: string; memberId: string; personId: string | undefined; text: string; rowId: string }): Promise<boolean> {
     let heard = false;
-    const hear = async () => { if (!heard) { heard = true; await input.rt.unitOfWork(net => net.photoMemberHeard(input.memberId as MemberId)); } };
+    const hear = async () => { if (!heard) { heard = true; await input.rt.unitOfWork(net => net.signedMemberHeard(input.memberId as MemberId)); } };
     const handled = await this.handleTurn(input, hear);
     if (handled) await hear();
     return handled;
@@ -265,9 +265,8 @@ export class PhotoRelayFlow {
   }
 
   async holdings(personId: string, app: AppId, memberId: string): Promise<PhotoHoldingsView> {
-    const rt = await this.d.runtimeOfMember(app, memberId);
     if (!this.d.relay.enabled || (await this.d.photos.mayTake(personId, app))) return { text: PHOTO_RELAY_TEXT.unavailable, photos: [] };
-    const zone = rt ? await this.zoneOf(rt, memberId) : PHOTO_RELAY_TIME_ZONE;
+    const zone = await this.memberZone(app, memberId);
     const held = await this.d.relay.holdings(personId, app, zone);
     const at = this.d.now();
     const lines = held.map(h => this.holdingLine(h, at, zone)).join("; ");
@@ -644,6 +643,11 @@ export class PhotoRelayFlow {
   private async threads(rt: NetworkRuntime, memberId: string): Promise<ReaderThread[]> {
     const live = await rt.readState(n => n.relayLiveMatches(memberId as MemberId));
     return live.map(l => ({ threadId: l.match.id, recipientMemberId: l.match.participants.find(p => p !== memberId)!, firstName: firstNameOf(l.otherFirstName) }));
+  }
+
+  async memberZone(app: AppId, memberId: string): Promise<string> {
+    const rt = await this.d.runtimeOfMember(app, memberId);
+    return rt ? this.zoneOf(rt, memberId) : PHOTO_RELAY_TIME_ZONE;
   }
 
   private async zoneOf(rt: NetworkRuntime, memberId: string): Promise<string> {

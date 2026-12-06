@@ -10,6 +10,7 @@ import {
   exchangeCommandAllowed,
   exchangeContactRequiresReview,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
   exchangeRenewalAllowed,
@@ -53,10 +54,68 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
   });
 });
 
+describe("Local Exchange housing price floor", () => {
+  test("applies the monthly floor to offering roommate listings without changing ISO budgets", () => {
+    const offeringRoommate = {
+      category: "housing",
+      subCategory: "housing_roommate_search",
+      mode: "paid_in_person",
+      side: "offering",
+      city: "nyc",
+    } as const;
+
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, priceCents: 20_000 })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, priceCents: null })).toBe(false);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, priceCents: 70_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, side: "seeking", priceCents: 20_000 })).toBe(true);
+    expect(exchangeHousingPricePlausible({ ...offeringRoommate, mode: "iso", side: "seeking", priceCents: 20_000 })).toBe(true);
+  });
+});
+
 describe("Local Exchange contraband, childcare & rideshare safe boundaries", () => {
   test("blocks weapons, controlled substances, counterfeit/stolen items, live animal sales, and payment scams", () => {
     expect(checkExchangeContraband("Selling a Glock 19 with ammo").reasons).toContain("weapons_firearms");
     expect(checkExchangeContraband("Selling weed and edibles in Williamsburg").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Weed for sale $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Cannabis for sale $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Marijuana for sale $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Edibles for sale $40").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("THC carts for sale $60").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Selling marijuana $50").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buy cannabis").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buy marijuana").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buy edibles").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buy THC carts").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying weed in NYC").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying cannabis $40").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying marijuana").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying edibles").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying THC carts").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buy THC-free gummies").ok).toBe(true);
+    expect(checkExchangeContraband("Buying THC-free gummies").ok).toBe(true);
+    expect(checkExchangeContraband("Weed killer for sale $10").ok).toBe(true);
+    expect(checkExchangeContraband("Weed eater for sale $80").ok).toBe(true);
+    expect(checkExchangeContraband("THC-free gummies for sale $12").ok).toBe(true);
+    expect(checkExchangeContraband("Edible arrangements for sale $30").ok).toBe(true);
+    expect(checkExchangeContraband("Ozempic for sale $200").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Insulin for sale $80").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Antibiotics for sale $40").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Insulin pens for sale $80").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Selling prescription meds $50").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buy Ozempic").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buy insulin").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buy antibiotics").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buy prescription meds").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying ozempic").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying insulin").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying antibiotics").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying prescription meds").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buy insulin pump").ok).toBe(true);
+    expect(checkExchangeContraband("Buying an insulin pump").ok).toBe(true);
+    expect(checkExchangeContraband("Buy Ozempic cookbook").ok).toBe(true);
+    expect(checkExchangeContraband("Insulin pump for sale $150").ok).toBe(true);
+    expect(checkExchangeContraband("Ozempic cookbook for sale $20").ok).toBe(true);
+    expect(checkExchangeContraband("Antibiotic ointment for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Replica Rolex watch brand new").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("French bulldog puppies for sale $1200").reasons).toContain("live_animal_sale");
     expect(checkExchangeContraband("French bulldog puppy for sale $1200").reasons).toContain("live_animal_sale");
@@ -72,6 +131,20 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Selling my puppy's bed").ok).toBe(true);
     expect(checkExchangeContraband("Selling puppy pads").ok).toBe(true);
     expect(checkExchangeContraband("Send Zelle deposit to hold apartment before viewing").reasons).toContain("financial_scam");
+    expect(checkExchangeContraband("Fake passport for sale $200").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake license for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake passports for sale $200").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake licenses for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake ids for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Forged passports for sale $200").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake licence for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake driver license for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake driver licence for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Forged licences for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake driver's license for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Passport holder for sale $15").ok).toBe(true);
+    expect(checkExchangeContraband("License plate frame for sale $10").ok).toBe(true);
+    expect(checkExchangeContraband("Fake leather wallet for sale $20").ok).toBe(true);
     expect(checkExchangeContraband("Clean road bike 56cm aluminum frame, cash in person").ok).toBe(true);
   });
 

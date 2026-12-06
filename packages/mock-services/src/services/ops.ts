@@ -630,6 +630,10 @@ export async function handleOpsRequest(
       challenge_ts: new Date(nowMs).toISOString(),
       hostname,
       "error-codes": [],
+      metadata: {
+        result_with_testing_key:
+          secret.startsWith("1x0000") || secret.startsWith("2x0000") || secret.startsWith("3x0000"),
+      },
     };
     return {
       service: "turnstile",
@@ -709,39 +713,70 @@ export async function handleOpsRequest(
     const name = strField(body, "name", "Community Gathering");
     const startAt = strField(body, "start_at", new Date(nowMs + 86_400_000).toISOString());
     const endAt = strField(body, "end_at", new Date(nowMs + 93_600_000).toISOString());
+    const geoObj =
+      (body.geo_address_info && typeof body.geo_address_info === "object"
+        ? (body.geo_address_info as Record<string, unknown>)
+        : body.geo_address_json && typeof body.geo_address_json === "object"
+          ? (body.geo_address_json as Record<string, unknown>)
+          : undefined);
+    const rawCityHint = [
+      strField(body, "city"),
+      geoObj ? strField(geoObj, "city") : "",
+      geoObj ? strField(geoObj, "city_state") : "",
+      geoObj ? strField(geoObj, "full_address") : "",
+      strField(body, "geo_address_json"),
+      strField(body, "timezone"),
+    ].join(" ").toLowerCase();
+    const resolvedCity: "nyc" | "sf" | "la" | "chicago" | "miami" =
+      rawCityHint.includes("chicago")
+        ? "chicago"
+        : rawCityHint.includes("miami")
+          ? "miami"
+          : rawCityHint.includes("san francisco") || /\bsf\b/.test(rawCityHint)
+            ? "sf"
+            : rawCityHint.includes("los angeles") || /\bla\b/.test(rawCityHint)
+              ? "la"
+              : "nyc";
     const rec = {
       api_id: id,
       id,
       name,
+      city: resolvedCity,
       start_at: startAt,
       end_at: endAt,
       url: `https://lu.ma/${id}`,
     };
     ctx.state.opsRecords.set(id, { id, provider: "luma", kind: "event", idempotencyKey, payload: rec, createdAtMs: nowMs });
-    // Mirror into shared layer2.events store so Luma discovery & guest readback stay in sync.
     const l2 = getLayer2State(ctx.state);
     const parsedStart = Date.parse(startAt);
     const parsedEnd = Date.parse(endAt);
+    const cityLabels: Record<typeof resolvedCity, string> = {
+      nyc: "New York, NY",
+      sf: "San Francisco, CA",
+      la: "Los Angeles, CA",
+      chicago: "Chicago, IL",
+      miami: "Miami, FL",
+    };
     l2.events.set(id, {
       id,
       site: "luma",
-      city: "nyc",
-      neighborhood: "West Village",
+      city: resolvedCity,
+      neighborhood: strField(body, "neighborhood", "Downtown"),
       title: name,
       description: strField(body, "description", `Luma event: ${name}`),
-      venueName: strField(body, "geo_address_json") || "Community Venue",
-      venueAddress: "New York, NY",
+      venueName: (geoObj ? strField(geoObj, "name") || strField(geoObj, "address") : "") || strField(body, "geo_address_json") || "Community Venue",
+      venueAddress: (geoObj ? strField(geoObj, "full_address") : "") || cityLabels[resolvedCity],
       startsAtMs: Number.isFinite(parsedStart) ? parsedStart : nowMs + 86_400_000,
       endsAtMs: Number.isFinite(parsedEnd) ? parsedEnd : nowMs + 93_600_000,
       priceCents: 0,
       audienceCeiling: "adult_18",
       vettedAllAges: false,
-      tags: ["luma", "community"],
+      tags: ["luma", "community", resolvedCity],
       url: rec.url,
       guests: [],
     });
     saveIdem(rec);
-    return { service: "luma", response: jsonResponse(rec, 200), responseSummary: { api_id: id } };
+    return { service: "luma", response: jsonResponse(rec, 200), responseSummary: { api_id: id, city: resolvedCity } };
   }
 
   if (path === "/ops/luma/public/v1/event/get" && req.method === "GET") {
@@ -767,22 +802,43 @@ export async function handleOpsRequest(
     const eventId = strField(body, "event_api_id") || strField(body, "event_id") || "evt_luma_1";
     const guestEmail = strField(body, "email", "guest@example.test");
     const guestName = strField(body, "name", "Sim Guest");
-    const approvalStatus = strField(body, "approval_status", "approved");
+    const guestPhone = strField(body, "phone", "") || undefined;
+    const approvalStatusRaw = strField(body, "approval_status", "approved");
+    const guestStatus: "approved" | "pending_approval" | "waitlist" | "declined" =
+      approvalStatusRaw === "pending_approval" || approvalStatusRaw === "waitlist" || approvalStatusRaw === "declined"
+        ? approvalStatusRaw
+        : "approved";
+    const guestId = ctx.registry.nextId(ctx.state, "gst");
+    const l2 = getLayer2State(ctx.state);
+    const ev = l2.events.get(eventId);
+    if (ev) {
+      ev.guests.push({
+        id: guestId,
+        eventId: ev.id,
+        firstName: guestName.split(/\s+/)[0] || guestName,
+        fullName: guestName,
+        email: guestEmail,
+        phone: guestPhone,
+        status: guestStatus,
+        registrationAnswers: [],
+        registeredAtMs: nowMs,
+      });
+    }
     const webhookPayload = {
       type: "guest.registered",
       data: {
-        api_id: ctx.registry.nextId(ctx.state, "gst"),
+        api_id: guestId,
         event_api_id: eventId,
         user_email: guestEmail,
         user_name: guestName,
-        approval_status: approvalStatus,
+        approval_status: guestStatus,
         registered_at: new Date(nowMs).toISOString(),
       },
     };
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "luma", "guest.registered", webhookPayload);
     return {
       service: "luma",
-      response: jsonResponse({ ok: true, deliveries: deliveries.length, data: webhookPayload.data }, 200),
+      response: jsonResponse({ ok: true, deliveries: deliveries.length, persisted: Boolean(ev), data: webhookPayload.data }, 200),
       webhookTriggered: deliveries.map((d) => d.deliveryId),
     };
   }
@@ -1223,12 +1279,57 @@ export async function handleOpsRequest(
   }
 
   if (path === "/ops/tremendous/api/v2/orders" && req.method === "POST") {
+    const rewardObj =
+      body.reward && typeof body.reward === "object" && !Array.isArray(body.reward)
+        ? (body.reward as Record<string, unknown>)
+        : {};
+    const valueObj =
+      rewardObj.value && typeof rewardObj.value === "object" && !Array.isArray(rewardObj.value)
+        ? (rewardObj.value as Record<string, unknown>)
+        : {};
+    const denominationUsd = Number(valueObj.denomination ?? body.amount_usd ?? 0) || 0;
+    const amountCents = denominationUsd > 0 ? Math.round(denominationUsd * 100) : numField(body, "amount_cents", 2500);
+    if (amountCents > ctx.state.tremendousBalanceCents) {
+      return {
+        service: "ops",
+        response: jsonResponse(
+          {
+            errors: {
+              message: "Insufficient funding source balance",
+              balance_cents: ctx.state.tremendousBalanceCents,
+              requested_cents: amountCents,
+            },
+          },
+          402,
+        ),
+        responseSummary: { error: "insufficient_balance" },
+      };
+    }
     const id = ctx.registry.nextId(ctx.state, "trm");
-    const resp = { order: { id, external_id: body.external_id ?? id, status: "EXECUTED" } };
-    ctx.state.opsRecords.set(id, { id, provider: "tremendous", kind: "payout", idempotencyKey, payload: resp.order, createdAtMs: nowMs });
+    const forceFail = body.force_fail === true;
+    const orderStatus = forceFail ? "FAILED" : "EXECUTED";
+    if (!forceFail) {
+      ctx.state.tremendousBalanceCents -= amountCents;
+    }
+    const resp = {
+      order: {
+        id,
+        external_id: body.external_id ?? id,
+        status: orderStatus,
+      },
+    };
+    ctx.state.opsRecords.set(id, {
+      id,
+      provider: "tremendous",
+      kind: "payout",
+      idempotencyKey,
+      payload: { ...resp.order, amount_cents: amountCents },
+      createdAtMs: nowMs,
+    });
     saveIdem(resp);
-    const deliveries = await ctx.webhooks.dispatch(ctx.state, "tremendous", "REWARDS.DELIVERED", {
-      event: "REWARDS.DELIVERED",
+    const eventName = forceFail ? "REWARDS.FAILED" : "REWARDS.DELIVERED";
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "tremendous", eventName, {
+      event: eventName,
       uuid: ctx.registry.nextId(ctx.state, "trm_evt"),
       created_utc: new Date(nowMs).toISOString(),
       payload: {
@@ -1238,13 +1339,63 @@ export async function handleOpsRequest(
         },
         order_id: id,
         external_id: resp.order.external_id,
+        status: orderStatus,
       },
     });
     return {
       service: "ops",
       response: jsonResponse(resp, 200),
-      responseSummary: { id },
+      responseSummary: { id, status: orderStatus },
       ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const trmCancelMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)\/cancel$/.exec(path);
+  if (trmCancelMatch && req.method === "POST") {
+    const id = decodeURIComponent(trmCancelMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "tremendous") {
+      return { service: "ops", response: jsonResponse({ errors: { message: "Order not found" } }, 404) };
+    }
+    const priorStatus = String(rec.payload.status ?? "EXECUTED");
+    const amountCents = Number(rec.payload.amount_cents ?? 0) || 0;
+    if (priorStatus !== "CANCELLED" && priorStatus !== "FAILED" && amountCents > 0) {
+      ctx.state.tremendousBalanceCents += amountCents;
+    }
+    rec.payload.status = "CANCELLED";
+    rec.payload.cancelled_at = new Date(nowMs).toISOString();
+    rec.payload.balance_remaining_cents = ctx.state.tremendousBalanceCents;
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "tremendous", "REWARDS.FAILED", {
+      event: "REWARDS.FAILED",
+      uuid: ctx.registry.nextId(ctx.state, "trm_evt"),
+      created_utc: new Date(nowMs).toISOString(),
+      payload: {
+        resource: { id, type: "rewards" },
+        order_id: id,
+        external_id: rec.payload.external_id ?? id,
+        reason: "order_cancelled",
+      },
+    });
+    return {
+      service: "ops",
+      response: jsonResponse({ order: rec.payload }, 200),
+      responseSummary: { id, status: "CANCELLED" },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  if (path === "/ops/tremendous/api/v2/funding_sources" && req.method === "GET") {
+    return {
+      service: "ops",
+      response: jsonResponse({
+        funding_sources: [
+          {
+            id: "BALANCE",
+            method: "balance",
+            meta: { available_cents: ctx.state.tremendousBalanceCents },
+          },
+        ],
+      }),
     };
   }
 

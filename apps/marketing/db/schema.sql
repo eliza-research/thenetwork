@@ -136,6 +136,8 @@ create table if not exists marketing.humans (
   profile_url          text,
   age_years            smallint check (age_years is null or (age_years >= 0 and age_years <= 120)),
   age_verified         boolean not null default false,
+  w9_verified          boolean not null default false,
+  w9_verified_at       timestamptz,
   contract_signed      boolean not null default false,
   contract_signed_at   timestamptz,
   payout_rail          text not null default 'none'
@@ -475,6 +477,7 @@ create table if not exists marketing.bd_deals (
   contract_hash            text,
   qr_batch_id              text,
   notes                    text,
+  audit_due_at             timestamptz,
   created_at               timestamptz not null default now(),
   updated_at               timestamptz not null default now()
 );
@@ -536,6 +539,7 @@ create table if not exists marketing.video_assets (
   retention_3s_pct     numeric(5, 2) not null default 0 check (retention_3s_pct >= 0 and retention_3s_pct <= 100),
   signups              integer not null default 0 check (signups >= 0),
   ftc_disclosed        boolean not null default false,
+  sponsored            boolean not null default true,
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now()
 );
@@ -671,8 +675,39 @@ create table if not exists marketing.operator_audit (
 create index if not exists idx_operator_audit_created
   on marketing.operator_audit (created_at desc);
 
+-- 23. Persistent discovered leads (deduplicated per city) & runtime desire lane overrides
+create table if not exists marketing.discovered_leads (
+  id                  text primary key default gen_random_uuid()::text,
+  city                text not null default 'nyc',
+  dedupe_key          text not null check (length(btrim(dedupe_key)) > 0),
+  source              text not null,
+  category            text not null,
+  title               text not null,
+  url                 text,
+  desire_lane         text,
+  vertical            text not null default 'ntwrk',
+  payload             jsonb not null default '{}'::jsonb,
+  first_seen_at       timestamptz not null default now(),
+  last_seen_at        timestamptz not null default now(),
+  converted_entity_id text,
+  unique (city, dedupe_key)
+);
+create index if not exists idx_marketing_discovered_leads_city_seen
+  on marketing.discovered_leads (city, last_seen_at desc);
+create index if not exists idx_marketing_discovered_leads_lane
+  on marketing.discovered_leads (city, desire_lane, vertical);
+
+create table if not exists marketing.desire_lanes (
+  id          text primary key check (length(btrim(id)) > 0),
+  spec        jsonb not null default '{}'::jsonb,
+  enabled     boolean not null default true,
+  updated_at  timestamptz not null default now()
+);
+
 -- Pass 3 additive columns (idempotent)
 alter table marketing.humans add column if not exists contact_email text;
+alter table marketing.humans add column if not exists w9_verified boolean not null default false;
+alter table marketing.humans add column if not exists w9_verified_at timestamptz;
 create index if not exists marketing_humans_contact_email_lower_idx
   on marketing.humans (lower(contact_email)) where contact_email is not null;
 alter table marketing.campaigns add column if not exists desire_lane text;
@@ -680,8 +715,10 @@ alter table marketing.bandit_arms add column if not exists desire_lane text;
 alter table marketing.bandit_arms add column if not exists verified_outcomes integer not null default 0 check (verified_outcomes >= 0);
 alter table marketing.bd_deals add column if not exists desire_lane text;
 alter table marketing.bd_deals add column if not exists contact_email text;
+alter table marketing.bd_deals add column if not exists audit_due_at timestamptz;
 alter table marketing.vip_prospects add column if not exists desire_lane text;
 alter table marketing.video_assets add column if not exists desire_lane text;
+alter table marketing.video_assets add column if not exists sponsored boolean not null default true;
 alter table marketing.tasks add column if not exists desire_lane text;
 alter table marketing.attribution_events add column if not exists desire_lane text;
 alter table marketing.attribution_events add column if not exists arm_id text;
@@ -1413,11 +1450,13 @@ begin
     security definer
     set search_path = pg_catalog
     as $fn$
+    #variable_conflict use_column
     declare
       v_city text := nullif(lower(btrim(p_city)), '');
       v_has_intents boolean := to_regclass('network.intents') is not null;
       v_has_participations boolean := to_regclass('network.participations') is not null;
-      v_has_ext_feedback boolean := to_regclass('network.external_rec_feedback') is not null;
+      v_has_facets boolean := to_regclass('network.facets') is not null;
+      v_has_exchange boolean := to_regclass('network.exchange_items') is not null;
     begin
       if v_has_intents and v_has_participations then
         return query
@@ -1442,8 +1481,8 @@ begin
           from adult_members am
           group by am.app_id, am.city
         ),
-        unmet_by_net as (
-          select am.app_id, am.city, count(distinct am.member_id)::integer as unmet_cnt
+        unmet_members as (
+          select am.app_id, am.city, am.member_id
           from adult_members am
           where exists (
             select 1 from network.intents i
@@ -1455,7 +1494,66 @@ begin
                 and pa.member_id = am.member_id
                 and pa.status in ('yes', 'booked', 'attended')
             )
-          group by am.app_id, am.city
+        ),
+        unmet_by_net as (
+          select um.app_id, um.city, count(distinct um.member_id)::integer as unmet_cnt
+          from unmet_members um
+          group by um.app_id, um.city
+        ),
+        intent_tags_k5 as (
+          select
+            um.app_id,
+            um.city,
+            lower(btrim(i.category)) as tag,
+            count(distinct um.member_id)::integer as tag_adults
+          from unmet_members um
+          join network.intents i
+            on i.app_id = um.app_id and i.member_id = um.member_id and i.status = 'active'
+          where length(btrim(i.category)) between 2 and 32
+            and lower(btrim(i.category)) ~ '^[a-z0-9._:-]+$'
+          group by um.app_id, um.city, lower(btrim(i.category))
+          having count(distinct um.member_id) >= 5
+        ),
+        facet_tags_k5 as (
+          select
+            um.app_id,
+            um.city,
+            lower(btrim(ft.tag)) as tag,
+            count(distinct um.member_id)::integer as tag_adults
+          from unmet_members um
+          join network.facets f
+            on v_has_facets
+            and f.app_id = um.app_id
+            and f.member_id = um.member_id
+            and f.status = 'confirmed'
+            and f.privacy_scope in ('matchable', 'shareable')
+            and f.sensitive is null
+          cross join lateral unnest(coalesce(f.tags, '{}'::text[])) as ft(tag)
+          where length(btrim(ft.tag)) between 2 and 32
+            and lower(btrim(ft.tag)) ~ '^[a-z0-9._:-]+$'
+          group by um.app_id, um.city, lower(btrim(ft.tag))
+          having count(distinct um.member_id) >= 5
+        ),
+        combined_tags_k5 as (
+          select
+            t.app_id,
+            t.city,
+            t.tag,
+            max(t.tag_adults) as tag_adults
+          from (
+            select it.app_id, it.city, it.tag, it.tag_adults from intent_tags_k5 it
+            union all
+            select ft2.app_id, ft2.city, ft2.tag, ft2.tag_adults from facet_tags_k5 ft2
+          ) t
+          group by t.app_id, t.city, t.tag
+        ),
+        top_tags_by_net as (
+          select
+            ct.app_id,
+            ct.city,
+            (array_agg(ct.tag order by ct.tag_adults desc, ct.tag asc))[1:6] as top_tags
+          from combined_tags_k5 ct
+          group by ct.app_id, ct.city
         ),
         network_deficits as (
           select
@@ -1469,6 +1567,7 @@ begin
             case
               when n.app_id = 'slop' then 'soulmate_dating'
               when n.app_id = 'peon' then 'money_work'
+              when n.app_id = 'ntwrk' then 'elite_serendipity'
               else 'ideal_friends'
             end as desire_lane,
             case
@@ -1486,11 +1585,12 @@ begin
                 then 10000
               else 0
             end as deficit_ratio_bps,
-            '{}'::text[] as top_tags,
+            coalesce(tt.top_tags, '{}'::text[]) as top_tags,
             'network_live'::text as signal_source
           from platform.networks n
           left join active_by_net ac on ac.app_id = n.app_id and ac.city = n.city
           left join unmet_by_net uc on uc.app_id = n.app_id and uc.city = n.city
+          left join top_tags_by_net tt on tt.app_id = n.app_id and tt.city = n.city
           where v_city is null or n.city = v_city
         ),
         signal_deficits as (
@@ -1522,6 +1622,84 @@ begin
         union all
         select sd.* from signal_deficits sd
         order by 2, 1, 4;
+
+        if v_has_exchange then
+          return query execute $ex$
+            with adult_members as (
+              select m.app_id, lower(m.home_city) as city, m.id as member_id
+              from network.members m
+              left join platform.people p on p.id = m.person_id
+              where m.app_id = 'ntwrk'
+                and m.account_status = 'active'
+                and (
+                  (m.age is not null and m.age >= 18)
+                  or (p.lowest_age is not null and p.lowest_age >= 18)
+                )
+                and (m.age is null or m.age >= 18)
+                and (p.lowest_age is null or p.lowest_age >= 18)
+                and not exists (
+                  select 1 from platform.person_minor_signals ms where ms.person_id = m.person_id
+                )
+            ),
+            active_ntwrk as (
+              select am.city, count(*)::integer as adult_cnt
+              from adult_members am
+              group by am.city
+            ),
+            stale_exchange as (
+              select
+                lower(e.city) as city,
+                e.member_id,
+                lower(btrim(e.sub_category)) as sub_category
+              from network.exchange_items e
+              join adult_members am on am.app_id = e.app_id and am.member_id = e.member_id
+              where e.status = 'active'
+                and e.created_at <= now() - interval '24 hours'
+                and ($1::text is null or lower(e.city) = $1)
+            ),
+            exchange_tags_k5 as (
+              select
+                se.city,
+                se.sub_category as tag,
+                count(distinct se.member_id)::integer as tag_adults
+              from stale_exchange se
+              where length(se.sub_category) between 2 and 32
+                and se.sub_category ~ '^[a-z0-9._:-]+$'
+              group by se.city, se.sub_category
+              having count(distinct se.member_id) >= 5
+            ),
+            exchange_top_tags as (
+              select
+                et.city,
+                (array_agg(et.tag order by et.tag_adults desc, et.tag asc))[1:6] as top_tags
+              from exchange_tags_k5 et
+              group by et.city
+            ),
+            exchange_unmet as (
+              select se.city, count(distinct se.member_id)::integer as unmet_cnt
+              from stale_exchange se
+              group by se.city
+              having count(distinct se.member_id) >= 5
+            )
+            select
+              'ntwrk'::text as app_id,
+              eu.city,
+              'exchange'::text as domain,
+              'local_services'::text as desire_lane,
+              case
+                when coalesce(an.adult_cnt, 0) < 5 then 0
+                else (floor(an.adult_cnt / 5.0)::integer * 5)
+              end as active_adult_bucket,
+              (floor(eu.unmet_cnt / 5.0)::integer * 5)::integer as unmet_adult_bucket,
+              least(10000, greatest(2500, round((eu.unmet_cnt::numeric / greatest(5, coalesce(an.adult_cnt, 5))) * 10000)::integer)) as deficit_ratio_bps,
+              coalesce(ett.top_tags, '{}'::text[]) as top_tags,
+              'exchange_unmet_k5'::text as signal_source
+            from exchange_unmet eu
+            left join active_ntwrk an on an.city = eu.city
+            left join exchange_top_tags ett on ett.city = eu.city
+            order by eu.city
+          $ex$ using v_city;
+        end if;
       else
         return query
         select
@@ -1561,14 +1739,42 @@ begin
   end if;
 end $$;
 
--- Least privilege: only the service login reads or writes marketing data.
 revoke all on schema marketing from public;
 revoke all on all tables in schema marketing from public;
 do $$
+declare
+  tbl record;
 begin
+  for tbl in
+    select tablename
+    from pg_tables
+    where schemaname = 'marketing'
+  loop
+    execute format('alter table marketing.%I enable row level security', tbl.tablename);
+    execute format('alter table marketing.%I force row level security', tbl.tablename);
+    if exists (select 1 from pg_roles where rolname = 'network_service') then
+      execute format('drop policy if exists service_all on marketing.%I', tbl.tablename);
+      execute format('create policy service_all on marketing.%I for all to network_service using (true) with check (true)', tbl.tablename);
+    end if;
+    if exists (select 1 from pg_roles where rolname = 'platform_service') then
+      execute format('drop policy if exists platform_service_all on marketing.%I', tbl.tablename);
+      execute format('create policy platform_service_all on marketing.%I for all to platform_service using (true) with check (true)', tbl.tablename);
+    end if;
+  end loop;
   if exists (select 1 from pg_roles where rolname = 'network_service') then
     grant usage on schema marketing to network_service;
     grant select, insert, update, delete on all tables in schema marketing to network_service;
     grant usage, select on all sequences in schema marketing to network_service;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'platform_service') then
+    grant usage on schema marketing to platform_service;
+    grant select, insert, update, delete on all tables in schema marketing to platform_service;
+    grant usage, select on all sequences in schema marketing to platform_service;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'network_prospect_replay_reader')
+    and to_regclass('marketing.pending_platform_stops') is not null then
+    drop policy if exists replay_reader_select on marketing.pending_platform_stops;
+    create policy replay_reader_select on marketing.pending_platform_stops
+      for select to network_prospect_replay_reader using (true);
   end if;
 end $$;

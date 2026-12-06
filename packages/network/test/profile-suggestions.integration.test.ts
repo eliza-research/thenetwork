@@ -262,6 +262,25 @@ test("iMessage review adapter uses the actual store and never accepts an edit or
     observedAt: now - 1000, scope: "matchable", tags: [] })]);
 });
 
+test("suggestion review commands typed as sentences with a final mark decide while questions and extra words do not", async () => {
+  const b1 = (await store.propose(owner, input(), now))!;
+  const t1 = `${b1.id}.${b1.revision}`;
+  expect(await reviewSuggestionMessage(store, owner, b1.id, `reject ${t1} 1?`, now)).toBeNull();
+  expect(await reviewSuggestionMessage(store, owner, b1.id, `Accept ${t1} 1 private?`, now)).toBeNull();
+  expect(await reviewSuggestionMessage(store, owner, b1.id, `reject ${t1} 1 matching`, now)).toBeNull();
+  expect(await reviewSuggestionMessage(store, owner, b1.id, `accept ${t1} 1 shareable`, now)).toBeNull();
+  expect(await reviewSuggestionMessage(store, owner, b1.id, `"reject ${t1} 1"`, now)).toBeNull();
+  expect(await reviewSuggestionMessage(store, owner, b1.id, `reject ${t1} 1 please`, now)).toBeNull();
+  expect(await reviewSuggestionMessage(store, owner, b1.id, `Reject ${t1} 1.`, now)).toMatchObject({ kind: "saved", rejected: [b1.suggestions[0]!.id] });
+
+  const b2 = (await store.propose(owner, input(), now + 1))!;
+  const edited = await reviewSuggestionMessage(store, owner, b2.id, `Edit ${b2.id}.${b2.revision} 1: I enjoy hiking`, now + 1);
+  expect(edited?.kind).toBe("preview");
+  if (edited?.kind !== "preview") throw new Error("edit preview missing");
+  expect(await reviewSuggestionMessage(store, owner, b2.id, `Accept ${b2.id}.${edited.batch.revision} 1 private!`, now + 1)).toMatchObject({ kind: "saved" });
+  expect(await facets()).toEqual([expect.objectContaining({ value: "I enjoy hiking", scope: "agent_private" })]);
+});
+
 test("the normal service purge expires prior suggestions even after source authorization is disabled", async () => {
   await store.propose(owner, input(), now);
   const service = new NetworkService({ url: `${base}/${db}`, clock: new SimClock(now + 60_000), env: { PLATFORM_ENV: "dev" },

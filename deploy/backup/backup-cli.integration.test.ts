@@ -211,6 +211,7 @@ test.skipIf(!pgAvailable)("backup and restore CLIs verify Marketing and analytic
     await source`create schema marketing`;
     await source`create schema analytics`;
     await source`create table marketing.backup_probe (id int)`;
+    for (const table of ["campaigns", "humans", "contact_suppression"]) await source.unsafe(`create table marketing.${table} (id int)`);
     await source`create table analytics.backup_probe (id int)`;
     await source`insert into marketing.backup_probe values (1)`;
     await source`insert into analytics.backup_probe values (1), (2)`;
@@ -225,13 +226,13 @@ test.skipIf(!pgAvailable)("backup and restore CLIs verify Marketing and analytic
       additionalRowCounts: { "marketing.backup_probe": 1, "analytics.backup_probe": 2 },
     });
     expect(manifest.rowCounts).toEqual({ "public.t": 3 });
-    expect(dumped.lines.find(line => line.msg === "dump")).toMatchObject({ tables: 3, rows: 6 });
+    expect(dumped.lines.find(line => line.msg === "dump")).toMatchObject({ tables: 6, rows: 6 });
 
     const restoreTo = (db: string) =>
       backupCli("restore", ["--from", directory, "--db", db], { RESTORE_DATABASE_URL: ADMIN });
     const complete = await restoreTo(scratchNames[0]!);
     expect(complete.code, complete.logs).toBe(0);
-    expect(complete.lines.at(-1)).toMatchObject({ msg: "restore checked", tables: 3, rows: 6, mismatches: 0 });
+    expect(complete.lines.at(-1)).toMatchObject({ msg: "restore checked", tables: 6, rows: 6, mismatches: 0 });
 
     const { additionalRowCounts, ...legacy } = manifest;
     await writeFile(path, JSON.stringify({

@@ -10,7 +10,48 @@ import { pgEnv } from "./backup.ts";
 import { checkReplaySource, replayPrivacy, settleRestoredWorkWithoutSource, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
 import { ADDITIONAL_COUNT_SCHEMAS, backupBucketFromEnv, backupKey, compareCounts, decryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
 
-interface RestoreResult { db: string; url: string; manifest: Manifest; mismatches: ReturnType<typeof compareCounts>; privacy?: PrivacyReplayResult; texts?: RestoredTextsResult; ms: number }
+const MARKETING_CORE_TABLES = ["campaigns", "humans", "contact_suppression"] as const;
+
+export interface MarketingSchemaCheck {
+  present: boolean;
+  ok: boolean;
+  tables: Record<string, number>;
+  missingTables: string[];
+}
+
+interface RestoreResult {
+  db: string;
+  url: string;
+  manifest: Manifest;
+  mismatches: ReturnType<typeof compareCounts>;
+  marketingCheck?: MarketingSchemaCheck;
+  privacy?: PrivacyReplayResult;
+  texts?: RestoredTextsResult;
+  ms: number;
+}
+
+async function checkRestoredMarketingSchema(sql: SQL): Promise<MarketingSchemaCheck | undefined> {
+  const [schemaRow] = await sql`select 1 as x from information_schema.schemata where schema_name = 'marketing'`;
+  if (!schemaRow) return undefined;
+  const existingRows = await sql`select tablename from pg_tables where schemaname = 'marketing'` as { tablename: string }[];
+  const existing = new Set(existingRows.map((r) => r.tablename));
+  const tables: Record<string, number> = {};
+  const missingTables: string[] = [];
+  for (const tbl of MARKETING_CORE_TABLES) {
+    if (!existing.has(tbl)) {
+      missingTables.push(tbl);
+      continue;
+    }
+    const [row] = await sql.unsafe(`select count(*)::int as n from marketing."${tbl}"`) as { n: number }[];
+    tables[tbl] = Number(row?.n ?? 0);
+  }
+  return {
+    present: true,
+    ok: missingTables.length === 0,
+    tables,
+    missingTables,
+  };
+}
 
 const MANAGED_PITR_INVOCATION = "Use --managed-pitr with --from, --keep-privileges and --replay. Leave out --r2 and --roles.";
 
@@ -99,10 +140,15 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     state = step(state, { type: "recordDump" });
     const sql = new SQL({ url, max: 1 });
     let mismatches: RestoreResult["mismatches"];
+    let marketingCheck: MarketingSchemaCheck | undefined;
     try {
       mismatches = compareCounts(manifest.rowCounts, await rowCounts(sql));
       if (manifest.additionalRowCounts !== undefined) {
         mismatches.push(...compareCounts(manifest.additionalRowCounts, await rowCounts(sql, ADDITIONAL_COUNT_SCHEMAS)));
+      }
+      marketingCheck = await checkRestoredMarketingSchema(sql);
+      if (marketingCheck && !marketingCheck.ok) {
+        throw new Error(`restored marketing schema is missing core tables: ${marketingCheck.missingTables.join(", ")}`);
       }
     } finally { await sql.close(); }
     state = step(state, { type: "recordCounts", countsAgree: mismatches.length === 0 });
@@ -113,7 +159,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     }
     if (state.phase !== "Finished") throw new Error("restore did not complete the row-count check and the privacy replay");
     const texts = o.sourceLost && !state.replayPrivacy ? await settleRestoredWorkWithoutSource({ targetUrl: url, at: new Date() }) : undefined;
-    return { db: o.db, url, manifest, mismatches, ...(privacy ? { privacy } : {}), ...(texts ? { texts } : {}), ms: Math.round(performance.now() - t0) };
+    return { db: o.db, url, manifest, mismatches, ...(marketingCheck ? { marketingCheck } : {}), ...(privacy ? { privacy } : {}), ...(texts ? { texts } : {}), ms: Math.round(performance.now() - t0) };
   } catch (e) {
     // A failed restore drops the scratch database it made: it can hold part of the member data (SD-363).
     const drop = new SQL({ url: serverUrl, max: 1 });
@@ -199,6 +245,7 @@ if (import.meta.main) {
     if (a["source-lost"]) line("warn", "source database stated lost: privacy changes after the backup were not replayed; record the lost window (docs/runbook-privacy.md section 3)", { backupAt: r.manifest.createdAt });
     line(r.mismatches.length ? "error" : "info", "restore checked", {
       db: r.db, backupAt: r.manifest.createdAt, ...manifestCountSummary(r.manifest), mismatches: r.mismatches.length, ms: r.ms,
+      ...(r.marketingCheck ? { marketingCheck: r.marketingCheck } : {}),
       ...(r.privacy ? { privacyReplay: r.privacy } : {}),
       ...(r.texts ? { restoredTexts: r.texts } : {}),
       ...(r.mismatches.length ? { first: r.mismatches.slice(0, 10) } : {}),

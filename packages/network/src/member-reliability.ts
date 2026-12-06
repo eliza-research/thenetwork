@@ -1,7 +1,7 @@
 import type { MemberId, ReliabilityEvidence } from "@thenetwork/core";
 import {
   firstNoShowStrikes, lateCancel4hStrikes, lateCancel24hStrikes, relCleanAttendancesPerDecay,
-  reliabilityEffectiveStrikes, repeatNoShowStrikes, rescheduleChurnStrikes,
+  reliabilityEffectiveStrikes, reliabilityTier, repeatNoShowStrikes, rescheduleChurnStrikes,
 } from "../../core/src/generated/qualityAndLeague.ts";
 
 export type ReliabilityChangeKind =
@@ -21,12 +21,21 @@ export type MemberReliabilityChange = {
 };
 
 function rawStrikes(evidence: ReliabilityEvidence) {
-  const absent = evidence.noShows > 0 ? firstNoShowStrikes + (evidence.noShows - 1) * repeatNoShowStrikes : 0;
-  return evidence.strikes ?? absent + (evidence.lateCancels4h ?? 0) * lateCancel4hStrikes
-    + (evidence.lateCancels24h ?? 0) * lateCancel24hStrikes
-    + (evidence.rescheduleChurn ?? 0) * rescheduleChurnStrikes
-    + (evidence.lateArrivals ?? 0) * rescheduleChurnStrikes
-    + (evidence.ghostAfterYes ?? 0) * lateCancel4hStrikes;
+  const absent = evidence.noShows <= 0 ? 0
+    : firstNoShowStrikes + Math.max(0, evidence.noShows - 1) * repeatNoShowStrikes;
+  const counted = absent + Math.max(0, Math.round(evidence.lateCancels4h ?? 0)) * lateCancel4hStrikes
+    + Math.max(0, Math.round(evidence.lateCancels24h ?? 0)) * lateCancel24hStrikes
+    + Math.max(0, Math.round(evidence.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(evidence.lateArrivals ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(evidence.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
+  return Math.max(evidence.strikes !== undefined ? Math.max(0, Math.round(evidence.strikes)) : 0, counted);
+}
+
+export function reliabilityTierOf(evidence: ReliabilityEvidence) {
+  return reliabilityTier(
+    reliabilityEffectiveStrikes(rawStrikes(evidence), Math.max(0, Math.round(evidence.completedSinceLastNoShow))),
+    evidence.provisionalNoShow === true,
+  );
 }
 
 /**
@@ -54,9 +63,16 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)
     + 0.35 * (lateArrivals + lateCancels24h + rescheduleChurn);
-  const effectiveAdverse = weightedAdverse > 0
-    ? weightedAdverse
-    : Math.max(0, (evidence.strikes ?? 0) / 100);
+  const countedBase = (noShows > 0 ? firstNoShowStrikes + (noShows - 1) * repeatNoShowStrikes : 0)
+    + lateCancels4h * lateCancel4hStrikes + lateCancels24h * lateCancel24hStrikes
+    + (rescheduleChurn + lateArrivals) * rescheduleChurnStrikes + ghostAfterYes * lateCancel4hStrikes;
+  const countedStrikes = countedBase
+    + (provisional ? (countedBase > 0 ? repeatNoShowStrikes : firstNoShowStrikes) : 0);
+  const excessStrikes = Math.max(0, (evidence.strikes ?? 0) - countedStrikes);
+  const impliedNoShows = excessStrikes <= firstNoShowStrikes
+    ? excessStrikes / firstNoShowStrikes
+    : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;
+  const effectiveAdverse = weightedAdverse + 1.5 * impliedNoShows;
   const score = (completed + 5) / (completed + effectiveAdverse + 5);
   return Math.max(0.5, Math.min(1, score));
 }
@@ -71,9 +87,22 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
   const strikes = rawStrikes(before);
   switch (kind) {
     case "provisional_no_show":
+      return {
+        ...before,
+        strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
+        completedSinceLastNoShow: 0,
+        provisionalNoShow: true,
+      };
     case "confirmed_no_show":
-      return { ...before, strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
-        completedSinceLastNoShow: 0, provisionalNoShow: kind === "provisional_no_show" || !!before.provisionalNoShow };
+      return {
+        ...before,
+        noShows: (before.noShows ?? 0) + 1,
+        strikes: before.provisionalNoShow
+          ? strikes
+          : strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
+        completedSinceLastNoShow: 0,
+        provisionalNoShow: false,
+      };
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
       const reduced = strikes <= firstNoShowStrikes ? 0 : Math.max(0, strikes - repeatNoShowStrikes);

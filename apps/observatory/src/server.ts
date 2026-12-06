@@ -90,6 +90,7 @@ const DEDUPED_READS = new Set([
   "read_mock_requests",
   "read_mock_state",
   "read_mock_fault",
+  "read_mock_citizens",
 ]);
 export const PERSON_REASON_MIN = 5;
 export const REVIEW_SECONDS_MAX = 1800;
@@ -401,7 +402,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     if (pending) return pending;
     const start = (async () => {
       const s: DataSource = m === "game"
-        ? new (await import("./sources/game.ts")).GameSource({ ...opts.game, app })
+        ? new (await import("./sources/game.ts")).GameSource({
+            ...(devLoopbackMockUrl && opts.game?.mockServicesUrl === undefined ? { mockServicesUrl: devLoopbackMockUrl } : {}),
+            ...opts.game,
+            app,
+          })
         : new RealSource({
             ...opts.real,
             clock,
@@ -470,7 +475,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   if (adminToken) { const list = tokens.get(adminToken) ?? []; if (!list.some(g => g.role === "admin" && g.app === "*")) list.push({ role: "admin", app: "*" }); tokens.set(adminToken, list); }
   const cfAccessEnv = opts.platformEnv !== undefined ? { ...process.env, PLATFORM_ENV: opts.platformEnv } : process.env;
   const tileUrl = resolveTileUrl(opts.tileUrl);
-  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? "");
+  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? process.env.MARKETING_MOCK_BASE_URL ?? "");
   const devLoopbackMockUrl = isDevLoopbackAllowed(cfAccessEnv)
     ? (resolveDevLoopbackUrl(rawMockUrl, "", cfAccessEnv) || null)
     : null;
@@ -1804,6 +1809,76 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
           const data = await upstream.json().catch(() => ({ ok: false }));
           await target.src?.clearMockChaosCache?.();
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, MOCK_WRITE_ROLES),
+      },
+      "/api/mocks/control/citizens": guard(async (req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+        const no = await record(u, app, { action: "read_mock_citizens", targetType: "mock", ok: true }, seen);
+        if (no) return no;
+        const sp = new URL(req.url).searchParams;
+        const params = new URLSearchParams();
+        for (const k of ["city", "archetype", "stage", "surface", "converted", "suppressed", "q", "namespace", "limit"]) {
+          const v = sp.get(k)?.trim();
+          if (v) params.set(k, v);
+        }
+        const upstream = await fetchMockUpstream(`${target.url}/__control/citizens${params.size ? `?${params.toString()}` : ""}`);
+        if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+        const data = await upstream.json().catch(() => ({ ok: false, citizens: [] }));
+        return json({ ...(typeof data === "object" && data !== null ? data : { ok: false, citizens: [] }), baseUrl: target.url }, upstream.ok ? 200 : upstream.status);
+      }, SIM),
+      "/api/mocks/control/citizens/tick": {
+        POST: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const body = parsed.body ?? {};
+          const no = await record(u, app, { action: "tick_mock_citizens", targetType: "mock", ok: true }, seen);
+          if (no) return no;
+          const upstream = await fetchMockUpstream(`${target.url}/__control/citizens/tick`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = await upstream.json().catch(() => ({ ok: false }));
+          return json(data, upstream.ok ? 200 : upstream.status);
+        }, MOCK_WRITE_ROLES),
+      },
+      "/api/mocks/control/citizens/:id": guard(async (req, u, app, seen) => {
+        const target = await resolveMockTarget(seen, app);
+        if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+        const id = decodeParam(req.params.id, "citizen id");
+        if (id instanceof Response) return id;
+        const no = await record(u, app, { action: "read_mock_citizens", targetType: "mock", targetId: id, ok: true }, seen);
+        if (no) return no;
+        const upstream = await fetchMockUpstream(`${target.url}/__control/citizens/${encodeURIComponent(id)}`);
+        if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+        const data = await upstream.json().catch(() => ({ ok: false }));
+        return json({ ...(typeof data === "object" && data !== null ? data : { ok: false }), baseUrl: target.url }, upstream.ok ? 200 : upstream.status);
+      }, SIM),
+      "/api/mocks/control/citizens/:id/trigger": {
+        POST: guard(async (req, u, app, seen) => {
+          const target = await resolveMockTarget(seen, app);
+          if (!target) return json({ ok: false, error: "mock control plane is off in real mode", code: "real_only" }, 403);
+          const id = decodeParam(req.params.id, "citizen id");
+          if (id instanceof Response) return id;
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const body = parsed.body ?? {};
+          const action = typeof body.action === "string" ? body.action.trim() : "";
+          if (!action) return json({ ok: false, error: "citizen trigger action is required", code: "invalid_action" }, 400);
+          const no = await record(u, app, { action: "trigger_mock_citizen", targetType: "mock", targetId: id, ok: true, detail: { trigger: action } }, seen);
+          if (no) return no;
+          const upstream = await fetchMockUpstream(`${target.url}/__control/citizens/${encodeURIComponent(id)}/trigger`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!upstream) return json({ ok: false, error: "mock services unavailable", code: "mock_unavailable" }, 503);
+          const data = await upstream.json().catch(() => ({ ok: false }));
           return json(data, upstream.ok ? 200 : upstream.status);
         }, MOCK_WRITE_ROLES),
       },

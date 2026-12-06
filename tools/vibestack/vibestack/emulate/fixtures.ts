@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
+import { asRecord, formatSseFrame } from "./server.ts";
 
 // ---------------------------------------------------------------------------
 // 1. Deterministic canned matcher (LLM, tool loops, SSE chunks, QA queries)
@@ -89,12 +90,6 @@ export class UnmatchedCannedRequestError extends Error {
   }
 }
 
-function asObj(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
 function collectTextParts(value: unknown, out: string[]): void {
   if (typeof value === "string") {
     if (value) out.push(value);
@@ -104,7 +99,7 @@ function collectTextParts(value: unknown, out: string[]): void {
     for (const item of value) collectTextParts(item, out);
     return;
   }
-  const obj = asObj(value);
+  const obj = asRecord(value);
   if (!obj) return;
   for (const field of ["text", "content", "prompt", "input", "query", "message", "system"]) {
     if (field in obj) collectTextParts(obj[field], out);
@@ -122,15 +117,15 @@ function extractRequestText(req: unknown): string {
 }
 
 function extractModel(req: unknown): string | undefined {
-  const obj = asObj(req);
+  const obj = asRecord(req);
   if (!obj) return undefined;
   if (typeof obj.model === "string") return obj.model;
-  const body = asObj(obj.body);
+  const body = asRecord(obj.body);
   return typeof body?.model === "string" ? body.model : undefined;
 }
 
 function extractPath(req: unknown): string | undefined {
-  const obj = asObj(req);
+  const obj = asRecord(req);
   if (!obj) return undefined;
   if (typeof obj.pathname === "string") return obj.pathname;
   if (typeof obj.path === "string") return obj.path;
@@ -148,35 +143,35 @@ function extractTools(req: unknown): readonly string[] {
         if (typeof entry === "string") {
           names.add(entry);
         } else {
-          const rec = asObj(entry);
+          const rec = asRecord(entry);
           if (typeof rec?.name === "string") names.add(rec.name);
-          const fn = asObj(rec?.function);
+          const fn = asRecord(rec?.function);
           if (typeof fn?.name === "string") names.add(fn.name);
         }
       }
     }
     if (Array.isArray(obj.messages)) {
       for (const msg of obj.messages) {
-        const rec = asObj(msg);
+        const rec = asRecord(msg);
         if (!rec) continue;
         if (rec.role === "tool" && typeof rec.name === "string") names.add(rec.name);
         if (Array.isArray(rec.tool_calls)) {
           for (const call of rec.tool_calls) {
-            const fn = asObj(asObj(call)?.function);
+            const fn = asRecord(asRecord(call)?.function);
             if (typeof fn?.name === "string") names.add(fn.name);
           }
         }
       }
     }
   };
-  const top = asObj(req);
+  const top = asRecord(req);
   inspect(top);
-  inspect(asObj(top?.body));
+  inspect(asRecord(top?.body));
   return [...names];
 }
 
 function extractTurn(req: unknown, callCount: number): number {
-  const obj = asObj(req);
+  const obj = asRecord(req);
   if (typeof obj?.turn === "number" && Number.isFinite(obj.turn)) return obj.turn;
   return callCount;
 }
@@ -321,16 +316,10 @@ export function createCannedMatcher<TReq, TRes>(options: CannedMatcherOptions<TR
 export function formatCannedSseStream(chunks: readonly CannedSseChunk[], options?: { readonly doneSentinel?: boolean }): string {
   let out = "";
   for (const chunk of chunks) {
-    if (chunk.id !== undefined) out += `id: ${chunk.id}\n`;
-    if (chunk.event !== undefined) out += `event: ${chunk.event}\n`;
-    const serialized = typeof chunk.data === "string" ? chunk.data : JSON.stringify(chunk.data);
-    for (const line of serialized.split(/\r?\n/)) {
-      out += `data: ${line}\n`;
-    }
-    out += "\n";
+    out += formatSseFrame(chunk);
   }
   if (options?.doneSentinel) {
-    out += "data: [DONE]\n\n";
+    out += formatSseFrame({ data: "[DONE]" });
   }
   return out;
 }
@@ -492,14 +481,12 @@ function buildInfoListChunk(transcriptTag: string): Buffer {
   return Buffer.concat([listHeader, listPayload]);
 }
 
-/** Generate a valid RIFF/WAVE PCM16 audio buffer with optional RIFF `INFO/ICMT` transcript tag. */
-export function createWavFixture(options?: WavFixtureOptions): Buffer {
+function buildWavFromMonoPcm(monoPcm: Buffer, options?: WavFixtureOptions): Buffer {
   const sampleRate = options?.sampleRate ?? 16_000;
   const channels = options?.channels ?? 1;
   if (!Number.isInteger(channels) || channels < 1 || channels > 2) {
     throw new Error(`channels must be 1 or 2, got ${channels}`);
   }
-  const monoPcm = pcm16Tone(options);
   let pcm = monoPcm;
   if (channels === 2) {
     const sampleCount = monoPcm.byteLength / 2;
@@ -519,8 +506,8 @@ export function createWavFixture(options?: WavFixtureOptions): Buffer {
 
   const fmtChunk = Buffer.alloc(24);
   fmtChunk.write("fmt ", 0, "ascii");
-  fmtChunk.writeUInt32LE(16, 4); // PCM fmt chunk size
-  fmtChunk.writeUInt16LE(1, 8); // AudioFormat = 1 (PCM)
+  fmtChunk.writeUInt32LE(16, 4);
+  fmtChunk.writeUInt16LE(1, 8);
   fmtChunk.writeUInt16LE(channels, 10);
   fmtChunk.writeUInt32LE(sampleRate, 12);
   fmtChunk.writeUInt32LE(byteRate, 16);
@@ -538,6 +525,15 @@ export function createWavFixture(options?: WavFixtureOptions): Buffer {
   riffHeader.write("WAVE", 8, "ascii");
 
   return Buffer.concat([riffHeader, fmtChunk, dataHeader, pcm, dataPad, infoChunk]);
+}
+
+/** Generate a valid RIFF/WAVE PCM16 audio buffer with optional RIFF `INFO/ICMT` transcript tag. */
+export function createWavFixture(options?: WavFixtureOptions): Buffer {
+  const channels = options?.channels ?? 1;
+  if (!Number.isInteger(channels) || channels < 1 || channels > 2) {
+    throw new Error(`channels must be 1 or 2, got ${channels}`);
+  }
+  return buildWavFromMonoPcm(pcm16Tone(options), options);
 }
 
 /** Extract an embedded RIFF `LIST`/`INFO`/`ICMT` transcript tag from a WAV buffer, if present. */
@@ -613,7 +609,7 @@ export function createVoiceTranscriptMap(initialTranscripts?: readonly string[])
       transcriptTag: transcript,
     };
     const pcm = pcm16Tone(toneOpts);
-    const wav = createWavFixture(toneOpts);
+    const wav = buildWavFromMonoPcm(pcm, toneOpts);
     const wavHash = sha256Hex(wav);
     const pcmHash = sha256Hex(pcm);
     const entry: VoiceTranscriptEntry = { transcript, wav, pcm, wavHash, pcmHash };

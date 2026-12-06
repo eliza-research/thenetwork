@@ -3,11 +3,10 @@ import { enableCompileCache } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { precomputeSimulations, readSpecs, withFormalCache } from "../tools/vibestack/vibestack/formal.ts";
-import { show, type Spec } from "../tools/vibestack/vibestack/pipeline.ts";
+import { precomputeSimulations, prepareProofReceipts, readSpecs, withFormalCache } from "../tools/vibestack/vibestack/formal.ts";
+import { show, type Result, type Spec } from "../tools/vibestack/vibestack/pipeline.ts";
 import { assertUnchanged, formalFiles, prepareProject, root } from "./vibestack.ts";
 
-// Use historical summed Quint subprocess seconds to give both runners a similar load.
 const weights: Record<string, number> = JSON.parse(readFileSync(join(import.meta.dirname, "formal-shard-weights.json"), "utf8"));
 const weight = (spec: Spec) => weights[spec.name] ?? 8;
 
@@ -22,12 +21,15 @@ function shardOf(specs: Spec[], index: number, count: number): Spec[] {
   return bins[index - 1].specs;
 }
 
-async function main([indexArg, countArg, list, ...extra]: string[]): Promise<number> {
+async function main([indexArg, countArg, ...flags]: string[]): Promise<number> {
   const index = Number(indexArg);
   const count = Number(countArg);
+  const allowedFlags = new Set(["--list", "--with-proofs", "--proofs-only"]);
+  const seen = new Set(flags);
   if (!/^\d+$/.test(indexArg) || !/^\d+$/.test(countArg) || !Number.isSafeInteger(index) || !Number.isSafeInteger(count)
-      || index < 1 || index > count || (list !== undefined && list !== "--list") || extra.length) {
-    throw new Error("Usage: node scripts/precompute-formal-shard.ts <shard index, starting at 1> <shard count> [--list]");
+      || index < 1 || index > count || flags.some((flag) => !allowedFlags.has(flag)) || seen.size !== flags.length
+      || (seen.has("--with-proofs") && seen.has("--proofs-only"))) {
+    throw new Error("Usage: node scripts/precompute-formal-shard.ts <shard index, starting at 1> <shard count> [--list] [--with-proofs|--proofs-only]");
   }
   const compiled = enableCompileCache();
   if (compiled.directory) process.env.NODE_COMPILE_CACHE ??= compiled.directory;
@@ -39,9 +41,25 @@ async function main([indexArg, countArg, list, ...extra]: string[]): Promise<num
     const specs = readSpecs(project);
     if (count > specs.length) throw new Error(`Cannot assign ${specs.length} specs to ${count} nonempty shards`);
     const targets = shardOf(specs, index, count);
-    console.log(JSON.stringify({ index, count, totalModels: specs.length, estimatedToolSeconds: Number(targets.reduce((sum, spec) => sum + weight(spec), 0).toFixed(1)), modules: targets.map(spec => spec.name) }));
-    if (list === "--list") return 0;
-    const results = await withFormalCache(formalCache, () => precomputeSimulations(project, specs, targets.map((spec) => spec.name)));
+    const targetNames = targets.map((spec) => spec.name);
+    console.log(JSON.stringify({ index, count, totalModels: specs.length, estimatedToolSeconds: Number(targets.reduce((sum, spec) => sum + weight(spec), 0).toFixed(1)), modules: targetNames }));
+    if (seen.has("--list")) return 0;
+    const results: Result[] = await withFormalCache(formalCache, async () => {
+      const combined: Result[] = [];
+      if (!seen.has("--proofs-only")) {
+        combined.push(...await precomputeSimulations(project, specs, targetNames));
+      }
+      if (seen.has("--with-proofs") || seen.has("--proofs-only")) {
+        const seedDir = mkdtempSync(join(tmpdir(), "thenetwork-proof-seed-"));
+        try {
+          const prepared = await prepareProofReceipts(project, specs, targetNames, seedDir);
+          combined.push(...prepared.results);
+        } finally {
+          rmSync(seedDir, { recursive: true, force: true });
+        }
+      }
+      return combined;
+    });
     for (const verdict of results) console.log(`${verdict.where ?? ""}: ${show(verdict)}`);
     assertUnchanged(files);
     return results.every((verdict) => verdict.ok) ? 0 : 1;

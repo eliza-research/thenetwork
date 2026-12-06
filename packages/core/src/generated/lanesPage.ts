@@ -29,19 +29,19 @@ export type Event =
 /** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
 export const initial: LanesPage = { screen: "LanesOpening", signIn: oneStepPage_signInStart, pending: "LanesIdle", error: "LanesNoError", notice: "NoStepNotice", saved: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: LanesPage): boolean {
   return alwaysLanesSignInConsistent(current) && alwaysLanesSignInBusyOnlyOnSignIn(current) && alwaysSavingOnlyOnEdit(current) && alwaysSavedOnlyOnEdit(current);
 }
 
-/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function canOpenLanesPage(p: LanesPage): boolean {
   return p.screen === "LanesOpening";
 }
 
-/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function openLanesPage(p: LanesPage): LanesPage {
   //@ ensures (inv(p) && canOpenLanesPage(p)) ==> alwaysLanesSignInConsistent(\result)
@@ -53,25 +53,25 @@ export function openLanesPage(p: LanesPage): LanesPage {
   return { ...p, screen: "LanesLoading" };
 }
 
-/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function lanesLoadedScreen(loadResult: LanesLoadResult): LanesScreen {
   return loadResult === "LoadMember" ? "LanesEdit" : (loadResult === "LoadNotMember" ? "LanesNotMember" : (loadResult === "LoadHeld" ? "LanesHeld" : "LanesSignIn"));
 }
 
-/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function lanesLoadSession(loadResult: LanesLoadResult): oneStepPage_StepSession {
   return loadResult === "LoadSignedOut" ? "SessionSignedOut" : (loadResult === "LoadUnreadable" ? "SessionUnreadable" : "SessionSignedIn");
 }
 
-/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function canLanesLoaded(p: LanesPage): boolean {
   return p.screen === "LanesLoading";
 }
 
-/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function lanesLoaded(p: LanesPage, loadResult: LanesLoadResult, cloudReturn: oneStepPage_CloudReturn): LanesPage {
   //@ ensures (inv(p) && canLanesLoaded(p)) ==> alwaysLanesSignInConsistent(\result)
@@ -83,19 +83,19 @@ export function lanesLoaded(p: LanesPage, loadResult: LanesLoadResult, cloudRetu
   return { ...p, screen: lanesLoadedScreen(loadResult), notice: oneStepPage_noticeOnOpen(lanesLoadSession(loadResult), cloudReturn), error: "LanesNoError", saved: false };
 }
 
-/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function lanesScreenWaiting(p: LanesPage): boolean {
   return p.screen === "LanesOpening" || p.screen === "LanesLoading" || p.screen === "LanesChecking";
 }
 
-/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function canMoveLanesSignIn(p: LanesPage, attempt: oneStepPage_SignInAttempt): boolean {
   return oneStepPage_signInAttemptAllowed(p.signIn, attempt) && (attempt.kind === "AttemptReadMode" ? p.screen !== "LanesOpening" && p.screen !== "LanesLoading" : p.screen === "LanesSignIn");
 }
 
-/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function moveLanesSignIn(p: LanesPage, attempt: oneStepPage_SignInAttempt): LanesPage {
   //@ ensures (inv(p) && canMoveLanesSignIn(p, attempt)) ==> alwaysLanesSignInConsistent(\result)
@@ -108,19 +108,19 @@ export function moveLanesSignIn(p: LanesPage, attempt: oneStepPage_SignInAttempt
   return { ...p, signIn: local_0, screen: attempt.kind === "AttemptAnswerVerify" && local_0.stage === "SignInVerified" ? "LanesChecking" : p.screen };
 }
 
-/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function lanesSignInAgain(notice: oneStepPage_StepNotice, p: LanesPage): LanesPage {
   return { ...p, screen: "LanesSignIn", signIn: oneStepPage_signInAgain(p.signIn), pending: "LanesIdle", error: "LanesNoError", notice: notice, saved: false };
 }
 
-/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function canLanesSessionRead(p: LanesPage): boolean {
   return p.screen === "LanesChecking";
 }
 
-/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function lanesSessionRead(p: LanesPage, loadResult: LanesLoadResult): LanesPage {
   //@ ensures (inv(p) && canLanesSessionRead(p)) ==> alwaysLanesSignInConsistent(\result)
@@ -132,25 +132,25 @@ export function lanesSessionRead(p: LanesPage, loadResult: LanesLoadResult): Lan
   return loadResult === "LoadMember" || loadResult === "LoadNotMember" || loadResult === "LoadHeld" ? ({ ...p, screen: lanesLoadedScreen(loadResult), notice: "NoStepNotice", error: "LanesNoError", saved: false } as LanesPage) : lanesSignInAgain(oneStepPage_noticeForSession(lanesLoadSession(loadResult)), p);
 }
 
-/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function alwaysLanesSignInConsistent(p: LanesPage): boolean {
   return oneStepPage_signInConsistent(p.signIn);
 }
 
-/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function alwaysLanesSignInBusyOnlyOnSignIn(p: LanesPage): boolean {
   return !oneStepPage_signInBusy(p.signIn) || p.screen === "LanesSignIn";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function canEditLanes(p: LanesPage): boolean {
   return p.screen === "LanesEdit" && p.pending === "LanesIdle";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function editLanes(p: LanesPage): LanesPage {
   //@ ensures (inv(p) && canEditLanes(p)) ==> alwaysLanesSignInConsistent(\result)
@@ -162,13 +162,13 @@ export function editLanes(p: LanesPage): LanesPage {
   return { ...p, error: "LanesNoError", saved: false };
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function canSubmitLanes(p: LanesPage): boolean {
   return p.screen === "LanesEdit" && p.pending === "LanesIdle";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function submitLanes(p: LanesPage): LanesPage {
   //@ ensures (inv(p) && canSubmitLanes(p)) ==> alwaysLanesSignInConsistent(\result)
@@ -180,13 +180,13 @@ export function submitLanes(p: LanesPage): LanesPage {
   return { ...p, pending: "LanesSaving", error: "LanesNoError", saved: false };
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function canAnswerLanesSave(p: LanesPage): boolean {
   return p.pending === "LanesSaving";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function answerLanesSave(p: LanesPage, saveAnswer: LanesSaveAnswer): LanesPage {
   //@ ensures (inv(p) && canAnswerLanesSave(p)) ==> alwaysLanesSignInConsistent(\result)
@@ -199,109 +199,109 @@ export function answerLanesSave(p: LanesPage, saveAnswer: LanesSaveAnswer): Lane
   return saveAnswer === "SaveOk" ? ({ ...local_1, error: "LanesNoError", notice: "NoStepNotice", saved: true } as LanesPage) : (saveAnswer === "SavePartialBlocked" ? ({ ...local_1, error: "LanesBlocked", notice: "NoStepNotice", saved: true } as LanesPage) : (saveAnswer === "SaveNotAllowed" ? ({ ...local_1, error: "LanesBlocked", notice: "NoStepNotice", saved: false } as LanesPage) : (saveAnswer === "SaveReview" ? ({ ...local_1, screen: "LanesHeld", error: "LanesNoError", notice: "NoStepNotice", saved: false } as LanesPage) : (saveAnswer === "SaveNotMember" ? ({ ...local_1, screen: "LanesNotMember", error: "LanesNoError", notice: "NoStepNotice", saved: false } as LanesPage) : (saveAnswer === "SaveSignedOut" ? lanesSignInAgain("StepSessionEnded", local_1) : (saveAnswer === "SaveFailed" ? ({ ...local_1, error: "LanesRequestFailed", notice: "NoStepNotice", saved: false } as LanesPage) : ({ ...local_1, notice: "StepUnreachable", saved: false } as LanesPage)))))));
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function lanesBusy(p: LanesPage): boolean {
   return p.pending !== "LanesIdle";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function alwaysSavingOnlyOnEdit(p: LanesPage): boolean {
   return !(p.pending === "LanesSaving") || p.screen === "LanesEdit";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function alwaysSavedOnlyOnEdit(p: LanesPage): boolean {
   return !p.saved || p.screen === "LanesEdit";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function stepOneLanesRequestAtATime(before: LanesPage, after: LanesPage): boolean {
   return !(after.pending !== "LanesIdle" && after.pending !== before.pending) || before.pending === "LanesIdle";
 }
 
-/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) */
+/** Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function stepLanesSavedOnlyAfterAnswer(before: LanesPage, via: string, after: LanesPage): boolean {
   return !(after.saved && !before.saved) || (via === "answerLanesSave" && before.pending === "LanesSaving");
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesSaved(p: LanesPage): boolean {
   return p.screen === "LanesEdit" && p.saved && p.error === "LanesNoError";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesPartialBlocked(p: LanesPage): boolean {
   return p.screen === "LanesEdit" && p.saved && p.error === "LanesBlocked";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesNotAllowed(p: LanesPage): boolean {
   return p.screen === "LanesEdit" && !p.saved && p.error === "LanesBlocked";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesNotMember(p: LanesPage): boolean {
   return p.screen === "LanesNotMember";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesHeld(p: LanesPage): boolean {
   return p.screen === "LanesHeld";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesSessionEnded(p: LanesPage): boolean {
   return p.screen === "LanesSignIn" && p.notice === "StepSessionEnded";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesRequestFailed(p: LanesPage): boolean {
   return p.screen === "LanesEdit" && p.error === "LanesRequestFailed";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesUnreachable(p: LanesPage): boolean {
   return p.notice === "StepUnreachable";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesCloudRefused(p: LanesPage): boolean {
   return p.screen === "LanesSignIn" && p.notice === "StepSignInRefused";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesCloudExpired(p: LanesPage): boolean {
   return p.screen === "LanesSignIn" && p.notice === "StepSignInExpired";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesCloudUnavailable(p: LanesPage): boolean {
   return p.screen === "LanesSignIn" && p.notice === "StepSignInUnavailable";
 }
 
-/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) */
+/** Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error (spec/lanesPage.md) @throws {never} */
 //@ pure
 export function sometimesLanesLeftForCloud(p: LanesPage): boolean {
   return p.screen === "LanesSignIn" && p.signIn.stage === "SignInLeftForCloud";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: LanesPage, event: Event): boolean {
   if (event.type === "openLanesPage") return canOpenLanesPage(current);
@@ -314,7 +314,7 @@ export function enabled(current: LanesPage, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: LanesPage, event: Event): LanesPage {
   //@ requires inv(current)
@@ -332,7 +332,7 @@ export function step(current: LanesPage, event: Event): LanesPage {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -356,9 +356,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): LanesPage | undefined {

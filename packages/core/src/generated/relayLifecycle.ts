@@ -18,19 +18,19 @@ export type Event =
 /** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) */
 export const initial: RelayLifecycle = { phase: "AwaitingVerdict", cleared: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: RelayLifecycle): boolean {
   return alwaysClearedExactlyAfterAPass(current);
 }
 
-/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function canRecordVerdict(relay: RelayLifecycle): boolean {
   return relay.phase === "AwaitingVerdict";
 }
 
-/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function recordVerdict(relay: RelayLifecycle, verdict: RelayVerdict): RelayLifecycle {
   //@ ensures (inv(relay) && canRecordVerdict(relay)) ==> alwaysClearedExactlyAfterAPass(\result)
@@ -38,31 +38,31 @@ export function recordVerdict(relay: RelayLifecycle, verdict: RelayVerdict): Rel
   return verdict === "Pass" ? ({ phase: "ReadyToSend", cleared: true } as RelayLifecycle) : ({ phase: "Blocked", cleared: false } as RelayLifecycle);
 }
 
-/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function alwaysClearedExactlyAfterAPass(relay: RelayLifecycle): boolean {
   return relay.cleared === (relay.phase === "ReadyToSend" || relay.phase === "Sent" || relay.phase === "Deferred" || relay.phase === "SendRefused");
 }
 
-/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function stepABlockedItemStaysBlocked(before: RelayLifecycle, after: RelayLifecycle): boolean {
   return !(before.phase === "Blocked") || after.phase === "Blocked";
 }
 
-/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / A first decision blocks or admits an item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesBlocked(relay: RelayLifecycle): boolean {
   return relay.phase === "Blocked";
 }
 
-/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function canRecordDelivery(relay: RelayLifecycle): boolean {
   return relay.phase === "ReadyToSend";
 }
 
-/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function recordDelivery(relay: RelayLifecycle, delivery: DeliveryResult): RelayLifecycle {
   //@ ensures (inv(relay) && canRecordDelivery(relay)) ==> alwaysClearedExactlyAfterAPass(\result)
@@ -70,19 +70,19 @@ export function recordDelivery(relay: RelayLifecycle, delivery: DeliveryResult):
   return { ...relay, phase: delivery === "Delivered" ? "Sent" : (delivery === "Queued" ? "Deferred" : "SendRefused") };
 }
 
-/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesDeliveryWaits(relay: RelayLifecycle): boolean {
   return relay.phase === "Deferred";
 }
 
-/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) */
+/** Story: Decide and deliver a selected relay item / The send path determines the result of an admitted item (spec/relayLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesSent(relay: RelayLifecycle): boolean {
   return relay.phase === "Sent";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: RelayLifecycle, event: Event): boolean {
   if (event.type === "recordVerdict") return canRecordVerdict(current);
@@ -90,7 +90,7 @@ export function enabled(current: RelayLifecycle, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: RelayLifecycle, event: Event): RelayLifecycle {
   //@ requires inv(current)
@@ -103,7 +103,7 @@ export function step(current: RelayLifecycle, event: Event): RelayLifecycle {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -121,9 +121,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): RelayLifecycle | undefined {

@@ -17,7 +17,7 @@ export type Event =
   | { type: "publishQuestions" };
 
 /** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
-export const initial: AskRun = { phase: "AwaitingOptions", counts: ({} as Record<string, number>) };
+export const initial: AskRun = { phase: "AwaitingOptions", counts: mapNew_engineAsks<string, number>() };
 /** Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones (spec/engineAsks.md) */
 export const requiredQuestionWaitMs: number = 604800000;
 /** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) */
@@ -25,144 +25,144 @@ export const compatibilityWaitMs: number = 1814400000;
 /** Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn (spec/engineAsks.md) */
 export const engineQuestionDeliveryPrefix: string = "engine-question:";
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: AskRun): boolean {
   return true;
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function canSetAvailability(s: AskRun): boolean {
   return s.phase === "AwaitingOptions";
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function setAvailability(s: AskRun, configured: boolean): AskRun {
   //@ ensures (inv(s) && canSetAvailability(s)) ==> stepPublishedQuestionsStayClosed(s, \result)
   return { ...s, phase: configured ? "PlanningQuestions" : "QuestionsPublished" };
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function questionSubjectAllowed(s: AskRun, adult: boolean, supportedMarket: boolean): boolean {
   return s.phase === "PlanningQuestions" && adult && supportedMarket;
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function countReservedQuestions(s: AskRun, memberId: string): number {
   return lookup0_engineAsks(s.counts, memberId, 0);
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function canReserveQuestion(s: AskRun, memberId: string, adult: boolean, supportedMarket: boolean): boolean {
   return questionSubjectAllowed(s, adult, supportedMarket);
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function reserveQuestion(s: AskRun, memberId: string, adult: boolean, supportedMarket: boolean): AskRun {
   //@ ensures (inv(s) && canReserveQuestion(s, memberId, adult, supportedMarket)) ==> stepPublishedQuestionsStayClosed(s, \result)
-  return { ...s, counts: ({ ...s.counts, ["$" + memberId]: exact_engineAsks(countReservedQuestions(s, memberId) + 1) } as Record<string, number>) };
+  return { ...s, counts: mapPut_engineAsks(s.counts, memberId, exact_engineAsks(countReservedQuestions(s, memberId) + 1)) };
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function canPublishQuestions(s: AskRun): boolean {
   return s.phase === "PlanningQuestions";
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function publishQuestions(s: AskRun): AskRun {
   //@ ensures (inv(s) && canPublishQuestions(s)) ==> stepPublishedQuestionsStayClosed(s, \result)
   return { ...s, phase: "QuestionsPublished" };
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function countPublishedQuestions(s: AskRun, memberId: string): number {
   return s.phase === "QuestionsPublished" ? countReservedQuestions(s, memberId) : 0;
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function stepPublishedQuestionsStayClosed(before: AskRun, after: AskRun): boolean {
   return !(before.phase === "QuestionsPublished") || equal_engineAsks(after, before);
 }
 
-/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / An enabled run considers adults in a supported market (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function sometimesPublishesQuestions(s: AskRun): boolean {
   return s.phase === "QuestionsPublished" && countReservedQuestions(s, "a") > 0;
 }
 
-/** Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function slopQuestionSubject(adult: boolean, optedIn: boolean, paused: boolean, held: boolean): boolean {
   return adult && optedIn && !paused && !held;
 }
 
-/** Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function slopQuestionTrack(missingFields: boolean): SlopQuestionTrack {
   return missingFields ? "RequiredQuestions" : "OptionalQuestions";
 }
 
-/** Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop finishes required questions before proposing optional ones (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function requiredQuestionDue(elapsedMs: number, asked: number, cap: number): boolean {
   return elapsedMs >= requiredQuestionWaitMs && !(cap > 0 && asked >= cap);
 }
 
-/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function wideningPoolEligible(wideningEnabled: boolean, degree: number, maximumDegree: number): boolean {
   return wideningEnabled && degree <= maximumDegree;
 }
 
-/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function widerRadiusQuestion(radius: number, offeredRadius: number, alreadyAsked: boolean): boolean {
   return radius < offeredRadius && !alreadyAsked;
 }
 
-/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function compatibilityQuestionDue(elapsedMs: number): boolean {
   return elapsedMs >= compatibilityWaitMs;
 }
 
-/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function compatibilityTypeQuestionDue(typeEnabled: boolean, typeMissing: boolean, elapsedMs: number): boolean {
   return typeEnabled && typeMissing && compatibilityQuestionDue(elapsedMs);
 }
 
-/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function lawTypeQuestionNeedsItsSwitch(typeMissing: boolean, elapsedMs: number): boolean {
   //@ ensures \result === true
   return !compatibilityTypeQuestionDue(false, typeMissing, elapsedMs);
 }
 
-/** Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function queuedEngineQuestionAllowed(exactQuestion: boolean, memberEligible: boolean, askedAt: number, now: number): boolean {
   return exactQuestion && memberEligible && askedAt >= 0 && askedAt <= now && exact_engineAsks(now - askedAt) < probeDispatch_questionHoldMs;
 }
 
-/** Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn (spec/engineAsks.md) */
+/** Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn (spec/engineAsks.md) @throws {never} */
 //@ pure
 export function lawEngineQuestionNeedsOpenTurn(memberEligible: boolean, askedAt: number, now: number): boolean {
   //@ ensures \result === true
   return !queuedEngineQuestionAllowed(false, memberEligible, askedAt, now);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AskRun, event: Event): boolean {
   if (event.type === "setAvailability") return canSetAvailability(current);
@@ -171,7 +171,7 @@ export function enabled(current: AskRun, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: AskRun, event: Event): AskRun {
   //@ requires inv(current)
@@ -185,7 +185,7 @@ export function step(current: AskRun, event: Event): AskRun {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -204,14 +204,25 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): AskRun | undefined {
+  return adapter_state_engineAsks(x, false);
+}
+
+/** Decode state persisted by Vibestack 0.3.4 and earlier, where every string map key has one extra "$". @throws {never} */
+//@ skip
+export function parseLegacyState(x: unknown): AskRun | undefined {
+  return adapter_state_engineAsks(x, true);
+}
+
+//@ skip
+function adapter_state_engineAsks(x: unknown, legacyMapKeys: boolean): AskRun | undefined {
   try {
-    const parse_AskRun = (v: unknown): AskRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingOptions" || f0_r0 === "PlanningQuestions" || f0_r0 === "QuestionsPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "counts") ? o0["counts"] : undefined; const f0_v1 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, number>; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, counts: f0_v1 }; };
+    const parse_AskRun = (v: unknown): AskRun | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingOptions" || f0_r0 === "PlanningQuestions" || f0_r0 === "QuestionsPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "counts") ? o0["counts"] : undefined; const f0_v1 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = Object.create(null); for (const k1 of Object.keys(o1)) { if (!(!legacyMapKeys || k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[legacyMapKeys ? k1.slice(1) : k1] = item1; } return out1 as Record<string, number>; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, counts: f0_v1 }; };
     const parsed: AskRun | undefined = parse_AskRun(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
@@ -225,20 +236,51 @@ export function initialHolds(): AskRun {
   return initial;
 }
 
-/** What a map holds for a key, or `otherwise` if it holds nothing for it. */
+/** Decode versioned local storage or a state written by Vibestack 0.3.4 and earlier. @throws {never} */
+//@ skip
+export function parseStoredState(x: unknown): AskRun | undefined {
+  try {
+    return Array.isArray(x) && x.length === 2 && x[0] === "vibestack.state/1"
+      ? parseState(x[1]) : parseLegacyState(x);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Record the format of string map keys in generated Machine storage. @throws {never} */
+//@ skip
+export function encodeStoredState(current: AskRun): string {
+  return JSON.stringify(["vibestack.state/1", current]);
+}
+
+/** What a map holds for a key, or `otherwise` if it holds nothing for it. @throws {never} */
 //@ pure
 export function lookup0_engineAsks(m: Record<string, number>, k: string, otherwise: number): number {
-  const key = "$" + k;
-  return key in m ? m[key] : otherwise;
+  const key = k;
+  return Object.hasOwn(m, key) ? m[key] : otherwise;
+}
+
+/** A prototype-free map holding the given entries, safe for any string key including `__proto__` and `constructor`. @throws {never} */
+export function mapNew_engineAsks<K extends string | number, V>(entries?: readonly (readonly [K, V])[]): Record<K, V> {
+  const m = Object.create(null) as Record<K, V>;
+  if (entries) for (const [k, v] of entries) m[k] = v;
+  return m;
+}
+
+/** Copy a map with one key set, keeping a null prototype so no key can touch `Object.prototype`. @throws {never} */
+export function mapPut_engineAsks<K extends string | number, V>(m: Record<K, V>, k: K, v: V): Record<K, V> {
+  const next = Object.assign(Object.create(null), m) as Record<K, V>;
+  next[k] = v;
+  return next;
 }
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_engineAsks(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_engineAsks(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

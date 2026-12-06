@@ -123,4 +123,17 @@ describe("Prototype design-system parity and Studio asset resolution", () => {
     expect(indexHtml).toContain("held exceptions");
     expect(indexHtml).not.toContain("STOP ALL");
   });
+
+  test("every prototype page has a main landmark and the observatory gates city operations tabs by role", () => {
+    const pages = readdirSync(PROTO_DIR).filter((f) => f.endsWith(".html"));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages) {
+      expect(readFileSync(join(PROTO_DIR, page), "utf8"), `${page} must contain a <main> landmark`).toContain("<main");
+    }
+    const obsHtml = readFileSync(join(PROTO_DIR, "observatory.html"), "utf8");
+    expect(obsHtml).toContain("function cityOpsTabs()");
+    expect(obsHtml).toContain('if (isAdmin()) tabs.push("Cities")');
+    expect(obsHtml).toContain('if (isAdmin() || can("safety")) tabs.push("Venues")');
+    expect(obsHtml).toContain('if (isAdmin() || can("reviewer")) tabs.push("Events")');
+  });
 });

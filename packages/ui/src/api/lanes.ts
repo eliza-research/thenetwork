@@ -47,6 +47,7 @@ export interface LanesReadResult {
   result: LanesLoadResult;
   enabledDomains: DomainId[];
   availableDomains: DomainId[];
+  isMinor?: boolean;
   workModes?: MemberWorkModes;
   exchangeEnabled?: boolean;
   tags?: string[];
@@ -69,6 +70,7 @@ export async function readLanes(): Promise<LanesReadResult> {
   }
   if (held) return { result: "LoadHeld", enabledDomains: [], availableDomains: [] };
   if (!hasAccount) return { result: "LoadNotMember", enabledDomains: [], availableDomains: [] };
+  const isMinor = typeof result.data.isMinor === "boolean" ? result.data.isMinor : undefined;
   const workModes = parseWorkModes(result.data.workModes);
   const exchangeEnabled = typeof result.data.exchangeEnabled === "boolean" ? result.data.exchangeEnabled : undefined;
   const tags = parseTags(result.data.tags);
@@ -76,6 +78,7 @@ export async function readLanes(): Promise<LanesReadResult> {
     result: "LoadMember",
     enabledDomains,
     availableDomains,
+    ...(isMinor !== undefined ? { isMinor } : {}),
     ...(workModes ? { workModes } : {}),
     ...(exchangeEnabled !== undefined ? { exchangeEnabled } : {}),
     ...(tags ? { tags } : {}),
@@ -87,6 +90,7 @@ export interface LanesSaveResult {
   answer: LanesSaveAnswer;
   enabledDomains?: DomainId[];
   availableDomains?: DomainId[];
+  isMinor?: boolean;
   workModes?: MemberWorkModes;
   exchangeEnabled?: boolean;
   tags?: string[];
@@ -113,11 +117,13 @@ export async function saveLanes(
   if (result.status === 401) return { answer: "SaveSignedOut" };
   const enabledDomains = domainList(result.data.enabledDomains);
   const availableDomains = domainList(result.data.availableDomains);
+  const isMinor = typeof result.data.isMinor === "boolean" ? result.data.isMinor : undefined;
   const workModes = parseWorkModes(result.data.workModes);
   const exchangeEnabled = typeof result.data.exchangeEnabled === "boolean" ? result.data.exchangeEnabled : undefined;
   const tags = parseTags(result.data.tags);
   const domains = {
     ...(enabledDomains && availableDomains ? { enabledDomains, availableDomains } : {}),
+    ...(isMinor !== undefined ? { isMinor } : {}),
     ...(workModes ? { workModes } : {}),
     ...(exchangeEnabled !== undefined ? { exchangeEnabled } : {}),
     ...(tags ? { tags } : {}),

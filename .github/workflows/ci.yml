@@ -1,10 +1,13 @@
 # CI in tiers (docs/tests-policy.md). scripts/ci-plan.ts decides what each event runs:
 #   pull request into develop -> nothing for documentation-only changes; otherwise fast checks and the integration, e2e and
-#                                story QA tests the change reaches (vitest --changed, two shards), or all of them when a
-#                                changed file is in scripts/ci-triggers.ts. A draft runs the fast checks only.
-#   push to develop           -> fast checks, the simulations and the matching packs. A newer push replaces a waiting run.
-#                                The scheduled develop run (every four hours) runs everything.
-#   push to main, pull request into main, schedule, dispatch -> everything, with the test suites in four shards.
+#                                story QA tests the change reaches (vitest --changed, balanced node + browser shards), or
+#                                all of them when a changed file is in scripts/ci-triggers.ts. A draft runs fast checks only.
+#   push to develop           -> fast checks, the integration, e2e and story QA tests reached by the commits since the
+#                                last develop run that started (vitest --changed, balanced shards; all of them for the
+#                                same triggers), the simulations and the matching packs (content-addressed by transitive
+#                                inputs). A newer push replaces a waiting run. The scheduled develop run (every four
+#                                hours) runs everything cold.
+#   push to main, pull request into main, schedule, dispatch -> everything, with the test suites in four balanced shards.
 # Run everything on a branch: `gh workflow run ci.yml --ref <branch>`.
 # No secrets are given to CI, and LIVE_TESTS is never set, so no paid LLM call, Blooio or Twilio call,
 # or Cloudflare deploy can happen here. Deploys live in deploy-sites.yml. Actions and the Postgres image are pinned by digest.
@@ -61,13 +64,23 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       fast: ${{ steps.plan.outputs.fast }}
       integration: ${{ steps.plan.outputs.integration }}
       shards: ${{ steps.plan.outputs.shards }}
+      shard_matrix: ${{ steps.plan.outputs.shard_matrix }}
       total: ${{ steps.plan.outputs.total }}
       sims: ${{ steps.plan.outputs.sims }}
       matching: ${{ steps.plan.outputs.matching }}
+      since: ${{ steps.plan.outputs.since }}
+      network_hash: ${{ steps.plan.outputs.network_hash }}
+      matching_hash: ${{ steps.plan.outputs.matching_hash }}
+      run_network: ${{ steps.sim-select.outputs.run_network }}
+      matching_run: ${{ steps.sim-select.outputs.matching_run }}
+      matching_matrix: ${{ steps.sim-select.outputs.matching_matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -76,16 +89,133 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
+      - name: Find the develop head that the last started push run tested
+        # A newer push replaces a waiting run, so compare against the last run that started, not this push's parent:
+        # the commits of a replaced run are tested here.
+        id: base
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=develop&event=push&per_page=30" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"in_progress\" or .status == \"completed\") and .conclusion != \"cancelled\")][0].head_sha // empty")" || started=""
+          base="${started:-$BEFORE}"
+          git fetch --no-tags --depth=1 origin "$base" || true
+          echo "before=$base" >> "$GITHUB_OUTPUT"
       - name: Select the tiers for this event
         id: plan
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          BEFORE: ${{ steps.base.outputs.before }}
         run: node scripts/ci-plan.ts
       - name: The retired domain is gone (the hub is ntwrk.party; the old domain only redirects)
         run: |
           if git grep -n -I -E 'ntwrk[.]love' -- .; then echo "use ntwrk.party / api.ntwrk.party instead"; exit 1; fi
+      - name: Probe network sim receipt cache
+        id: probe-network
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.sims == 'true' && steps.plan.outputs.network_hash != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/network.json
+          lookup-only: true
+          key: sim-network-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.plan.outputs.network_hash }}
+      - name: Probe matching receipt cache (ntwrk)
+        id: probe-m-ntwrk
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.matching == 'true' && steps.plan.outputs.matching_hash != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-ntwrk.json
+          lookup-only: true
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-ntwrk-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (slop-core-1)
+        id: probe-m-slop-core-1
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.matching == 'true' && steps.plan.outputs.matching_hash != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-slop-core-1.json
+          lookup-only: true
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-slop-core-1-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (slop-core-2)
+        id: probe-m-slop-core-2
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.matching == 'true' && steps.plan.outputs.matching_hash != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-slop-core-2.json
+          lookup-only: true
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-slop-core-2-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (slop-hard)
+        id: probe-m-slop-hard
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.matching == 'true' && steps.plan.outputs.matching_hash != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-slop-hard.json
+          lookup-only: true
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-slop-hard-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (peon)
+        id: probe-m-peon
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.matching == 'true' && steps.plan.outputs.matching_hash != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-peon.json
+          lookup-only: true
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-peon-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (friends)
+        id: probe-m-friends
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.matching == 'true' && steps.plan.outputs.matching_hash != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-friends.json
+          lookup-only: true
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-friends-${{ steps.plan.outputs.matching_hash }}
+      - name: Select cold simulation runners
+        id: sim-select
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SIMS: ${{ steps.plan.outputs.sims }}
+          MATCHING: ${{ steps.plan.outputs.matching }}
+          HIT_NET: ${{ steps.probe-network.outputs.cache-hit }}
+          HIT_NTWRK: ${{ steps.probe-m-ntwrk.outputs.cache-hit }}
+          HIT_SC1: ${{ steps.probe-m-slop-core-1.outputs.cache-hit }}
+          HIT_SC2: ${{ steps.probe-m-slop-core-2.outputs.cache-hit }}
+          HIT_SH: ${{ steps.probe-m-slop-hard.outputs.cache-hit }}
+          HIT_PEON: ${{ steps.probe-m-peon.outputs.cache-hit }}
+          HIT_FRIENDS: ${{ steps.probe-m-friends.outputs.cache-hit }}
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const cold = process.env.EVENT_NAME === "schedule" || process.env.EVENT_NAME === "workflow_dispatch";
+          const runNetwork = process.env.SIMS === "true" && (cold || process.env.HIT_NET !== "true");
+          const allMatching = [
+            { label: "ntwrk", pack: "ntwrk", phase: "", hit: process.env.HIT_NTWRK === "true" },
+            { label: "slop-core-1", pack: "slop", phase: "core-1", hit: process.env.HIT_SC1 === "true" },
+            { label: "slop-core-2", pack: "slop", phase: "core-2", hit: process.env.HIT_SC2 === "true" },
+            { label: "slop-hard", pack: "slop", phase: "hard", hit: process.env.HIT_SH === "true" },
+            { label: "peon", pack: "peon", phase: "", hit: process.env.HIT_PEON === "true" },
+            { label: "friends", pack: "friends", phase: "", hit: process.env.HIT_FRIENDS === "true" },
+          ];
+          const selected = process.env.MATCHING === "true"
+            ? allMatching.filter((m) => cold || !m.hit).map(({ label, pack, phase }) => ({ label, pack, phase }))
+            : [];
+          const cached = process.env.MATCHING === "true"
+            ? allMatching.filter((m) => !cold && m.hit).map((m) => m.label)
+            : [];
+          console.error(`sim-network: ${runNetwork ? "run" : "cached-skip"} | matching run=[${selected.map((m) => m.label).join(",")}] cached=[${cached.join(",")}]`);
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `run_network=${runNetwork}\nmatching_run=${selected.length > 0}\nmatching_matrix=${JSON.stringify(selected)}\n`,
+          );
+          NODE
 
   fast:
     # Typecheck, the design system and component stories, lint, plugin packages, the sites build and the offline
@@ -118,54 +248,84 @@ jobs:
       - name: Prepare pinned Eliza v4 checkout
         uses: ./.github/actions/setup-eliza
         timeout-minutes: 15
-      - name: Verify Eliza v4 pin and wire contract parity
-        run: pnpm run check:mirror
-        timeout-minutes: 5
       - name: Generate design and connector CSS
         run: pnpm run connector:css
         timeout-minutes: 5
-      - name: Restore TypeScript incremental state
-        id: type-cache
+      - name: Restore TypeScript, Turbo, and ESLint caches
+        id: fast-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/typecheck
-          key: typecheck-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-${{ github.sha }}
-          restore-keys: typecheck-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-
-      - name: Typecheck (all workspace targets in parallel)
-        run: pnpm run typecheck
-        timeout-minutes: 10
-      - name: Save TypeScript incremental state
-        if: steps.type-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .cache/typecheck
-          key: ${{ steps.type-cache.outputs.cache-primary-key }}
-      - name: Design tokens agree with design.md (design:check)
-        run: pnpm run design:check
-      - name: Generated stories are current and the component stories pass (ui:test)
-        run: pnpm run ui:test
-        timeout-minutes: 10
-      - name: ESLint for packages/ui, apps and the console and connector pages (lint:ui)
-        run: pnpm run lint:ui
-      - name: Plugin packages match their sources (OpenAI and Claude manifests, SKILL.md snapshots)
-        run: node --import tsx plugins/build.ts --check
-      - name: Production build of the four sites (refuses draft legal text and unfilled placeholders)
-        run: node --import tsx --env-file-if-exists=.env sites/sites.ts
+          path: |
+            .cache/typecheck
+            .cache/eslint
+            .cache/turbo
+          key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-
+      - name: Run typecheck, lint, UI tests, contract mirror, plugins, sites build, and router checks in parallel
+        shell: bash
         env:
           DEPLOY_TARGET: production
           BACKEND_ORIGIN: ${{ vars.BACKEND_ORIGIN }}
           MCP_URL: "https://{domain}/mcp"
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
-      - name: Offline edge router verification in workerd (test:deploy)
-        run: pnpm exec vitest run --config deploy/vitest.config.ts
-        timeout-minutes: 5
+        run: |
+          set -uo pipefail
+          logdir="$RUNNER_TEMP/fast-logs"
+          mkdir -p "$logdir"
+          run_task() {
+            local name="$1"
+            shift
+            local t0
+            t0=$(date +%s)
+            if "$@" > "$logdir/$name.log" 2>&1; then
+              printf 'ok   %s (%ds)\n' "$name" "$(( $(date +%s) - t0 ))"
+              return 0
+            else
+              local rc=$?
+              printf 'FAIL %s (%ds, exit %d)\n' "$name" "$(( $(date +%s) - t0 ))" "$rc"
+              return "$rc"
+            fi
+          }
+          run_task typecheck pnpm run typecheck &
+          p_tc=$!
+          run_task lint-ui pnpm exec eslint packages/ui apps packages/mcp/src/pages packages/mcp/src/pages.ts --max-warnings 0 --no-error-on-unmatched-pattern --cache --cache-location .cache/eslint/.eslintcache --cache-strategy content &
+          p_lint=$!
+          run_task mirror-design-plugins bash -e -c 'pnpm run check:mirror && pnpm run design:check && node --import tsx plugins/build.ts --check' &
+          p_meta=$!
+          run_task ui-test bash -e -c 'pnpm run ui:gen && pnpm --filter @thenetwork/ui run test' &
+          p_ui=$!
+          run_task sites-and-router bash -e -c 'node --import tsx --env-file-if-exists=.env sites/sites.ts && pnpm exec vitest run --config deploy/vitest.config.ts' &
+          p_sites=$!
+          failed=0
+          for entry in "typecheck:$p_tc" "lint-ui:$p_lint" "mirror-design-plugins:$p_meta" "ui-test:$p_ui" "sites-and-router:$p_sites"; do
+            name="${entry%%:*}"
+            pid="${entry##*:}"
+            if ! wait "$pid"; then
+              failed=1
+              echo "::group::FAILED $name"
+              cat "$logdir/$name.log"
+              echo "::endgroup::"
+            fi
+          done
+          exit "$failed"
+        timeout-minutes: 15
+      - name: Save TypeScript, Turbo, and ESLint caches
+        if: steps.fast-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .cache/typecheck
+            .cache/eslint
+            .cache/turbo
+          key: ${{ steps.fast-cache.outputs.cache-primary-key }}
 
   integration:
     # The integration suite (real Postgres, real HTTP servers, several packages together, the full service; the
     # security files are part of it), the e2e suite (tests/e2e, the browser-agent Digital Twins included) and the
-    # story QA suite (tests/qa) in one vitest run. A pull request into develop runs the tests its change reaches.
+    # story QA suite (tests/qa), split into balanced node shards and a dedicated browser shard.
     # Sends are dry-run and OTP providers are fakes: nothing leaves the runner.
-    name: integration (${{ matrix.shard }}/${{ needs.plan.outputs.total }})
+    name: integration (${{ matrix.label }})
     needs: plan
     if: needs.plan.outputs.integration != 'none'
     runs-on: ubuntu-24.04
@@ -173,7 +333,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        include: ${{ fromJSON(needs.plan.outputs.shard_matrix) }}
     services:
       # The dev Postgres port (54339). The test helpers clone a pre-migrated template database per test.
       postgres:
@@ -226,15 +386,18 @@ jobs:
         run: pnpm run connector:css
         timeout-minutes: 5
       - name: Build the four brand sites for real-browser QA
+        if: matrix.kind == 'browser'
         run: pnpm run sites:build
         timeout-minutes: 5
       - name: Restore Playwright Chromium
         id: playwright-cache
+        if: matrix.kind == 'browser'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'packages/ui/package.json') }}
       - name: Install Playwright Chromium and its OS dependencies before the suites that launch it
+        if: matrix.kind == 'browser'
         run: |
           pnpm --filter @thenetwork/ui exec playwright install-deps chromium
           if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
@@ -242,7 +405,7 @@ jobs:
           fi
         timeout-minutes: 5
       - name: Save Playwright Chromium
-        if: steps.playwright-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
+        if: matrix.kind == 'browser' && steps.playwright-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
@@ -251,12 +414,25 @@ jobs:
         shell: bash
         env:
           MODE: ${{ needs.plan.outputs.integration }}
-          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
+          KIND: ${{ matrix.kind }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.total }}
+          SINCE: ${{ needs.plan.outputs.since }}
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          args=(--project integration --project e2e --project qa --maxWorkers=4 --shard="$SHARD")
-          if [[ "$MODE" == changed ]]; then args+=(--changed HEAD^1 --passWithNoTests); fi
-          node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run "${args[@]}"
+          args=(--kind "$KIND" --shard "$SHARD" --max-workers 4)
+          if [[ "$MODE" == changed ]]; then
+            if [[ "$SINCE" != HEAD^1 ]]; then
+              git fetch --no-tags --depth=1 origin "$SINCE"
+              if ! git merge-base "$SINCE" HEAD >/dev/null 2>&1; then
+                git fetch --no-tags --deepen=64 origin "$GITHUB_SHA" || true
+              fi
+              if ! git merge-base "$SINCE" HEAD >/dev/null 2>&1; then
+                git fetch --no-tags --unshallow origin || true
+              fi
+            fi
+            args+=(--changed "$SINCE")
+          fi
+          node --env-file-if-exists=.env scripts/vitest-shard.ts "${args[@]}"
         timeout-minutes: 45
 
   sims:
@@ -312,11 +488,28 @@ jobs:
       - name: Generate design and connector CSS
         run: pnpm run connector:css
         timeout-minutes: 5
+      - name: Restore per-block simulation cache
+        id: sim-blocks-cache
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-blocks
+          key: sim-blocks-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: sim-blocks-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Simulations other than matching and network (parallelized across 4 cores)
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          pnpm run sim --skip matching,network --jobs 4 --json sim-gates.json
+          cache_args=()
+          if [[ "$EVENT_NAME" != schedule && "$EVENT_NAME" != workflow_dispatch ]]; then
+            cache_args=(--cache)
+          elif [[ "$EVENT_NAME" == schedule ]]; then
+            cache_args=(--cache-write-only)
+          fi
+          pnpm run sim --skip matching,network --jobs 4 "${cache_args[@]}" --json sim-gates.json
         timeout-minutes: 20
       - name: No Postgres gate was skipped
         # A Postgres block that cannot reach Postgres records a tracked "skipped" gate. With REQUIRE_PG=1
@@ -324,48 +517,32 @@ jobs:
         run: |
           skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit", "full-app")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
           if [ -n "$skipped" ]; then echo "Postgres gates skipped with REQUIRE_PG=1:"; echo "$skipped"; exit 1; fi
+      - name: Save per-block simulation cache
+        if: steps.sim-blocks-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-blocks
+          key: sim-blocks-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
   sim-network:
     name: sim (network)
     needs: plan
-    if: needs.plan.outputs.sims == 'true'
+    if: needs.plan.outputs.run_network == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Identify simulation inputs
-        id: sim-inputs
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - name: Restore content-addressed network sim receipt
-        id: sim-cache
-        if: steps.sim-inputs.outputs.tree != ''
-        continue-on-error: true
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .cache/sim-pass/network.json
-          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
-      - name: Report cached network sim pass
-        if: steps.sim-cache.outputs.cache-hit == 'true'
-        run: cat .cache/sim-pass/network.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
-        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
-        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
-      - name: Generate design and connector CSS
-        if: steps.sim-cache.outputs.cache-hit != 'true'
-        run: pnpm run connector:css
-        timeout-minutes: 5
       - name: Network simulation (parallelized across 4 cores)
-        if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           SIM_INNER_JOBS: "4"
@@ -374,75 +551,38 @@ jobs:
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
             pnpm run sim --only network
           mkdir -p .cache/sim-pass
-          printf '{"block":"network","sha":"%s","passedAt":"%s"}\n' "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .cache/sim-pass/network.json
+          printf '{"block":"network","hash":"%s","sha":"%s","passedAt":"%s"}\n' "${{ needs.plan.outputs.network_hash }}" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .cache/sim-pass/network.json
         timeout-minutes: 20
       - name: Save content-addressed network sim receipt
-        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.network_hash != '' && (github.event_name == 'push' || github.event_name == 'schedule')
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .cache/sim-pass/network.json
-          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
+          key: sim-network-v3-${{ runner.os }}-${{ runner.arch }}-${{ needs.plan.outputs.network_hash }}
 
   matching:
     name: matching (${{ matrix.label }})
     needs: plan
-    if: needs.plan.outputs.matching == 'true'
+    if: needs.plan.outputs.matching_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: ntwrk
-            pack: ntwrk
-            phase: ""
-          - label: slop-core-1
-            pack: slop
-            phase: core-1
-          - label: slop-core-2
-            pack: slop
-            phase: core-2
-          - label: slop-hard
-            pack: slop
-            phase: hard
-          - label: peon
-            pack: peon
-            phase: ""
-          - label: friends
-            pack: friends
-            phase: ""
+        include: ${{ fromJSON(needs.plan.outputs.matching_matrix) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Identify simulation inputs
-        id: sim-inputs
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - name: Restore content-addressed matching sim receipt
-        id: sim-cache
-        if: steps.sim-inputs.outputs.tree != ''
-        continue-on-error: true
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .cache/sim-pass/matching-${{ matrix.label }}.json
-          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
-      - name: Report cached matching sim pass
-        if: steps.sim-cache.outputs.cache-hit == 'true'
-        run: cat ".cache/sim-pass/matching-${{ matrix.label }}.json"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
-        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
-        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
       - name: Pinned matching simulations (parallelized across 4 cores)
-        if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           PACK: ${{ matrix.pack }}
@@ -456,15 +596,15 @@ jobs:
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
             pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
           mkdir -p .cache/sim-pass
-          printf '{"block":"matching","label":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
+          printf '{"block":"matching","label":"%s","hash":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${{ needs.plan.outputs.matching_hash }}" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
         timeout-minutes: 35
       - name: Save content-addressed matching sim receipt
-        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.matching_hash != '' && (github.event_name == 'push' || github.event_name == 'schedule')
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .cache/sim-pass/matching-${{ matrix.label }}.json
-          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ needs.plan.outputs.matching_hash }}
 
   ci:
     # One check for branch protection: every selected job passed; a job the plan did not select is skipped.

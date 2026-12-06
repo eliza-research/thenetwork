@@ -156,8 +156,7 @@ const UTC_OFFSET_RE = /^(?:utc|gmt)\s*([+-])\s*(\d{1,2})(?::(\d{2}))?$/i;
 export function ianaUtcOffsetHours(tz: string): number | undefined {
   const norm = tz.trim().toLowerCase();
   if (!norm) return undefined;
-  const known = IANA_UTC_OFFSET_HOURS[norm];
-  if (known !== undefined) return known;
+  if (Object.hasOwn(IANA_UTC_OFFSET_HOURS, norm)) return IANA_UTC_OFFSET_HOURS[norm];
   const m = UTC_OFFSET_RE.exec(norm);
   if (m) {
     const sign = m[1] === "-" ? -1 : 1;

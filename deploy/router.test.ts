@@ -643,5 +643,21 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     const nonLoopbackRes = await nonLoopback.run("/");
     expect(await nonLoopbackRes.text()).toContain('content=""');
     expect(nonLoopbackRes.headers.get("content-security-policy")).toBe(baseCsp);
+
+    for (const badUrl of [
+      "https://127.0.0.1:41234/turnstile/v0/api.js",
+      "http://127.0.0.1:41234/wrong/path.js",
+      "http://127.0.0.1:41234/turnstile/v0/api.js?x=1",
+      "http://127.0.0.1:41234/turnstile/v0/api.js#frag",
+    ]) {
+      const rejected = setup({
+        ASSETS: makeHtmlAssets(baseCsp),
+        PLATFORM_ENV: "dev",
+        TURNSTILE_SCRIPT_URL: badUrl,
+      });
+      const rejectedRes = await rejected.run("/");
+      expect(await rejectedRes.text(), badUrl).toContain('content=""');
+      expect(rejectedRes.headers.get("content-security-policy"), badUrl).toBe(baseCsp);
+    }
   });
 });

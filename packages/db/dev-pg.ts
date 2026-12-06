@@ -52,9 +52,20 @@ async function sh(cmd: string[], quiet = false) {
   return p.exited;
 }
 
-/** Start the dev cluster and create the `network` database. It does not migrate it: `up`, seed.ts and db:migrate do. */
+let devPgUpCache: { key: string; promise: Promise<string> } | undefined;
+
 export async function devPgUp(): Promise<string> {
-  // A prestarted server, such as the CI service container, has no local data directory.
+  const key = `${DEV_PG_PORT}|${DEV_PG_DIR}|${process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY ?? ""}`;
+  if (devPgUpCache?.key === key) return devPgUpCache.promise;
+  const promise = devPgUpUncached().catch((err) => {
+    if (devPgUpCache?.promise === promise) devPgUpCache = undefined;
+    throw err;
+  });
+  devPgUpCache = { key, promise };
+  return promise;
+}
+
+async function devPgUpUncached(): Promise<string> {
   const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
   if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1") {
     if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
@@ -72,7 +83,6 @@ export async function devPgUp(): Promise<string> {
   }
   const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
   try {
-    // Test workers may run together. CREATE DATABASE must run outside a transaction.
     await admin`select pg_advisory_lock(hashtext('thenetwork:dev-pg:create-network'))`;
     const exists = await admin`select 1 from pg_database where datname = 'network'`;
     if (!exists.length) await admin.unsafe("create database network");
@@ -146,6 +156,7 @@ export async function cloneTestDb(dbName: string, opts: { skipUp?: boolean } = {
 }
 
 export async function devPgDown() {
+  devPgUpCache = undefined;
   await sh([pgBin("pg_ctl"), "-D", DEV_PG_DIR, "-m", "fast", "stop"], true);
 }
 

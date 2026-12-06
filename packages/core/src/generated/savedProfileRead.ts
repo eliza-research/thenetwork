@@ -20,25 +20,25 @@ export const initial: ProfileRead = { phase: "Unclassified", intent: "OrdinaryTu
 /** Story: Read my saved profile / Simulation covers the distinct read forms (spec/savedProfileRead.md) */
 export const ownProfileFacts: ReadFacts = { readForm: true, namesProfile: true, asksChange: false, ownSubject: true, endsWithProfile: true, hasAppName: false, appKnown: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ProfileRead): boolean {
   return alwaysOnlyOwnProfileShown(current) && alwaysNoReadReplyWithoutAuthority(current);
 }
 
-/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function readIntent(facts: ReadFacts): ReadIntent {
   return !facts.readForm || !facts.namesProfile || facts.asksChange ? "OrdinaryTurn" : (!facts.ownSubject ? "OtherProfile" : (!facts.endsWithProfile ? "UnclearRead" : (!facts.hasAppName ? "OwnRead" : (facts.appKnown ? "NamedRead" : "UnclearRead"))));
 }
 
-/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function canClassifyRead(request: ProfileRead): boolean {
   return request.phase === "Unclassified";
 }
 
-/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function classifyRead(request: ProfileRead, facts: ReadFacts): ProfileRead {
   //@ ensures (inv(request) && canClassifyRead(request)) ==> alwaysOnlyOwnProfileShown(\result)
@@ -47,20 +47,20 @@ export function classifyRead(request: ProfileRead, facts: ReadFacts): ProfileRea
   return { ...request, intent: local_0, phase: local_0 === "OrdinaryTurn" ? "UseConversation" : "AwaitingAuthority" };
 }
 
-/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Only explicit read requests enter the read path (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function lawAChangeIsAnOrdinaryTurn(facts: ReadFacts): boolean {
   //@ ensures \result === true
   return !facts.asksChange || readIntent(facts) === "OrdinaryTurn";
 }
 
-/** Story: Read my saved profile / Current membership and consent authorize a reply (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Current membership and consent authorize a reply (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function canResolveRead(request: ProfileRead): boolean {
   return request.phase === "AwaitingAuthority";
 }
 
-/** Story: Read my saved profile / Current membership and consent authorize a reply (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Current membership and consent authorize a reply (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function resolveRead(request: ProfileRead, sameMember: boolean, optedOut: boolean, requestedAppMatches: boolean): ProfileRead {
   //@ ensures (inv(request) && canResolveRead(request)) ==> alwaysOnlyOwnProfileShown(\result)
@@ -69,49 +69,49 @@ export function resolveRead(request: ProfileRead, sameMember: boolean, optedOut:
   return { ...request, phase: local_1, sameMember: sameMember, optedOut: optedOut, requestedAppMatches: requestedAppMatches };
 }
 
-/** Story: Read my saved profile / Only the sender's saved profile for the routed app is shown (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Only the sender's saved profile for the routed app is shown (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function alwaysOnlyOwnProfileShown(request: ProfileRead): boolean {
   return !(request.phase === "ShowOwnProfile") || (request.sameMember && !request.optedOut && (request.intent === "OwnRead" || (request.intent === "NamedRead" && request.requestedAppMatches)));
 }
 
-/** Story: Read my saved profile / Only the sender's saved profile for the routed app is shown (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / Only the sender's saved profile for the routed app is shown (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function alwaysNoReadReplyWithoutAuthority(request: ProfileRead): boolean {
   return !(request.phase === "ShowOwnProfile" || request.phase === "AskWhichApp" || request.phase === "RefuseOtherProfile" || request.phase === "DifferentAppLine") || (request.sameMember && !request.optedOut);
 }
 
-/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function sometimesShowsOwnProfile(request: ProfileRead): boolean {
   return request.phase === "ShowOwnProfile";
 }
 
-/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function sometimesAsksWhichApp(request: ProfileRead): boolean {
   return request.phase === "AskWhichApp";
 }
 
-/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function sometimesRefusesOtherProfile(request: ProfileRead): boolean {
   return request.phase === "RefuseOtherProfile";
 }
 
-/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function sometimesIdentifiesDifferentLine(request: ProfileRead): boolean {
   return request.phase === "DifferentAppLine";
 }
 
-/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) */
+/** Story: Read my saved profile / The read can complete, refuse, clarify or remain silent (spec/savedProfileRead.md) @throws {never} */
 //@ pure
 export function sometimesStaysSilent(request: ProfileRead): boolean {
   return request.phase === "StaySilent";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ProfileRead, event: Event): boolean {
   if (event.type === "classifyRead") return canClassifyRead(current);
@@ -119,7 +119,7 @@ export function enabled(current: ProfileRead, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ProfileRead, event: Event): ProfileRead {
   //@ requires inv(current)
@@ -132,7 +132,7 @@ export function step(current: ProfileRead, event: Event): ProfileRead {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -151,9 +151,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ProfileRead | undefined {

@@ -188,15 +188,25 @@ function buildCityOpenDataRows(
   const venues = CITY_VENUES[normalized] ?? CITY_VENUES.nyc!;
   return venues.slice(0, limit).map((v, i) => {
     if (normalized === "nyc") {
+      const iso = new Date(nowMs - 86_400_000).toISOString();
       return {
         camis: `NYC-${1000 + i}`,
         dba: v.name,
         boro: v.neighborhood,
         street: v.address,
+        zipcode: "10014",
         cuisine_description: v.category,
         grade: "A",
+        grade_date: iso,
+        record_date: iso,
+        inspection_date: iso,
+        inspection_type: "Cycle Inspection / Initial Inspection",
+        action: "Violations were cited in the following area(s).",
+        violation_code: "10F",
+        violation_description: "Non-food contact surface improperly constructed.",
+        critical_flag: "Not Critical",
+        score: "8",
         phone: `21255501${String(10 + i).padStart(2, "0")}`,
-        inspection_date: new Date(nowMs - 86_400_000).toISOString(),
       };
     }
     if (normalized === "sf") {
@@ -372,17 +382,34 @@ export async function handleDiscoveryRequest(
         ? filter.city.trim()
         : url.searchParams.get("city") ?? "nyc"
     ).toLowerCase();
+    const l2 = getLayer2State(ctx.state);
+    const meetupEvents = [...l2.events.values()]
+      .filter((e) => e.site === "meetup" && (!city || e.city === city))
+      .slice(0, limit);
+    const fallbackEvents =
+      meetupEvents.length > 0
+        ? meetupEvents
+        : Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+            id: `meetup_${ctx.state.seed}_${i + 1}`,
+            city,
+            title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
+            url: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
+            startsAtMs: nowMs + (i + 2) * 86_400_000,
+            description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
+            venueName: `Local Roasters #${i + 1}`,
+            guests: [],
+          }));
     if (queryStr.includes("eventSearch")) {
-      const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+      const edges = fallbackEvents.map((e, i) => ({
         node: {
-          id: `meetup_${ctx.state.seed}_${i + 1}`,
-          title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
-          eventUrl: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
-          dateTime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
-          description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
-          rsvps: { totalCount: 18 + i * 6 },
+          id: e.id,
+          title: e.title,
+          eventUrl: e.url,
+          dateTime: new Date(e.startsAtMs).toISOString(),
+          description: e.description,
+          rsvps: { totalCount: Math.max(e.guests.length, 18 + i * 6) },
           group: { name: `${city.toUpperCase()} Builders Club`, urlname: `${city}-builders` },
-          venue: { name: `Local Roasters #${i + 1}` },
+          venue: { name: e.venueName },
         },
       }));
       return {
@@ -391,17 +418,17 @@ export async function handleDiscoveryRequest(
         rateLimit: rateMeta,
       };
     }
-    const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+    const edges = fallbackEvents.map((e, i) => ({
       node: {
         result: {
-          id: `meetup_${ctx.state.seed}_${i + 1}`,
-          title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
-          eventUrl: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
-          dateTime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
-          description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
-          going: 18 + i * 6,
+          id: e.id,
+          title: e.title,
+          eventUrl: e.url,
+          dateTime: new Date(e.startsAtMs).toISOString(),
+          description: e.description,
+          going: Math.max(e.guests.length, 18 + i * 6),
           group: { name: `${city.toUpperCase()} Builders Club`, urlname: `${city}-builders`, city },
-          venue: { name: `Local Roasters #${i + 1}`, city },
+          venue: { name: e.venueName, city },
         },
       },
     }));
@@ -416,35 +443,128 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405, rateHeaders), rateLimit: rateMeta };
   }
 
-  if (path === "/discovery/hn") {
-    const query = url.searchParams.get("query") ?? "nyc";
-    const hits = Array.from({ length: Math.min(limit, 5) }, (_, i) => ({
-      objectID: `hn_${ctx.state.seed}_${i + 1}`,
-      title: `${query} builders meetup & local community thread #${i + 1}`,
-      author: `builder_${ctx.state.seed}_${i + 1}`,
-      url: `https://news.ycombinator.com/item?id=${40_000_000 + i}`,
-      points: 45 + i * 18,
-      created_at: new Date(nowMs - (i + 1) * 3_600_000).toISOString(),
+  if (
+    path === "/discovery/hn" ||
+    path === "/discovery/hn/api/v1/search" ||
+    path === "/discovery/hn/api/v1/search_by_date"
+  ) {
+    const query = (url.searchParams.get("query") ?? "").trim();
+    const hitsPerPage = Math.max(1, Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? limit) || limit));
+    const qLower = query.toLowerCase();
+    const l2 = getLayer2State(ctx.state);
+    const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
+    const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
+    const tokens = qLower
+      .replace(/who(?:'s| is)? hiring|who wants to be hired/g, " ")
+      .split(/[\s,]+/)
+      .filter((t) => t.length >= 2);
+    const allComments = [...l2.hnComments.values()];
+    const byKind = wantsSeeking
+      ? allComments.filter((c) => c.threadKind === "seeking")
+      : wantsHiring
+        ? allComments.filter((c) => c.threadKind === "hiring")
+        : allComments;
+    const matched = byKind.filter((c) => {
+      if (tokens.length === 0) return true;
+      const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
+      return tokens.some((t) => hay.includes(t));
+    });
+    const chosen = (matched.length > 0 ? matched : byKind).slice(0, hitsPerPage);
+    const hits = chosen.map((c) => ({
+      objectID: c.objectID,
+      story_id: c.storyId,
+      story_title: c.storyTitle,
+      title: c.title,
+      author: c.author,
+      comment_text: c.commentText,
+      url: c.url,
+      points: c.points,
+      created_at_i: Math.floor(c.createdAtMs / 1000),
+      created_at: new Date(c.createdAtMs).toISOString(),
     }));
-    return { service: "discovery", response: jsonResponse({ hits }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse({ hits, nbHits: hits.length, page: 0, nbPages: 1 }, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
-  if (path === "/discovery/github") {
-    const q = url.searchParams.get("q") ?? "location:NYC";
-    const items = Array.from({ length: Math.min(limit, 5) }, (_, i) => ({
-      id: 1000 + i,
-      login: `oss_maintainer_${ctx.state.seed}_${i + 1}`,
-      html_url: `https://github.com/oss_maintainer_${ctx.state.seed}_${i + 1}`,
-      bio: `Principal engineer in ${q}`,
-      followers: 240 + i * 85,
-      public_repos: 18 + i * 4,
+  if (path === "/discovery/github" || path === "/discovery/github/search/users") {
+    const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+    const l2 = getLayer2State(ctx.state);
+    const allUsers = [...l2.githubUsers.values()];
+    const cleaned = q.replace(/location:|language:|is:|type:/g, " ").split(/[\s,+]+/).filter((t) => t.length >= 2);
+    const matched = allUsers.filter((u) => {
+      if (cleaned.length === 0) return true;
+      const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login}`.toLowerCase();
+      return cleaned.some((t) => hay.includes(t));
+    });
+    const chosen = (matched.length > 0 ? matched : allUsers).slice(0, limit);
+    const items = chosen.map((u) => ({
+      id: u.id,
+      node_id: `MDQ6VXNlcj${u.id}`,
+      login: u.login,
+      name: u.name,
+      location: u.location,
+      hireable: u.hireable,
+      html_url: u.html_url,
+      url: `https://api.github.com/users/${u.login}`,
+      avatar_url: `https://avatars.githubusercontent.com/u/${u.id}?v=4`,
+      gravatar_id: "",
+      followers_url: `https://api.github.com/users/${u.login}/followers`,
+      following_url: `https://api.github.com/users/${u.login}/following{/other_user}`,
+      gists_url: `https://api.github.com/users/${u.login}/gists{/gist_id}`,
+      starred_url: `https://api.github.com/users/${u.login}/starred{/owner}{/repo}`,
+      subscriptions_url: `https://api.github.com/users/${u.login}/subscriptions`,
+      organizations_url: `https://api.github.com/users/${u.login}/orgs`,
+      repos_url: `https://api.github.com/users/${u.login}/repos`,
+      events_url: `https://api.github.com/users/${u.login}/events{/privacy}`,
+      received_events_url: `https://api.github.com/users/${u.login}/received_events`,
+      type: "User",
+      user_view_type: "public",
+      site_admin: false,
+      score: 1,
+      bio: u.bio,
+      followers: u.followers,
+      public_repos: u.public_repos,
+      skills: [...u.skills],
     }));
-    return { service: "discovery", response: jsonResponse({ total_count: items.length, items }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse({ total_count: items.length, incomplete_results: false, items }, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
   const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(path);
   if (ghUserMatch) {
     const login = decodeURIComponent(ghUserMatch[1]!);
+    const l2 = getLayer2State(ctx.state);
+    const found = l2.githubUsers.get(login);
+    if (found) {
+      return {
+        service: "discovery",
+        response: jsonResponse(
+          {
+            id: found.id,
+            login: found.login,
+            name: found.name,
+            company: found.company,
+            blog: found.blog,
+            location: found.location,
+            email: found.email,
+            bio: found.bio,
+            hireable: found.hireable,
+            followers: found.followers,
+            public_repos: found.public_repos,
+            html_url: found.html_url,
+          },
+          200,
+          rateHeaders,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
     return {
       service: "discovery",
       response: jsonResponse(
@@ -457,6 +577,7 @@ export async function handleDiscoveryRequest(
           location: "New York, NY",
           email: `${login}@meridian.example`,
           bio: "Open-source maintainer and local NYC builder.",
+          hireable: true,
           followers: 420,
           public_repos: 34,
           html_url: `https://github.com/${login}`,
@@ -489,18 +610,55 @@ export async function handleDiscoveryRequest(
   const redditMatch = /^\/discovery\/reddit\/r\/([^/]+)\/new\.json$/.exec(path);
   if (redditMatch) {
     const sub = redditMatch[1]!;
-    const children = Array.from({ length: Math.min(limit, 4) }, (_, i) => ({
+    const subLower = sub.toLowerCase();
+    const statefulPosts = [...ctx.state.socialPosts.values()]
+      .filter((p) => p.platform === "reddit" && (!p.channelOrSubreddit || p.channelOrSubreddit.toLowerCase() === subLower))
+      .map((p) => ({
+        kind: "t3",
+        data: {
+          id: p.id,
+          subreddit: sub,
+          title: p.text.slice(0, 120),
+          selftext: p.text,
+          author: p.authorHandle,
+          created_utc: Math.floor(p.createdAtMs / 1000),
+          permalink: `/r/${sub}/comments/${p.id}/post/`,
+        },
+      }));
+    const intentDefaults = [
+      {
+        title: `Just moved here — looking for weekend coffee & running friends in r/${sub}`,
+        selftext: "Just moved to the neighborhood and looking for a small dinner group or run club.",
+        author: "newcomer_local_1",
+      },
+      {
+        title: `Hiring a founding React/TypeScript engineer locally (r/${sub})`,
+        selftext: "Looking for a senior React engineer or technical cofounder to meet for coffee this week.",
+        author: "startup_founder_2",
+      },
+      {
+        title: `Looking for freelance portrait photographer / weekend gig work in r/${sub}`,
+        selftext: "Available for freelance photography and local weekend gigs.",
+        author: "local_creator_3",
+      },
+      {
+        title: `Looking for a reliable roommate & cool local events in r/${sub}`,
+        selftext: "Seeking a quiet roommate and recommendations for small local events.",
+        author: "neighbor_seeker_4",
+      },
+    ].map((item, i) => ({
       kind: "t3",
       data: {
         id: `disc_rd_${ctx.state.seed}_${i + 1}`,
         subreddit: sub,
-        title: `Looking for weekend coffee & running friends in r/${sub} #${i + 1}`,
-        selftext: "Moved here recently and want to meet people offline.",
-        author: `local_redditor_${i + 1}`,
+        title: item.title,
+        selftext: item.selftext,
+        author: item.author,
         created_utc: Math.floor((nowMs - (i + 1) * 7_200_000) / 1000),
-        permalink: `/r/${sub}/comments/disc_rd_${i + 1}/post/`,
+        permalink: `/r/${sub}/comments/disc_rd_${ctx.state.seed}_${i + 1}/post/`,
       },
     }));
+    const children = [...statefulPosts, ...intentDefaults].slice(0, limit);
     return { service: "discovery", response: jsonResponse({ kind: "Listing", data: { children } }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
@@ -515,7 +673,7 @@ export async function handleDiscoveryRequest(
   if (municipalMatch) {
     const city = decodeURIComponent(municipalMatch[1]!).toLowerCase();
     const rows = buildSocrataParkRows(ctx, city, limit, nowMs);
-    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+    return { service: "public_events", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (
@@ -525,7 +683,11 @@ export async function handleDiscoveryRequest(
     path === "/public-events/resource/w3wp-dpdi.json"
   ) {
     const parks = buildSocrataParkRows(ctx, "nyc", limit, nowMs);
-    return { service: "discovery", response: jsonResponse(parks, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: path.startsWith("/public-events/") ? "public_events" : "discovery",
+      response: jsonResponse(parks, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
   if (
@@ -583,7 +745,7 @@ export async function handleDiscoveryRequest(
       service: "discovery",
       response: new Response(xml, {
         status: 200,
-        headers: { "content-type": "application/atom+xml; charset=utf-8", ...rateHeaders },
+        headers: { "content-type": "text/xml; charset=utf-8", ...rateHeaders },
       }),
       rateLimit: rateMeta,
     };
@@ -591,16 +753,21 @@ export async function handleDiscoveryRequest(
 
   if (path === "/discovery/partiful" || path.startsWith("/discovery/partiful/")) {
     const slug = path.replace(/^\/discovery\/partiful\/?/, "") || "demo-event";
+    const l2 = getLayer2State(ctx.state);
+    const matched =
+      l2.events.get(slug) ??
+      [...l2.events.values()].find((e) => e.site === "partiful" && (e.url.endsWith(`/${slug}`) || e.city === slug)) ??
+      [...l2.events.values()].find((e) => e.site === "partiful");
     const jsonLd = JSON.stringify({
       "@context": "https://schema.org",
       "@type": "Event",
-      name: `Neighborhood Coffee & Walk (${slug})`,
-      startDate: new Date(nowMs + 2 * 86_400_000).toISOString(),
-      location: { "@type": "Place", name: "West Village Public Cafe" },
+      name: matched?.title ?? `Neighborhood Coffee & Walk (${slug})`,
+      startDate: new Date(matched?.startsAtMs ?? nowMs + 2 * 86_400_000).toISOString(),
+      location: { "@type": "Place", name: matched?.venueName ?? "West Village Public Cafe" },
       organizer: { "@type": "Person", name: "Maya Host" },
-      description: "Small 18+ local coffee meetup in West Village.",
+      description: matched?.description ?? "Small 18+ local coffee meetup in West Village.",
     });
-    const html = `<!doctype html><html><head><title>Partiful Event</title><script type="application/ld+json">${jsonLd}</script></head><body></body></html>`;
+    const html = `<!doctype html><html><head><title>${matched?.title ?? "Partiful Event"}</title><script type="application/ld+json">${jsonLd}</script></head><body></body></html>`;
     return {
       service: "discovery",
       response: new Response(html, {
@@ -612,62 +779,336 @@ export async function handleDiscoveryRequest(
   }
 
   if (path === "/discovery/openalex") {
-    const results = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
-      id: `https://openalex.org/A${5000 + i}`,
-      display_name: `Prof. Jordan Kim ${i + 1}`,
-      orcid: `https://orcid.org/0000-0002-1825-000${i + 1}`,
-      works_count: 42 + i * 10,
-      cited_by_count: 1800 + i * 400,
-      last_known_institutions: [
-        {
-          id: `https://openalex.org/I${100 + i}`,
-          display_name: i === 0 ? "New York University" : "Columbia University",
-          country_code: "US",
-          type: "education",
+    const q = url.searchParams.get("search") ?? "jordan";
+    const today = new Date(nowMs).toISOString().slice(0, 10);
+    const updatedIso = new Date(nowMs).toISOString();
+    const results = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+      const inst = {
+        id: `https://openalex.org/I${100 + i}`,
+        ror: `https://ror.org/00000000${i + 1}`,
+        display_name: i === 0 ? "New York University" : "Columbia University",
+        country_code: "US",
+        type: "education",
+        lineage: [`https://openalex.org/I${100 + i}`],
+      };
+      const orcid = `https://orcid.org/0000-0002-1825-000${i + 1}`;
+      const id = `https://openalex.org/A${5000 + i}`;
+      const displayName = `Prof. Jordan Kim ${i + 1}`;
+      return {
+        id,
+        orcid,
+        display_name: displayName,
+        full_name: displayName,
+        display_name_alternatives: [displayName],
+        raw_author_names: [displayName],
+        observed_orcids: [orcid],
+        block_key: `jordan_kim_${i + 1}`,
+        is_claimed: false,
+        relevance_score: 100 - i * 10,
+        works_count: 42 + i * 10,
+        cited_by_count: 1800 + i * 400,
+        awards_count: 1,
+        summary_stats: {
+          "2yr_mean_citedness": 3.5,
+          h_index: 18 + i,
+          i10_index: 25 + i,
         },
-      ],
-    }));
-    return { service: "discovery", response: jsonResponse({ results }, 200, rateHeaders), rateLimit: rateMeta };
+        ids: {
+          openalex: id,
+          orcid,
+          observed_orcids: [orcid],
+        },
+        affiliations: [{ institution: inst, years: [2025, 2026] }],
+        last_known_institutions: [inst],
+        topics: [
+          {
+            id: "https://openalex.org/T10001",
+            display_name: "Human-Computer Interaction",
+            count: 12,
+            subfield: { id: "https://openalex.org/subfields/1709", display_name: "Human-Computer Interaction" },
+            field: { id: "https://openalex.org/fields/17", display_name: "Computer Science" },
+            domain: { id: "https://openalex.org/domains/3", display_name: "Physical Sciences" },
+          },
+        ],
+        topic_share: [
+          {
+            id: "https://openalex.org/T10001",
+            display_name: "Human-Computer Interaction",
+            value: 0.25,
+            subfield: { id: "https://openalex.org/subfields/1709", display_name: "Human-Computer Interaction" },
+            field: { id: "https://openalex.org/fields/17", display_name: "Computer Science" },
+            domain: { id: "https://openalex.org/domains/3", display_name: "Physical Sciences" },
+          },
+        ],
+        x_concepts: [
+          {
+            id: "https://openalex.org/C41008148",
+            wikidata: "https://www.wikidata.org/wiki/Q21198",
+            display_name: "Computer science",
+            score: 85.4,
+          },
+        ],
+        counts_by_year: [{ year: 2026, works_count: 5, oa_works_count: 4, cited_by_count: 120 }],
+        works_api_url: `https://api.openalex.org/works?filter=author.id:A${5000 + i}`,
+        awards_api_url: `https://api.openalex.org/awards?filter=author.id:A${5000 + i}`,
+        created_date: today,
+        updated_date: updatedIso,
+      };
+    });
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          meta: {
+            count: results.length,
+            db_response_time_ms: 8,
+            page: 1,
+            per_page: limit,
+            groups_count: null,
+            cost_usd: 0,
+            notice: "OpenAlex API",
+            x_query: {
+              oql: `get authors where text has ${q}`,
+              x_new_oql: `get authors where text has ${q}`,
+              oqo: {
+                get_rows: "authors",
+                filter_rows: [{ column_id: "text.search", value: q, operator: "has" }],
+              },
+              url: `/authors?filter=text.search%3A${encodeURIComponent(q)}&per_page=${limit}`,
+              order: "best matches first",
+              order_default: true,
+            },
+          },
+          results,
+          group_by: [],
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/sec") {
+    const q = url.searchParams.get("q") ?? "robotics";
+    const fileDate = new Date(nowMs - 86_400_000).toISOString().slice(0, 10);
     const hits = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+      _index: "edgar_file",
       _id: `formd_${ctx.state.seed}_${i + 1}`,
+      _score: 10 - i,
       _source: {
         ciks: [`000190000${i + 1}`],
         display_names: [`Acme Labs ${i + 1} Inc.`],
         entity_name: `Acme Labs ${i + 1} Inc.`,
         biz_locations: ["New York, NY"],
+        biz_states: ["NY"],
+        inc_states: ["DE"],
         form: "D",
-        file_date: new Date(nowMs - 86_400_000).toISOString().slice(0, 10),
+        root_forms: ["D"],
+        file_type: "D",
+        file_num: [`021-50000${i + 1}`],
+        film_num: [`2610000${i + 1}`],
+        adsh: `000190000${i + 1}-26-00000${i + 1}`,
+        items: [],
+        sics: ["7372"],
+        sequence: String(i + 1),
+        file_date: fileDate,
       },
     }));
-    return { service: "discovery", response: jsonResponse({ hits: { hits } }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          took: 4,
+          timed_out: false,
+          _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+          hits: {
+            total: { value: hits.length, relation: "eq" },
+            max_score: hits[0]?._score ?? 0,
+            hits,
+          },
+          aggregations: {
+            form_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+            entity_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+            sic_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+            biz_states_filter: { doc_count_error_upper_bound: 0, sum_other_doc_count: 0, buckets: [] },
+          },
+          query: {
+            query: {
+              bool: {
+                must: [{ match_phrase: { doc_text: q } }],
+                filter: [],
+                should: [],
+                must_not: [],
+              },
+            },
+            from: 0,
+            size: hits.length,
+            _source: { exclude: [] },
+            aggregations: {
+              form_filter: { terms: { field: "root_forms", size: 10 } },
+              entity_filter: { terms: { field: "display_names.raw", size: 10 } },
+              sic_filter: { terms: { field: "sics", size: 10 } },
+              biz_states_filter: { terms: { field: "biz_states", size: 10 } },
+            },
+          },
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/propublica") {
-    const organizations = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
-      ein: 120000000 + i,
-      name: `Local Arts & Community Foundation ${i + 1}`,
-      city: "New York",
-      state: "NY",
-    }));
-    return { service: "discovery", response: jsonResponse({ organizations }, 200, rateHeaders), rateLimit: rateMeta };
+    const q = url.searchParams.get("q") ?? "community";
+    const organizations = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+      const ein = 120000000 + i;
+      const einStr = String(ein);
+      return {
+        ein,
+        strein: `${einStr.slice(0, 2)}-${einStr.slice(2)}`,
+        name: `Local Arts & Community Foundation ${i + 1}`,
+        sub_name: `Local Arts & Community Foundation ${i + 1}`,
+        city: "New York",
+        state: "NY",
+        subseccd: 3,
+        has_subseccd: true,
+        score: 10 - i,
+      };
+    });
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          total_results: organizations.length,
+          organizations,
+          num_pages: 1,
+          cur_page: 0,
+          page_offset: 0,
+          per_page: 25,
+          search_query: q,
+          data_source: "ProPublica Nonprofit Explorer API",
+          api_version: 2,
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/clinicaltrials") {
+    const today = new Date(nowMs).toISOString().slice(0, 10);
     const studies = Array.from({ length: Math.min(limit, 2) }, (_, i) => ({
       protocolSection: {
-        identificationModule: { nctId: `NCT0900000${i + 1}`, briefTitle: `Longevity Study ${i + 1}` },
-        contactsLocationsModule: { overallOfficials: [{ name: `Dr. Elena Vance ${i + 1}`, affiliation: "NYC Medical Center" }] },
+        identificationModule: {
+          nctId: `NCT0900000${i + 1}`,
+          orgStudyIdInfo: { id: `NYC-2026-00${i + 1}` },
+          organization: { fullName: "NYC Medical Center", class: "OTHER" },
+          briefTitle: `Longevity Study ${i + 1}`,
+          officialTitle: `A Clinical Study of Healthy Longevity and Sleep ${i + 1}`,
+        },
+        statusModule: {
+          statusVerifiedDate: today.slice(0, 7),
+          overallStatus: "RECRUITING",
+          expandedAccessInfo: { hasExpandedAccess: false },
+          startDateStruct: { date: today, type: "ACTUAL" },
+          primaryCompletionDateStruct: { date: "2028-01-01", type: "ESTIMATED" },
+          completionDateStruct: { date: "2028-06-01", type: "ESTIMATED" },
+          studyFirstSubmitDate: today,
+          studyFirstSubmitQcDate: today,
+          studyFirstPostDateStruct: { date: today, type: "ACTUAL" },
+          lastUpdateSubmitDate: today,
+          lastUpdatePostDateStruct: { date: today, type: "ACTUAL" },
+        },
+        sponsorCollaboratorsModule: {
+          responsibleParty: {
+            type: "PRINCIPAL_INVESTIGATOR",
+            investigatorFullName: `Dr. Elena Vance ${i + 1}`,
+            investigatorTitle: "Professor of Sleep Medicine",
+            investigatorAffiliation: "NYC Medical Center",
+          },
+          leadSponsor: { name: "NYC Medical Center", class: "OTHER" },
+          collaborators: [{ name: "New York Research Institute", class: "OTHER" }],
+        },
+        oversightModule: {
+          oversightHasDmc: true,
+          isFdaRegulatedDrug: false,
+          isFdaRegulatedDevice: false,
+        },
+        descriptionModule: {
+          briefSummary: "Observational and behavioral sleep and circadian rhythm study.",
+          detailedDescription: "Evaluates sleep regularity and wellness metrics across participants.",
+        },
+        conditionsModule: {
+          conditions: ["Sleep Quality"],
+          keywords: ["Sleep", "Wellness"],
+        },
+        designModule: {
+          studyType: "INTERVENTIONAL",
+          phases: ["NA"],
+          designInfo: {
+            allocation: "RANDOMIZED",
+            interventionModel: "PARALLEL",
+            primaryPurpose: "PREVENTION",
+            maskingInfo: { masking: "NONE", whoMasked: [] },
+          },
+          enrollmentInfo: { count: 120, type: "ESTIMATED" },
+          patientRegistry: false,
+        },
+        armsInterventionsModule: {
+          armGroups: [{ label: "Intervention", type: "EXPERIMENTAL", interventionNames: ["Behavioral: Sleep Hygiene"] }],
+          interventions: [{ type: "BEHAVIORAL", name: "Sleep Hygiene", description: "Structured sleep coaching.", armGroupLabels: ["Intervention"] }],
+        },
+        outcomesModule: {
+          primaryOutcomes: [{ measure: "Sleep Efficiency", description: "Actigraphy sleep score", timeFrame: "8 weeks" }],
+          secondaryOutcomes: [{ measure: "Mood Score", description: "Self-report survey", timeFrame: "8 weeks" }],
+          otherOutcomes: [],
+        },
+        eligibilityModule: {
+          eligibilityCriteria: "Inclusion Criteria: Adults 18+.",
+          healthyVolunteers: true,
+          sex: "ALL",
+          minimumAge: "18 Years",
+          maximumAge: "65 Years",
+          stdAges: ["ADULT"],
+          samplingMethod: "NON_PROBABILITY_SAMPLE",
+          studyPopulation: "NYC community volunteers",
+        },
+        contactsLocationsModule: {
+          overallOfficials: [{ name: `Dr. Elena Vance ${i + 1}`, affiliation: "NYC Medical Center", role: "PRINCIPAL_INVESTIGATOR" }],
+          locations: [
+            {
+              facility: "NYC Medical Center",
+              status: "RECRUITING",
+              city: "New York",
+              state: "New York",
+              zip: "10016",
+              country: "United States",
+              contacts: [{ name: "Study Coordinator", role: "CONTACT" }],
+              geoPoint: { lat: 40.7421, lon: -73.974 },
+            },
+          ],
+        },
       },
+      derivedSection: {
+        miscInfoModule: { versionHolder: today },
+        conditionBrowseModule: { meshes: [{ id: "D012890", term: "Sleep" }], ancestors: [{ id: "D000001", term: "Sleep Disorders" }] },
+        interventionBrowseModule: { meshes: [{ id: "D001521", term: "Behavior Therapy" }], ancestors: [{ id: "D000002", term: "Therapeutics" }] },
+      },
+      hasResults: false,
     }));
-    return { service: "discovery", response: jsonResponse({ studies }, 200, rateHeaders), rateLimit: rateMeta };
+    return {
+      service: "discovery",
+      response: jsonResponse({ studies, nextPageToken: "next_page_token_1" }, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
   }
 
   const evtMatch = /^\/discovery\/(luma|eventbrite)(?:\/(.*))?$/.exec(path);
   if (evtMatch) {
-    const source = evtMatch[1]!;
+    const source = evtMatch[1] as "luma" | "eventbrite";
     const rawTail = (evtMatch[2] ?? "nyc").toLowerCase();
     const city = rawTail.includes("san-francisco") || rawTail === "sf"
       ? "sf"
@@ -684,20 +1125,27 @@ export async function handleDiscoveryRequest(
                 : rawTail.includes("new-york") || rawTail === "nyc"
                   ? "nyc"
                   : rawTail.split("/")[0] || "nyc";
-    return {
-      service: "discovery",
-      response: jsonResponse(
-        {
-          source,
-          city,
-          events: [
+    const l2 = getLayer2State(ctx.state);
+    const stored = [...l2.events.values()]
+      .filter((e) => e.site === source && e.city === city)
+      .slice(0, limit)
+      .map((e) => ({
+        id: e.id,
+        name: e.title,
+        start_at: new Date(e.startsAtMs).toISOString(),
+        url: e.url,
+        guests_count: e.guests.length,
+      }));
+    const events =
+      stored.length > 0
+        ? stored
+        : [
             { id: `${source}_${city}_1`, name: `${city.toUpperCase()} Founders & Creators Salon`, start_at: new Date(nowMs + 2 * 86_400_000).toISOString() },
             { id: `${source}_${city}_2`, name: `${city.toUpperCase()} Sunday Coffee Run`, start_at: new Date(nowMs + 3 * 86_400_000).toISOString() },
-          ],
-        },
-        200,
-        rateHeaders,
-      ),
+          ];
+    return {
+      service: "discovery",
+      response: jsonResponse({ source, city, events }, 200, rateHeaders),
       rateLimit: rateMeta,
     };
   }

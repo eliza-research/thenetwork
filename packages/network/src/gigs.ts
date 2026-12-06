@@ -119,8 +119,52 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
-const START_GIG = /^\s*(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig\b|new\s+gig\b|gig\s+post(?:ing)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+(?:freelance\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\s+staff|assistant)\b|hiring\s+(?:a\s+)?freelance\b)/i;
-const CLOSE_GIG = /^\s*(?:close|take\s+down|remove|cancel)\s+(?:my|our|the)\s+(.*?)\bgig(?:\s+post(?:ing)?)?\b(?=\s*,?\s*(?:(?:please|thanks|thank\s+you)\b\s*)?[.!?]*\s*$)/i;
+const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
+const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b|new\\s+gig\\b|gig\\s+post(?:ing)?\\s*:|(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)\\b|hiring\\s+(?:a\\s+)?freelance\\b))`, "i");
+const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
+
+export interface NaturalGigIntent {
+  readonly side: "seeking" | "offering";
+  readonly category?: GigCategory;
+  readonly rateUnit?: GigRateUnitSlug;
+  readonly rateMinCents?: number;
+  readonly rateMaxCents?: number;
+  readonly turnaround?: GigTurnaround;
+  readonly mode?: BusinessMode;
+  readonly area?: string;
+  readonly city?: City;
+  readonly skills: readonly string[];
+  readonly title?: string;
+}
+
+const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
+const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b|(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b|available\s+for\s+(?:freelance|paid\s+gigs?|local\s+gigs?|portraits?|headshots?|photography|moving\s+help|handyman|tutoring)\b)/i;
+
+/**
+ * Parse natural-language gig seeking ("I need to make $500 this weekend") or service offering
+ * ("I'm a photographer selling portraits") into structured Peon gig intent. Blocks scam cues.
+ */
+export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefined {
+  const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  if (!t || detectGigScam(t)) return undefined;
+  const seeking = NATURAL_GIG_SEEKER_RE.test(t);
+  const offering = NATURAL_GIG_OFFERER_RE.test(t);
+  if (!seeking && !offering) return undefined;
+  const draft = parseGigPosting(t);
+  return {
+    side: offering ? "offering" : "seeking",
+    ...(draft.category ? { category: draft.category } : {}),
+    ...(draft.rateUnit ? { rateUnit: draft.rateUnit } : {}),
+    ...(draft.rateMinCents !== undefined ? { rateMinCents: draft.rateMinCents } : {}),
+    ...(draft.rateMaxCents !== undefined ? { rateMaxCents: draft.rateMaxCents } : {}),
+    ...(draft.turnaround ? { turnaround: draft.turnaround } : {}),
+    ...(draft.mode ? { mode: draft.mode } : {}),
+    ...(draft.area ? { area: draft.area } : {}),
+    ...(draft.city ? { city: draft.city } : {}),
+    skills: draft.skills ?? [],
+    ...(draft.title ? { title: draft.title } : {}),
+  };
+}
 
 export function isGigCommand(body: string): boolean {
   const t = body.replace(/[‘’]/g, "'");

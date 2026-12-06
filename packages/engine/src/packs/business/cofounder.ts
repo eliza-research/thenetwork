@@ -457,9 +457,7 @@ export function cofounderBasePackValue(w: World, a: MatchProfile, b: MatchProfil
     else if (fa.risk === "EitherRisk" || fb.risk === "EitherRisk") score += 150;
   }
 
-  if (complementaryCofounderSkillsOrRoles(fa, fb, a, b)) {
-    score += 180;
-  }
+  const roleBonus = complementaryCofounderSkillsOrRoles(fa, fb, a, b) ? 180 : 0;
 
   if (fa.remoteOk || fb.remoteOk) {
     const cityA = w.get(a.memberId)?.m.homeCity;
@@ -481,7 +479,8 @@ export function cofounderBasePackValue(w: World, a: MatchProfile, b: MatchProfil
   }
 
   score += cofounderEquityBonus(ea, eb);
-  score += cofounderSkillComplementarityBonus(ea, eb);
+  const skillBonus = cofounderSkillComplementarityBonus(ea, eb);
+  score += Math.max(roleBonus, skillBonus);
 
   if (score <= 0) return 0;
   return Math.min(920, score);
@@ -494,10 +493,11 @@ export function cofounderMaxBasePackCap(w: World, a: MatchProfile, partnerRemote
   if (fa.stage !== "StageUnstated") cap += 350;
   if (fa.commitment !== "CommitmentUnstated") cap += 300;
   if (fa.risk !== "RiskUnstated") cap += 200;
-  if (fa.role !== "RoleUnstated" || a.offers.length > 0) cap += 180;
+  const roleCap = fa.role !== "RoleUnstated" || a.offers.length > 0 ? 180 : 0;
+  const skillCap = ea.skillBuckets.size > 0 ? 70 : 0;
+  cap += Math.max(roleCap, skillCap);
   if (fa.remoteOk || partnerRemoteOk) cap += 70;
   if (ea.equity) cap += 80;
-  if (ea.skillBuckets.size > 0) cap += 70;
   return Math.min(920, cap);
 }
 

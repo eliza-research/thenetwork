@@ -24,6 +24,7 @@ import type {
   BrandAppId,
   CityAppDemandSignal,
   ContactFenceVerdict,
+  FetchFn,
   HumanPartner,
   NetworkSupplyDemandSnapshot,
 } from "./types.ts";
@@ -74,6 +75,7 @@ export interface ContactFenceInput {
   phone?: string | null;
   phoneHash?: string | null;
   email?: string | null;
+  handle?: string | null;
   handleHash?: string | null;
   contactHash?: string | null;
   todayIso?: string;
@@ -451,7 +453,7 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     this.clock = clock;
   }
 
-  checkContactFence(): Promise<ContactFenceVerdict> {
+  checkContactFence(_input?: ContactFenceInput): Promise<ContactFenceVerdict> {
     return Promise.resolve({
       allowed: true,
       banned: false,
@@ -462,7 +464,7 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     });
   }
 
-  forwardPlatformStop(): Promise<boolean> {
+  forwardPlatformStop(_input?: PlatformStopForwardInput): Promise<boolean> {
     return Promise.resolve(false);
   }
 
@@ -506,6 +508,232 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
       mode: "standalone_fallback",
       bridgeFunctionsPresent: false,
     });
+  }
+}
+
+export interface MockNetworkCoreBridgeOptions {
+  readonly clock?: Clock;
+  readonly env?: Record<string, string | undefined>;
+  readonly mockBaseUrl?: string | null;
+  readonly fetchFn?: FetchFn;
+  readonly alreadyMembers?: readonly string[];
+  readonly stoppedContacts?: readonly string[];
+  readonly minorContacts?: readonly string[];
+}
+
+export class MockNetworkCoreBridge extends NullNetworkCoreBridge {
+  private readonly env: Record<string, string | undefined>;
+  private readonly mockBaseUrl: string | null;
+  private readonly fetchFn: FetchFn;
+  private readonly alreadyMembers = new Set<string>();
+  private readonly stoppedContacts = new Set<string>();
+  private readonly minorContacts = new Set<string>();
+
+  constructor(opts: MockNetworkCoreBridgeOptions = {}) {
+    super(opts.clock);
+    this.env = opts.env ?? process.env;
+    this.mockBaseUrl = opts.mockBaseUrl ? opts.mockBaseUrl.replace(/\/+$/, "") : null;
+    this.fetchFn = opts.fetchFn ?? fetch;
+    for (const v of opts.alreadyMembers ?? []) this.addIdentifier(this.alreadyMembers, v);
+    for (const v of opts.stoppedContacts ?? []) this.addIdentifier(this.stoppedContacts, v);
+    for (const v of opts.minorContacts ?? []) this.addIdentifier(this.minorContacts, v);
+  }
+
+  private addIdentifier(target: Set<string>, raw: string): void {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) return;
+    target.add(trimmed);
+    const bare = trimmed.replace(/^@+/, "");
+    target.add(bare);
+    const e164 = normalizeE164Phone(raw);
+    if (e164) {
+      target.add(e164);
+      const pfHash = platformPhoneHash(e164, this.env.PLATFORM_HASH_KEY);
+      if (pfHash) target.add(pfHash);
+      const pHash = keyedContactHash("phone", e164, this.env);
+      if (pHash) target.add(pHash);
+    }
+    if (trimmed.includes("@")) {
+      const eHash = keyedContactHash("email", trimmed, this.env);
+      if (eHash) target.add(eHash);
+    } else {
+      const hHash = keyedContactHash("handle", bare, this.env);
+      if (hHash) target.add(hHash);
+    }
+  }
+
+  markAlreadyMember(identifier: string): void {
+    this.addIdentifier(this.alreadyMembers, identifier);
+  }
+
+  markStopped(identifier: string): void {
+    this.addIdentifier(this.stoppedContacts, identifier);
+  }
+
+  markMinor(identifier: string): void {
+    this.addIdentifier(this.minorContacts, identifier);
+  }
+
+  override forwardPlatformStop(input?: PlatformStopForwardInput): Promise<boolean> {
+    if (!input) return Promise.resolve(false);
+    if ("phone" in input) this.markStopped(input.phone);
+    if ("platformPhoneHash" in input) this.stoppedContacts.add(input.platformPhoneHash);
+    return Promise.resolve(true);
+  }
+
+  private candidateKeys(input: ContactFenceInput): string[] {
+    const keys = new Set<string>();
+    const addRaw = (v?: string | null) => {
+      if (!v) return;
+      const trimmed = v.trim().toLowerCase();
+      if (!trimmed) return;
+      keys.add(trimmed);
+      keys.add(trimmed.replace(/^@+/, ""));
+    };
+    addRaw(input.phone);
+    addRaw(input.phoneHash);
+    addRaw(input.email);
+    addRaw(input.handle);
+    addRaw(input.handleHash);
+    addRaw(input.contactHash);
+    if (input.phone) {
+      const e164 = normalizeE164Phone(input.phone);
+      if (e164) {
+        keys.add(e164);
+        const pfHash = platformPhoneHash(e164, this.env.PLATFORM_HASH_KEY);
+        if (pfHash) keys.add(pfHash);
+        const pHash = keyedContactHash("phone", e164, this.env);
+        if (pHash) keys.add(pHash);
+      }
+    }
+    if (input.email) {
+      const eHash = keyedContactHash("email", input.email.trim().toLowerCase(), this.env);
+      if (eHash) keys.add(eHash);
+    }
+    if (input.handle) {
+      const hHash = keyedContactHash("handle", input.handle.trim().toLowerCase().replace(/^@+/, ""), this.env);
+      if (hHash) keys.add(hHash);
+    }
+    return [...keys];
+  }
+
+  override async checkContactFence(input: ContactFenceInput = {}): Promise<ContactFenceVerdict> {
+    const keys = this.candidateKeys(input);
+    for (const k of keys) {
+      if (this.minorContacts.has(k)) {
+        return {
+          allowed: false,
+          banned: false,
+          globallyStopped: false,
+          knownMinor: true,
+          recycledHold: false,
+          reason: "mock_fence_minor",
+          source: "standalone_fallback",
+        };
+      }
+      if (this.stoppedContacts.has(k)) {
+        return {
+          allowed: false,
+          banned: false,
+          globallyStopped: true,
+          knownMinor: false,
+          recycledHold: false,
+          reason: "mock_fence_stopped",
+          source: "standalone_fallback",
+        };
+      }
+      if (this.alreadyMembers.has(k)) {
+        return {
+          allowed: false,
+          banned: true,
+          globallyStopped: false,
+          knownMinor: false,
+          recycledHold: false,
+          reason: "already_network_member",
+          source: "standalone_fallback",
+        };
+      }
+    }
+
+    if (this.mockBaseUrl) {
+      const lookup =
+        input.email?.trim() ||
+        input.handle?.trim().replace(/^@+/, "") ||
+        input.phone?.trim() ||
+        "";
+      if (lookup) {
+        try {
+          const res = await this.fetchFn(
+            `${this.mockBaseUrl}/__control/citizens/${encodeURIComponent(lookup)}`,
+            { method: "GET", headers: { accept: "application/json" } },
+          );
+          if (res.ok) {
+            const body = (await res.json()) as {
+              citizen?: {
+                isMinor?: boolean;
+                age?: number;
+                archetype?: string;
+                state?: { stopped?: boolean; convertedMemberId?: string | null };
+              };
+            };
+            const c = body.citizen;
+            if (c) {
+              if (c.isMinor || (typeof c.age === "number" && c.age < 18)) {
+                return {
+                  allowed: false,
+                  banned: false,
+                  globallyStopped: false,
+                  knownMinor: true,
+                  recycledHold: false,
+                  reason: "mock_citizen_minor",
+                  source: "standalone_fallback",
+                };
+              }
+              if (c.state?.stopped) {
+                return {
+                  allowed: false,
+                  banned: false,
+                  globallyStopped: true,
+                  knownMinor: false,
+                  recycledHold: false,
+                  reason: "mock_citizen_stopped",
+                  source: "standalone_fallback",
+                };
+              }
+              if (c.archetype === "already_member_or_stopped" || c.state?.convertedMemberId) {
+                return {
+                  allowed: false,
+                  banned: true,
+                  globallyStopped: false,
+                  knownMinor: false,
+                  recycledHold: false,
+                  reason: "already_network_member",
+                  source: "standalone_fallback",
+                };
+              }
+            }
+          }
+        } catch {
+          return {
+            allowed: true,
+            banned: false,
+            globallyStopped: false,
+            knownMinor: false,
+            recycledHold: false,
+            source: "standalone_fallback",
+          };
+        }
+      }
+    }
+
+    return {
+      allowed: true,
+      banned: false,
+      globallyStopped: false,
+      knownMinor: false,
+      recycledHold: false,
+      source: "standalone_fallback",
+    };
   }
 }
 
@@ -660,6 +888,47 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     }
 
     if (!phoneHash && !e164 && !contactHash) {
+      if (input.email || input.handle) {
+        const emailLower = input.email?.trim().toLowerCase() ?? null;
+        const handleLower = input.handle?.trim().toLowerCase().replace(/^@+/, "") ?? null;
+        const lookupHashes = [
+          emailLower ? keyedContactHash("email", emailLower, this.env) : null,
+          handleLower ? keyedContactHash("handle", handleLower, this.env) : null,
+        ].filter((h): h is string => Boolean(h));
+        if (lookupHashes.length > 0) {
+          try {
+            const supRows = (await this.sql`
+              select reason, is_minor
+              from marketing.contact_suppression
+              where contact_hash = any(${lookupHashes})
+              limit 1
+            `) as Array<{ reason: string; is_minor: boolean }>;
+            if (supRows[0]) {
+              return {
+                allowed: false,
+                banned: !supRows[0].is_minor && !supRows[0].reason.includes("stop"),
+                globallyStopped: supRows[0].reason.includes("stop"),
+                knownMinor: Boolean(supRows[0].is_minor),
+                recycledHold: false,
+                reason: supRows[0].reason,
+                source: "platform_pg",
+              };
+            }
+          } catch (err) {
+            if (!isPgUndefinedObjectError(err)) {
+              return {
+                allowed: false,
+                banned: false,
+                globallyStopped: false,
+                knownMinor: false,
+                recycledHold: false,
+                reason: "bridge_error_fail_closed",
+                source: "platform_pg",
+              };
+            }
+          }
+        }
+      }
       return {
         allowed: true,
         banned: false,
@@ -1086,9 +1355,10 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
       const rows = (await this.sql`
         select
           to_regprocedure('marketing.contact_fence(text,text,date)') as fence_fn,
-          to_regprocedure('marketing.supply_demand_k5(text)') as supply_fn
-      `) as Array<{ fence_fn: string | null; supply_fn: string | null }>;
-      return Boolean(rows[0]?.fence_fn && rows[0]?.supply_fn);
+          to_regprocedure('marketing.supply_demand_k5(text)') as supply_fn,
+          to_regprocedure('marketing.supply_deficit_k5(text)') as deficit_fn
+      `) as Array<{ fence_fn: string | null; supply_fn: string | null; deficit_fn: string | null }>;
+      return Boolean(rows[0]?.fence_fn && rows[0]?.supply_fn && rows[0]?.deficit_fn);
     } catch {
       return false;
     }
@@ -1132,4 +1402,356 @@ export function createNetworkCoreBridge(
     reviewBacklogLimit: options.reviewBacklogLimit,
     outboundBacklogLimit: options.outboundBacklogLimit,
   });
+}
+
+// ============================================================================
+// Network Service HTTP Bridge Helpers (BD venues, hosted events, dogfooding,
+// and anonymized sourcing demand)
+// ============================================================================
+
+export interface CoreBridgeHttpOptions {
+  baseUrl?: string;
+  adminToken?: string;
+  internalToken?: string;
+  fetchFn?: FetchFn;
+  env?: Record<string, string | undefined>;
+  timeoutMs?: number;
+}
+
+export interface CoreBridgeHttpResult<T = Record<string, unknown>> {
+  ok: boolean;
+  status: number;
+  skipped?: boolean;
+  data?: T;
+  error?: string;
+}
+
+export interface RegisterHostedEventCoreInput {
+  id?: string;
+  appId: BrandAppId;
+  provider?: string;
+  externalEventId: string;
+  title: string;
+  city: string;
+  neighborhood?: string | null;
+  venueName?: string | null;
+  url: string;
+  startsAt: string | number;
+  endsAt?: string | number | null;
+  tags?: readonly string[];
+  capacity?: number | null;
+  allAges?: boolean;
+  hostedByNetwork?: boolean;
+  status?: "pending_review" | "approved" | "published";
+}
+
+export interface DogfoodPeonRoleInput {
+  kind?: "job" | "gig";
+  ownerId: string;
+  title: string;
+  city: string;
+  area?: string;
+  mode?: "onsite" | "hybrid" | "remote";
+  skills?: readonly string[];
+  niceSkills?: readonly string[];
+  payMin?: number;
+  payMax?: number;
+  rateUnit?: string;
+  rateMinCents?: number;
+  rateMaxCents?: number;
+  category?: string;
+  jobType?: string;
+  slots?: number;
+  openings?: number;
+  family?: string;
+}
+
+export interface DogfoodExchangeTaskInput {
+  memberId: string;
+  city: string;
+  neighborhood?: string | null;
+  side?: "offering" | "seeking";
+  category?: "housing" | "items" | "services" | "rentals" | "community_adult";
+  subCategory: string;
+  mode?: "free" | "swap" | "paid_in_person" | "split_cost" | "iso";
+  title: string;
+  summary: string;
+  priceCents?: number | null;
+  tags?: readonly string[];
+}
+
+export interface AnonymizedSourcingDemandRow {
+  city: string;
+  appId: string;
+  lane: string;
+  openTicketCount: number;
+  topTags: readonly string[];
+}
+
+function resolveCoreServiceBaseUrl(opts: CoreBridgeHttpOptions): string | null {
+  const env = opts.env ?? process.env;
+  const raw = (opts.baseUrl ?? env.NETWORK_SERVICE_URL ?? env.NETWORK_INTERNAL_URL ?? "").trim();
+  if (!raw) return null;
+  return raw.replace(/\/+$/, "");
+}
+
+function resolveCoreAuthHeaders(
+  opts: CoreBridgeHttpOptions,
+  kind: "admin" | "internal",
+): Record<string, string> {
+  const env = opts.env ?? process.env;
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json",
+  };
+  if (kind === "internal") {
+    const token = (
+      opts.internalToken
+      ?? env.NETWORK_INTERNAL_TOKEN
+      ?? opts.adminToken
+      ?? env.NETWORK_ADMIN_TOKEN
+      ?? env.NETWORK_STAFF_TOKEN
+      ?? ""
+    ).trim();
+    if (token) headers.authorization = `Bearer ${token}`;
+  } else {
+    const token = (
+      opts.adminToken
+      ?? env.NETWORK_ADMIN_TOKEN
+      ?? env.NETWORK_STAFF_TOKEN
+      ?? env.NETWORK_INTERNAL_TOKEN
+      ?? ""
+    ).trim();
+    if (token) headers.authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function callCoreServiceJson<T>(
+  method: "GET" | "POST",
+  path: string,
+  body: unknown,
+  opts: CoreBridgeHttpOptions,
+  authKind: "admin" | "internal" = "admin",
+): Promise<CoreBridgeHttpResult<T>> {
+  const baseUrl = resolveCoreServiceBaseUrl(opts);
+  if (!baseUrl) {
+    return { ok: false, status: 0, skipped: true, error: "network_service_url_unconfigured" };
+  }
+  const fetchFn = opts.fetchFn ?? fetch;
+  const controller = new AbortController();
+  const timeoutMs = Math.max(1000, Math.min(30_000, opts.timeoutMs ?? 8_000));
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(`${baseUrl}${path}`, {
+      method,
+      headers: resolveCoreAuthHeaders(opts, authKind),
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let parsed: Record<string, unknown> | undefined;
+    try {
+      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+    } catch {
+      parsed = undefined;
+    }
+    if (!res.ok) {
+      const errMsg =
+        typeof parsed?.error === "string"
+          ? parsed.error
+          : typeof parsed?.reason === "string"
+            ? parsed.reason
+            : `http_${res.status}`;
+      return { ok: false, status: res.status, data: parsed as T | undefined, error: errMsg };
+    }
+    return { ok: true, status: res.status, data: parsed as T | undefined };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function syncVerifiedBdVenueToCore(
+  deal: BdDeal,
+  opts: BdVenueCandidateOptions & CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ venue?: Record<string, unknown>; candidate?: BdVenueCandidate }>> {
+  const candidate = buildBdVenueCandidate(deal, opts);
+  if (!candidate) {
+    return { ok: false, status: 400, error: "bd_deal_not_eligible_for_venue_sync" };
+  }
+  const res = await callCoreServiceJson<{ venue?: Record<string, unknown> }>(
+    "POST",
+    "/venues",
+    {
+      id: candidate.id,
+      city: candidate.city,
+      neighborhood: candidate.neighborhood,
+      name: candidate.name,
+      address: candidate.address,
+      category: candidate.category,
+      isPublic: candidate.isPublic,
+      allAges: candidate.allAges,
+      ageMin: candidate.ageMin,
+      isBarOnly: candidate.isBarOnly,
+      isAlcoholCentric: candidate.isAlcoholCentric,
+      alcoholOptional: candidate.alcoholOptional,
+      groupScore: candidate.groupScore,
+      dateScore: candidate.dateScore,
+      source: candidate.source,
+      status: "active",
+    },
+    opts,
+    "admin",
+  );
+  return {
+    ...res,
+    data: { ...(res.data ?? {}), candidate },
+  };
+}
+
+export async function registerHostedEventInCore(
+  input: RegisterHostedEventCoreInput,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ event?: Record<string, unknown> }>> {
+  if (!VALID_BRAND_APPS.has(input.appId)) {
+    return { ok: false, status: 400, error: "invalid_app_id" };
+  }
+  const startsAtMs = typeof input.startsAt === "number" ? input.startsAt : Date.parse(input.startsAt);
+  if (!Number.isFinite(startsAtMs)) {
+    return { ok: false, status: 400, error: "invalid_starts_at" };
+  }
+  const endsAtMs =
+    input.endsAt == null
+      ? undefined
+      : typeof input.endsAt === "number"
+        ? input.endsAt
+        : Date.parse(input.endsAt);
+  const tags = [...new Set([...(input.tags ?? []), "official_network_event", "adult_18plus"])];
+  return callCoreServiceJson<{ event?: Record<string, unknown> }>(
+    "POST",
+    `/apps/${encodeURIComponent(input.appId)}/external-events`,
+    {
+      ...(input.id ? { id: input.id } : {}),
+      provider: input.provider ?? "luma",
+      externalEventId: input.externalEventId,
+      title: input.title,
+      city: input.city.trim().toLowerCase(),
+      neighborhood: input.neighborhood ?? undefined,
+      venueName: input.venueName ?? undefined,
+      url: input.url,
+      startsAt: startsAtMs,
+      ...(endsAtMs && Number.isFinite(endsAtMs) ? { endsAt: endsAtMs } : {}),
+      tags,
+      capacity: input.capacity ?? undefined,
+      allAges: input.allAges === true ? true : false,
+      adultOnly: true,
+      hostedByNetwork: input.hostedByNetwork ?? true,
+      status: input.status ?? "approved",
+    },
+    opts,
+    "admin",
+  );
+}
+
+export async function postDogfoodPeonRole(
+  input: DogfoodPeonRoleInput,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ posting?: Record<string, unknown>; gig?: Record<string, unknown> }>> {
+  const kind = input.kind ?? "gig";
+  const city = input.city.trim().toLowerCase();
+  if (!input.ownerId.trim() || !input.title.trim() || !city) {
+    return { ok: false, status: 400, error: "invalid_dogfood_peon_role" };
+  }
+  if (kind === "job") {
+    const must = [...new Set([...(input.skills ?? ["growth_ops"]), "official_network_role"])].slice(0, 8);
+    return callCoreServiceJson<{ posting?: Record<string, unknown> }>(
+      "POST",
+      "/apps/peon/postings",
+      {
+        managerId: input.ownerId,
+        title: input.title,
+        family: input.family ?? "growth_operations",
+        jobType: input.jobType ?? "contract",
+        mode: input.mode ?? "hybrid",
+        area: input.area ?? city,
+        openings: input.openings ?? 1,
+        payMin: input.payMin ?? 45,
+        payMax: input.payMax ?? Math.max(input.payMin ?? 45, 75),
+        must,
+        nice: [...(input.niceSkills ?? [])],
+      },
+      opts,
+      "admin",
+    );
+  }
+  const skills = [...new Set([...(input.skills ?? ["field_marketing"]), "official_network_role"])].slice(0, 8);
+  return callCoreServiceJson<{ gig?: Record<string, unknown> }>(
+    "POST",
+    "/apps/peon/gigs",
+    {
+      ownerId: input.ownerId,
+      title: input.title,
+      category: input.category ?? "event_staff",
+      rateUnit: input.rateUnit ?? "hour",
+      rateMinCents: input.rateMinCents ?? 2500,
+      rateMaxCents: input.rateMaxCents ?? Math.max(input.rateMinCents ?? 2500, 4000),
+      mode: input.mode ?? "onsite",
+      city,
+      area: input.area ?? city,
+      skills,
+      slots: input.slots ?? 1,
+    },
+    opts,
+    "admin",
+  );
+}
+
+export async function postDogfoodExchangeTask(
+  input: DogfoodExchangeTaskInput,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ item?: Record<string, unknown>; wakeupCandidateCount?: number }>> {
+  const city = input.city.trim().toLowerCase();
+  if (!input.memberId.trim() || !input.title.trim() || !input.summary.trim() || !city) {
+    return { ok: false, status: 400, error: "invalid_dogfood_exchange_task" };
+  }
+  const tags = [...new Set([...(input.tags ?? []), "official_network_task"])].slice(0, 8);
+  return callCoreServiceJson<{ item?: Record<string, unknown>; wakeupCandidateCount?: number }>(
+    "POST",
+    "/apps/ntwrk/exchange",
+    {
+      memberId: input.memberId,
+      city,
+      neighborhood: input.neighborhood ?? undefined,
+      side: input.side ?? "seeking",
+      category: input.category ?? "services",
+      subCategory: input.subCategory,
+      mode: input.mode ?? "paid_in_person",
+      title: input.title,
+      summary: input.summary,
+      priceCents: input.priceCents ?? undefined,
+      tags,
+    },
+    opts,
+    "admin",
+  );
+}
+
+export async function fetchAnonymizedSourcingDemand(
+  city?: string | null,
+  opts: CoreBridgeHttpOptions = {},
+): Promise<CoreBridgeHttpResult<{ demand: AnonymizedSourcingDemandRow[] }>> {
+  const qs = city?.trim() ? `?city=${encodeURIComponent(city.trim().toLowerCase())}` : "";
+  return callCoreServiceJson<{ demand: AnonymizedSourcingDemandRow[] }>(
+    "GET",
+    `/internal/sourcing-demand${qs}`,
+    undefined,
+    opts,
+    "internal",
+  );
 }

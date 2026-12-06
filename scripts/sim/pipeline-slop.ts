@@ -176,6 +176,9 @@ async function respond(w: World, row: { id: string; body: string; type: string; 
   if (row.type === "scheduling" || row.type === "plan_probe") { await say(w, who.p, "Yes, the first time works."); return; }
 }
 
+function namesMember(record: unknown, memberId: string): boolean {
+  return JSON.stringify(record, (_key, value) => value instanceof Map ? [...value] : value instanceof Set ? [...value] : value).includes(memberId);
+}
 /** The stored slop state (the engine's own document). */
 async function slopState(w: World): Promise<any> {
   const [r] = await w.sql`select state from network.network_state where id = 'slop:nyc'` as any[];
@@ -536,7 +539,7 @@ async function gates(b: Block, w: World) {
     const leave = plan.leave!;
     const st = await slopState(w);
     expect((st.members ?? []).some((m: any) => m.id === leave.memberId)).toBe(false);
-    expect((st.opps ?? []).some((o: any) => o.id === leave.oppId || o.participants?.includes(leave.memberId))).toBe(false);
+    expect((st.opps ?? []).filter((o: any) => namesMember(o, leave.memberId)).map((o: any) => o.id)).toEqual([]);
     const after = deliveredRows.filter(r => r.to_address === leave.phone && new Date(r.sent_at).getTime() > leave.at && r.kind !== "compliance");
     expect(after.map(r => `${r.id}:${r.kind}`)).toEqual([]);
   });

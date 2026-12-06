@@ -473,11 +473,92 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       const falseQuarantine = await sql`select person_id from platform.person_safety_quarantine where person_id = ${personId}`;
       expect(falseQuarantine).toEqual([]);
 
-      // 3. migrate({ reset: true }) drops the analytics schema cleanly.
       await sql`insert into analytics.trajectory_deks (person_id, key_version, wrapped_dek)
         values (${randomUUID()}::uuid, 1, decode('deadbeef', 'hex'))`;
       await migrate(url, { reset: true });
       expect(await sql`select count(*)::int as n from analytics.trajectory_deks`).toEqual([{ n: 0 }]);
+    } finally {
+      await sql.close();
+      await store.close();
+    }
+  }, 120_000);
+
+  test.skipIf(!pgAvailable)("0127 deleteAll erases seed_invitation_attributions and tombstones marketing.humans", async () => {
+    const url = await migratedDb("cutover_0127_erasure");
+    pgUrls.push(url);
+    const sql = new SQL({ url, max: 2 });
+    const store = new PgPeopleStore(sql);
+    const at = Date.UTC(2026, 11, 21, 12, 0, 0);
+    const hashKey = "cutover-0127-hash-key";
+    const accounts = new Accounts(store, { hashKey, now: () => at, apps: id => APPS[id], sql });
+    const e164 = "+12125550811";
+    const personId = randomUUID();
+    const memberId = "m_0127_erasure";
+    const phoneHash = accounts.phoneHash(e164);
+    try {
+      await store.createPerson({ id: personId, e164, method: "otp_sms", at, lowestAge: 31, phoneHash });
+      await store.putMembership({
+        app: "ntwrk",
+        personId,
+        memberId,
+        state: "active",
+        review: null,
+        firstName: "SeedErase",
+        profile: {},
+        joinedAt: at,
+        leftAt: null,
+      });
+      await sql`
+        insert into network.members (app_id, id, person_id, name, home_city, account_status, age)
+        values ('ntwrk', ${memberId}, ${personId}::uuid, 'SeedErase', 'nyc', 'active', 31)
+        on conflict (app_id, id) do nothing
+      `;
+      const batchId = `sib_${"a".repeat(64)}`;
+      const bodyHash = "b".repeat(64);
+      await sql`
+        insert into platform.seed_invitation_batches (app_id, id, issuer_id, body_hash, issued_at, expires_at)
+        values ('ntwrk', ${batchId}, 'issuer-0127', ${bodyHash}, ${new Date(at)}, ${new Date(at + 7 * 86_400_000)})
+      `;
+      await sql`
+        insert into platform.seed_invitation_attributions (app_id, member_id, batch_id, issuer_id, home_city, redeemed_at)
+        values ('ntwrk', ${memberId}, ${batchId}, 'issuer-0127', 'nyc', ${new Date(at)})
+      `;
+      await sql`
+        insert into marketing.humans (id, contact_key, display_name, role, source_channel, city, email, contact_email, phone_hash, handle, metadata)
+        values ('hum-0127', 'ck-0127', 'Real Name PII', 'applicant', 'referral', 'nyc', 'pii@example.com', 'pii2@example.com', ${phoneHash}, '@piihandle', '{"note":"secret"}'::jsonb)
+      `;
+
+      expect(await accounts.deleteAll({ e164, personId })).toBe(true);
+
+      const attrs = await sql`
+        select member_id from platform.seed_invitation_attributions
+        where app_id = 'ntwrk' and member_id = ${memberId}
+      `;
+      expect(attrs).toEqual([]);
+
+      const [human] = await sql<{
+        display_name: string;
+        email: string | null;
+        contact_email: string | null;
+        handle: string | null;
+        phone_hash: string | null;
+        stopped: boolean;
+        stop_reason: string | null;
+        metadata: Record<string, unknown>;
+      }[]>`
+        select display_name, email, contact_email, handle, phone_hash, stopped, stop_reason, metadata
+        from marketing.humans where id = 'hum-0127'
+      `;
+      expect(human).toEqual({
+        display_name: "[erased]",
+        email: null,
+        contact_email: null,
+        handle: null,
+        phone_hash: phoneHash,
+        stopped: true,
+        stop_reason: "erasure_requested",
+        metadata: {},
+      });
     } finally {
       await sql.close();
       await store.close();

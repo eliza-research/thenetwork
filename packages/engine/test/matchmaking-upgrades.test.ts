@@ -10,16 +10,17 @@ import {
   type ReliabilityEvidence,
 } from "@thenetwork/core";
 import { cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
-import { memberReliabilityMultiplier as networkReliabilityMultiplier, recordReliabilityChange } from "../../network/src/member-reliability.ts";
+import { memberReliabilityMultiplier as networkReliabilityMultiplier, recordReliabilityChange, reliabilityTierOf } from "../../network/src/member-reliability.ts";
 import { parseExchangeCommand } from "../../network/src/exchange.ts";
 import { resolveConfig } from "../src/config.ts";
-import { localEmbed } from "../src/embed.ts";
+import { cosine, localEmbed } from "../src/embed.ts";
 import { computeCitySupplyDemand, runEngine } from "../src/engine.ts";
 import { exchangePackBound, exchangePackValue, exchangePairReason, exchangeStanding } from "../src/exchange.ts";
 import { memberReliabilityMultiplier, memberReliabilityTier, pairReason } from "../src/filters.ts";
 import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
+import { cofounderBasePackValue, cofounderMaxBasePackCap } from "../src/packs/business/cofounder.ts";
 import { gigRateOk, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
-import { timezoneOk } from "../src/packs/business/rules.ts";
+import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { GIG_INTENT, GIG_SEARCH_INTENT, T } from "../src/packs/business/schema.ts";
 import type { CandidateProfile, JobProfile } from "../src/packs/business/profile.ts";
 import { DATING_ENGINE_CONFIG, makeDatingPack, slopProfiles } from "../src/packs/dating/index.ts";
@@ -205,11 +206,21 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
         priceCents: 35_000,
         tags: ["sublet", "2br"],
       });
+      const zeroSublet = makeExchangeItem({
+        id: "zero-sub",
+        memberId: "u5",
+        side: "offering",
+        category: "housing",
+        subCategory: "housing_sublet",
+        title: "Luxury 2BR Manhattan sublet",
+        priceCents: 0,
+        tags: ["sublet", "2br"],
+      });
 
       const w = new World(
         emptyInput({
           members: [baseMember("u1"), baseMember("u2"), baseMember("u3"), baseMember("u4"), baseMember("u5")],
-          exchangeItems: [subletSummer, seekFall, seekSummerFar, seekSummerNear, scamSublet],
+          exchangeItems: [subletSummer, seekFall, seekSummerFar, seekSummerNear, scamSublet, zeroSublet],
           qualityByMember: {
             u1: { provenanceScore: 95, specificityScore: 90, hygieneScore: 95, completionScore: 95, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 30 },
           },
@@ -221,6 +232,7 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
 
       // Underpriced housing scam never even enters the active exchange index
       expect(w.match.profiles.find(p => p.id === "ex:scam-sub:offer")).toBeUndefined();
+      expect(w.match.profiles.find(p => p.id === "ex:zero-sub:offer")).toBeUndefined();
 
       const pOffer = w.match.profiles.find(p => p.id === "ex:sub-sum:offer")!;
       const pFall = w.match.profiles.find(p => p.id === "ex:seek-fall:seek")!;
@@ -239,6 +251,14 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       });
       expect(parsed.kind).toBe("refused");
       if (parsed.kind === "refused") expect(parsed.reason).toBe("price_outlier_scam");
+
+      const parsedZero = parseExchangeCommand("list sublet in manhattan", {
+        source: "thread",
+        age: 28,
+        defaultCity: "nyc",
+      });
+      expect(parsedZero.kind).toBe("refused");
+      if (parsedZero.kind === "refused") expect(parsedZero.reason).toBe("price_outlier_scam");
     });
   });
 
@@ -347,6 +367,45 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(timezoneOk(cand, job("America/Chicago"))).toBe(true);
       expect(timezoneOk(cand, job("America/Denver"))).toBe(true);
       expect(timezoneOk(cand, job("Europe/London"))).toBe(false);
+      expect(ianaUtcOffsetHours("constructor")).toBeUndefined();
+      expect(ianaUtcOffsetHours("toString")).toBeUndefined();
+      expect(ianaUtcOffsetHours("__proto__")).toBeUndefined();
+    });
+
+    it("does not double-count cofounder complementarity bonus and keeps max cap >= base value", () => {
+      const mkCf = (id: MemberId, extraTags: string[]): { m: Member; f: Facet; i: Intent } => ({
+        m: baseMember(id, { apps: ["peon"] }),
+        f: {
+          id: `f-${id}`, memberId: id, app: "peon", kind: "skill", value: "cofounder",
+          tags: ["cofounder:commitment:full_time_now", "cofounder:stage:prototype", "cofounder:role:technical", ...extraTags],
+          scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true,
+        },
+        i: {
+          id: `i-${id}`, memberId: id, app: "peon", category: "professional",
+          objective: cofounderIntentObjective, details: cofounderIntentDetails,
+          status: "active", createdAt: NOW - DAY, horizonDays: 60,
+        },
+      });
+      const a = mkCf("cf_comp_a", ["cofounder:domain:climate", "cofounder:skill:engineering", "typescript"]);
+      const b = {
+        ...mkCf("cf_comp_b", ["cofounder:domain:climate", "cofounder:skill:sales", "growth"]),
+      };
+      b.f = {
+        ...b.f,
+        tags: ["cofounder:commitment:full_time_now", "cofounder:stage:prototype", "cofounder:role:gtm", "cofounder:domain:climate", "cofounder:skill:sales", "growth"],
+      };
+      const w = new World(
+        emptyInput({ members: [a.m, b.m], facets: [a.f, b.f], intents: [a.i, b.i] }),
+        resolveConfig(PEON_ENGINE_CONFIG),
+        localEmbed,
+        peonPack,
+      );
+      const pa = w.match.profiles.find(p => p.memberId === "cf_comp_a")!;
+      const pb = w.match.profiles.find(p => p.memberId === "cf_comp_b")!;
+      const val = cofounderBasePackValue(w, pa, pb);
+      expect(val).toBe(830);
+      expect(cofounderMaxBasePackCap(w, pa, false)).toBeGreaterThanOrEqual(val);
+      expect(cofounderMaxBasePackCap(w, pb, false)).toBeGreaterThanOrEqual(val);
     });
 
     it("blocks cofounder pairs with disjoint explicit domains or incompatible equity models", async () => {
@@ -451,6 +510,42 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(memberReliabilityMultiplier(w, "n1")).toBe(1);
       expect(memberReliabilityMultiplier(w, "f1")).toBeLessThan(1);
       expect(memberReliabilityTier(w, "n1")).toBe("RelOk");
+    });
+
+    it("scores stored strikes-only reliability evidence like the counted form", () => {
+      const counted: ReliabilityEvidence = { noShows: 1, completedSinceLastNoShow: 0, strikes: 2 };
+      const stored: ReliabilityEvidence = { noShows: 0, completedSinceLastNoShow: 0, strikes: 2 };
+      expect(networkReliabilityMultiplier(stored)).toBeCloseTo(networkReliabilityMultiplier(counted));
+      expect(networkReliabilityMultiplier({ noShows: 0, completedSinceLastNoShow: 0, strikes: 6, lateCancels24h: 1 }))
+        .toBeCloseTo(networkReliabilityMultiplier({ noShows: 2, completedSinceLastNoShow: 0, strikes: 6, lateCancels24h: 1 }));
+      expect(networkReliabilityMultiplier({ noShows: 0, completedSinceLastNoShow: 0, strikes: 8 })).toBeLessThan(0.55);
+    });
+
+    it("tiers counted reliability evidence like the stored strikes form", () => {
+      const tierOf = (reliability: ReliabilityEvidence) => memberReliabilityTier(new World(
+        emptyInput({ members: [baseMember("t1")], reliability: { t1: reliability } }),
+        resolveConfig({ cities: ["nyc"] }),
+        localEmbed,
+        friendsPack,
+      ), "t1");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 5 })).toBe("RelCoolOff");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 2 })).toBe("RelCoolOff");
+      expect(tierOf({ noShows: 2, completedSinceLastNoShow: 2, strikes: 2 })).toBe("RelConfirmRequired");
+      expect(tierOf({ noShows: 1, completedSinceLastNoShow: 0, strikes: 0 })).toBe("RelOk");
+      expect(tierOf({ noShows: 0, completedSinceLastNoShow: 0, lateCancels4h: 2, strikes: 0 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 2, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");
+      expect(reliabilityTierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 2 })).toBe("RelCoolOff");
+      expect(reliabilityTierOf({ noShows: 1, completedSinceLastNoShow: 0, strikes: 0 })).toBe("RelOk");
+      expect(tierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, lateCancels24h: 2.6 })).toBe("RelConfirmRequired");
+    });
+
+    it("folds curly apostrophes in localEmbed so contractions read as negations", () => {
+      expect(localEmbed("I don’t smoke")).toEqual(localEmbed("I don't smoke"));
+      expect(localEmbed("I can’t drink")).toEqual(localEmbed("I can't drink"));
+      expect(cosine(localEmbed("I don’t smoke"), localEmbed("smoke"))).toBeLessThan(1);
     });
 
     it("emits belowThresholdIntents in computeCitySupplyDemand", () => {

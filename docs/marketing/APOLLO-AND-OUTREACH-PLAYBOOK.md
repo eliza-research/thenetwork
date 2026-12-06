@@ -115,6 +115,11 @@ Implementation: `apps/marketing/src/platform-playbooks.ts`.
 | `eventbrite` | Events | `human_assisted` | 2 | No | Yes | 75 | Public organizer contact or attendee value note |
 | `luma` | Events | `official_api` | 4 | No | Yes | 75 | Host collaboration note or curated RSVP table |
 | `partiful` | Events | `human_assisted` | 2 | No | Yes | 75 | Mandatory carrier copy scrub (`scrubPartifulTelecomCopy`) |
+| `instagram` | Social | `agent_draft_human_approve` | 8 | No | Yes | 55 | Warm public comment or story reply; zero links; DM only after reply |
+| `tiktok` | Social | `agent_draft_human_approve` | 10 | No | Yes | 45 | Short local comment reply offering a city drop or event seat; zero links |
+| `discord` | Social | `human_assisted` | 5 | No | Yes | 65 | Channel-native helpful reply in sanctioned channels only; zero unsolicited DMs |
+| `hn` | Social | `agent_draft_human_approve` | 4 | No | Yes | 80 | Technical Show HN or Who's Hiring note with upfront non-recruiter disclosure |
+| `github` | Social | `human_assisted` | 4 | No | Yes | 70 | Proof-of-work maintainer note referencing a specific repo; anti-recruiter disarm |
 
 ### Deterministic Report-Risk Gate (`evaluateReportRisk`)
 

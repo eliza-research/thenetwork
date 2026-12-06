@@ -39,31 +39,31 @@ export const genericProbeResponseMs: number = exact_probeDispatch(48 * 3600000);
 /** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
 export const shortProbeResponseMs: number = exact_probeDispatch(24 * 3600000);
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ParticipantProbe): boolean {
   return alwaysAnOpenTurnIsAboutTheCurrentRoster(current) && alwaysAQueuedTurnHasNoProbe(current) && alwaysTheAnswerIsNotAheadOfTheRoster(current);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probePending(participant: ParticipantProbe): boolean {
   return participant.phase === "Queued" || participant.phase === "AwaitingReply";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function mayUsePriorIntent(participant: ParticipantProbe, primed: boolean, contacted: boolean): boolean {
   return probePending(participant) && !participant.told && primed && !contacted;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canUsePriorIntent(participant: ParticipantProbe, primed: boolean, contacted: boolean, needsTimes: boolean): boolean {
   return mayUsePriorIntent(participant, primed, contacted) && !needsTimes;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function usePriorIntent(participant: ParticipantProbe, primed: boolean, contacted: boolean, needsTimes: boolean): ParticipantProbe {
   //@ ensures (inv(participant) && canUsePriorIntent(participant, primed, contacted, needsTimes)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -77,19 +77,19 @@ export function usePriorIntent(participant: ParticipantProbe, primed: boolean, c
   return { ...participant, phase: "Available", about: participant.roster, told: false };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function turnReached(participant: ParticipantProbe, first: boolean, firstAvailable: boolean): boolean {
   return probePending(participant) && (first || firstAvailable);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canOpenTurn(participant: ParticipantProbe, first: boolean, firstAvailable: boolean): boolean {
   return participant.phase === "Queued" && turnReached(participant, first, firstAvailable);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function openTurn(participant: ParticipantProbe, first: boolean, firstAvailable: boolean): ParticipantProbe {
   //@ ensures (inv(participant) && canOpenTurn(participant, first, firstAvailable)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -103,26 +103,26 @@ export function openTurn(participant: ParticipantProbe, first: boolean, firstAva
   return { ...participant, phase: "AwaitingReply", about: participant.roster, told: false };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / The first participant opens the later turns (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawLaterTurnRequiresFirst(participant: ParticipantProbe): boolean {
   //@ ensures \result === true
   return !turnReached(participant, false, false);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function needsProbeSend(participant: ParticipantProbe): boolean {
   return participant.phase === "AwaitingReply" && !participant.told;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canRecordProbeSent(participant: ParticipantProbe): boolean {
   return needsProbeSend(participant);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function recordProbeSent(participant: ParticipantProbe): ParticipantProbe {
   //@ ensures (inv(participant) && canRecordProbeSent(participant)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -136,44 +136,44 @@ export function recordProbeSent(participant: ParticipantProbe): ParticipantProbe
   return { ...participant, told: true };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probeIsInvite(requester: boolean, hiringManager: boolean): boolean {
   return !(requester || hiringManager);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probeQuestionHoldUntil(askedAt: number): number {
   return exact_probeDispatch(askedAt + questionHoldMs);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probeTiming(questionOpen: boolean, windowOpen: boolean): ProbeTiming {
   return questionOpen ? "WaitForQuestion" : (!windowOpen ? "WaitForWindow" : "CheckAvailability");
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawProbeWaitsForOpenQuestion(windowOpen: boolean): boolean {
   //@ ensures \result === true
   return probeTiming(true, windowOpen) === "WaitForQuestion";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probeAvailability(present: boolean, commonTimeGone: boolean): ProbeAvailability {
   return !present ? "ParticipantAway" : (commonTimeGone ? "NoCommonTime" : "ReadyToSend");
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canMarkUnavailable(participant: ParticipantProbe): boolean {
   return participant.phase === "AwaitingReply";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Wait for the member's send window and current availability (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function markUnavailable(participant: ParticipantProbe): ParticipantProbe {
   //@ ensures (inv(participant) && canMarkUnavailable(participant)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -187,40 +187,40 @@ export function markUnavailable(participant: ParticipantProbe): ParticipantProbe
   return { ...participant, phase: "Unavailable" };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probeResponseMs(slop: boolean, timeQuestion: boolean): number {
   return slop || timeQuestion ? shortProbeResponseMs : genericProbeResponseMs;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawASentProbeIsOpenForItsWholeWindow(slop: boolean, timeQuestion: boolean, sentAt: number, asOf: number, sendDeadline: number): boolean {
   //@ ensures \result === true
   return !(asOf < exact_probeDispatch(sentAt + probeResponseMs(slop, timeQuestion))) || !probeExpired(asOf, probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(slop, timeQuestion)), sendDeadline));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawAGenericProbeIsStillOpenAfterOneDay(sentAt: number, sendDeadline: number): boolean {
   //@ ensures \result === true
   return !probeExpired(exact_probeDispatch(sentAt + exact_probeDispatch(24 * 3600000)), probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(false, false)), sendDeadline)) && probeExpired(exact_probeDispatch(sentAt + exact_probeDispatch(48 * 3600000)), probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(false, false)), sendDeadline));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawASlopProbeOrTimeQuestionEndsAfterOneDay(slop: boolean, timeQuestion: boolean, sentAt: number, sendDeadline: number): boolean {
   //@ ensures \result === true
   return !(slop || timeQuestion) || probeExpired(exact_probeDispatch(sentAt + exact_probeDispatch(24 * 3600000)), probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(slop, timeQuestion)), sendDeadline));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canRecordReply(participant: ParticipantProbe): boolean {
   return participant.phase === "AwaitingReply";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function recordReply(participant: ParticipantProbe, agreed: boolean): ParticipantProbe {
   //@ ensures (inv(participant) && canRecordReply(participant)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -234,25 +234,25 @@ export function recordReply(participant: ParticipantProbe, agreed: boolean): Par
   return { ...participant, phase: agreed ? "Available" : "Unavailable" };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function needsOtherTimes(offeredTimes: boolean, pickedTimes: boolean): boolean {
   return offeredTimes && !pickedTimes;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function shouldLookForOtherTimes(offeredTimes: boolean, pickedTimes: boolean, offeredAgain: boolean): boolean {
   return needsOtherTimes(offeredTimes, pickedTimes) && !offeredAgain;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canOfferOtherTimes(participant: ParticipantProbe, hasFreshTimes: boolean): boolean {
   return participant.phase === "Available" && hasFreshTimes;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function offerOtherTimes(participant: ParticipantProbe, hasFreshTimes: boolean): ParticipantProbe {
   //@ ensures (inv(participant) && canOfferOtherTimes(participant, hasFreshTimes)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -266,25 +266,25 @@ export function offerOtherTimes(participant: ParticipantProbe, hasFreshTimes: bo
   return { ...participant, phase: "AwaitingReply" };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probeExpiryDeadline(sent: boolean, responseDeadline: number, sendDeadline: number): number {
   return sent ? responseDeadline : sendDeadline;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function probeExpired(asOf: number, deadline: number): boolean {
   return asOf >= deadline;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canExpireProbe(participant: ParticipantProbe, expired: boolean): boolean {
   return participant.phase === "AwaitingReply" && expired;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function expireProbe(participant: ParticipantProbe, expired: boolean, timeQuestion: boolean): ParticipantProbe {
   //@ ensures (inv(participant) && canExpireProbe(participant, expired)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -298,115 +298,115 @@ export function expireProbe(participant: ParticipantProbe, expired: boolean, tim
   return { ...participant, phase: timeQuestion ? "Available" : "Unavailable" };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function stepUnavailableNeverReopens(before: ParticipantProbe, after: ParticipantProbe): boolean {
   return !(before.phase === "Unavailable") || after.phase === "Unavailable";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function sometimesAgreed(participant: ParticipantProbe): boolean {
   return participant.phase === "Available";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function sometimesSettledNo(participant: ParticipantProbe): boolean {
   return participant.phase === "Unavailable";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A Slop answer follows acceptance of the exact question (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A Slop answer follows acceptance of the exact question (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function slopProbeReplyCurrent(direct: boolean, transportAccepted: boolean, receivedAt: number, acceptedAt: number): boolean {
   return direct && transportAccepted && receivedAt >= acceptedAt;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A Slop answer follows acceptance of the exact question (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A Slop answer follows acceptance of the exact question (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawSlopProbeNeedsAcceptance(direct: boolean, receivedAt: number, acceptedAt: number): boolean {
   //@ ensures \result === true
   return !slopProbeReplyCurrent(direct, false, receivedAt, acceptedAt);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function replacementRoute(probing: boolean, requesterOut: boolean, managerOut: boolean): ReplacementRoute {
   return !probing ? "IgnoreReplacement" : (requesterOut ? "CloseRequester" : (managerOut ? "CloseManager" : "FindAlternate"));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function mayTryAlternate(alternatesRemain: boolean, replaced: number): boolean {
   return alternatesRemain && replaced < 3;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function alternateAllowed(eligible: boolean, sameFirstName: boolean, conflict: boolean): boolean {
   return eligible && !sameFirstName && !conflict;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function groupMayRemainWithoutAlternate(group: boolean, remaining: number): boolean {
   return group && opportunityLifecycle_groupCanContinue(remaining);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawOneToOneClosesWithoutAlternate(remaining: number): boolean {
   //@ ensures \result === true
   return !groupMayRemainWithoutAlternate(false, remaining);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawRequiredParticipantCannotBeReplaced(probing: boolean, requesterOut: boolean, managerOut: boolean): boolean {
   //@ ensures \result === true
   return !(requesterOut || managerOut) || replacementRoute(probing, requesterOut, managerOut) !== "FindAlternate";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function noAlternateRoute(group: boolean, remaining: number): NoAlternateRoute {
   return group && remaining >= 3 ? "ContinueGroup" : "CloseWithoutAlternate";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawPairClosesWithoutAlternate(remaining: number): boolean {
   //@ ensures \result === true
   return noAlternateRoute(false, remaining) === "CloseWithoutAlternate";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawGroupBelowThreeCloses(remaining: number): boolean {
   //@ ensures \result === true
   return !(remaining < 3) || noAlternateRoute(true, remaining) === "CloseWithoutAlternate";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function replacementJudged(rosterListed: boolean): boolean {
   return rosterListed;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawUnjudgedRosterNeverProbes(rosterListed: boolean): boolean {
   //@ ensures \result === true
   return !(!rosterListed) || !replacementJudged(rosterListed);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canChangeRoster(participant: ParticipantProbe): boolean {
   return true;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function changeRoster(participant: ParticipantProbe, requester: boolean): ParticipantProbe {
   //@ ensures (inv(participant) && canChangeRoster(participant)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -421,45 +421,45 @@ export function changeRoster(participant: ParticipantProbe, requester: boolean):
   return participant.phase === "Unavailable" || participant.phase === "OutsideProbe" ? ({ ...participant, roster: local_0 } as ParticipantProbe) : (requester && participant.phase === "Available" ? ({ ...participant, roster: local_0, about: local_0 } as ParticipantProbe) : (participant.told || participant.phase === "AwaitingReply" ? ({ phase: "Queued", roster: local_0, about: local_0, told: false } as ParticipantProbe) : ({ ...participant, roster: local_0, about: local_0 } as ParticipantProbe)));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function stepARosterChangeVoidsEveryEarlierProbe(before: ParticipantProbe, via: string, after: ParticipantProbe): boolean {
   return !(via === "changeRoster" && before.phase === "AwaitingReply") || (after.phase === "Queued" && !after.told);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function stepARosterChangeVoidsOrCarriesEveryEarlierYes(before: ParticipantProbe, via: string, after: ParticipantProbe): boolean {
   return !(via === "changeRoster" && before.phase === "Available" && before.told) || ((after.phase === "Queued" && !after.told) || (after.phase === "Available" && after.told && after.about === after.roster));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function stepOnlyARosterChangeMovesTheRoster(before: ParticipantProbe, via: string, after: ParticipantProbe): boolean {
   return (!(via !== "changeRoster" && via !== "joinRoster") || after.roster === before.roster) && (!(via === "changeRoster") || after.roster === exact_probeDispatch(before.roster + 1));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawNoMemberWhoHeardTheEarlierRosterHasAgreedToTheNewOne(participant: ParticipantProbe, requester: boolean): boolean {
   //@ ensures \result === true
   return !(participant.phase === "AwaitingReply" || (participant.told && !requester)) || !agreedToRoster(changeRoster(participant, requester), exact_probeDispatch(participant.roster + 1));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawARequesterYesCarriesOverToTheNewRoster(participant: ParticipantProbe, requester: boolean): boolean {
   //@ ensures \result === true
   return !(requester && participant.phase === "Available") || agreedToRoster(changeRoster(participant, requester), exact_probeDispatch(participant.roster + 1));
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function canJoinRoster(participant: ParticipantProbe, roster: number): boolean {
   return participant.phase === "Queued" && !participant.told && participant.roster === 0 && participant.about === 0 && roster >= 0;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function joinRoster(participant: ParticipantProbe, roster: number): ParticipantProbe {
   //@ ensures (inv(participant) && canJoinRoster(participant, roster)) ==> alwaysAnOpenTurnIsAboutTheCurrentRoster(\result)
@@ -473,116 +473,116 @@ export function joinRoster(participant: ParticipantProbe, roster: number): Parti
   return { phase: "Queued", roster: roster, about: roster, told: false };
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function stepAnAlternateJoinsQueuedForTheCurrentRoster(before: ParticipantProbe, via: string, after: ParticipantProbe): boolean {
   return !(via === "joinRoster") || (after.phase === "Queued" && !after.told && after.about === after.roster);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function sometimesAgreedAgainAfterARosterChange(participant: ParticipantProbe): boolean {
   return participant.phase === "Available" && participant.told && participant.roster > 0;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function agreedToRoster(participant: ParticipantProbe, roster: number): boolean {
   return participant.phase === "Available" && participant.roster === roster && participant.about === roster;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawAYesAboutAnEarlierRosterDoesNotCount(participant: ParticipantProbe, roster: number): boolean {
   //@ ensures \result === true
   return !(participant.about !== roster) || !agreedToRoster(participant, roster);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function alwaysAnOpenTurnIsAboutTheCurrentRoster(participant: ParticipantProbe): boolean {
   return !(participant.phase === "Queued" || participant.phase === "AwaitingReply" || participant.phase === "Available") || participant.about === participant.roster;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function alwaysAQueuedTurnHasNoProbe(participant: ParticipantProbe): boolean {
   return !(participant.phase === "Queued") || !participant.told;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / Nobody is introduced without a yes to the current roster (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function alwaysTheAnswerIsNotAheadOfTheRoster(participant: ParticipantProbe): boolean {
   return participant.about <= participant.roster;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A queued probe goes out only for the roster that it describes (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A queued probe goes out only for the roster that it describes (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function queuedProbeCurrent(rosterChanged: boolean, currentTurnProbe: boolean): boolean {
   return !rosterChanged || currentTurnProbe;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A queued probe goes out only for the roster that it describes (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A queued probe goes out only for the roster that it describes (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawAnEarlierRosterProbeIsRefused(rosterChanged: boolean): boolean {
   //@ ensures \result === true
   return !rosterChanged || !queuedProbeCurrent(rosterChanged, false);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A group plan backfill keeps the words that each member heard (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A group plan backfill keeps the words that each member heard (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function groupBackfillKeepsYeses(heard: number, describedAlike: number): boolean {
   return heard <= describedAlike;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A group plan backfill keeps the words that each member heard (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A group plan backfill keeps the words that each member heard (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawAnAlternateWhoChangesTheWordsIsSkipped(heard: number, describedAlike: number): boolean {
   //@ ensures \result === true
   return !(describedAlike < heard) || !groupBackfillKeepsYeses(heard, describedAlike);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A group plan backfill keeps the words that each member heard (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A group plan backfill keeps the words that each member heard (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawAnyAlternateCanJoinBeforeAProbe(describedAlike: number): boolean {
   //@ ensures \result === true
   return !(describedAlike >= 0) || groupBackfillKeepsYeses(0, describedAlike);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / An activity-partner plan asks the member who agreed again before its alternate (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / An activity-partner plan asks the member who agreed again before its alternate (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function partnerPlanBackfill(bench: string[], alternate: string, askedAgain: number): PartnerBackfill {
   return askedAgain > 0 ? ({ bench: ([alternate] as string[]).concat(bench), askAlternate: false } as PartnerBackfill) : ({ bench: bench, askAlternate: true } as PartnerBackfill);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / An activity-partner plan asks the member who agreed again before its alternate (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / An activity-partner plan asks the member who agreed again before its alternate (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawTheAlternateWaitsForTheMemberAskedAgain(bench: string[], alternate: string, askedAgain: number): boolean {
   //@ ensures \result === true
   return !(askedAgain > 0) || (!partnerPlanBackfill(bench, alternate, askedAgain).askAlternate && partnerPlanBackfill(bench, alternate, askedAgain).bench.length === exact_probeDispatch(bench.length + 1) && nth_probeDispatch(partnerPlanBackfill(bench, alternate, askedAgain).bench, 0) === alternate);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reviewer can read each first probe of the open revision (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reviewer can read each first probe of the open revision (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function reviewProbePreviewCurrent(pending: boolean, seenRevision: number, currentRevision: number, currentTime: number, deadline: number): boolean {
   return pending && reviewDeadline_reviewRevisionCurrent(seenRevision, currentRevision) && !reviewDeadline_reviewLate(currentTime, deadline);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reviewer can read each first probe of the open revision (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reviewer can read each first probe of the open revision (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawProbePreviewRefusesAnOlderRevision(currentTime: number, deadline: number, revision: number): boolean {
   //@ ensures \result === true
   return !reviewProbePreviewCurrent(true, revision, exact_probeDispatch(revision + 1), currentTime, deadline);
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A reviewer can read each first probe of the open revision (spec/probeDispatch.md) */
+/** Story: Hear about one reviewed opportunity at a time / A reviewer can read each first probe of the open revision (spec/probeDispatch.md) @throws {never} */
 //@ pure
 export function lawProbePreviewClosesAtTheDeadline(revision: number, deadline: number): boolean {
   //@ ensures \result === true
   return !reviewProbePreviewCurrent(true, revision, revision, deadline, deadline);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ParticipantProbe, event: Event): boolean {
   if (event.type === "usePriorIntent") return canUsePriorIntent(current, event.primed, event.contacted, event.needsTimes);
@@ -597,7 +597,7 @@ export function enabled(current: ParticipantProbe, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ParticipantProbe, event: Event): ParticipantProbe {
   //@ requires inv(current)
@@ -617,7 +617,7 @@ export function step(current: ParticipantProbe, event: Event): ParticipantProbe 
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -642,9 +642,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ParticipantProbe | undefined {
@@ -666,7 +666,7 @@ export function initialHolds(): ParticipantProbe {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_probeDispatch(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
 /** An element of a list, which must hold it. */

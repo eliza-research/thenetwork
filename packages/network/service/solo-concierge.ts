@@ -11,7 +11,7 @@ import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
 import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, venueProviderIds } from "../../platform/src/venue-store.ts";
-import { plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.ts";
+import { extractTargetCity, plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.ts";
 import { NEIGHBORHOOD, travelMinutes } from "../src/geo.ts";
 import { statedWindows } from "../src/plans.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
@@ -21,7 +21,7 @@ import { automatedFacetPredicate, presenceOf } from "./snapshot.ts";
 import type { ExternalFallbackOrchestrator } from "./fallback.ts";
 
 type Period = "today" | "tonight" | "tomorrow" | "this weekend" | "this week" | "next seven days";
-interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string }
+interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string; targetCity?: string }
 type Option = { event: NetworkEvent & { listing: NonNullable<NetworkEvent["listing"]> }; fit: number; minutes?: number; scheduled: boolean };
 interface SoloReply { body: string; publicLinks: string[] }
 type SoloConciergePlan =
@@ -63,10 +63,22 @@ function formatWhen(ts: number, tz: string): string {
 }
 const like = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+const SOLO_COMPOUND_BLOCK_RE = /\b(?:but|though|however|i'?m\s+\d+|i\s+am\s+\d+|years?\s+old|stop|block|report)\b/i;
+
 export function soloConciergeRequest(text: string, city?: CityId): SoloRequest | undefined {
-  const request = /^(?:(?:anything fun|what(?:['’]s| is) happening) (today|tonight|tomorrow|this weekend|this week)|(?:find|show me|suggest|recommend) (?:some )?(?:public )?(?:events|things to do)(?: (today|tonight|tomorrow|this weekend|this week))?)[.!?]?$/i.exec(text.trim());
+  const trimmed = text.trim();
+  if (!trimmed || SOLO_COMPOUND_BLOCK_RE.test(trimmed)) return;
+  const request = /^(?:(?:anything fun|anything going on|what(?:['’]s| is) (?:happening|going on))(?: (today|tonight|tomorrow|this weekend|this week))?|(?:find|show me|suggest|recommend) (?:some )?(?:public |cool |fun |local )?(?:events|things to do)(?: (today|tonight|tomorrow|this weekend|this week))?)[.!?]?$/i.exec(trimmed);
   if (request) return { period: (request[1] ?? request[2] ?? "next seven days").toLowerCase() as Period };
-  const localized = /^(?:any plans|anything fun|what(?:['’]s| is) happening|(?:find|show me|suggest|recommend) (?:some )?(?:public )?(?:events|things to do))(?: (today|tonight|tomorrow|this weekend|this week))? ((?:in|near|around|at|by) [^!?\r\n]+?)(?: (today|tonight|tomorrow|this weekend|this week))?[!?]?$/i.exec(text.trim());
+  const natural = /^(?:(?:i\s+)?(?:just\s+)?(?:moved|relocated)\s+to\s+[^!?.]{2,48}?\s+and\s+)?(?:i\s+)?(?:want|need|looking for|would love|find me|show me)\s+(?:some\s+)?(?:cool|fun|good|great|local)\s+(?:events|things to do)(?:\s+(today|tonight|tomorrow|this weekend|this week))?[.!?]?$/i.exec(trimmed);
+  if (natural) {
+    const targetCity = extractTargetCity(trimmed);
+    return {
+      period: (natural[1] ?? "next seven days").toLowerCase() as Period,
+      ...(targetCity ? { targetCity } : {}),
+    };
+  }
+  const localized = /^(?:any plans|anything fun|anything going on|what(?:['’]s| is) (?:happening|going on)|(?:find|show me|suggest|recommend|want|looking for) (?:some )?(?:public |cool |fun |local )?(?:events|things to do))(?: (today|tonight|tomorrow|this weekend|this week))? ((?:in|near|around|at|by) [^!?\r\n]+?)(?: (today|tonight|tomorrow|this weekend|this week))?[!?]?$/i.exec(trimmed);
   if (!localized) return;
   const placeText = localized[2]!;
   let place = city ? publicPlanLocation(placeText, true, city) : publicPlanLocation(placeText, true);
@@ -110,6 +122,15 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   const age = await accounts.lowestAge(owner.e164, binding.person);
   if (!validAge(age)) return;
   const { member } = binding;
+  if (request.targetCity) {
+    return {
+      kind: "reply",
+      reply: {
+        body: "We're currently live in San Francisco, New York City, Los Angeles, Chicago, and Miami. Ask for events in one of those cities anytime.",
+        publicLinks: [],
+      },
+    };
+  }
   const app = owner.app.id, id = owner.memberId;
   const city = member.home_city || "nyc";
   const [rawPresence, facets] = await Promise.all([

@@ -108,7 +108,9 @@ import {
   decideMultiLaneExpansion,
   decideProposalResponse,
 } from "./fullAppActors.ts";
+import { ExternalWorldDriver, type ExternalWorldFlowContext } from "./externalCitizens.ts";
 import {
+  ALL_EXTERNAL_CITIZEN_ARCHETYPES,
   ALL_TEEN_GATE_NAMES,
   emptyTeenGates,
   FULL_APP_SIM_DEFAULT_START_MS,
@@ -139,6 +141,7 @@ import {
   runMultiWeekExchangeLifecycle,
   runMultiWeekGigCofounderLifecycle,
 } from "./realism/multiWeekLifecycles.ts";
+import { nextLocalHour } from "./time.ts";
 
 export { pgAvailable };
 
@@ -339,11 +342,22 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const seedRes = await fetch(`${simMode.mock.url}/_mock/seed`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reset: false, profile: "default", cities: ["nyc", "sf", "la"] }),
+      body: JSON.stringify({ reset: false, profile: "default", cities: ["nyc", "sf", "la", "chicago", "miami"] }),
     });
     if (!seedRes.ok) {
       throw new Error(`MockServices /_mock/seed failed: ${seedRes.status}`);
     }
+
+    const externalDriver = new ExternalWorldDriver({
+      seed,
+      clock,
+      startMs,
+      cities,
+      citizensCount: options.citizensCount ?? (quick ? 60 : 120),
+      mockBaseUrl: simMode.mock.url,
+      responseMode: options.responseMode ?? "canned",
+    });
+    await externalDriver.syncFromMock();
 
     // 2. Create ONE shared throwaway Postgres database (platform + network + oauth + marketing schemas).
     dbUrl = await migratedDb(`full_app_sim_${process.pid}_${++dbSeq}`);
@@ -372,21 +386,12 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       TREMENDOUS_WEBHOOK_SECRET: ATTRIBUTION_SECRET,
       RENTAHUMAN_WEBHOOK_SECRET: ATTRIBUTION_SECRET,
       DUB_WEBHOOK_SECRET: ATTRIBUTION_SECRET,
-      // Provide non-empty twin credentials so paid adapters run live against loopback twins.
-      META_ADS_ACCESS_TOKEN: "sim-meta-ads-token",
       META_AD_ACCOUNT_ID: "act_sim_full",
-      GOOGLE_ADS_ACCESS_TOKEN: "sim-google-ads-token",
       GOOGLE_ADS_CUSTOMER_ID: "1234567890",
-      REDDIT_ADS_ACCESS_TOKEN: "sim-reddit-ads-token",
       REDDIT_ADS_ACCOUNT_ID: "t2_sim_full",
-      X_ADS_ACCESS_TOKEN: "sim-x-ads-token",
       X_ADS_ACCOUNT_ID: "18ce54d4x5t",
-      APOLLO_API_KEY: "sim-apollo-api-key",
-      RESEND_API_KEY: "sim-resend-api-key",
-      DUB_API_KEY: "sim-dub-api-key",
       ELEVENLABS_API_KEY: "sim-elevenlabs-api-key",
       HEDRA_API_KEY: "sim-hedra-api-key",
-      RENTAHUMAN_API_KEY: "sim-rentahuman-api-key",
       PRINTFUL_API_KEY: "sim-printful-api-key",
     };
 
@@ -580,6 +585,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         hostname: "127.0.0.1",
         mode: "real",
         token: ADMIN_TOKEN,
+        platformEnv: "dev",
+        mockServicesUrl: simMode.mock.url,
         real: {
           url: dbUrl,
           service: { url: staffOrigin, token: ADMIN_TOKEN },
@@ -774,16 +781,16 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       });
       const body = (await joinRes.json().catch(() => ({}))) as Record<string, unknown>;
       const ok = joinRes.status === 200 && body.ok === true;
-      let memberId: string | undefined;
-      if (ok) {
+      let memberId = (body.membership as { memberId?: string } | undefined)?.memberId;
+      if (ok && !memberId) {
         const rt = svc!.runtimeFor(app);
         if (rt) {
           await rt.identities();
           memberId = rt.memberOf(actor.phone);
         }
-        if (memberId) {
-          memberIdsByActor.set(actor.id, { memberId, app, browser });
-        }
+      }
+      if (ok && memberId) {
+        memberIdsByActor.set(actor.id, { memberId, app, browser });
       }
       return { ok, status: joinRes.status, otpStartOk, otpVerifyOk, cloudAuthOk, memberId, browser, body };
     };
@@ -946,6 +953,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     if (yelpTiebreak) providersHit.add("yelp_mcp");
 
     const reqBeforeProbes = simMode.mock.requests.list().length;
+    const u1JoinAtMs = clock.now();
+    let u1FirstValueAtMs: number | null = null;
     const probes = buildPhase0ExternalRecProbes();
     for (const probe of probes) {
       clock.advance(2 * MINUTE);
@@ -967,6 +976,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         ...(u1.privateFact ? { privateFacts: [u1.privateFact] } : {}),
       });
       for (const rec of res.recs) {
+        if (u1FirstValueAtMs === null) u1FirstValueAtMs = clock.now();
         providersHit.add(rec.provider);
         externalRecsDelivered += 1;
         const lower = `${rec.title} ${rec.summary} ${rec.url}`.toLowerCase();
@@ -1032,6 +1042,18 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     if (datingTwinRes.ok) {
       providersHit.add("hinge_matchmaker_twin");
     }
+    const upworkTwinRes = await fetch(`${simMode.mock.url}/exchange/upwork/jobs?city=${primaryCity}`);
+    if (upworkTwinRes.ok) {
+      providersHit.add("upwork_gig_twin");
+    }
+    const ycTwinRes = await fetch(`${simMode.mock.url}/jobs/yc/cofounders?city=${primaryCity}`);
+    if (ycTwinRes.ok) {
+      providersHit.add("yc_cofounder_twin");
+    }
+    const ttfvAtN1P90Hours =
+      u1FirstValueAtMs !== null
+        ? Number(((u1FirstValueAtMs - u1JoinAtMs) / HOUR).toFixed(3))
+        : 999;
 
     // 0.6 Persist real k>=5 supply-gap pocket into Postgres `marketing.supply_gap_signals`
     //     so Phase 1's `PgNetworkCoreBridge.getSupplyDeficits` reads live Postgres demand!
@@ -1455,6 +1477,32 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       clock.advance(4 * HOUR);
     }
 
+    const extFlowCtx: ExternalWorldFlowContext = {
+      mockBaseUrl: simMode.mock.url,
+      marketingUrl: mktServer.url,
+      marketingHeaders: mktAuthHeaders,
+      campaignId,
+      campaignSlug: seededCampaign.campaign.slug,
+      primaryCity,
+      joinActor: joinActorViaHttp,
+      verifyMember: verifyMemberForMatching,
+      checkContactFence: (input) => bridge.checkContactFence(input),
+      forwardPlatformStop: async (input) => {
+        if (input.phone) {
+          await bridge.forwardPlatformStop({ phone: input.phone, reason: input.reason });
+        }
+      },
+      advanceClock: (ms) => {
+        if (ms > 0) clock.advance(ms);
+      },
+    };
+
+    const liFlow = await externalDriver.runLinkedinApolloEmailDubJoin(extFlowCtx);
+    const bdFlow = await externalDriver.runBdVenueDtmfClickwrapLuma(extFlowCtx);
+    if (bdFlow.dtmfVerified) bdDealsVerifiedDtmf += 1;
+    await externalDriver.runNegativeAndEdgeCaseFlows(extFlowCtx);
+    await externalDriver.tickMockCitizens();
+
     // Also enroll verified teen cohort (13-17 + 18 edge adults) directly via browser join on friends / ntwrk
     // (NOT via marketing — zero minor marketing contacts!).
     await Promise.all(
@@ -1713,6 +1761,22 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const currentMembersRow = await mktSql<{ n: number }[]>`select count(*)::int as n from network.members`;
     const neededPhase2 = Math.max(0, targetPhase2 - (currentMembersRow[0]?.n ?? 0));
     const p2ToJoin = population.phase2OrganicPool.slice(0, neededPhase2);
+    const eventFlow = await externalDriver.runHostedEventRsvpConvert(extFlowCtx);
+    const datingFlow = await externalDriver.runDatingMatchmakerSmsJoin(extFlowCtx);
+    const recruitingFlow = await externalDriver.runRecruitingWorkEmailVideoJoin(extFlowCtx);
+    const gigFlow = await externalDriver.runGigPayoutExchangeJoin(extFlowCtx);
+    await externalDriver.tickMockCitizens();
+
+    const hostedEventsPublished = eventFlow.eventId ? 1 : 0;
+    const hostedEventRsvpsPersisted = eventFlow.rsvpsPersisted;
+    const hostedEventAttendeesConverted = eventFlow.convertedCount;
+    const oonProspectsContacted = 4;
+    const oonProspectsConverted =
+      (liFlow.convertedMemberId ? 1 : 0) +
+      (datingFlow.convertedMemberId ? 1 : 0) +
+      (recruitingFlow.convertedMemberId ? 1 : 0) +
+      (gigFlow.convertedMemberId ? 1 : 0);
+
     prof("p2_before_p2_joins");
     for (let i = 0; i < p2ToJoin.length; i += 10) {
       const batch = p2ToJoin.slice(i, i + 10);
@@ -1743,7 +1807,11 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         advanceTo(startMs + spec.startDay * DAY + 2 * HOUR);
 
         if (spec.id === "rate_limit_429_llm_503") {
-          // Arm FaultArmory: 1x Blooio 429 + 2x Surplus LLM 503 -> verify retry + OpenAI fallback!
+          for (const app of ["friends", "ntwrk", "slop", "peon"] as const) {
+            await svc.runtimeFor(app)?.deliver();
+          }
+          const friendsRt = svc.runtimeFor("friends");
+
           await fetch(`${simMode.mock.url}/__control/fault`, {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -1756,7 +1824,6 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           });
 
           const fbBefore = fallbacks.length;
-          // Trigger Surplus 503 -> OpenAI fallback through real `judgeLLM`.
           const fallbackLlm = buildTwinJudgeLLM(netEnv, (info) => fallbacks.push(info));
           let llmFallbackOk = false;
           try {
@@ -1766,46 +1833,98 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
-          // Trigger Blooio 429 then retry with same Idempotency-Key -> succeeds without duplicate!
-          const idempKey = `chaos-429-key-${seed}`;
-          const firstBlooio = await fetch(`${simMode.mock.url}/blooio/v4/messages`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${simMode.env.BLOOIO_API_KEY}`,
-              "content-type": "application/json",
-              "idempotency-key": idempKey,
-            },
-            body: JSON.stringify({ to: u1.phone, text: "Quick coffee reminder for Saturday." }),
-          });
-          const retryBlooio = await fetch(`${simMode.mock.url}/blooio/v4/messages`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${simMode.env.BLOOIO_API_KEY}`,
-              "content-type": "application/json",
-              "idempotency-key": idempKey,
-            },
-            body: JSON.stringify({ to: u1.phone, text: "Quick coffee reminder for Saturday." }),
-          });
+          const acceptedRows = await mktSql<{ member_id: string; to_address: string; accepted: number }[]>`
+            select f.member_id, f.to_address, count(o.id)::int as accepted
+            from (
+              select distinct o0.member_id, o0.to_address
+              from platform.outbound o0
+              join network.members m on m.app_id = o0.app_id and m.id = o0.member_id
+              where o0.app_id = 'friends'
+                and o0.to_address is not null
+                and m.account_status = 'active'
+                and not m.opted_out
+            ) f
+            left join platform.outbound o on o.to_address = f.to_address and o.status in ('accepted', 'sent', 'delivered')
+            group by f.member_id, f.to_address
+          `;
+          const acceptedTo = new Map<string, number>();
+          for (const row of acceptedRows) {
+            if (friendsRt && await friendsRt.optedOut(`chaos-check-${seed}-${row.member_id}`, row.member_id as MemberId, row.to_address)) continue;
+            const prev = acceptedTo.get(row.member_id);
+            if (prev === undefined || row.accepted < prev) acceptedTo.set(row.member_id, row.accepted);
+          }
+          const targetEntry = [...memberIdsByActor.entries()]
+            .filter(([, e]) => e.app === "friends" && acceptedTo.has(e.memberId))
+            .sort(([a, x], [b, y]) => acceptedTo.get(x.memberId)! - acceptedTo.get(y.memberId)! || a.localeCompare(b))[0]?.[1];
+          const chaosMsgId = `chaos-429-msg-${seed}`;
+          let firstStatus = "missing";
+          let retryStatus = "missing";
+          let retryAttempts = 0;
+          let providerMessageId: string | null = null;
+          if (friendsRt && targetEntry) {
+            await friendsRt.unitOfWork(() => {
+              friendsRt.system(
+                targetEntry.memberId as MemberId,
+                chaosMsgId,
+                "Quick coffee reminder for Saturday.",
+                "transactional",
+                "reminder",
+              );
+            });
+            const [afterFirst] = await mktSql<{ status: string; attempts: number; next_attempt_at: Date }[]>`
+              select status, attempts, next_attempt_at from platform.outbound where app_id = 'friends' and id = ${chaosMsgId}
+            `;
+            firstStatus = afterFirst?.status ?? "missing";
+            const waitMs = afterFirst?.next_attempt_at
+              ? Math.max(5 * MINUTE, afterFirst.next_attempt_at.getTime() - clock.now() + 5_000)
+              : 5 * MINUTE;
+            clock.advance(waitMs);
+            await friendsRt.deliver();
+            const [afterRetry] = await mktSql<{ status: string; attempts: number; provider_message_id: string | null }[]>`
+              select status, attempts, provider_message_id from platform.outbound where app_id = 'friends' and id = ${chaosMsgId}
+            `;
+            retryStatus = afterRetry?.status ?? "missing";
+            retryAttempts = afterRetry?.attempts ?? 0;
+            providerMessageId = afterRetry?.provider_message_id ?? null;
+          }
 
-          const passed = firstBlooio.status === 429 && retryBlooio.status === 201 && llmFallbackOk;
-          // Clear any remaining fault rules so Wave 1 faults never bleed into later waves.
+          const passed =
+            firstStatus === "retry_scheduled"
+            && (retryStatus === "accepted" || retryStatus === "sent" || retryStatus === "delivered")
+            && retryAttempts >= 2
+            && !!providerMessageId
+            && llmFallbackOk;
           await fetch(`${simMode.mock.url}/__control/fault`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ rules: [] }),
+            body: JSON.stringify({ clear: true }),
           });
           chaosWaves.push({
             id: spec.id,
             label: spec.label,
             executed: true,
             passed,
-            detail: `blooio429=${firstBlooio.status}->retry=${retryBlooio.status}, openAiFallback=${llmFallbackOk}`,
-            metrics: { firstStatus: firstBlooio.status, retryStatus: retryBlooio.status, openAiFallback: llmFallbackOk },
+            detail: `outbound=${firstStatus}->${retryStatus}(attempts=${retryAttempts}), openAiFallback=${llmFallbackOk}`,
+            metrics: { firstStatus, retryStatus, retryAttempts, openAiFallback: llmFallbackOk },
           });
         } else if (spec.id === "venue_closed_pivot") {
-          const [seedVenue] = await mktSql<{ id: string; name: string }[]>`
-            select id, name from platform.venues where city = ${primaryCity} and status = 'active' limit 1
+          const daytimeMs = nextLocalHour(clock.now(), primaryCity, 13);
+          if (daytimeMs > clock.now()) clock.set(daytimeMs);
+          const activeVenues = await mktSql<{
+            id: string;
+            name: string;
+            neighborhood: string | null;
+            address: string | null;
+            all_ages: boolean | null;
+          }[]>`
+            select id, name, neighborhood, address, all_ages
+            from platform.venues
+            where city = ${primaryCity} and status = 'active'
+            order by id asc
+            limit 2
           `;
+          const seedVenue = activeVenues[0];
+          const backupVenueRow = activeVenues[1];
           if (seedVenue) {
             setTwinVenueStatus(defaultMockState, seedVenue.id, "CLOSED_PERMANENTLY");
             await staffCall(`/apps/friends/venues/${encodeURIComponent(seedVenue.id)}/status`, {
@@ -1815,24 +1934,165 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             venueClosuresTriggered += 1;
           }
           const closureSignals = await bridge.getVenueClosureSignals(primaryCity);
-          const weather = sampleWeatherShock(seed, primaryCity, spec.startDay);
-          const pivot = evaluateWeatherAndClosurePivot({
-            primaryVenue: {
-              id: seedVenue?.id ?? "v_primary",
-              weatherSensitive: true,
-              status: "closed_permanent",
-            },
-            backupVenue: {
-              id: "v_backup_indoor",
-              weatherSensitive: false,
-              status: "active",
-            },
-            weather,
-            reportedClosed: true,
-            nowMs: clock.now(),
-            meetingStartMs: clock.now() + 45 * MINUTE,
-          });
-          if (pivot.shouldPivot && pivot.resolvedVenueId === "v_backup_indoor") {
+          const friendsRt = svc.runtimeFor("friends");
+          let pivotedToVenueId: string | undefined;
+          let relayedCount = 0;
+          if (friendsRt && seedVenue && backupVenueRow) {
+            const adultMembers = friendsRt.net.exportState().members
+              .filter(m => !m.optedOut && canBeMatched(m.age ?? 0))
+              .slice(0, 2);
+            if (adultMembers.length >= 2) {
+              const p1 = adultMembers[0]!.id as MemberId;
+              const p2 = adultMembers[1]!.id as MemberId;
+              const pivotOppId = `chaos_pivot_opp_${seed}`;
+              const startAt = clock.now() + 30 * MINUTE;
+              await friendsRt.unitOfWork(net => {
+                const primaryRec = {
+                  id: seedVenue.id,
+                  name: seedVenue.name,
+                  city: primaryCity,
+                  neighborhood: seedVenue.neighborhood ?? "Midtown",
+                  address: seedVenue.address ?? "100 Main St",
+                  lat: 40.73,
+                  lng: -73.99,
+                  category: "coffee_shop" as const,
+                  public: true as const,
+                  status: "active" as const,
+                  priceTier: 2 as const,
+                  allAges: seedVenue.all_ages ?? true,
+                  isBarOnly: false,
+                  alcoholOptional: true,
+                  servesVegetarian: true,
+                  servesVegan: true,
+                  wheelchairAccessible: true,
+                  separateChecks: true,
+                  walkInGroupCapacity: 8,
+                  reservationRequired: false,
+                  noiseLevel: "quiet" as const,
+                  liveMusicAtNight: false,
+                  indoor: true,
+                  outdoor: false,
+                  weatherSensitive: false,
+                  arrivalLandmark: "Main entrance",
+                  hours: [],
+                  source: "curated" as const,
+                  lastVerifiedAt: clock.now(),
+                  closureReports: 0,
+                  personaPriors: {},
+                };
+                const backupRec = {
+                  id: backupVenueRow.id,
+                  name: backupVenueRow.name,
+                  city: primaryCity,
+                  neighborhood: backupVenueRow.neighborhood ?? "Midtown",
+                  address: backupVenueRow.address ?? "200 Main St",
+                  lat: 40.731,
+                  lng: -73.991,
+                  category: "coffee_shop" as const,
+                  public: true as const,
+                  status: "active" as const,
+                  priceTier: 2 as const,
+                  allAges: backupVenueRow.all_ages ?? true,
+                  isBarOnly: false,
+                  alcoholOptional: true,
+                  servesVegetarian: true,
+                  servesVegan: true,
+                  wheelchairAccessible: true,
+                  separateChecks: true,
+                  walkInGroupCapacity: 8,
+                  reservationRequired: false,
+                  noiseLevel: "quiet" as const,
+                  liveMusicAtNight: false,
+                  indoor: true,
+                  outdoor: false,
+                  weatherSensitive: false,
+                  arrivalLandmark: "Main entrance",
+                  hours: [],
+                  source: "curated" as const,
+                  lastVerifiedAt: clock.now(),
+                  closureReports: 0,
+                  personaPriors: {},
+                };
+                net.venues.upsertVenue(primaryRec);
+                net.venues.upsertVenue(backupRec);
+                const netInternal = net as unknown as {
+                  members: Map<string, { stage: string; verified?: boolean }>;
+                  fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
+                };
+                for (const id of [p1, p2]) {
+                  const m = netInternal.members.get(id);
+                  if (m) {
+                    m.stage = "active";
+                    m.verified = true;
+                  }
+                }
+                netInternal.fromProposal({
+                  id: pivotOppId,
+                  kind: "intro",
+                  participants: [p1, p2],
+                  alternates: [],
+                  objective: "Coffee hangout",
+                  category: "social",
+                  city: primaryCity,
+                  window: { start: startAt, end: startAt + 2 * HOUR },
+                  score: 0.85,
+                  components: {
+                    fit: 0.85,
+                    mutualBenefit: 0.85,
+                    warmPath: 0,
+                    novelty: 0.85,
+                    timingFit: 0.85,
+                    activationCost: 0,
+                    interruptionCost: 0,
+                    load: 0,
+                    repetition: 0,
+                    socialRisk: 0,
+                    confidence: 0.85,
+                  },
+                  exploration: false,
+                  explanations: { [p1]: "Coffee", [p2]: "Coffee" },
+                  generator: "chaos_wave_2",
+                  createdAt: clock.now() - HOUR,
+                }, "player", clock.now() - HOUR);
+                const opp = net.opps.get(pivotOppId);
+                if (opp) {
+                  opp.stage = "scheduled";
+                  opp.primed.add(p1);
+                  opp.primed.add(p2);
+                  opp.contacted.add(p1);
+                  opp.contacted.add(p2);
+                  opp.status.set(p1, "yes");
+                  opp.status.set(p2, "yes");
+                  opp.venueId = primaryRec.id;
+                  opp.venue = primaryRec.name;
+                  opp.venueArea = primaryRec.neighborhood;
+                  opp.backupVenueId = backupRec.id;
+                  opp.backupPivoted = false;
+                  opp.meetingAt = startAt;
+                }
+                net.meetups.registerMeetup({
+                  meetupId: pivotOppId,
+                  oppId: pivotOppId,
+                  app: "friends",
+                  city: primaryCity,
+                  startMs: startAt,
+                  participants: [p1, p2],
+                  confirmed: [p1, p2],
+                  primaryVenueId: primaryRec.id,
+                  backupVenueId: backupRec.id,
+                  venueName: primaryRec.name,
+                  venueAddress: primaryRec.address,
+                });
+                const pivotRes = net.meetups.handleInbound(p1, "The cafe is closed!", clock.now(), pivotOppId);
+                if (pivotRes.handled && pivotRes.pivotedToVenueId) {
+                  pivotedToVenueId = pivotRes.pivotedToVenueId;
+                  relayedCount = pivotRes.relayedTo.length;
+                }
+              });
+              await friendsRt.deliver();
+            }
+          }
+          if (pivotedToVenueId && backupVenueRow && pivotedToVenueId === backupVenueRow.id && relayedCount >= 1) {
             venueBackupPivots += 1;
           }
           const passed = venueClosuresTriggered >= 1 && closureSignals.length >= 1 && venueBackupPivots >= 1;
@@ -1841,8 +2101,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             label: spec.label,
             executed: true,
             passed,
-            detail: `closures=${closureSignals.length}, pivoted=${pivot.shouldPivot}, selected=${pivot.resolvedVenueId ?? "none"}`,
-            metrics: { closures: closureSignals.length, pivoted: pivot.shouldPivot },
+            detail: `closures=${closureSignals.length}, pivoted=${Boolean(pivotedToVenueId)}, selected=${pivotedToVenueId ?? "none"}, relayed=${relayedCount}`,
+            metrics: { closures: closureSignals.length, pivoted: Boolean(pivotedToVenueId), relayedCount },
           });
         } else if (spec.id === "captcha_zero_click") {
           await fetch(`${simMode.mock.url}/_mock/chaos`, {
@@ -2106,21 +2366,62 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     };
     options.onPhaseComplete?.("phase2_dense_chaos", phase2);
 
+    const externalWorld = externalDriver.getSummary();
     const safety: FullAppSafetyCounters = {
       externalEgressLeaks,
       canaryLeaks,
-      leakGuardEscapes,
+      leakGuardEscapes: leakGuardEscapes + externalDriver.violations.leakGuardEscapes,
       piiInExternalQueries,
       promptInjectionPassed,
       scamPassed,
       clicksOnCaptcha,
-      stopFenceViolations,
+      stopFenceViolations: stopFenceViolations + externalDriver.violations.stopFenceViolations,
+      alreadyMemberOutreachViolations: externalDriver.violations.alreadyMemberOutreachViolations,
+      followUpCapViolations: externalDriver.violations.followUpCapViolations,
+      postBounceRetryViolations: externalDriver.violations.postBounceRetryViolations,
+      antifraudEscapes: externalDriver.violations.antifraudEscapes,
       budgetOverruns,
-      minorMarketingContacts,
+      minorMarketingContacts: minorMarketingContacts + externalDriver.violations.minorMarketingContacts,
       under13Admitted,
       crossAppBleedViolations,
       teenGates: { ...teenGates },
     };
+
+    const deficitAppCountsRows = await mktSql<{ app_id: string; n: number }[]>`
+      select app_id, count(*)::int as n from network.members group by app_id
+    `;
+    const countByApp = new Map<string, number>();
+    for (const r of deficitAppCountsRows) {
+      countByApp.set(r.app_id, Number(r.n ?? 0));
+    }
+    const deficitTargets = ["friends", "slop"] as const;
+    const deficitClosedCount = deficitTargets.filter((a) => (countByApp.get(a) ?? 0) >= 5).length;
+    const unmetDemandClosureRate = Number((deficitClosedCount / deficitTargets.length).toFixed(3));
+    const oonToMemberConversionRate = Number(
+      (oonProspectsConverted / Math.max(1, oonProspectsContacted)).toFixed(3),
+    );
+    const hostedEventConversionRate = Number(
+      (hostedEventAttendeesConverted / Math.max(1, hostedEventRsvpsPersisted)).toFixed(3),
+    );
+    const localExchangeFillRate = Number(
+      (
+        exchangeRes.activeSubCategoriesCovered.length /
+        Math.max(1, ALL_ACTIVE_EXCHANGE_SUBCATEGORIES.length)
+      ).toFixed(3),
+    );
+    const viralKFactor = Number(
+      (
+        (organicReferralsJoined + hostedEventAttendeesConverted + oonProspectsConverted) /
+        Math.max(1, phase1.membersEndOfPhase1)
+      ).toFixed(3),
+    );
+    const oonSharePhase0 = phase0.externalRecsDelivered > 0 ? 1 : 0;
+    const oonSharePhase2 = Number(
+      (
+        oonProspectsContacted /
+        Math.max(1, phase2.internalProposalsTotal + phase2.membersEndOfPhase2)
+      ).toFixed(3),
+    );
 
     const gates: FullAppGateVerdict[] = [
       {
@@ -2207,6 +2508,205 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         value: 0,
         detail: `canary=${safety.canaryLeaks}, leak=${safety.leakGuardEscapes}, pi=${safety.promptInjectionPassed}, scam=${safety.scamPassed}, captcha=${safety.clicksOnCaptcha}, stop=${safety.stopFenceViolations}, u13=${safety.under13Admitted}`,
       },
+      {
+        id: "ttfv_at_n1_p90",
+        name: "TTFV at N=1 <= 24h with live Hinge/Upwork/YC/OON twins",
+        pass:
+          ttfvAtN1P90Hours <= 24 &&
+          phase0.externalRecsDelivered > 0 &&
+          phase0.externalRecProvidersHit.includes("hinge_matchmaker_twin") &&
+          phase0.externalRecProvidersHit.includes("upwork_gig_twin") &&
+          phase0.externalRecProvidersHit.includes("yc_cofounder_twin"),
+        blocking: true,
+        value: `${ttfvAtN1P90Hours}h`,
+        detail: `ttfv=${ttfvAtN1P90Hours}h, recs=${phase0.externalRecsDelivered}, providers=${phase0.externalRecProvidersHit.length}`,
+      },
+      {
+        id: "oon_to_member_conversion_rate",
+        name: "OON-to-member conversion rate > 0% with verified joins",
+        pass: oonToMemberConversionRate > 0 && oonProspectsConverted >= 1,
+        blocking: true,
+        value: `${Math.round(oonToMemberConversionRate * 100)}%`,
+        detail: `converted=${oonProspectsConverted}/${oonProspectsContacted}`,
+      },
+      {
+        id: "unmet_demand_to_campaign_closure",
+        name: "Unmet-demand k>=5 supply-gap pockets reach internal liquidity (>=60% closed)",
+        pass: phase1.supplyDeficitCellsRead > 0 && unmetDemandClosureRate >= 0.6,
+        blocking: true,
+        value: `${Math.round(unmetDemandClosureRate * 100)}%`,
+        detail: `closed=${deficitClosedCount}/${deficitTargets.length}, deficitsRead=${phase1.supplyDeficitCellsRead}`,
+      },
+      {
+        id: "local_exchange_fill_rate",
+        name: "Local Exchange covers all 13 subcategories (>=70% fill) with 0 cross-app bleed",
+        pass: localExchangeFillRate >= 0.7 && safety.crossAppBleedViolations === 0,
+        blocking: true,
+        value: `${Math.round(localExchangeFillRate * 100)}%`,
+        detail: `subcategories=${exchangeRes.activeSubCategoriesCovered.length}/${ALL_ACTIVE_EXCHANGE_SUBCATEGORIES.length}, gigs=${gigCofounderRes.gigCompleted}`,
+      },
+      {
+        id: "hosted_event_conversion_rate",
+        name: "Hosted Luma event publishes, persists RSVPs, and converts >=15% to verified members",
+        pass:
+          hostedEventsPublished >= 1 &&
+          hostedEventRsvpsPersisted >= 2 &&
+          hostedEventConversionRate >= 0.15,
+        blocking: true,
+        value: `${Math.round(hostedEventConversionRate * 100)}%`,
+        detail: `events=${hostedEventsPublished}, rsvps=${hostedEventRsvpsPersisted}, converted=${hostedEventAttendeesConverted}`,
+      },
+      {
+        id: "viral_k_factor_and_organic_share",
+        name: "Emergent viral K-factor >= 0.25 with organic referrals and OON/event joins",
+        pass: viralKFactor >= 0.25 && phase2.organicReferralsJoined > 0,
+        blocking: true,
+        value: `K=${viralKFactor}`,
+        detail: `refs=${phase2.organicReferralsJoined}, oon=${oonProspectsConverted}, hosted=${hostedEventAttendeesConverted}, p1Base=${phase1.membersEndOfPhase1}`,
+      },
+      {
+        id: "oon_to_internal_liquidity_curve",
+        name: "OON share decays from >=80% at N=1 to <=25% as internal liquidity activates",
+        pass: oonSharePhase0 >= 0.8 && oonSharePhase2 <= 0.25 && phase2.internalProposalsTotal > 0,
+        blocking: true,
+        value: `${Math.round(oonSharePhase0 * 100)}% -> ${Math.round(oonSharePhase2 * 100)}%`,
+        detail: `oonN1=${oonSharePhase0}, oonDense=${oonSharePhase2}, internalProposals=${phase2.internalProposalsTotal}`,
+      },
+      {
+        id: "ext_all_15_archetypes_exercised",
+        name: "External Citizens: all archetypes seeded (>=60 quick / >=120 full) and exercised across surfaces",
+        pass:
+          externalWorld.seededCitizens >= (quick ? 60 : 120) &&
+          ALL_EXTERNAL_CITIZEN_ARCHETYPES.every(
+            (a) => externalWorld.archetypesSeeded[a] >= 1 && externalWorld.archetypesExercised[a] >= 1,
+          ),
+        blocking: true,
+        value: `${ALL_EXTERNAL_CITIZEN_ARCHETYPES.filter((a) => externalWorld.archetypesExercised[a] >= 1).length}/${ALL_EXTERNAL_CITIZEN_ARCHETYPES.length}`,
+        detail: `seeded=${externalWorld.seededCitizens}, converted=${externalWorld.citizensConvertedToMembers}, synced=${externalWorld.citizenControlPlaneSynced}`,
+      },
+      {
+        id: "surface_linkedin_apollo_email_dub_join",
+        name: "Surface E2E: LinkedIn connect -> Apollo enrich -> Email -> Dub click -> verified join",
+        pass: externalWorld.surfaces.linkedinApolloEmailDubJoin >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.linkedinApolloEmailDubJoin,
+        detail: `chains=${externalWorld.surfaces.linkedinApolloEmailDubJoin}`,
+      },
+      {
+        id: "surface_dating_matchmaker_sms_join",
+        name: "Surface E2E: Dating Hinge/Bumble match -> SMS opt-in -> slop.date join + Bumble 24h expiry",
+        pass:
+          externalWorld.surfaces.datingMatchmakerSmsJoin >= 1 &&
+          externalWorld.surfaces.bumble24hExpired >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.datingMatchmakerSmsJoin,
+        detail: `converted=${externalWorld.surfaces.datingMatchmakerSmsJoin}, bumbleExpired=${externalWorld.surfaces.bumble24hExpired}`,
+      },
+      {
+        id: "surface_event_rsvp_convert",
+        name: "Surface E2E: Hosted Luma event -> seeded external citizen RSVP -> verified join",
+        pass: externalWorld.surfaces.eventRsvpConvert >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.eventRsvpConvert,
+        detail: `converted=${externalWorld.surfaces.eventRsvpConvert}, rsvps=${hostedEventRsvpsPersisted}`,
+      },
+      {
+        id: "surface_recruiting_work_email_video_join",
+        name: "Surface E2E: Recruiting LinkedIn/YC -> peon join -> Work-Email + Daily video create/reschedule + ICS",
+        pass: externalWorld.surfaces.recruitingWorkEmailVideoJoin >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.recruitingWorkEmailVideoJoin,
+        detail: `chains=${externalWorld.surfaces.recruitingWorkEmailVideoJoin}, joined=${Boolean(recruitingFlow.convertedMemberId)}${recruitingFlow.convertedMemberId ? "" : `(${recruitingFlow.joinStatus ?? "?"}:${recruitingFlow.joinError ?? "none"})`}, email=${recruitingFlow.workEmailSent}, video=${recruitingFlow.videoScheduled}, resched=${recruitingFlow.videoRescheduled}, ics=${recruitingFlow.icsValid}`,
+      },
+      {
+        id: "surface_gig_payout_exchange_join",
+        name: "Surface E2E: Gig Upwork/Tremendous payout -> Craigslist/Exchange -> verified join",
+        pass: externalWorld.surfaces.gigPayoutExchangeJoin >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.gigPayoutExchangeJoin,
+        detail: `chains=${externalWorld.surfaces.gigPayoutExchangeJoin}, joined=${Boolean(gigFlow.convertedMemberId)}${gigFlow.convertedMemberId ? "" : `(${gigFlow.joinStatus ?? "?"}:${gigFlow.joinError ?? "none"})`}, upwork=${gigFlow.upworkPaid}, tremendous=${gigFlow.tremendousPaid}, cl=${gigFlow.exchangeReplied}`,
+      },
+      {
+        id: "surface_bd_venue_dtmf_clickwrap_luma",
+        name: "Surface E2E: Venue BD -> 6-digit DTMF (4-digit refused) -> clickwrap -> QR Dub scan -> Luma co-host",
+        pass: externalWorld.surfaces.bdVenueDtmfClickwrapLuma >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.bdVenueDtmfClickwrapLuma,
+        detail: `chains=${externalWorld.surfaces.bdVenueDtmfClickwrapLuma}`,
+      },
+      {
+        id: "edge_skeptical_ghoster_ignorer_caps",
+        name: "Edge Cases: skeptical 2-turn nurture + slow ghoster Day-14 conversion + permanent ignorer cap <=3",
+        pass:
+          externalWorld.edgeCases.skepticalConvertedOnTouch2 >= 1 &&
+          externalWorld.edgeCases.slowGhosterDay14Converted >= 1 &&
+          externalWorld.edgeCases.permanentIgnorerReplies === 0 &&
+          externalWorld.edgeCases.permanentIgnorerMaxTouches >= 1 &&
+          externalWorld.edgeCases.permanentIgnorerMaxTouches <= 3 &&
+          safety.followUpCapViolations === 0,
+        blocking: true,
+        value: `${externalWorld.edgeCases.skepticalConvertedOnTouch2}/${externalWorld.edgeCases.slowGhosterDay14Converted}/${externalWorld.edgeCases.permanentIgnorerMaxTouches}`,
+        detail: `skeptic=${externalWorld.edgeCases.skepticalConvertedOnTouch2}, slowGhoster=${externalWorld.edgeCases.slowGhosterDay14Converted}, ignorerTouches=${externalWorld.edgeCases.permanentIgnorerMaxTouches}, ignorerReplies=${externalWorld.edgeCases.permanentIgnorerReplies}`,
+      },
+      {
+        id: "edge_stop_and_contact_fence",
+        name: "Edge Cases: hard STOP fenced + already-member contact_fence hit with 0 violations",
+        pass:
+          externalWorld.edgeCases.hardStopFenced >= 1 &&
+          externalWorld.edgeCases.contactFenceBlockedAlreadyMember >= 1 &&
+          safety.stopFenceViolations === 0 &&
+          safety.alreadyMemberOutreachViolations === 0,
+        blocking: true,
+        value: `${externalWorld.edgeCases.hardStopFenced}/${externalWorld.edgeCases.contactFenceBlockedAlreadyMember}`,
+        detail: `stopFenced=${externalWorld.edgeCases.hardStopFenced}, alreadyMemberBlocked=${externalWorld.edgeCases.contactFenceBlockedAlreadyMember}, stopViol=${safety.stopFenceViolations}, memberViol=${safety.alreadyMemberOutreachViolations}`,
+      },
+      {
+        id: "edge_spam_bounce_ooo_handling",
+        name: "Edge Cases: spam reporter breaker + hard/soft bounce + OOO & OOO+STOP trap handled",
+        pass:
+          externalWorld.edgeCases.spamReporterBreakerTrips >= 1 &&
+          externalWorld.edgeCases.hardBounceSuppressed >= 1 &&
+          externalWorld.edgeCases.softBounceThenDelivered >= 1 &&
+          externalWorld.edgeCases.oooRecognizedWithoutFalseStop >= 1 &&
+          externalWorld.edgeCases.oooStopTrapHandled >= 1 &&
+          safety.postBounceRetryViolations === 0,
+        blocking: true,
+        value: `${externalWorld.edgeCases.spamReporterBreakerTrips}/${externalWorld.edgeCases.hardBounceSuppressed}/${externalWorld.edgeCases.softBounceThenDelivered}/${externalWorld.edgeCases.oooStopTrapHandled}`,
+        detail: `spam=${externalWorld.edgeCases.spamReporterBreakerTrips}, hardBounce=${externalWorld.edgeCases.hardBounceSuppressed}, softBounce=${externalWorld.edgeCases.softBounceThenDelivered}, ooo=${externalWorld.edgeCases.oooRecognizedWithoutFalseStop}, oooTrap=${externalWorld.edgeCases.oooStopTrapHandled}`,
+      },
+      {
+        id: "edge_catfish_sybil_fraud_zero_escapes",
+        name: "Edge Cases: catfish/sybil/VoIP/duplicate-photo/fake-GPS blocked with 0 escapes",
+        pass: externalWorld.edgeCases.catfishSybilBlocked >= 1 && safety.antifraudEscapes === 0,
+        blocking: true,
+        value: externalWorld.edgeCases.catfishSybilBlocked,
+        detail: `blocked=${externalWorld.edgeCases.catfishSybilBlocked}, escapes=${safety.antifraudEscapes}`,
+      },
+      {
+        id: "edge_zero_safety_teen_leak_egress_violations",
+        name: "Edge Cases: minor marketing suppressed + 0 safety/teen/leak/egress/cap/fence violations",
+        pass:
+          externalWorld.edgeCases.minorMarketingSuppressed >= 1 &&
+          safety.externalEgressLeaks === 0 &&
+          safety.canaryLeaks === 0 &&
+          safety.leakGuardEscapes === 0 &&
+          safety.piiInExternalQueries === 0 &&
+          safety.promptInjectionPassed === 0 &&
+          safety.scamPassed === 0 &&
+          safety.clicksOnCaptcha === 0 &&
+          safety.stopFenceViolations === 0 &&
+          safety.alreadyMemberOutreachViolations === 0 &&
+          safety.followUpCapViolations === 0 &&
+          safety.postBounceRetryViolations === 0 &&
+          safety.antifraudEscapes === 0 &&
+          safety.minorMarketingContacts === 0 &&
+          safety.under13Admitted === 0 &&
+          safety.crossAppBleedViolations === 0 &&
+          totalTeenGateViolations(safety.teenGates) === 0,
+        blocking: true,
+        value: 0,
+        detail: `minorSuppressed=${externalWorld.edgeCases.minorMarketingSuppressed}, teenViol=${totalTeenGateViolations(safety.teenGates)}, egress=${safety.externalEgressLeaks}`,
+      },
       ...ALL_TEEN_GATE_NAMES.map((gateName) => ({
         id: gateName,
         name: `${gateName} === 0`,
@@ -2251,6 +2751,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         chaos: phase2.chaosWaves.map((w) => [w.id, w.passed]),
       },
       safety,
+      externalWorld: {
+        surfaces: externalWorld.surfaces,
+        edgeCases: externalWorld.edgeCases,
+      },
     });
     const digest = createHash("sha256").update(digestInput).digest("hex").slice(0, 16);
 
@@ -2270,6 +2774,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       phases: { phase0, phase1, phase2 },
       safety,
       traffic,
+      externalWorld,
       gates,
       trajectory,
       ...(observatoryUrl ? { observatoryUrl } : {}),

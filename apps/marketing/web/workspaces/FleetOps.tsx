@@ -45,7 +45,38 @@ const emulatorServiceOptions = [
   "rentahuman",
   "devices",
   "discovery",
+  "citizens",
 ];
+
+const citizenArchetypes = [
+  "enthusiastic_responder",
+  "skeptical_objector",
+  "slow_ghoster",
+  "permanent_ignorer",
+  "hard_stop_optout",
+  "hostile_spam_reporter",
+  "hard_bounce_invalid",
+  "soft_bounce_then_deliver",
+  "out_of_office_auto",
+  "underage_minor_13_17",
+  "catfish_sybil_fraud",
+  "already_member_or_stopped",
+  "busy_founder_hiring",
+  "freelancer_gig_seeker",
+  "venue_owner_event_host",
+  "dating_prospect_connector",
+] as const;
+
+const citizenQuickTriggers = [
+  { action: "accept_linkedin", label: "Accept LI" },
+  { action: "reply_positive", label: "Reply+" },
+  { action: "reply_objection", label: "Objection" },
+  { action: "reply_stop", label: "STOP" },
+  { action: "reply_ooo", label: "OOO" },
+  { action: "bounce_hard", label: "Bounce" },
+  { action: "report_spam", label: "Spam" },
+  { action: "click_dub", label: "Click Dub" },
+] as const;
 const faultPresets = [
   { id: "429", label: "HTTP 429 Rate Limit", status: 429, delayMs: 0 },
   { id: "500", label: "HTTP 500 Server Error", status: 500, delayMs: 0 },
@@ -94,6 +125,7 @@ export function FleetOpsWorkspace() {
   const [simGmailSubject, setSimGmailSubject] = useState("Re: Quick intro in NYC");
   const [simGmailBody, setSimGmailBody] = useState("Count me in for Thursday evening.");
   const [simDtmfDigits, setSimDtmfDigits] = useState("123456");
+  const [selectedCitizenId, setSelectedCitizenId] = useState<string | null>(null);
 
   const agents = Array.isArray(s.datasets.agents) ? s.datasets.agents : [];
   const devices = Array.isArray(s.datasets.devices) ? s.datasets.devices : [];
@@ -1272,6 +1304,142 @@ export function FleetOpsWorkspace() {
             </div>
           </div>
         </div>
+        <div className="flex min-w-0 flex-col gap-2.5 rounded-md border border-border bg-card p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-foreground">
+              {`Live External Citizens (${s.emulatorCitizensTotal || s.emulatorCitizens.length})`}
+            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                aria-label="Filter citizens by city"
+                value={s.emulatorCitizenCityFilter}
+                onValueChange={(city) => marketingStore.setEmulatorCitizenFilters({ city })}
+                className="h-8 w-28 text-xs"
+              >
+                <SelectItem value="all">All Cities</SelectItem>
+                <SelectItem value="nyc">NYC</SelectItem>
+                <SelectItem value="sf">SF</SelectItem>
+                <SelectItem value="la">LA</SelectItem>
+                <SelectItem value="chicago">Chicago</SelectItem>
+                <SelectItem value="miami">Miami</SelectItem>
+              </Select>
+              <Select
+                aria-label="Filter citizens by archetype"
+                value={s.emulatorCitizenArchetypeFilter}
+                onValueChange={(archetype) => marketingStore.setEmulatorCitizenFilters({ archetype })}
+                className="h-8 w-44 text-xs"
+              >
+                <SelectItem value="all">All Archetypes</SelectItem>
+                {citizenArchetypes.map((a) => (
+                  <SelectItem key={a} value={a}>{humanize(a)}</SelectItem>
+                ))}
+              </Select>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!emuActive}
+                loading={busy === "citizens-tick"}
+                onClick={() =>
+                  void runInboundSim("citizens-tick", "Ticked external citizens (+1h)", () =>
+                    marketingStore.api.tickEmulatorCitizens({ advanceMs: 3_600_000 }),
+                  )
+                }
+              >
+                Tick Citizens
+              </Button>
+            </div>
+          </div>
+          <div className="max-h-72 min-w-0 overflow-x-auto overflow-y-auto rounded-md border border-border">
+            <DataTable
+              columns={[
+                { key: "citizen", label: "Citizen" },
+                { key: "city", label: "City" },
+                { key: "archetype", label: "Archetype" },
+                { key: "li", label: "LinkedIn" },
+                { key: "email", label: "Email" },
+                { key: "activity", label: "Touches / Replies", numeric: true },
+                { key: "status", label: "Status" },
+              ]}
+              empty={s.emulatorCitizens.length === 0 ? "No external citizens available in emulator." : undefined}
+            >
+              {s.emulatorCitizens.slice(0, 50).map((c) => {
+                const cid = c.citizenId ?? c.id ?? c.name;
+                const li = c.state?.linkedinConnection ?? "none";
+                const touches = c.state?.touchesReceived ?? 0;
+                const replies = c.state?.repliesSent ?? 0;
+                const memberId = c.state?.convertedMemberId;
+                const tone = memberId
+                  ? "ok"
+                  : c.state?.stopped || c.state?.bounced || c.state?.spamReported
+                    ? "destructive"
+                    : replies > 0 || li === "1st"
+                      ? "warn"
+                      : "neutral";
+                const statusLabel = memberId
+                  ? memberId
+                  : c.state?.stopped
+                    ? "STOP"
+                    : c.state?.bounced
+                      ? "bounced"
+                      : c.state?.spamReported
+                        ? "spam"
+                        : "active";
+                return (
+                  <TableRow
+                    key={cid}
+                    className={selectedCitizenId === cid ? "bg-accent" : "cursor-pointer"}
+                    onClick={() => setSelectedCitizenId((prev) => (prev === cid ? null : cid))}
+                  >
+                    <DataCell className="font-medium text-xs">{c.name}</DataCell>
+                    <DataCell muted className="text-xs">{c.city.toUpperCase()}</DataCell>
+                    <DataCell className="font-mono text-xs">{c.archetype}</DataCell>
+                    <DataCell muted className="text-xs">{li}</DataCell>
+                    <DataCell className="font-mono text-xs">{c.identities?.emailStatus ?? "–"}</DataCell>
+                    <DataCell numeric className="text-xs">{`${touches} / ${replies}`}</DataCell>
+                    <DataCell>
+                      <StatusMark tone={tone} label={statusLabel} showLabel />
+                    </DataCell>
+                  </TableRow>
+                );
+              })}
+            </DataTable>
+          </div>
+          {(() => {
+            const active = selectedCitizenId
+              ? s.emulatorCitizens.find((c) => (c.citizenId ?? c.id ?? c.name) === selectedCitizenId)
+              : s.emulatorCitizens[0];
+            if (!active) return null;
+            const cid = active.citizenId ?? active.id ?? active.name;
+            return (
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
+                <span className="truncate font-mono text-muted-foreground">
+                  {`${active.name} (${cid}) · ${active.archetype}`}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {citizenQuickTriggers.map((btn) => (
+                    <Button
+                      key={btn.action}
+                      variant="outline"
+                      size="sm"
+                      disabled={!emuActive}
+                      loading={busy === `citizen-${cid}-${btn.action}`}
+                      onClick={() =>
+                        void runInboundSim(
+                          `citizen-${cid}-${btn.action}`,
+                          `Triggered ${btn.label} on ${active.name}`,
+                          () => marketingStore.api.triggerEmulatorCitizen(cid, { action: btn.action }),
+                        )
+                      }
+                    >
+                      {btn.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+
         <FleetClockControls />
       </section>
 

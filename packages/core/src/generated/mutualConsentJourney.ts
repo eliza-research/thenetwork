@@ -25,19 +25,19 @@ export type Event =
 /** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
 export const initial: MutualConsentJourney = { phase: "WaitingForRequester", partnerReplies: 3, lateWindow: false, partnerProbeCount: 0, bookingCount: 0, partnerBookingSent: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: MutualConsentJourney): boolean {
   return alwaysPartnerProbeFollowsRequesterAgreement(current) && alwaysBookingFollowsBothAgreements(current) && alwaysReplySamplesAreBounded(current);
 }
 
-/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function canReplyToProbe(s: MutualConsentJourney, byMember: ConsentSide, answer: ConsentAnswer): boolean {
   return true;
 }
 
-/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function replyToProbe(s: MutualConsentJourney, byMember: ConsentSide, answer: ConsentAnswer): ConsentStep {
   //@ ensures (inv(s) && canReplyToProbe(s, byMember, answer)) ==> alwaysPartnerProbeFollowsRequesterAgreement(\result.state)
@@ -52,37 +52,37 @@ export function replyToProbe(s: MutualConsentJourney, byMember: ConsentSide, ans
   return { state: local_4, out: ([] as ReceiptResult[]) };
 }
 
-/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function alwaysPartnerProbeFollowsRequesterAgreement(s: MutualConsentJourney): boolean {
   return s.partnerProbeCount === (s.phase === "WaitingForRequester" || s.phase === "WaitingForPartnerWindow" ? 0 : 1);
 }
 
-/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function alwaysBookingFollowsBothAgreements(s: MutualConsentJourney): boolean {
   return s.bookingCount === (s.phase === "MeetingScheduled" ? 2 : 0);
 }
 
-/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function sometimesPartnerGetsAProbe(s: MutualConsentJourney): boolean {
   return s.phase === "WaitingForPartner";
 }
 
-/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / A reply can advance only the probe addressed to that participant (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function sometimesBothAgreeToBook(s: MutualConsentJourney): boolean {
   return s.phase === "MeetingScheduled";
 }
 
-/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function canReachLateSendWindow(s: MutualConsentJourney): boolean {
   return true;
 }
 
-/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function reachLateSendWindow(s: MutualConsentJourney): ConsentStep {
   //@ ensures (inv(s) && canReachLateSendWindow(s)) ==> alwaysPartnerProbeFollowsRequesterAgreement(\result.state)
@@ -92,25 +92,25 @@ export function reachLateSendWindow(s: MutualConsentJourney): ConsentStep {
   return { state: s.phase === "WaitingForPartnerWindow" ? ({ ...s, lateWindow: true, phase: "WaitingForPartner", partnerProbeCount: 1 } as MutualConsentJourney) : ({ ...s, lateWindow: true } as MutualConsentJourney), out: ([] as ReceiptResult[]) };
 }
 
-/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function alwaysReplySamplesAreBounded(s: MutualConsentJourney): boolean {
   return s.partnerReplies >= 3 && s.partnerReplies <= 5;
 }
 
-/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / The partner probe waits for their send window (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function sometimesPartnerWaitsForLearnedWindow(s: MutualConsentJourney): boolean {
   return s.phase === "WaitingForPartnerWindow";
 }
 
-/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function canRecordBookingReceipt(s: MutualConsentJourney): boolean {
   return s.phase === "MeetingScheduled";
 }
 
-/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function recordBookingReceipt(s: MutualConsentJourney): ConsentStep {
   //@ ensures (inv(s) && canRecordBookingReceipt(s)) ==> alwaysPartnerProbeFollowsRequesterAgreement(\result.state)
@@ -120,19 +120,19 @@ export function recordBookingReceipt(s: MutualConsentJourney): ConsentStep {
   return { state: ({ ...s, partnerBookingSent: true } as MutualConsentJourney), out: ([s.partnerBookingSent ? "BookingReceiptReplayed" : "BookingReceiptStored"] as ReceiptResult[]) };
 }
 
-/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function stepNoOtherActionChangesDelivery(before: MutualConsentJourney, via: string, after: MutualConsentJourney): boolean {
   return (!(via !== "recordBookingReceipt") || before.partnerBookingSent === after.partnerBookingSent) && (!before.partnerBookingSent || after.partnerBookingSent);
 }
 
-/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) */
+/** Story: Book the introduction only after both members agree / Collection and gateway acceptance remain distinct (spec/mutualConsentJourney.md) @throws {never} */
 //@ pure
 export function sometimesGatewayAcceptsTheBooking(s: MutualConsentJourney): boolean {
   return s.partnerBookingSent;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: MutualConsentJourney, event: Event): boolean {
   if (event.type === "replyToProbe") return canReplyToProbe(current, event.byMember, event.answer);
@@ -141,7 +141,7 @@ export function enabled(current: MutualConsentJourney, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. @throws {never} */
 //@ pure
 export function step(current: MutualConsentJourney, event: Event): ConsentStep {
   //@ requires inv(current)
@@ -155,7 +155,7 @@ export function step(current: MutualConsentJourney, event: Event): ConsentStep {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -174,9 +174,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): MutualConsentJourney | undefined {
@@ -198,5 +198,5 @@ export function initialHolds(): MutualConsentJourney {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_mutualConsentJourney(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

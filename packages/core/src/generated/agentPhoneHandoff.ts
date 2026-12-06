@@ -20,19 +20,19 @@ export type Event =
 /** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) */
 export const initial: PhoneHandoff = { phase: "DraftingHandoff", approvedDraft: false, verifiedEnrollment: false, matchingGrant: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhoneHandoff): boolean {
   return alwaysHandoffNeedsPriorApproval(current) && alwaysSignupWriteNeedsVerifiedAuthority(current) && alwaysGrantFollowsVerifiedEnrollment(current);
 }
 
-/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function canDecideApproval(handoff: PhoneHandoff): boolean {
   return handoff.phase === "DraftingHandoff" && !handoff.approvedDraft;
 }
 
-/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function decideApproval(handoff: PhoneHandoff, decision: Approval): PhoneHandoff {
   //@ ensures (inv(handoff) && canDecideApproval(handoff)) ==> alwaysHandoffNeedsPriorApproval(\result)
@@ -43,13 +43,13 @@ export function decideApproval(handoff: PhoneHandoff, decision: Approval): Phone
   return { ...handoff, approvedDraft: decision === "ApproveExact" };
 }
 
-/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function canOfferHandoff(handoff: PhoneHandoff): boolean {
   return handoff.phase === "DraftingHandoff" && handoff.approvedDraft;
 }
 
-/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function offerHandoff(handoff: PhoneHandoff, linkAvailable: boolean): PhoneHandoff {
   //@ ensures (inv(handoff) && canOfferHandoff(handoff)) ==> alwaysHandoffNeedsPriorApproval(\result)
@@ -60,25 +60,25 @@ export function offerHandoff(handoff: PhoneHandoff, linkAvailable: boolean): Pho
   return { ...handoff, phase: linkAvailable ? "AwaitingPhoneConfirmation" : "HandoffRefused" };
 }
 
-/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function alwaysHandoffNeedsPriorApproval(handoff: PhoneHandoff): boolean {
   return !(handoff.phase !== "DraftingHandoff" && handoff.phase !== "HandoffRefused") || handoff.approvedDraft;
 }
 
-/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Offer one app-bound confirmation after the person approves the draft (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function stepOfferFollowsApproval(before: PhoneHandoff, via: string, after: PhoneHandoff): boolean {
   return !(after.phase === "AwaitingPhoneConfirmation" && before.phase !== "AwaitingPhoneConfirmation") || (via === "offerHandoff" && before.approvedDraft);
 }
 
-/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function canObserveBrowser(handoff: PhoneHandoff): boolean {
   return handoff.phase === "AwaitingPhoneConfirmation" && handoff.approvedDraft;
 }
 
-/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function observeBrowser(handoff: PhoneHandoff): PhoneHandoff {
   //@ ensures (inv(handoff) && canObserveBrowser(handoff)) ==> alwaysHandoffNeedsPriorApproval(\result)
@@ -89,13 +89,13 @@ export function observeBrowser(handoff: PhoneHandoff): PhoneHandoff {
   return { ...handoff, verifiedEnrollment: true, phase: "AwaitingSignupGrant" };
 }
 
-/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function canCheckSiteStatus(handoff: PhoneHandoff): boolean {
   return handoff.phase === "AwaitingSignupGrant" && handoff.verifiedEnrollment;
 }
 
-/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function checkSiteStatus(handoff: PhoneHandoff, siteApp: boolean): PhoneHandoff {
   //@ ensures (inv(handoff) && canCheckSiteStatus(handoff)) ==> alwaysHandoffNeedsPriorApproval(\result)
@@ -106,25 +106,25 @@ export function checkSiteStatus(handoff: PhoneHandoff, siteApp: boolean): PhoneH
   return { ...handoff, matchingGrant: siteApp, phase: siteApp ? "ReadyForSignupProfile" : "HandoffRefused" };
 }
 
-/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function alwaysSignupWriteNeedsVerifiedAuthority(handoff: PhoneHandoff): boolean {
   return !(handoff.phase === "ReadyForSignupProfile" || handoff.phase === "AwaitingSignupReadBack" || handoff.phase === "SignupProfileSaved" || handoff.phase === "SignupProfileUnconfirmed") || (handoff.verifiedEnrollment && handoff.matchingGrant);
 }
 
-/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Only the browser and the authorized connector complete the handoff (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function alwaysGrantFollowsVerifiedEnrollment(handoff: PhoneHandoff): boolean {
   return !handoff.matchingGrant || (handoff.verifiedEnrollment && handoff.approvedDraft);
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function canSubmitProfile(handoff: PhoneHandoff): boolean {
   return handoff.phase === "ReadyForSignupProfile" && handoff.matchingGrant;
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function submitProfile(handoff: PhoneHandoff, accepted: boolean): PhoneHandoff {
   //@ ensures (inv(handoff) && canSubmitProfile(handoff)) ==> alwaysHandoffNeedsPriorApproval(\result)
@@ -135,13 +135,13 @@ export function submitProfile(handoff: PhoneHandoff, accepted: boolean): PhoneHa
   return { ...handoff, phase: accepted ? "AwaitingSignupReadBack" : "HandoffRefused" };
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function canConfirmProfile(handoff: PhoneHandoff): boolean {
   return handoff.phase === "AwaitingSignupReadBack";
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function confirmProfile(handoff: PhoneHandoff, stillLive: boolean): PhoneHandoff {
   //@ ensures (inv(handoff) && canConfirmProfile(handoff)) ==> alwaysHandoffNeedsPriorApproval(\result)
@@ -152,31 +152,31 @@ export function confirmProfile(handoff: PhoneHandoff, stillLive: boolean): Phone
   return { ...handoff, phase: stillLive ? "SignupProfileSaved" : "SignupProfileUnconfirmed" };
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function stepHandoffSaveRequiresReadBack(before: PhoneHandoff, via: string, after: PhoneHandoff): boolean {
   return !(after.phase === "SignupProfileSaved") || (before.phase === "AwaitingSignupReadBack" && via === "confirmProfile");
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function sometimesSignupProfileSaved(handoff: PhoneHandoff): boolean {
   return handoff.phase === "SignupProfileSaved";
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function sometimesSignupProfileUnconfirmed(handoff: PhoneHandoff): boolean {
   return handoff.phase === "SignupProfileUnconfirmed";
 }
 
-/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) */
+/** Story: Confirm my own phone during signup / Submit the approved profile once and read back the result (spec/agentPhoneHandoff.md) @throws {never} */
 //@ pure
 export function sometimesHandoffRefused(handoff: PhoneHandoff): boolean {
   return handoff.phase === "HandoffRefused";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhoneHandoff, event: Event): boolean {
   if (event.type === "decideApproval") return canDecideApproval(current);
@@ -188,7 +188,7 @@ export function enabled(current: PhoneHandoff, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhoneHandoff, event: Event): PhoneHandoff {
   //@ requires inv(current)
@@ -205,7 +205,7 @@ export function step(current: PhoneHandoff, event: Event): PhoneHandoff {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -227,9 +227,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhoneHandoff | undefined {

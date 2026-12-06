@@ -227,6 +227,10 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://api.linkedin.com/v2/me",
     method: "GET",
   },
+  web_linkedin: {
+    url: "https://www.linkedin.com/people",
+    method: "GET",
+  },
   social_discord: {
     url: "https://discord.com/api/v10/users/@me/channels",
     method: "POST",
@@ -403,6 +407,76 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
   },
   discovery_clinicaltrials: {
     url: "https://clinicaltrials.gov/api/v2/studies?query.term=longevity",
+    method: "GET",
+  },
+  exchange_craigslist: {
+    url: "https://newyork.craigslist.org/",
+    method: "GET",
+  },
+  exchange_streeteasy: {
+    url: "https://streeteasy.com/",
+    method: "GET",
+  },
+  exchange_zillow: {
+    url: "https://www.zillow.com/",
+    method: "GET",
+  },
+  exchange_spareroom: {
+    url: "https://www.spareroom.com/",
+    method: "GET",
+  },
+  exchange_offerup: {
+    url: "https://offerup.com/",
+    method: "GET",
+  },
+  exchange_peerspace: {
+    url: "https://www.peerspace.com/",
+    method: "GET",
+  },
+  exchange_listingsproject: {
+    url: "https://www.listingsproject.com/",
+    method: "GET",
+  },
+  exchange_furnishedfinder: {
+    url: "https://www.furnishedfinder.com/",
+    method: "GET",
+  },
+  exchange_leasebreak: {
+    url: "https://www.leasebreak.com/",
+    method: "GET",
+  },
+  dating_hinge: {
+    url: "https://prod-api.hinge.co/v1/profiles?city=nyc",
+    method: "GET",
+  },
+  dating_bumble: {
+    url: "https://api.bumble.com/v1/recs?city=nyc",
+    method: "GET",
+  },
+  dating_tinder: {
+    url: "https://api.tinder.com/v1/recs?city=nyc",
+    method: "GET",
+  },
+  jobs_wellfound: {
+    url: "https://api.wellfound.com/graphql",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: "query { jobs { id } }", variables: { city: "nyc" } }),
+  },
+  jobs_yc_workatastartup: {
+    url: "https://www.workatastartup.com/jobs?city=nyc",
+    method: "GET",
+  },
+  jobs_yc: {
+    url: "https://www.ycombinator.com/cofounder-matching?city=nyc",
+    method: "GET",
+  },
+  exchange_upwork: {
+    url: "https://www.upwork.com/nx/search/jobs/?city=nyc",
+    method: "GET",
+  },
+  exchange_contra: {
+    url: "https://contra.com/discover?city=nyc",
     method: "GET",
   },
 };

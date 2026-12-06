@@ -18,6 +18,20 @@ export declare const Schemas: {
     LockedApproval: adapter_codec.Codec<T.LockedApproval, T.LockedApproval, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly IssuancePhase: import("effect/StandardSchema").StandardSchemaV1<T.IssuancePhase, T.IssuancePhase> & adapter_codec.Codec<T.IssuancePhase, T.IssuancePhase, never, never>;
+    readonly AuthorityResult: import("effect/StandardSchema").StandardSchemaV1<T.AuthorityResult, T.AuthorityResult> & adapter_codec.Codec<T.AuthorityResult, T.AuthorityResult, never, never>;
+    readonly Issuance: import("effect/StandardSchema").StandardSchemaV1<T.Issuance, T.Issuance> & adapter_codec.Codec<T.Issuance, T.Issuance, never, never>;
+    readonly LockedApproval: import("effect/StandardSchema").StandardSchemaV1<T.LockedApproval, T.LockedApproval> & adapter_codec.Codec<T.LockedApproval, T.LockedApproval, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly IssuancePhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.IssuancePhase, T.IssuancePhase> & adapter_codec.Codec<T.IssuancePhase, T.IssuancePhase, never, never>;
+    readonly AuthorityResult: import("effect/StandardSchema").StandardJSONSchemaV1<T.AuthorityResult, T.AuthorityResult> & adapter_codec.Codec<T.AuthorityResult, T.AuthorityResult, never, never>;
+    readonly Issuance: import("effect/StandardSchema").StandardJSONSchemaV1<T.Issuance, T.Issuance> & adapter_codec.Codec<T.Issuance, T.Issuance, never, never>;
+    readonly LockedApproval: import("effect/StandardSchema").StandardJSONSchemaV1<T.LockedApproval, T.LockedApproval> & adapter_codec.Codec<T.LockedApproval, T.LockedApproval, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

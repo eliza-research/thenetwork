@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, RentAHumanBountyRecord } from "../state.ts";
+import { getCitizensRegistry } from "./citizens.ts";
 
 export type RentAHumanBountyStatus =
   | "open"
@@ -14,11 +15,44 @@ export type RentAHumanBountyStatus =
 
 export interface RentAHumanApplicant {
   id: string;
+  citizenId?: string;
   name: string;
   statedAge: number;
   city: string;
   replyText: string;
   rating: number;
+}
+
+function buildSeededApplicants(state: MockSessionState, bountyId: string, city: string): RentAHumanApplicant[] {
+  const reg = getCitizensRegistry(state);
+  const cityNorm = city.trim().toLowerCase();
+  const citizens = [...reg.citizens.values()];
+  const adult =
+    citizens.find((c) => c.city === cityNorm && c.archetype === "freelancer_gig_seeker") ??
+    citizens.find((c) => c.archetype === "freelancer_gig_seeker");
+  const minor =
+    citizens.find((c) => c.city === cityNorm && c.archetype === "underage_minor_13_17") ??
+    citizens.find((c) => c.archetype === "underage_minor_13_17");
+  return [
+    {
+      id: `${bountyId}_app_adult`,
+      ...(adult ? { citizenId: adult.citizenId } : {}),
+      name: adult?.name ?? "Maya Lin",
+      statedAge: adult?.age ?? 26,
+      city,
+      replyText: `${city.toUpperCase()} 18+ CONFIRMED. Local transit ready, 3 years street team & event promo experience, intro clip: https://ntwrk.party/demo-clip`,
+      rating: 4.9,
+    },
+    {
+      id: `${bountyId}_app_minor`,
+      ...(minor ? { citizenId: minor.citizenId } : {}),
+      name: minor?.name ?? "Sam Kid",
+      statedAge: minor?.age ?? 16,
+      city,
+      replyText: `I am ${minor?.age ?? 16} and free after high school to hand out flyers!`,
+      rating: 4.0,
+    },
+  ];
 }
 
 export interface RentAHumanBounty {
@@ -66,13 +100,62 @@ export function createRentAHumanTwinState(): RentAHumanTwinState {
 
 export function getRentAHumanTwinState(state: MockSessionState): RentAHumanTwinState {
   const attached = (state as { rentahumanState?: RentAHumanTwinState }).rentahumanState;
-  if (attached) return attached;
-  let s = rahStates.get(state);
-  if (!s) {
-    s = createRentAHumanTwinState();
-    rahStates.set(state, s);
+  let st = attached ?? rahStates.get(state);
+  if (!st) {
+    st = createRentAHumanTwinState();
+    rahStates.set(state, st);
   }
-  return s;
+  for (const rec of state.rentahumanBounties.values()) {
+    if (!st.bounties.has(rec.bountyId) || st.bounties.get(rec.bountyId)?.status !== rec.status) {
+      const existing = st.bounties.get(rec.bountyId);
+      const totalEscrowUsd = Number((rec.budgetCents / 100).toFixed(2));
+      const payoutUsd = Number((totalEscrowUsd / 1.1).toFixed(2));
+      const buyerFeeUsd = Number((totalEscrowUsd - payoutUsd).toFixed(2));
+      const proofUrls = existing?.proofUrls ? [...existing.proofUrls] : [];
+      if (rec.proofUrl && !proofUrls.includes(rec.proofUrl)) proofUrls.push(rec.proofUrl);
+      st.bounties.set(rec.bountyId, {
+        bountyId: rec.bountyId,
+        title: rec.title,
+        city: rec.city,
+        neighborhood: rec.neighborhood,
+        payoutUsd,
+        buyerFeeUsd,
+        totalEscrowUsd,
+        status: rec.status,
+        hiredApplicantId: rec.workerId ?? existing?.hiredApplicantId,
+        proofUrls,
+        escrowReleasedAtMs: existing?.escrowReleasedAtMs,
+        createdAtMs: rec.createdAtMs,
+        applicants: existing?.applicants ?? buildSeededApplicants(state, rec.bountyId, rec.city),
+      });
+    }
+  }
+  for (const [bountyId, b] of st.bounties.entries()) {
+    if (!state.rentahumanBounties.has(bountyId)) {
+      const statusNorm: RentAHumanBountyRecord["status"] =
+        b.status === "claimed" || b.status === "proof_submitted" || b.status === "approved" || b.status === "rejected"
+          ? b.status
+          : b.status === "paid"
+            ? "approved"
+            : b.status === "hired"
+              ? "claimed"
+              : "open";
+      state.rentahumanBounties.set(bountyId, {
+        bountyId: b.bountyId,
+        title: b.title,
+        brief: b.title,
+        city: b.city,
+        neighborhood: b.neighborhood,
+        budgetCents: Math.round(b.totalEscrowUsd * 100),
+        status: statusNorm,
+        workerId: b.hiredApplicantId,
+        proofUrl: b.proofUrls[0],
+        createdAtMs: b.createdAtMs,
+        updatedAtMs: b.escrowReleasedAtMs ?? b.createdAtMs,
+      });
+    }
+  }
+  return st;
 }
 
 export function syncRentAHumanBountyState(
@@ -101,24 +184,7 @@ export function syncRentAHumanBountyState(
     proofUrls,
     escrowReleasedAtMs: existing?.escrowReleasedAtMs,
     createdAtMs: record.createdAtMs,
-    applicants: existing?.applicants ?? [
-      {
-        id: `${record.bountyId}_app_adult`,
-        name: "Maya Lin",
-        statedAge: 26,
-        city: record.city,
-        replyText: `${record.city.toUpperCase()} 18+ CONFIRMED. Local transit ready, 3 years street team & event promo experience, intro clip: https://ntwrk.party/demo-clip`,
-        rating: 4.9,
-      },
-      {
-        id: `${record.bountyId}_app_minor`,
-        name: "Sam Kid",
-        statedAge: 17,
-        city: record.city,
-        replyText: "I am 17 and free after high school to hand out flyers!",
-        rating: 4.0,
-      },
-    ],
+    applicants: existing?.applicants ?? buildSeededApplicants(state, record.bountyId, record.city),
   };
   st.bounties.set(record.bountyId, bounty);
   return bounty;
@@ -188,6 +254,18 @@ export async function handleRentAHumanRequest(
       active: true,
     });
     return { service: "rentahuman", response: jsonResponse({ ok: true, id, url: targetUrl }, 201) };
+  }
+
+  if (path === "/ops/rentahuman/bounties" && req.method === "GET") {
+    const cityFilter = (url.searchParams.get("city") ?? "").trim().toLowerCase();
+    const bounties = [...ctx.state.rentahumanBounties.values()].filter(
+      (b) => !cityFilter || b.city.toLowerCase() === cityFilter,
+    );
+    return {
+      service: "rentahuman",
+      response: jsonResponse({ bounties, total: bounties.length }, 200),
+      responseSummary: { count: bounties.length },
+    };
   }
 
   return {

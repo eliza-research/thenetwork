@@ -51,37 +51,37 @@ export const reviewJudgmentRetentionMs: number = 7776000000;
 /** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
 export const flaggedPairRetentionMs: number = 7776000000;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: AutomatedReview): boolean {
   return alwaysApprovalNamesApprover(current);
 }
 
-/** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function reviewOpen(r: AutomatedReview): boolean {
   return r.phase === "AwaitingJudge" || r.phase === "HeldForStaff";
 }
 
-/** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function contactApproved(r: AutomatedReview): boolean {
   return r.phase === "ReviewApproved" && r.approver !== "NoApprover";
 }
 
-/** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function alwaysApprovalNamesApprover(r: AutomatedReview): boolean {
   return (r.phase === "ReviewApproved" || r.phase === "ReviewStopped") === (r.approver !== "NoApprover");
 }
 
-/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function canRecordJudgment(r: AutomatedReview, revision: number): boolean {
   return r.phase === "AwaitingJudge" && revision === r.revision;
 }
 
-/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function recordJudgment(r: AutomatedReview, revision: number, verdict: JudgeVerdict, packetCurrent: boolean, gatesPass: boolean, late: boolean): AutomatedReview {
   //@ ensures (inv(r) && canRecordJudgment(r, revision)) ==> alwaysApprovalNamesApprover(\result)
@@ -92,41 +92,41 @@ export function recordJudgment(r: AutomatedReview, revision: number, verdict: Ju
   return late ? ({ ...r, phase: "ReviewExpired" } as AutomatedReview) : (!packetCurrent ? r : (!gatesPass ? ({ ...r, phase: "ReviewInvalidated" } as AutomatedReview) : (verdict === "JudgeApproves" ? ({ ...r, phase: "ReviewApproved", approver: "JudgeApprover" } as AutomatedReview) : ({ ...r, phase: "HeldForStaff" } as AutomatedReview))));
 }
 
-/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawGatesBeatTheJudge(late: boolean): boolean {
   //@ ensures \result === true
   return recordJudgment(initial, 0, "JudgeApproves", true, false, late).phase !== "ReviewApproved";
 }
 
-/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawOnlyAnApprovalApproves(verdict: JudgeVerdict, packetCurrent: boolean, gatesPass: boolean, late: boolean): boolean {
   //@ ensures \result === true
   return !(verdict !== "JudgeApproves") || recordJudgment(initial, 0, verdict, packetCurrent, gatesPass, late).phase !== "ReviewApproved";
 }
 
-/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawChangedPacketNeverApproves(verdict: JudgeVerdict, gatesPass: boolean, late: boolean): boolean {
   //@ ensures \result === true
   return recordJudgment(initial, 0, verdict, false, gatesPass, late).phase !== "ReviewApproved";
 }
 
-/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The judge decides an awaiting revision once, for the packet it read (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawLateJudgmentExpires(verdict: JudgeVerdict, packetCurrent: boolean, gatesPass: boolean): boolean {
   //@ ensures \result === true
   return recordJudgment(initial, 0, verdict, packetCurrent, gatesPass, true).phase === "ReviewExpired";
 }
 
-/** Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function canHoldUnjudged(r: AutomatedReview, waitedMs: number, matchingOn: boolean): boolean {
   return r.phase === "AwaitingJudge" && matchingOn && waitedMs >= judgeWaitLimitMs;
 }
 
-/** Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function holdUnjudged(r: AutomatedReview, waitedMs: number, matchingOn: boolean): AutomatedReview {
   //@ ensures (inv(r) && canHoldUnjudged(r, waitedMs, matchingOn)) ==> alwaysApprovalNamesApprover(\result)
@@ -137,20 +137,20 @@ export function holdUnjudged(r: AutomatedReview, waitedMs: number, matchingOn: b
   return { ...r, phase: "HeldForStaff" };
 }
 
-/** Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judgment that does not come in time is held for staff (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawPausedMatchingHoldsNothing(waitedMs: number): boolean {
   //@ ensures \result === true
   return !canHoldUnjudged(initial, waitedMs, false);
 }
 
-/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function canStaffDecide(r: AutomatedReview, revision: number, approve: boolean): boolean {
   return revision === r.revision && (approve ? r.phase === "HeldForStaff" : reviewOpen(r));
 }
 
-/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function staffDecide(r: AutomatedReview, revision: number, approve: boolean, gatesPass: boolean, late: boolean): AutomatedReview {
   //@ ensures (inv(r) && canStaffDecide(r, revision, approve)) ==> alwaysApprovalNamesApprover(\result)
@@ -161,13 +161,13 @@ export function staffDecide(r: AutomatedReview, revision: number, approve: boole
   return late ? ({ ...r, phase: "ReviewExpired" } as AutomatedReview) : (!approve ? ({ ...r, phase: "ReviewRejected" } as AutomatedReview) : (!gatesPass ? ({ ...r, phase: "ReviewInvalidated" } as AutomatedReview) : ({ ...r, phase: "ReviewApproved", approver: "StaffApprover" } as AutomatedReview)));
 }
 
-/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function canStaffReroll(r: AutomatedReview, revision: number, late: boolean): boolean {
   return r.phase === "HeldForStaff" && revision === r.revision && !late;
 }
 
-/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function staffReroll(r: AutomatedReview, revision: number, late: boolean, replacementFound: boolean): AutomatedReview {
   //@ ensures (inv(r) && canStaffReroll(r, revision, late)) ==> alwaysApprovalNamesApprover(\result)
@@ -178,32 +178,32 @@ export function staffReroll(r: AutomatedReview, revision: number, late: boolean,
   return replacementFound ? ({ phase: "AwaitingJudge", revision: exact_automatedReview(r.revision + 1), approver: "NoApprover" } as AutomatedReview) : ({ ...r, phase: "ReviewRejected" } as AutomatedReview);
 }
 
-/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawAwaitingItemNeedsTheJudge(revision: number): boolean {
   //@ ensures \result === true
   return !canStaffDecide(({ ...initial, revision: revision } as AutomatedReview), revision, true);
 }
 
-/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function stepHeldItemNeedsStaff(before: AutomatedReview, via: string, after: AutomatedReview): boolean {
   return !(before.phase === "HeldForStaff" && after.phase === "ReviewApproved") || (after.approver === "StaffApprover" && via === "staffDecide");
 }
 
-/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff approve only a held item and may reject any open item (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function stepRerollStartsNewRevision(before: AutomatedReview, via: string, after: AutomatedReview): boolean {
   return !(via === "staffReroll" && after.phase === "AwaitingJudge") || after.revision === exact_automatedReview(before.revision + 1);
 }
 
-/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function canStopApproved(r: AutomatedReview, revealed: boolean): boolean {
   return contactApproved(r) && !revealed;
 }
 
-/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function stopApproved(r: AutomatedReview, revealed: boolean): AutomatedReview {
   //@ ensures (inv(r) && canStopApproved(r, revealed)) ==> alwaysApprovalNamesApprover(\result)
@@ -214,26 +214,26 @@ export function stopApproved(r: AutomatedReview, revealed: boolean): AutomatedRe
   return { ...r, phase: "ReviewStopped" };
 }
 
-/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawRevealedItemCannotBeStopped(revision: number): boolean {
   //@ ensures \result === true
   return !canStopApproved(({ phase: "ReviewApproved", revision: revision, approver: "JudgeApprover" } as AutomatedReview), true);
 }
 
-/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / Staff can stop an approved item before its reveal (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function stepStopEndsOnlyAnApproval(before: AutomatedReview, via: string, after: AutomatedReview): boolean {
   return !(via === "stopApproved") || (before.phase === "ReviewApproved" && after.phase === "ReviewStopped");
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function canExpireReview(r: AutomatedReview, late: boolean): boolean {
   return reviewOpen(r) && late;
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function expireReview(r: AutomatedReview, late: boolean): AutomatedReview {
   //@ ensures (inv(r) && canExpireReview(r, late)) ==> alwaysApprovalNamesApprover(\result)
@@ -244,13 +244,13 @@ export function expireReview(r: AutomatedReview, late: boolean): AutomatedReview
   return { ...r, phase: "ReviewExpired" };
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function canCloseReview(r: AutomatedReview): boolean {
   return reviewOpen(r);
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function closeReview(r: AutomatedReview): AutomatedReview {
   //@ ensures (inv(r) && canCloseReview(r)) ==> alwaysApprovalNamesApprover(\result)
@@ -261,214 +261,214 @@ export function closeReview(r: AutomatedReview): AutomatedReview {
   return { ...r, phase: "ReviewInvalidated" };
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function stepDecidedReviewStaysDecided(before: AutomatedReview, via: string, after: AutomatedReview): boolean {
   return !(!reviewOpen(before) && !(before.phase === "ReviewApproved" && via === "stopApproved")) || equal_automatedReview(after, before);
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function sometimesJudgeApproves(r: AutomatedReview): boolean {
   return r.approver === "JudgeApprover";
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function sometimesHeldForStaff(r: AutomatedReview): boolean {
   return r.phase === "HeldForStaff";
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function sometimesStaffApproves(r: AutomatedReview): boolean {
   return r.approver === "StaffApprover";
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function sometimesExpires(r: AutomatedReview): boolean {
   return r.phase === "ReviewExpired";
 }
 
-/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / An open review closes unsent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function sometimesStopped(r: AutomatedReview): boolean {
   return r.phase === "ReviewStopped";
 }
 
-/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function judgeVerdictOf(parsed: boolean, said: VerdictWord, reasonGiven: boolean, checksClear: boolean, rubric: Rubric, minorChecksClear: boolean): JudgeVerdict {
   return !parsed ? "JudgeUndecided" : (said === "SaidApprove" ? (!reasonGiven && checksClear && (rubric === "AdultRubric" || minorChecksClear) ? "JudgeApproves" : "JudgeUndecided") : said === "SaidFlag" ? (reasonGiven ? "JudgeFlags" : "JudgeUndecided") : said === "SaidCannotDecide" ? "JudgeUndecided" : "JudgeUndecided");
 }
 
-/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawUnparsedReplyNeverApproves(said: VerdictWord, reasonGiven: boolean, checksClear: boolean, rubric: Rubric, minorChecksClear: boolean): boolean {
   //@ ensures \result === true
   return judgeVerdictOf(false, said, reasonGiven, checksClear, rubric, minorChecksClear) === "JudgeUndecided";
 }
 
-/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawMinorApprovalNeedsMinorChecks(reasonGiven: boolean, checksClear: boolean): boolean {
   //@ ensures \result === true
   return judgeVerdictOf(true, "SaidApprove", reasonGiven, checksClear, "MinorRubric", false) !== "JudgeApproves";
 }
 
-/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A reply approves only when it is complete and consistent (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawFlagNeedsReason(checksClear: boolean, rubric: Rubric, minorChecksClear: boolean): boolean {
   //@ ensures \result === true
   return judgeVerdictOf(true, "SaidFlag", false, checksClear, rubric, minorChecksClear) === "JudgeUndecided";
 }
 
-/** Story: Contact a member only after a recorded approval / A roster with a minor gets the strict rubric (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A roster with a minor gets the strict rubric (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function reviewRubric(rosterHasMinor: boolean): Rubric {
   return rosterHasMinor ? "MinorRubric" : "AdultRubric";
 }
 
-/** Story: Contact a member only after a recorded approval / A roster with a minor gets the strict rubric (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A roster with a minor gets the strict rubric (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawMinorRosterGetsStrictRubric(rosterHasMinor: boolean): boolean {
   //@ ensures \result === true
   return !rosterHasMinor || reviewRubric(rosterHasMinor) === "MinorRubric";
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function judgeCallDecision(packetClean: boolean, priorFlag: boolean, providerReady: boolean, spentMicros: number, budgetMicros: number, requestsUsed: number, requestLimit: number, msLeft: number): JudgeCall {
   return !packetClean ? "PacketSuspect" : (priorFlag ? "PriorFlag" : (!providerReady ? "NoProvider" : (spentMicros >= budgetMicros ? "BudgetReached" : (requestsUsed >= requestLimit ? "RequestLimitReached" : (msLeft < judgeMinLeadMs ? "DeadlineTooClose" : "CallJudge")))));
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function uncalledVerdict(call: JudgeCall): JudgeVerdict {
   return call === "PacketSuspect" ? "JudgeFlags" : call === "PriorFlag" ? "JudgeFlags" : "JudgeCannotRun";
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function verdictAtRecord(verdict: JudgeVerdict, packetClean: boolean, priorFlag: boolean): JudgeVerdict {
   return verdict === "JudgeApproves" && (!packetClean || priorFlag) ? "JudgeFlags" : verdict;
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawFreshFlagBeatsApproval(verdict: JudgeVerdict, packetClean: boolean, priorFlag: boolean): boolean {
   //@ ensures \result === true
   return !(!packetClean || priorFlag) || verdictAtRecord(verdict, packetClean, priorFlag) !== "JudgeApproves";
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawSuspectPacketNeverApproves(priorFlag: boolean, providerReady: boolean, spentMicros: number, budgetMicros: number, requestsUsed: number, requestLimit: number, msLeft: number): boolean {
   //@ ensures \result === true
   return judgeCallDecision(false, priorFlag, providerReady, spentMicros, budgetMicros, requestsUsed, requestLimit, msLeft) === "PacketSuspect" && uncalledVerdict("PacketSuspect") === "JudgeFlags";
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawPriorFlagNeverApproves(packetClean: boolean, providerReady: boolean, spentMicros: number, budgetMicros: number, requestsUsed: number, requestLimit: number, msLeft: number): boolean {
   //@ ensures \result === true
   return judgeCallDecision(packetClean, true, providerReady, spentMicros, budgetMicros, requestsUsed, requestLimit, msLeft) !== "CallJudge";
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawSpentBudgetNeverCalls(packetClean: boolean, priorFlag: boolean, spentMicros: number, budgetMicros: number, requestsUsed: number, requestLimit: number, msLeft: number): boolean {
   //@ ensures \result === true
   return !(spentMicros >= budgetMicros) || judgeCallDecision(packetClean, priorFlag, true, spentMicros, budgetMicros, requestsUsed, requestLimit, msLeft) !== "CallJudge";
 }
 
-/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / A judge call runs only for a clean packet with no earlier flag, with a provider, inside the limits, before the deadline (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawCallHasLeadTime(packetClean: boolean, priorFlag: boolean, providerReady: boolean, spentMicros: number, budgetMicros: number, requestsUsed: number, requestLimit: number, msLeft: number): boolean {
   //@ ensures \result === true
   return !(judgeCallDecision(packetClean, priorFlag, providerReady, spentMicros, budgetMicros, requestsUsed, requestLimit, msLeft) === "CallJudge") || msLeft >= judgeMinLeadMs;
 }
 
-/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function judgeClaimDecision(rowExists: boolean, decided: boolean, claims: number, leaseExpired: boolean): JudgeClaim {
   return !rowExists ? "ClaimFirst" : (decided ? "UseStored" : (!leaseExpired ? "WaitForLease" : (claims < maxJudgeClaims ? "ClaimAgain" : "ClaimsSpent")));
 }
 
-/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawDecidedRowIsReused(claims: number, leaseExpired: boolean): boolean {
   //@ ensures \result === true
   return judgeClaimDecision(true, true, claims, leaseExpired) === "UseStored";
 }
 
-/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawClaimsAreBounded(claims: number): boolean {
   //@ ensures \result === true
   return !(claims >= maxJudgeClaims) || judgeClaimDecision(true, false, claims, true) === "ClaimsSpent";
 }
 
-/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawLeaseOutlastsCall(callMs: number): boolean {
   //@ ensures \result === true
   return !(callMs <= judgeCallDeadlineMs) || exact_automatedReview(callMs + judgeLeaseMarginMs) <= judgeLeaseMs;
 }
 
-/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function judgmentRetained(ageMs: number, openSafetyCase: boolean): boolean {
   return openSafetyCase || ageMs < reviewJudgmentRetentionMs;
 }
 
-/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / One judgment per packet for every replica (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function flaggedPairActive(ageMs: number): boolean {
   return ageMs < flaggedPairRetentionMs;
 }
 
-/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function simulatedJudgeAnswers(ticket: number, withExceptions: boolean): boolean {
   return !withExceptions || ticket < 7 || ticket >= 9;
 }
 
-/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function simulatedJudgeVerdict(ticket: number, withExceptions: boolean): JudgeVerdict {
   return !withExceptions ? "JudgeApproves" : (ticket < 4 ? "JudgeFlags" : (ticket < 6 ? "JudgeUndecided" : (ticket < 7 ? "JudgeCannotRun" : "JudgeApproves")));
 }
 
-/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function simulatedStaffAction(ticket: number): SimStaffAction {
   return remainder_automatedReview(ticket, 3) === 0 ? "SimStaffApproves" : (remainder_automatedReview(ticket, 3) === 1 ? "SimStaffRejects" : "SimStaffWaits");
 }
 
-/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawStandInApprovesWithoutExceptions(ticket: number): boolean {
   //@ ensures \result === true
   return simulatedJudgeAnswers(ticket, false) && simulatedJudgeVerdict(ticket, false) === "JudgeApproves";
 }
 
-/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawStandInHoldsSomeItems(withExceptions: boolean): boolean {
   //@ ensures \result === true
   return !withExceptions || simulatedJudgeVerdict(0, withExceptions) === "JudgeFlags";
 }
 
-/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) */
+/** Story: Contact a member only after a recorded approval / The simulator uses a deterministic stand-in judge (spec/automatedReview.md) @throws {never} */
 //@ pure
 export function lawStandInIsSilentSometimes(withExceptions: boolean): boolean {
   //@ ensures \result === true
   return !withExceptions || !simulatedJudgeAnswers(7, withExceptions);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AutomatedReview, event: Event): boolean {
   if (event.type === "recordJudgment") return canRecordJudgment(current, event.revision);
@@ -481,7 +481,7 @@ export function enabled(current: AutomatedReview, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: AutomatedReview, event: Event): AutomatedReview {
   //@ requires inv(current)
@@ -499,7 +499,7 @@ export function step(current: AutomatedReview, event: Event): AutomatedReview {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -522,9 +522,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): AutomatedReview | undefined {
@@ -546,10 +546,10 @@ export function initialHolds(): AutomatedReview {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_automatedReview(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_automatedReview(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

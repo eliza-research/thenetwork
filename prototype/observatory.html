@@ -606,6 +606,13 @@
       function canOpenCrossApp() {
         return isAdmin() || can("cross_app_safety");
       }
+      function cityOpsTabs() {
+        const tabs = [];
+        if (isAdmin()) tabs.push("Cities");
+        if (isAdmin() || can("safety")) tabs.push("Venues");
+        if (isAdmin() || can("reviewer")) tabs.push("Events");
+        return tabs;
+      }
 
       function addAudit(action, target, reason) {
         state.auditLog.unshift({
@@ -1454,14 +1461,18 @@
               </div>
             </div>
 
-            <div class="review-card" data-proto-id="city-ops-console">
+            ${(() => {
+              const allowedCityOps = cityOpsTabs();
+              if (!allowedCityOps.length) return "";
+              const activeCityOps = allowedCityOps.includes(state.cityOpsSub) ? state.cityOpsSub : allowedCityOps[0];
+              return `<div class="review-card" data-proto-id="city-ops-console">
               <div class="row-between">
                 <strong>CityOpsConsole</strong>
                 <div class="segments">
-                  ${["Cities", "Venues", "Events"].map((c) => `<button type="button" class="segment${state.cityOpsSub === c ? " active" : ""}" data-cityops-sub="${c}">${c}</button>`).join("")}
+                  ${allowedCityOps.map((c) => `<button type="button" class="segment${activeCityOps === c ? " active" : ""}" data-cityops-sub="${c}">${c}</button>`).join("")}
                 </div>
               </div>
-              ${state.cityOpsSub === "Cities" ? `
+              ${activeCityOps === "Cities" ? `
                 <table class="data-table"><thead><tr><th>City</th><th>Status</th><th>Venues</th><th>Active</th><th>Matching</th></tr></thead><tbody>
                   ${state.cities.map((c) => `<tr>
                     <td><strong>${P.escapeHtml(c.name)}</strong></td>
@@ -1471,7 +1482,7 @@
                     <td><button type="button" class="btn btn-outline btn-sm" data-toggle-city-match="${c.id}">${c.matching ? "On" : "Paused"}</button></td>
                   </tr>`).join("")}
                 </tbody></table>
-              ` : state.cityOpsSub === "Venues" ? `
+              ` : activeCityOps === "Venues" ? `
                 <table class="data-table"><thead><tr><th>Venue</th><th>City</th><th>Type</th><th>All-ages</th><th>Hours</th></tr></thead><tbody>
                   ${state.venues.map((v) => `<tr><td><strong>${P.escapeHtml(v.name)}</strong></td><td class="mono">${v.city}</td><td>${v.kind}</td><td>${P.statusMarkHtml(v.allAges ? "ok" : "warn", v.allAges ? "Yes" : "21+")}</td><td class="mono">${v.hours}</td></tr>`).join("")}
                 </tbody></table>
@@ -1480,7 +1491,8 @@
                   ${state.externalEvents.map((ev) => `<tr><td><strong>${P.escapeHtml(ev.title)}</strong></td><td class="mono">${ev.city}</td><td>${P.escapeHtml(ev.venue)}</td><td>${P.statusMarkHtml(ev.status === "Approved" ? "ok" : "warn", ev.status)}</td></tr>`).join("")}
                 </tbody></table>
               `}
-            </div>
+            </div>`;
+            })()}
 
             <div class="review-card" data-proto-id="monthly-gathering-panel">
               <strong>Monthly Gatherings · ntwrk NYC (admin · Real)</strong>
@@ -1714,6 +1726,7 @@
             <button type="button" class="btn btn-ghost btn-sm" data-clear-convo-search>Dismiss</button>
           </div>` : ""}
 
+          <main style="flex:1;min-height:0;display:flex;flex-direction:column" data-proto-id="obs-main">
           ${state.consoleView === "WorkspaceView"
             ? `<div class="workspace-split">${renderStage()}${renderInspector()}</div>`
             : renderOverlay()}
@@ -1729,6 +1742,7 @@
             </div>
             <div class="drawer-body">${renderDrawerBody()}</div>
           </section>` : ""}
+          </main>
 
           ${state.lookupOpen ? `<div class="popover-box" data-proto-id="obs-person-lookup-popover">
             <div class="row-between"><strong>PersonLookup · Cross-app</strong><button type="button" class="btn btn-ghost btn-sm" data-toggle-lookup>Close</button></div>

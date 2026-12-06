@@ -38,19 +38,19 @@ export type Event =
 /** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
 export const initial: PhotoUploadPage = { screen: "PhotoOpening", pending: "PhotoIdle", error: "PhotoNoError", linkOpen: false, consentAsked: false, consentTicked: false, chosen: 0, savedCount: 0, someRefused: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhotoUploadPage): boolean {
   return alwaysCheckingSendsNoPhotos(current) && alwaysClosedScreensCloseTheLink(current) && alwaysPickHasAnOpenLink(current) && alwaysTickOnlyWhenAsked(current) && alwaysConsentNeededWhileUnticked(current) && alwaysUploadOnlyWhileLinkOpen(current) && alwaysUploadBelongsToThePicker(current) && alwaysSavedOnlyWhenDone(current) && alwaysSavedNoMoreThanChosen(current) && alwaysRefusalsOnlyAfterUse(current);
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function canOpenPhotoPage(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoOpening";
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function openPhotoPage(page: PhotoUploadPage, tokenWellFormed: boolean): PhotoUploadPage {
   //@ ensures (inv(page) && canOpenPhotoPage(page)) ==> alwaysCheckingSendsNoPhotos(\result)
@@ -71,13 +71,13 @@ export function openPhotoPage(page: PhotoUploadPage, tokenWellFormed: boolean): 
   return tokenWellFormed ? ({ ...page, screen: "PhotoChecking", pending: "PhotoReading", chosen: 0 } as PhotoUploadPage) : ({ ...page, screen: "PhotoBadLink", linkOpen: false } as PhotoUploadPage);
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function canAnswerLinkStatus(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoChecking" && page.pending === "PhotoReading";
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function answerLinkStatus(page: PhotoUploadPage, linkStatus: PhotoLinkStatus): PhotoUploadPage {
   //@ ensures (inv(page) && canAnswerLinkStatus(page)) ==> alwaysCheckingSendsNoPhotos(\result)
@@ -99,13 +99,13 @@ export function answerLinkStatus(page: PhotoUploadPage, linkStatus: PhotoLinkSta
   return linkStatus.kind === "LinkStatusOpen" ? ({ ...local_0, screen: "PhotoPick", linkOpen: true, consentAsked: linkStatus.consentRequired, consentTicked: false, error: "PhotoNoError" } as PhotoUploadPage) : (linkStatus.kind === "LinkStatusClosed" ? ({ ...local_0, screen: "PhotoLinkClosed", linkOpen: false, error: "PhotoNoError" } as PhotoUploadPage) : (linkStatus.kind === "LinkStatusUnreachable" ? ({ ...local_0, error: "PhotoUnreachable" } as PhotoUploadPage) : ({ ...local_0, error: "PhotoRequestFailed" } as PhotoUploadPage)));
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function canRetryLinkStatus(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoChecking" && page.pending === "PhotoIdle" && page.error !== "PhotoNoError";
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function retryLinkStatus(page: PhotoUploadPage): PhotoUploadPage {
   //@ ensures (inv(page) && canRetryLinkStatus(page)) ==> alwaysCheckingSendsNoPhotos(\result)
@@ -126,56 +126,56 @@ export function retryLinkStatus(page: PhotoUploadPage): PhotoUploadPage {
   return { ...page, pending: "PhotoReading", error: "PhotoNoError" };
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function photoLinkHeld(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoChecking" || page.linkOpen;
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawOnlyAnOpenStatusOpensThePicker(page: PhotoUploadPage, linkStatus: PhotoLinkStatus): boolean {
   //@ ensures \result === true
   return !(canAnswerLinkStatus(page) && answerLinkStatus(page, linkStatus).screen === "PhotoPick") || linkStatus.kind === "LinkStatusOpen";
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysCheckingSendsNoPhotos(page: PhotoUploadPage): boolean {
   return !(page.screen === "PhotoChecking") || (!page.linkOpen && page.pending !== "PhotoUploading" && page.chosen === 0);
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysClosedScreensCloseTheLink(page: PhotoUploadPage): boolean {
   return !(page.screen !== "PhotoPick") || !page.linkOpen;
 }
 
-/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page reads the token from the fragment once and opens the picker only for a well-formed token (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysPickHasAnOpenLink(page: PhotoUploadPage): boolean {
   return !(page.screen === "PhotoPick") || page.linkOpen;
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function photoBatchCheck(batch: PhotoBatch): PhotoBatchCheck {
   return batch.count < 1 || batch.count > photoPolicy_ratingMaxPhotos ? "BatchCount" : (!batch.typesOk ? "BatchType" : (batch.largestBytes > photoPolicy_ratingMaxBytes || batch.totalBytes > photoPolicy_uploadMaxBytes ? "BatchTooLarge" : "BatchOk"));
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function batchError(check: PhotoBatchCheck): PhotoError {
   return check === "BatchCount" ? "PhotoPickCount" : (check === "BatchType" ? "PhotoPickType" : (check === "BatchTooLarge" ? "PhotoPickTooLarge" : "PhotoNoError"));
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function canChoosePhotos(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoPick" && page.pending === "PhotoIdle";
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function choosePhotos(page: PhotoUploadPage, batch: PhotoBatch): PhotoUploadPage {
   //@ ensures (inv(page) && canChoosePhotos(page)) ==> alwaysCheckingSendsNoPhotos(\result)
@@ -197,54 +197,54 @@ export function choosePhotos(page: PhotoUploadPage, batch: PhotoBatch): PhotoUpl
   return { ...page, chosen: batch.count, error: local_1 === "PhotoNoError" && page.error === "PhotoConsentNeeded" ? "PhotoConsentNeeded" : local_1 };
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawFiveFilesAreRefused(largestBytes: number, totalBytes: number, typesOk: boolean): boolean {
   //@ ensures \result === true
   return photoBatchCheck(({ count: 5, largestBytes: largestBytes, totalBytes: totalBytes, typesOk: typesOk } as PhotoBatch)) === "BatchCount";
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawNoFileIsRefused(batch: PhotoBatch): boolean {
   //@ ensures \result === true
   return !(batch.count < 1) || photoBatchCheck(batch) === "BatchCount";
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawFileOverFourMiBIsRefused(batch: PhotoBatch): boolean {
   //@ ensures \result === true
   return !(batch.largestBytes > photoPolicy_ratingMaxBytes) || photoBatchCheck(batch) !== "BatchOk";
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawTotalOverEightMiBIsRefused(batch: PhotoBatch): boolean {
   //@ ensures \result === true
   return !(batch.totalBytes > photoPolicy_uploadMaxBytes) || photoBatchCheck(batch) !== "BatchOk";
 }
 
-/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page checks the chosen photos against the upload limits before it sends them (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawAcceptedBatchFitsTheLimits(batch: PhotoBatch): boolean {
   //@ ensures \result === true
   return !(photoBatchCheck(batch) === "BatchOk") || (batch.count >= 1 && batch.count <= photoPolicy_ratingMaxPhotos && batch.typesOk && batch.largestBytes <= photoPolicy_ratingMaxBytes && batch.totalBytes <= photoPolicy_uploadMaxBytes);
 }
 
-/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function photoConsentHeaderSent(page: PhotoUploadPage): boolean {
   return page.consentTicked;
 }
 
-/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function canTickConsent(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoPick" && page.pending === "PhotoIdle" && page.consentAsked;
 }
 
-/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function tickConsent(page: PhotoUploadPage, ticked: boolean): PhotoUploadPage {
   //@ ensures (inv(page) && canTickConsent(page)) ==> alwaysCheckingSendsNoPhotos(\result)
@@ -265,31 +265,31 @@ export function tickConsent(page: PhotoUploadPage, ticked: boolean): PhotoUpload
   return { ...page, consentTicked: ticked, error: ticked && page.error === "PhotoConsentNeeded" ? "PhotoNoError" : page.error };
 }
 
-/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysTickOnlyWhenAsked(page: PhotoUploadPage): boolean {
   return !page.consentTicked || page.consentAsked;
 }
 
-/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysConsentNeededWhileUnticked(page: PhotoUploadPage): boolean {
   return !(page.error === "PhotoConsentNeeded") || !page.consentTicked;
 }
 
-/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The photo consent goes with the upload only when the person ticks it (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function stepConsentOnlyByThePerson(before: PhotoUploadPage, via: string, after: PhotoUploadPage): boolean {
   return !(after.consentTicked && !before.consentTicked) || via === "tickConsent";
 }
 
-/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function canUploadPhotos(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoPick" && page.pending === "PhotoIdle" && page.linkOpen;
 }
 
-/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function uploadPhotos(page: PhotoUploadPage, batch: PhotoBatch): PhotoUploadPage {
   //@ ensures (inv(page) && canUploadPhotos(page)) ==> alwaysCheckingSendsNoPhotos(\result)
@@ -311,63 +311,63 @@ export function uploadPhotos(page: PhotoUploadPage, batch: PhotoBatch): PhotoUpl
   return local_2 !== "BatchOk" ? ({ ...page, chosen: batch.count, error: batchError(local_2) } as PhotoUploadPage) : (page.error === "PhotoConsentNeeded" && !page.consentTicked ? page : ({ ...page, chosen: batch.count, pending: "PhotoUploading", error: "PhotoNoError" } as PhotoUploadPage));
 }
 
-/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawRefusedBatchIsNeverSent(page: PhotoUploadPage, batch: PhotoBatch): boolean {
   //@ ensures \result === true
   return !(photoBatchCheck(batch) !== "BatchOk") || uploadPhotos(page, batch).pending === page.pending;
 }
 
-/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawRefusedConsentIsNotSentAgainUnticked(page: PhotoUploadPage, batch: PhotoBatch): boolean {
   //@ ensures \result === true
   return !(page.error === "PhotoConsentNeeded" && !page.consentTicked) || uploadPhotos(page, batch).pending === page.pending;
 }
 
-/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysUploadOnlyWhileLinkOpen(page: PhotoUploadPage): boolean {
   return !(page.pending === "PhotoUploading") || page.linkOpen;
 }
 
-/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysUploadBelongsToThePicker(page: PhotoUploadPage): boolean {
   return !(page.pending === "PhotoUploading") || (page.screen === "PhotoPick" && page.chosen >= 1 && page.chosen <= photoPolicy_ratingMaxPhotos);
 }
 
-/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The page sends one batch while the link is open and waits for the answer (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function stepOneUploadAtATime(before: PhotoUploadPage, via: string, after: PhotoUploadPage): boolean {
   return !(after.pending === "PhotoUploading" && before.pending !== "PhotoUploading") || (via === "uploadPhotos" && before.pending === "PhotoIdle");
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function savedShown(answer: PhotoAnswer, chosen: number): number {
   return answer.savedCount > chosen ? chosen : answer.savedCount;
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function retryError(kind: PhotoAnswerKind): PhotoError {
   return kind === "UploadTooLarge" ? "PhotoTooLarge" : (kind === "UploadCount" ? "PhotoPickCount" : (kind === "UploadConsentRequired" ? "PhotoConsentNeeded" : (kind === "UploadUnreachable" ? "PhotoUnreachable" : "PhotoRequestFailed")));
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function answerClosesTheLink(kind: PhotoAnswerKind): boolean {
   return kind === "UploadStored" || kind === "UploadAllRefused" || kind === "UploadLinkClosed";
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function canAnswerUpload(page: PhotoUploadPage): boolean {
   return page.pending === "PhotoUploading";
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function answerUpload(page: PhotoUploadPage, answer: PhotoAnswer): PhotoUploadPage {
   //@ ensures (inv(page) && canAnswerUpload(page)) ==> alwaysCheckingSendsNoPhotos(\result)
@@ -390,190 +390,190 @@ export function answerUpload(page: PhotoUploadPage, answer: PhotoAnswer): PhotoU
   return answer.kind === "UploadStored" && local_4 >= 1 ? ({ ...local_3, screen: "PhotoDone", linkOpen: false, savedCount: local_4, someRefused: answer.someRefused, error: "PhotoNoError" } as PhotoUploadPage) : (answer.kind === "UploadStored" || answer.kind === "UploadAllRefused" ? ({ ...local_3, screen: "PhotoAllRefused", linkOpen: false, savedCount: 0, someRefused: answer.someRefused, error: "PhotoNoError" } as PhotoUploadPage) : (answer.kind === "UploadLinkClosed" ? ({ ...local_3, screen: "PhotoLinkClosed", linkOpen: false, savedCount: 0, someRefused: false, error: "PhotoNoError" } as PhotoUploadPage) : (answer.kind === "UploadConsentRequired" ? ({ ...local_3, consentAsked: true, consentTicked: false, error: "PhotoConsentNeeded" } as PhotoUploadPage) : ({ ...local_3, error: retryError(answer.kind) } as PhotoUploadPage))));
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawRetryAnswersShowAnError(kind: PhotoAnswerKind): boolean {
   //@ ensures \result === true
   return !(!answerClosesTheLink(kind)) || retryError(kind) !== "PhotoNoError";
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawSavedNeverAboveSent(answer: PhotoAnswer, chosen: number): boolean {
   //@ ensures \result === true
   return !(chosen >= 0 && answer.savedCount >= 0) || savedShown(answer, chosen) <= chosen;
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysSavedOnlyWhenDone(page: PhotoUploadPage): boolean {
   return page.savedCount > 0 === (page.screen === "PhotoDone");
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysSavedNoMoreThanChosen(page: PhotoUploadPage): boolean {
   return !(page.screen === "PhotoDone") || page.savedCount <= page.chosen;
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function alwaysRefusalsOnlyAfterUse(page: PhotoUploadPage): boolean {
   return !page.someRefused || (page.screen === "PhotoDone" || page.screen === "PhotoAllRefused");
 }
 
-/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) */
+/** Story: Add my photos from the link in my conversation / The server answer decides between saved, refused, closed and a retry (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function stepSavedOnlyFromTheAnswer(before: PhotoUploadPage, via: string, after: PhotoUploadPage): boolean {
   return !(after.screen === "PhotoDone" && before.screen !== "PhotoDone") || (via === "answerUpload" && before.pending === "PhotoUploading");
 }
 
-/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) */
+/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function photoUploadOffered(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoPick" && page.linkOpen;
 }
 
-/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) */
+/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function stepLinkNeverReopens(before: PhotoUploadPage, after: PhotoUploadPage): boolean {
   return !(!before.linkOpen && before.screen !== "PhotoOpening" && before.screen !== "PhotoChecking") || !after.linkOpen;
 }
 
-/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) */
+/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function stepPickerOnlyFromAnOpenStatus(before: PhotoUploadPage, via: string, after: PhotoUploadPage): boolean {
   return !(after.screen === "PhotoPick" && before.screen !== "PhotoPick") || (via === "answerLinkStatus" && before.pending === "PhotoReading");
 }
 
-/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) */
+/** Story: A used or expired link stores nothing / A closed link never opens again on the page (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function lawClosingAnswerEndsTheUpload(page: PhotoUploadPage, answer: PhotoAnswer): boolean {
   //@ ensures \result === true
   return !(canAnswerUpload(page) && answerClosesTheLink(answer.kind)) || !photoUploadOffered(answerUpload(page, answer));
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesDone(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoDone" && !page.someRefused;
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesDonePartly(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoDone" && page.someRefused;
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesDoneWithConsent(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoDone" && page.consentTicked;
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesAllRefused(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoAllRefused";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesLinkClosed(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoLinkClosed";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesBadLink(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoBadLink";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesUploading(page: PhotoUploadPage): boolean {
   return page.pending === "PhotoUploading";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesPickCount(page: PhotoUploadPage): boolean {
   return page.error === "PhotoPickCount";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesPickTooLarge(page: PhotoUploadPage): boolean {
   return page.error === "PhotoPickTooLarge";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesPickType(page: PhotoUploadPage): boolean {
   return page.error === "PhotoPickType";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesConsentNeeded(page: PhotoUploadPage): boolean {
   return page.error === "PhotoConsentNeeded";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesTooLarge(page: PhotoUploadPage): boolean {
   return page.error === "PhotoTooLarge" && page.linkOpen;
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesRequestFailed(page: PhotoUploadPage): boolean {
   return page.error === "PhotoRequestFailed";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesUnreachable(page: PhotoUploadPage): boolean {
   return page.error === "PhotoUnreachable" && photoUploadOffered(page);
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesCheckingLink(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoChecking" && page.pending === "PhotoReading";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesStatusUnreachable(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoChecking" && page.error === "PhotoUnreachable";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesStatusFailed(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoChecking" && page.error === "PhotoRequestFailed";
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesPickWithoutConsentBox(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoPick" && !page.consentAsked;
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesClosedBeforeUpload(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoLinkClosed" && page.chosen === 0;
 }
 
-/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) */
+/** Story: Reach every outcome / A person can save photos, see each refusal, find the link closed or see each error (spec/photoUploadPage.md) @throws {never} */
 //@ pure
 export function sometimesRetryAfterUnreachable(page: PhotoUploadPage): boolean {
   return page.screen === "PhotoPick" && page.error === "PhotoUnreachable" && canUploadPhotos(page);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhotoUploadPage, event: Event): boolean {
   if (event.type === "openPhotoPage") return canOpenPhotoPage(current);
@@ -586,7 +586,7 @@ export function enabled(current: PhotoUploadPage, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhotoUploadPage, event: Event): PhotoUploadPage {
   //@ requires inv(current)
@@ -604,7 +604,7 @@ export function step(current: PhotoUploadPage, event: Event): PhotoUploadPage {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -630,9 +630,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhotoUploadPage | undefined {

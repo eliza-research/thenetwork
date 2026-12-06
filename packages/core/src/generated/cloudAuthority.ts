@@ -22,25 +22,25 @@ export type Event =
 /** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
 export const initial: AuthorityCheck = { phase: "AwaitingProof", fromCache: false };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: AuthorityCheck): boolean {
   return alwaysOnlyValidChecksUseCache(current);
 }
 
-/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function localSessionAllowed(cloudToken: boolean): boolean {
   return !cloudToken;
 }
 
-/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function canUseLocalSession(check: AuthorityCheck): boolean {
   return check.phase === "AwaitingProof";
 }
 
-/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function useLocalSession(check: AuthorityCheck, cloudToken: boolean): AuthorityCheck {
   //@ ensures (inv(check) && canUseLocalSession(check)) ==> alwaysOnlyValidChecksUseCache(\result)
@@ -48,13 +48,13 @@ export function useLocalSession(check: AuthorityCheck, cloudToken: boolean): Aut
   return { ...check, phase: localSessionAllowed(cloudToken) ? "AuthorityValid" : "AuthorityInvalid" };
 }
 
-/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function canCheckSiteProof(check: AuthorityCheck): boolean {
   return check.phase === "AwaitingProof";
 }
 
-/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function checkSiteProof(check: AuthorityCheck, bindingValid: boolean, proofLive: boolean, productionCloud: boolean, cacheLive: boolean): AuthorityCheck {
   //@ ensures (inv(check) && canCheckSiteProof(check)) ==> alwaysOnlyValidChecksUseCache(\result)
@@ -62,19 +62,19 @@ export function checkSiteProof(check: AuthorityCheck, bindingValid: boolean, pro
   return !bindingValid || !proofLive ? ({ ...check, phase: "AuthorityInvalid" } as AuthorityCheck) : (!productionCloud && cacheLive ? ({ phase: "AuthorityValid", fromCache: true } as AuthorityCheck) : ({ ...check, phase: "AwaitingCloud" } as AuthorityCheck));
 }
 
-/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / The app's authority and proof choose how a site session is checked (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function alwaysOnlyValidChecksUseCache(check: AuthorityCheck): boolean {
   return !check.fromCache || check.phase === "AuthorityValid";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function canFinishCloudCheck(check: AuthorityCheck): boolean {
   return check.phase === "AwaitingCloud";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function finishCloudCheck(check: AuthorityCheck, answer: CloudResponse, proofLive: boolean): AuthorityCheck {
   //@ ensures (inv(check) && canFinishCloudCheck(check)) ==> alwaysOnlyValidChecksUseCache(\result)
@@ -82,71 +82,71 @@ export function finishCloudCheck(check: AuthorityCheck, answer: CloudResponse, p
   return { ...check, phase: !proofLive || answer === "CloudDenied" ? "AuthorityInvalid" : (answer === "CloudAccepted" ? "AuthorityValid" : "AuthorityUnavailable") };
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function stepOnlyAnAuthorityResultFinishes(before: AuthorityCheck, via: string, after: AuthorityCheck): boolean {
   return !(before.phase === "AwaitingCloud" && after.phase !== "AwaitingCloud") || via === "finishCloudCheck";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function sometimesChecksCloud(check: AuthorityCheck): boolean {
   return check.phase === "AwaitingCloud";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function sometimesAcceptsAuthority(check: AuthorityCheck): boolean {
   return check.phase === "AuthorityValid";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function sometimesCloudIsUnavailable(check: AuthorityCheck): boolean {
   return check.phase === "AuthorityUnavailable";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function cloudCachePublication(productionCloud: boolean, validationAccepted: boolean, roundCurrent: boolean): CloudCachePublication {
   return productionCloud ? "KeepCloudValidation" : (!validationAccepted ? "ClearCloudValidation" : (roundCurrent ? "PublishCloudValidation" : "KeepCloudValidation"));
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawInvalidatedCloudRoundCannotPublish(productionCloud: boolean, validationAccepted: boolean): boolean {
   //@ ensures \result === true
   return cloudCachePublication(productionCloud, validationAccepted, false) !== "PublishCloudValidation";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawCurrentStagingCloudRoundCanPublish(roundCurrent: boolean): boolean {
   //@ ensures \result === true
   return (cloudCachePublication(false, true, roundCurrent) === "PublishCloudValidation") === roundCurrent;
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawProductionLeavesCloudCacheUnchanged(validationAccepted: boolean, roundCurrent: boolean): boolean {
   //@ ensures \result === true
   return cloudCachePublication(true, validationAccepted, roundCurrent) === "KeepCloudValidation";
 }
 
-/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) */
+/** Story: Keep site access tied to current Cloud authority / Only a positive live Cloud response updates the cache (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawStagingRejectedValidationClearsTheCache(roundCurrent: boolean): boolean {
   //@ ensures \result === true
   return cloudCachePublication(false, false, roundCurrent) === "ClearCloudValidation";
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function canCheckGrantEnvelope(check: AuthorityCheck): boolean {
   return check.phase === "AwaitingProof";
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function checkGrantEnvelope(check: AuthorityCheck, envelopeValid: boolean, grantLive: boolean): AuthorityCheck {
   //@ ensures (inv(check) && canCheckGrantEnvelope(check)) ==> alwaysOnlyValidChecksUseCache(\result)
@@ -154,13 +154,13 @@ export function checkGrantEnvelope(check: AuthorityCheck, envelopeValid: boolean
   return { ...check, phase: envelopeValid && grantLive ? "AwaitingDelegation" : "AuthorityInvalid" };
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function canCheckGrantDelegation(check: AuthorityCheck): boolean {
   return check.phase === "AwaitingDelegation";
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function checkGrantDelegation(check: AuthorityCheck, delegationBound: boolean): AuthorityCheck {
   //@ ensures (inv(check) && canCheckGrantDelegation(check)) ==> alwaysOnlyValidChecksUseCache(\result)
@@ -168,13 +168,13 @@ export function checkGrantDelegation(check: AuthorityCheck, delegationBound: boo
   return { ...check, phase: delegationBound ? "AwaitingGrantOwner" : "AuthorityInvalid" };
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function canCheckGrantOwner(check: AuthorityCheck): boolean {
   return check.phase === "AwaitingGrantOwner";
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function checkGrantOwner(check: AuthorityCheck, ownerCurrent: boolean, phoneEligible: boolean): AuthorityCheck {
   //@ ensures (inv(check) && canCheckGrantOwner(check)) ==> alwaysOnlyValidChecksUseCache(\result)
@@ -182,47 +182,47 @@ export function checkGrantOwner(check: AuthorityCheck, ownerCurrent: boolean, ph
   return { ...check, phase: ownerCurrent && phoneEligible ? "AwaitingCloud" : "AuthorityInvalid" };
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function grantResourceMatches(productionCloud: boolean, resource: string, standardMcp: string, openAiMcp: string): boolean {
   return productionCloud && (resource === standardMcp || resource === openAiMcp);
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function grantExpiresAt(sessionExpiry: number, identityExpiry: number): number {
   return sessionExpiry <= identityExpiry ? sessionExpiry : identityExpiry;
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawGrantNeverOutlivesSessionOrIdentity(sessionExpiry: number, identityExpiry: number): boolean {
   //@ ensures \result === true
   return grantExpiresAt(sessionExpiry, identityExpiry) <= sessionExpiry && grantExpiresAt(sessionExpiry, identityExpiry) <= identityExpiry;
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawGrantResourceNeedsProductionCloud(resource: string, standardMcp: string, openAiMcp: string): boolean {
   //@ ensures \result === true
   return !grantResourceMatches(false, resource, standardMcp, openAiMcp);
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawGrantNeedsCurrentOwner(phoneEligible: boolean): boolean {
   //@ ensures \result === true
   return checkGrantOwner(initial, false, phoneEligible).phase === "AuthorityInvalid";
 }
 
-/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) */
+/** Story: Use a grant only for its bound identity / Grant validation checks envelope and owner before asking Cloud (spec/cloudAuthority.md) @throws {never} */
 //@ pure
 export function lawExpiredGrantIsInvalid(envelopeValid: boolean): boolean {
   //@ ensures \result === true
   return checkGrantEnvelope(initial, envelopeValid, false).phase === "AuthorityInvalid";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AuthorityCheck, event: Event): boolean {
   if (event.type === "useLocalSession") return canUseLocalSession(current);
@@ -234,7 +234,7 @@ export function enabled(current: AuthorityCheck, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: AuthorityCheck, event: Event): AuthorityCheck {
   //@ requires inv(current)
@@ -251,7 +251,7 @@ export function step(current: AuthorityCheck, event: Event): AuthorityCheck {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -273,9 +273,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): AuthorityCheck | undefined {

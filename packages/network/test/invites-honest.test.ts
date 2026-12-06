@@ -2,7 +2,7 @@
 // invite and does not wait for a friend's name: a one-word reply afterwards is not read as one.
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import { inviteVouchEvidence, memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
+import { directInviteVouch, inviteVouchEvidence, memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
 import { Mini } from "./mini.ts";
 
 describe("no invite link: an unmet request does not wait for a friend's name", () => {
@@ -445,4 +445,47 @@ describe("invite vouch confirm and cancel accept a final mark", () => {
     await w.say("rae", "CONFIRM INVITE!");
     expect(requests).toHaveLength(1);
   });
+});
+
+test("a direct vouch naming a colleague or housemate starts the invite draft", async () => {
+  const requests: MemberInviteRequest[] = [];
+  const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30 }], {
+    memberInviteTurnAllowed: () => true,
+    issueMemberInvite: request => {
+      requests.push(request);
+      return { status: "issued", url: memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, "A".repeat(43)) };
+    },
+  });
+  await w.onboard("rae");
+  await w.say("rae", "Don't invite my colleague Alex.");
+  await w.say("rae", "My colleague Alex would love this.");
+  expect(w.to("rae").some(message => /How long and how well have you known Alex/.test(message.body))).toBe(false);
+  await w.say("rae", "Invite my colleague Alex");
+  expect(w.to("rae").some(message => /How long and how well have you known Alex/.test(message.body))).toBe(true);
+  await w.say("rae", "2 years, well");
+  await w.say("rae", "CONFIRM INVITE");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ inviterId: "rae", firstName: "Alex", relationship: "coworker", durationMonths: 24, depth: "well", disposition: "issue" });
+  await w.say("rae", "Invite my housemate Sam");
+  expect(w.to("rae").some(message => /How long and how well have you known Sam/.test(message.body))).toBe(true);
+  await w.say("rae", "1 year, well");
+  await w.say("rae", "CONFIRM INVITE");
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toMatchObject({ inviterId: "rae", firstName: "Sam", relationship: "roommate", durationMonths: 12, depth: "well", disposition: "issue" });
+});
+
+test("directInviteVouch reads coworker and roommate synonyms as the same relationships", () => {
+  expect(directInviteVouch("Invite my colleague Alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
+  expect(directInviteVouch("Invite my housemate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
+  expect(directInviteVouch("Invite my flatmate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
+  expect(directInviteVouch("Invite my co-worker Alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
+  expect(directInviteVouch("Invite my house-mate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
+  expect(directInviteVouch("Invite my flat-mate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
+  expect(directInviteVouch("Invite my flat mate Sam")).toEqual({ firstName: "Sam", relationship: "roommate" });
+  expect(directInviteVouch("Invite my workmate Alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
+  expect(directInviteVouch("Invite my work mate Alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
+  expect(directInviteVouch("Invite my work-mate Alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
+  expect(directInviteVouch("Don't invite my colleague Alex.")).toBeUndefined();
+  expect(directInviteVouch("My colleague Alex would love this.")).toBeUndefined();
+  expect(directInviteVouch("Should I invite my colleague Alex?")).toBeUndefined();
 });

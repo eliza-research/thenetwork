@@ -1715,7 +1715,8 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await nominated.json()).toMatchObject({ ok: true, result: { phase: "AwaitingReview", revision: 2 } });
     await send(turn(second.phone, "withdraw-home-offer", "WITHDRAW HOME HELP OFFER"));
     expect((await staff("POST", "saf-tok", { action: "approve", revision: 2, helperIds })).status).toBe(409);
-    await send(turn(second.phone, "restore-home-offer", "OFFER HOME HELP"));
+    // A typed offer often ends with a period. It is still the offer, so the approval below can go through.
+    await send(turn(second.phone, "restore-home-offer", "Offer home help."));
     const approved = await staff("POST", "saf-tok", { action: "approve", revision: 2, helperIds });
     expect(await approved.json()).toMatchObject({ ok: true, result: { phase: "Approved", revision: 2 } });
     expect(await count(sql`select count(*)::int as n from network.messages where opportunity_id is not null`)).toBe(0);

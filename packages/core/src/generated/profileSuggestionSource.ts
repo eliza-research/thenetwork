@@ -26,19 +26,19 @@ export const initial: SourceFlow = { phase: "SourceInitial" };
 /** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
 export const collectionReceiptLimit: number = 16;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: SourceFlow): boolean {
   return true;
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canStartSourceCollection(flow: SourceFlow): boolean {
   return flow.phase === "SourceInitial";
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function startSourceCollection(flow: SourceFlow, eligible: boolean, claimed: boolean): SourceFlow {
   //@ ensures (inv(flow) && canStartSourceCollection(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "startSourceCollection", \result)
@@ -47,13 +47,13 @@ export function startSourceCollection(flow: SourceFlow, eligible: boolean, claim
   return { phase: !eligible ? "SourceDenied" : (claimed ? "CheckingCollectionTurn" : "CheckingLiveSources") };
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canReadCollectionTurn(flow: SourceFlow): boolean {
   return flow.phase === "CheckingCollectionTurn";
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function readCollectionTurn(flow: SourceFlow, matches: boolean): SourceFlow {
   //@ ensures (inv(flow) && canReadCollectionTurn(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "readCollectionTurn", \result)
@@ -62,19 +62,19 @@ export function readCollectionTurn(flow: SourceFlow, matches: boolean): SourceFl
   return { phase: matches ? "CheckingLiveSources" : "SourceDenied" };
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function sourceUseAllowed(allowed: boolean, stillEligible: boolean): boolean {
   return allowed && stillEligible;
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canReadLiveSourceConsent(flow: SourceFlow): boolean {
   return flow.phase === "CheckingLiveSources";
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function readLiveSourceConsent(flow: SourceFlow, allowed: boolean, stillEligible: boolean): SourceFlow {
   //@ ensures (inv(flow) && canReadLiveSourceConsent(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "readLiveSourceConsent", \result)
@@ -83,20 +83,20 @@ export function readLiveSourceConsent(flow: SourceFlow, allowed: boolean, stillE
   return { phase: sourceUseAllowed(allowed, stillEligible) ? "ReadingCollectionReceipt" : "SourceDenied" };
 }
 
-/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / Resolve the owner and any claimed collection turn before authorizing live sources (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function lawSourceUseNeedsCurrentEligibility(allowed: boolean): boolean {
   //@ ensures \result === true
   return !sourceUseAllowed(allowed, false);
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canReadCollectionReceipt(flow: SourceFlow): boolean {
   return flow.phase === "ReadingCollectionReceipt";
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function readCollectionReceipt(flow: SourceFlow, prior: boolean, matches: boolean): SourceFlow {
   //@ ensures (inv(flow) && canReadCollectionReceipt(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "readCollectionReceipt", \result)
@@ -105,25 +105,25 @@ export function readCollectionReceipt(flow: SourceFlow, prior: boolean, matches:
   return { phase: !prior ? "SavingCollection" : (matches ? "ReplayingCollection" : "SourceDenied") };
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function collectionRevisionIsOriginal(revision: number): boolean {
   return revision === 1;
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function collectionPreviewUnchanged(sameCount: boolean, onlyPending: boolean): boolean {
   return sameCount && onlyPending;
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canCheckCollectionReplay(flow: SourceFlow): boolean {
   return flow.phase === "ReplayingCollection";
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function checkCollectionReplay(flow: SourceFlow, revision: number, sameCount: boolean, onlyPending: boolean): SourceFlow {
   //@ ensures (inv(flow) && canCheckCollectionReplay(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "checkCollectionReplay", \result)
@@ -132,19 +132,19 @@ export function checkCollectionReplay(flow: SourceFlow, revision: number, sameCo
   return { phase: collectionRevisionIsOriginal(revision) && collectionPreviewUnchanged(sameCount, onlyPending) ? "CollectionReadyToReplay" : "SourceDenied" };
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function collectionReceiptHasRoom(count: number): boolean {
   return count >= 0 && count < collectionReceiptLimit;
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canCheckCollectionSave(flow: SourceFlow): boolean {
   return flow.phase === "SavingCollection";
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function checkCollectionSave(flow: SourceFlow, receiptCount: number, batchIdUnused: boolean): SourceFlow {
   //@ ensures (inv(flow) && canCheckCollectionSave(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "checkCollectionSave", \result)
@@ -153,70 +153,70 @@ export function checkCollectionSave(flow: SourceFlow, receiptCount: number, batc
   return { phase: collectionReceiptHasRoom(receiptCount) && batchIdUnused ? "CollectionReadyToSave" : "SourceDenied" };
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function stepCollectionReplayNeedsOriginalPreview(before: SourceFlow, via: string, after: SourceFlow): boolean {
   return !(after.phase === "CollectionReadyToReplay") || (before.phase === "ReplayingCollection" && via === "checkCollectionReplay");
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function stepCollectionSaveNeedsCapacity(before: SourceFlow, via: string, after: SourceFlow): boolean {
   return !(after.phase === "CollectionReadyToSave") || (before.phase === "SavingCollection" && via === "checkCollectionSave");
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function stepCollectionSaveRequiresReceiptCheck(before: SourceFlow, via: string, after: SourceFlow): boolean {
   return !(after.phase === "SavingCollection") || (before.phase === "ReadingCollectionReceipt" && via === "readCollectionReceipt");
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function sometimesSavesSourceCollection(flow: SourceFlow): boolean {
   return flow.phase === "CollectionReadyToSave";
 }
 
-/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) */
+/** Story: Collect suggestions from sources I authorized / A collection replay only returns its original private pending batch (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function sometimesReplaysSourceCollection(flow: SourceFlow): boolean {
   return flow.phase === "CollectionReadyToReplay";
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function cleanupCoversGrant(cutoffAt: number, authorizedAt: number): boolean {
   return authorizedAt <= cutoffAt;
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function lawCleanupCoversGrantAtSameTime(authorizedAt: number): boolean {
   //@ ensures \result === true
   return cleanupCoversGrant(authorizedAt, authorizedAt);
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function lawCleanupMissesLaterGrant(cutoffAt: number): boolean {
   //@ ensures \result === true
   return !cleanupCoversGrant(cutoffAt, exact_profileSuggestionSource(cutoffAt + 1));
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function lawUnstampedRowIsCovered(cutoffAt: number): boolean {
   //@ ensures \result === true
   return !(cutoffAt >= 0) || cleanupCoversGrant(cutoffAt, 0);
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canStartSourceCleanup(flow: SourceFlow): boolean {
   return flow.phase === "SourceInitial";
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function startSourceCleanup(flow: SourceFlow, authorized: boolean, ownerWithdrawal: boolean): SourceFlow {
   //@ ensures (inv(flow) && canStartSourceCleanup(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "startSourceCleanup", \result)
@@ -225,13 +225,13 @@ export function startSourceCleanup(flow: SourceFlow, authorized: boolean, ownerW
   return { phase: !authorized ? "SourceDenied" : (ownerWithdrawal ? "CheckingWithdrawalTurn" : "ReadingCleanupReceipt") };
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canReadWithdrawalTurn(flow: SourceFlow): boolean {
   return flow.phase === "CheckingWithdrawalTurn";
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup uses current owner authority and any required stored withdrawal turn (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function readWithdrawalTurn(flow: SourceFlow, matches: boolean): SourceFlow {
   //@ ensures (inv(flow) && canReadWithdrawalTurn(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "readWithdrawalTurn", \result)
@@ -240,19 +240,19 @@ export function readWithdrawalTurn(flow: SourceFlow, matches: boolean): SourceFl
   return { phase: matches ? "ReadingCleanupReceipt" : "SourceDenied" };
 }
 
-/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function ownerCleanupUsesReceipt(operation: string): boolean {
   return operation !== "readback";
 }
 
-/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canReadCleanupReceipt(flow: SourceFlow): boolean {
   return flow.phase === "ReadingCleanupReceipt";
 }
 
-/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function readCleanupReceipt(flow: SourceFlow, prior: boolean, matches: boolean): SourceFlow {
   //@ ensures (inv(flow) && canReadCleanupReceipt(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "readCleanupReceipt", \result)
@@ -261,13 +261,13 @@ export function readCleanupReceipt(flow: SourceFlow, prior: boolean, matches: bo
   return { phase: !prior ? "ApplyingCleanup" : (matches ? "ReplayingCleanup" : "SourceDenied") };
 }
 
-/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function canConfirmSourceCleanup(flow: SourceFlow): boolean {
   return flow.phase === "ApplyingCleanup" || flow.phase === "ReplayingCleanup";
 }
 
-/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function confirmSourceCleanup(flow: SourceFlow, authorized: boolean): SourceFlow {
   //@ ensures (inv(flow) && canConfirmSourceCleanup(flow)) ==> stepCollectionReplayNeedsOriginalPreview(flow, "confirmSourceCleanup", \result)
@@ -276,33 +276,33 @@ export function confirmSourceCleanup(flow: SourceFlow, authorized: boolean): Sou
   return { phase: authorized ? "CleanupConfirmed" : "SourceDenied" };
 }
 
-/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Replay returns stored results without mutating the suggestions (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function sometimesConfirmsSourceCleanup(flow: SourceFlow): boolean {
   return flow.phase === "CleanupConfirmed";
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup changes only rows selected by the member's operation (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup changes only rows selected by the member's operation (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function suggestionCleanupAction(operation: string, status: string, retainAccepted: boolean): SuggestionCleanupAction {
   return operation === "readback" ? "KeepSuggestion" : (operation === "disconnect" && status === "accepted" && retainAccepted ? "KeepSuggestion" : (operation === "withdraw" && status !== "proposed" ? "KeepSuggestion" : (operation === "delete" ? "DeleteSuggestion" : "ScrubSuggestion")));
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup changes only rows selected by the member's operation (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup changes only rows selected by the member's operation (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function lawReadbackPreservesSuggestion(status: string, retainAccepted: boolean): boolean {
   //@ ensures \result === true
   return suggestionCleanupAction("readback", status, retainAccepted) === "KeepSuggestion";
 }
 
-/** Story: Stop collection or remove data from one connector / Cleanup changes only rows selected by the member's operation (spec/profileSuggestionSource.md) */
+/** Story: Stop collection or remove data from one connector / Cleanup changes only rows selected by the member's operation (spec/profileSuggestionSource.md) @throws {never} */
 //@ pure
 export function lawWithdrawalPreservesAcceptedSuggestion(retainAccepted: boolean): boolean {
   //@ ensures \result === true
   return suggestionCleanupAction("withdraw", "accepted", retainAccepted) === "KeepSuggestion";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SourceFlow, event: Event): boolean {
   if (event.type === "startSourceCollection") return canStartSourceCollection(current);
@@ -318,7 +318,7 @@ export function enabled(current: SourceFlow, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: SourceFlow, event: Event): SourceFlow {
   //@ requires inv(current)
@@ -339,7 +339,7 @@ export function step(current: SourceFlow, event: Event): SourceFlow {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -365,9 +365,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): SourceFlow | undefined {
@@ -389,5 +389,5 @@ export function initialHolds(): SourceFlow {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_profileSuggestionSource(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

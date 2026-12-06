@@ -47,19 +47,19 @@ export const initial: PhotoHoldingsPage = { screen: "HoldingsOpening", pending: 
 /** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) */
 export const holdingsPhotoMax: number = 6;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: PhotoHoldingsPage): boolean {
   return alwaysClosedScreensDropTheLink(current) && alwaysReadingHoldsTheLink(current) && alwaysListHasAPhotoAndTheLink(current) && alwaysOnlyTheListHasPhotos(current) && alwaysRetryHoldsTheLink(current) && alwaysTakeBackOnlyOnTheList(current) && alwaysCountsNeverNegative(current) && alwaysNoticeOnlyWithTheLink(current);
 }
 
-/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function canOpenHoldingsPage(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsOpening" && page.pending === "HoldingsIdle" && !page.linkHeld;
 }
 
-/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function openHoldingsPage(page: PhotoHoldingsPage, tokenWellFormed: boolean): PhotoHoldingsPage {
   //@ ensures (inv(page) && canOpenHoldingsPage(page)) ==> alwaysClosedScreensDropTheLink(\result)
@@ -78,49 +78,49 @@ export function openHoldingsPage(page: PhotoHoldingsPage, tokenWellFormed: boole
   return tokenWellFormed ? ({ ...page, pending: "HoldingsReading", linkHeld: true } as PhotoHoldingsPage) : ({ ...page, screen: "HoldingsUnavailable", linkHeld: false } as PhotoHoldingsPage);
 }
 
-/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function holdingsClosed(screen: HoldingsScreen): boolean {
   return screen === "HoldingsEmpty" || screen === "HoldingsTimedOut" || screen === "HoldingsUnavailable" || screen === "HoldingsOtherPhone";
 }
 
-/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysClosedScreensDropTheLink(page: PhotoHoldingsPage): boolean {
   return !holdingsClosed(page.screen) || (!page.linkHeld && page.pending === "HoldingsIdle");
 }
 
-/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The page reads the token from the fragment once and asks for the list only for a well-formed token (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysReadingHoldsTheLink(page: PhotoHoldingsPage): boolean {
   return !(page.pending === "HoldingsReading") || (page.linkHeld && page.screen === "HoldingsOpening");
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function photosShown(count: number): number {
   return count < 0 ? 0 : (count > holdingsPhotoMax ? holdingsPhotoMax : count);
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function grantsShown(photos: number, grants: number): number {
   return photosShown(photos) === 0 || grants < 0 ? 0 : grants;
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function closedScreenFor(kind: OpenKind): HoldingsScreen {
   return kind === "OpenTimedOut" ? "HoldingsTimedOut" : (kind === "OpenOtherPhone" ? "HoldingsOtherPhone" : "HoldingsUnavailable");
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function canAnswerOpen(page: PhotoHoldingsPage): boolean {
   return page.pending === "HoldingsReading";
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function answerOpen(page: PhotoHoldingsPage, opened: OpenAnswer): PhotoHoldingsPage {
   //@ ensures (inv(page) && canAnswerOpen(page)) ==> alwaysClosedScreensDropTheLink(\result)
@@ -141,13 +141,13 @@ export function answerOpen(page: PhotoHoldingsPage, opened: OpenAnswer): PhotoHo
   return opened.kind === "OpenListed" && local_1 >= 1 ? ({ ...local_0, screen: "HoldingsList", photos: local_1, grants: grantsShown(opened.photos, opened.grants), takenBack: 0 } as PhotoHoldingsPage) : (opened.kind === "OpenListed" ? ({ ...local_0, screen: "HoldingsEmpty", linkHeld: false, photos: 0, grants: 0, takenBack: 0 } as PhotoHoldingsPage) : (opened.kind === "OpenUnreachable" ? ({ ...local_0, screen: "HoldingsOpenFailed", notice: "HoldingsUnreachable" } as PhotoHoldingsPage) : (opened.kind === "OpenFailed" ? ({ ...local_0, screen: "HoldingsOpenFailed", notice: "HoldingsFailed" } as PhotoHoldingsPage) : ({ ...local_0, screen: closedScreenFor(opened.kind), linkHeld: false, photos: 0, grants: 0, takenBack: 0 } as PhotoHoldingsPage))));
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function canRetryOpen(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsOpenFailed" && page.pending === "HoldingsIdle" && page.linkHeld;
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function retryOpen(page: PhotoHoldingsPage): PhotoHoldingsPage {
   //@ ensures (inv(page) && canRetryOpen(page)) ==> alwaysClosedScreensDropTheLink(\result)
@@ -166,117 +166,117 @@ export function retryOpen(page: PhotoHoldingsPage): PhotoHoldingsPage {
   return { ...page, screen: "HoldingsOpening", pending: "HoldingsReading", notice: "HoldingsNoNotice" };
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawPhotosShownFitTheLimit(count: number): boolean {
   //@ ensures \result === true
   return photosShown(count) >= 0 && photosShown(count) <= holdingsPhotoMax;
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawNoPhotoMeansNoShare(grants: number): boolean {
   //@ ensures \result === true
   return grantsShown(0, grants) === 0;
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawOnlyAListOpensTheList(page: PhotoHoldingsPage, opened: OpenAnswer): boolean {
   //@ ensures \result === true
   return !(canAnswerOpen(page) && answerOpen(page, opened).screen === "HoldingsList") || opened.kind === "OpenListed";
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawRetryKindsKeepTheLink(page: PhotoHoldingsPage, opened: OpenAnswer): boolean {
   //@ ensures \result === true
   return !(canAnswerOpen(page) && page.linkHeld && (opened.kind === "OpenUnreachable" || opened.kind === "OpenFailed")) || (answerOpen(page, opened).linkHeld === page.linkHeld && canRetryOpen(answerOpen(page, opened)));
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysListHasAPhotoAndTheLink(page: PhotoHoldingsPage): boolean {
   return !(page.screen === "HoldingsList") || (page.photos >= 1 && page.photos <= holdingsPhotoMax && page.linkHeld);
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysOnlyTheListHasPhotos(page: PhotoHoldingsPage): boolean {
   return !(page.screen !== "HoldingsList") || (page.photos === 0 && page.grants === 0 && page.takenBack === 0);
 }
 
-/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The open answer decides between the list, the empty list, a closed link and a retry (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysRetryHoldsTheLink(page: PhotoHoldingsPage): boolean {
   return !(page.screen === "HoldingsOpenFailed") || (page.linkHeld && page.notice !== "HoldingsNoNotice");
 }
 
-/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function grantAccessOf(wire: GrantWire): GrantAccess {
   return wire === "WireAsked" ? "GrantAsked" : (wire === "WireChecking" ? "GrantChecking" : (wire === "WireReady" || wire === "WireOpened" ? "GrantReady" : (wire === "WireTakenBack" ? "GrantWasTakenBack" : "GrantShared")));
 }
 
-/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function grantCanBeTakenBack(access: GrantAccess): boolean {
   return access !== "GrantWasTakenBack";
 }
 
-/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function grantMarkOnOpen(access: GrantAccess): GrantMark {
   return grantCanBeTakenBack(access) ? "GrantOpen" : "GrantTakenBack";
 }
 
-/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawTakenBackShareOffersNothing(access: GrantAccess): boolean {
   //@ ensures \result === true
   return (access === "GrantWasTakenBack") === (grantMarkOnOpen(access) === "GrantTakenBack");
 }
 
-/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawOpenedLooksLikeReady(wire: GrantWire): boolean {
   //@ ensures \result === true
   return (wire === "WireOpened" || wire === "WireReady") === (grantAccessOf(wire) === "GrantReady");
 }
 
-/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawEveryWireStateShowsAShare(wire: GrantWire): boolean {
   //@ ensures \result === true
   return !(grantAccessOf(wire) !== "GrantWasTakenBack") || grantCanBeTakenBack(grantAccessOf(wire));
 }
 
-/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each share shows who has the photo and how far the offer is, and never whether it was opened (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawOnlyTakenBackOnTheWireShowsTakenBack(wire: GrantWire): boolean {
   //@ ensures \result === true
   return (grantAccessOf(wire) === "GrantWasTakenBack") === (wire === "WireTakenBack");
 }
 
-/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function photoTileFor(kind: ImageKind): PhotoTile {
   return kind === "ImageShown" ? "TileShown" : "TileMissing";
 }
 
-/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function imageClosesThePage(kind: ImageKind): boolean {
   return kind === "ImageTimedOut" || kind === "ImageUnavailable" || kind === "ImageOtherPhone";
 }
 
-/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function canAnswerImage(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList";
 }
 
-/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function answerImage(page: PhotoHoldingsPage, imageAnswer: ImageKind): PhotoHoldingsPage {
   //@ ensures (inv(page) && canAnswerImage(page)) ==> alwaysClosedScreensDropTheLink(\result)
@@ -296,39 +296,39 @@ export function answerImage(page: PhotoHoldingsPage, imageAnswer: ImageKind): Ph
   return imageAnswer === "ImageTimedOut" ? ({ ...local_2, screen: "HoldingsTimedOut" } as PhotoHoldingsPage) : (imageAnswer === "ImageUnavailable" ? ({ ...local_2, screen: "HoldingsUnavailable" } as PhotoHoldingsPage) : (imageAnswer === "ImageOtherPhone" ? ({ ...local_2, screen: "HoldingsOtherPhone" } as PhotoHoldingsPage) : page));
 }
 
-/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawOnlyAnImageShowsATile(kind: ImageKind): boolean {
   //@ ensures \result === true
   return (photoTileFor(kind) === "TileShown") === (kind === "ImageShown");
 }
 
-/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / Each photo shows its image only from its own answer (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawAMissingImageKeepsThePage(page: PhotoHoldingsPage, imageAnswer: ImageKind): boolean {
   //@ ensures \result === true
   return !(!imageClosesThePage(imageAnswer)) || equal_photosMinePage(answerImage(page, imageAnswer), page);
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function grantMarkAfter(kind: TakeBackKind): GrantMark {
   return kind === "TakeBackDone" ? "GrantTakenBack" : (kind === "TakeBackNothingOpen" ? "GrantClosed" : "GrantOpen");
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function grantOffersTakeBack(page: PhotoHoldingsPage, mark: GrantMark): boolean {
   return page.screen === "HoldingsList" && page.pending === "HoldingsIdle" && page.linkHeld && page.grants >= 1 && mark === "GrantOpen";
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function canTakeBack(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.pending === "HoldingsIdle" && page.linkHeld && page.grants >= 1;
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function takeBack(page: PhotoHoldingsPage): PhotoHoldingsPage {
   //@ ensures (inv(page) && canTakeBack(page)) ==> alwaysClosedScreensDropTheLink(\result)
@@ -347,13 +347,13 @@ export function takeBack(page: PhotoHoldingsPage): PhotoHoldingsPage {
   return { ...page, pending: "HoldingsTakingBack", notice: "HoldingsNoNotice" };
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function canAnswerTakeBack(page: PhotoHoldingsPage): boolean {
   return page.pending === "HoldingsTakingBack";
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function answerTakeBack(page: PhotoHoldingsPage, takeBackAnswer: TakeBackKind): PhotoHoldingsPage {
   //@ ensures (inv(page) && canAnswerTakeBack(page)) ==> alwaysClosedScreensDropTheLink(\result)
@@ -375,13 +375,13 @@ export function answerTakeBack(page: PhotoHoldingsPage, takeBackAnswer: TakeBack
   return takeBackAnswer === "TakeBackDone" ? ({ ...local_3, grants: local_5, takenBack: exact_photosMinePage(page.takenBack + 1) } as PhotoHoldingsPage) : (takeBackAnswer === "TakeBackNothingOpen" ? ({ ...local_3, grants: local_5 } as PhotoHoldingsPage) : (takeBackAnswer === "TakeBackTimedOut" ? ({ ...local_4, screen: "HoldingsTimedOut" } as PhotoHoldingsPage) : (takeBackAnswer === "TakeBackUnavailable" ? ({ ...local_4, screen: "HoldingsUnavailable" } as PhotoHoldingsPage) : (takeBackAnswer === "TakeBackOtherPhone" ? ({ ...local_4, screen: "HoldingsOtherPhone" } as PhotoHoldingsPage) : (takeBackAnswer === "TakeBackUnreachable" ? ({ ...local_3, notice: "HoldingsUnreachable" } as PhotoHoldingsPage) : ({ ...local_3, notice: "HoldingsFailed" } as PhotoHoldingsPage))))));
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function canReopenAfterTakeBack(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.pending === "HoldingsIdle" && page.linkHeld && page.takenBack >= 1;
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function reopenAfterTakeBack(page: PhotoHoldingsPage): PhotoHoldingsPage {
   //@ ensures (inv(page) && canReopenAfterTakeBack(page)) ==> alwaysClosedScreensDropTheLink(\result)
@@ -400,174 +400,174 @@ export function reopenAfterTakeBack(page: PhotoHoldingsPage): PhotoHoldingsPage 
   return { ...page, screen: "HoldingsOpening", pending: "HoldingsReading", notice: "HoldingsNoNotice", photos: 0, grants: 0, takenBack: 0 };
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function stepReopenOnlyAfterATakeBack(before: PhotoHoldingsPage, via: string, after: PhotoHoldingsPage): boolean {
   return !(before.screen === "HoldingsList" && after.screen === "HoldingsOpening") || (via === "reopenAfterTakeBack" && before.takenBack >= 1);
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawOnlyTheServerMarksTakenBack(kind: TakeBackKind): boolean {
   //@ ensures \result === true
   return (grantMarkAfter(kind) === "GrantTakenBack") === (kind === "TakeBackDone");
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawAFailedTakeBackOffersItAgain(kind: TakeBackKind): boolean {
   //@ ensures \result === true
   return !(kind === "TakeBackUnreachable" || kind === "TakeBackFailed") || grantMarkAfter(kind) === "GrantOpen";
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawNoTakeBackWhileOneRuns(page: PhotoHoldingsPage, mark: GrantMark): boolean {
   //@ ensures \result === true
   return !(page.pending === "HoldingsTakingBack") || !grantOffersTakeBack(page, mark);
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawATakeBackNeedsAShare(page: PhotoHoldingsPage): boolean {
   //@ ensures \result === true
   return !canTakeBack(page) || page.grants >= 1;
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysTakeBackOnlyOnTheList(page: PhotoHoldingsPage): boolean {
   return !(page.pending === "HoldingsTakingBack") || (page.screen === "HoldingsList" && page.linkHeld && page.grants >= 1);
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysCountsNeverNegative(page: PhotoHoldingsPage): boolean {
   return page.photos >= 0 && page.grants >= 0 && page.takenBack >= 0;
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function alwaysNoticeOnlyWithTheLink(page: PhotoHoldingsPage): boolean {
   return !(page.notice !== "HoldingsNoNotice") || (page.linkHeld && (page.screen === "HoldingsList" || page.screen === "HoldingsOpenFailed"));
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function stepOneTakeBackAtATime(before: PhotoHoldingsPage, via: string, after: PhotoHoldingsPage): boolean {
   return !(after.pending === "HoldingsTakingBack" && before.pending !== "HoldingsTakingBack") || (via === "takeBack" && before.pending === "HoldingsIdle");
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function stepTakenBackOnlyFromTheAnswer(before: PhotoHoldingsPage, via: string, after: PhotoHoldingsPage): boolean {
   return !(after.takenBack > before.takenBack) || (via === "answerTakeBack" && before.pending === "HoldingsTakingBack" && after.takenBack === exact_photosMinePage(before.takenBack + 1));
 }
 
-/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) */
+/** Story: See which matches have my photos and take one back / The person takes back one share at a time, and only the server's answer marks it taken back (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function stepSharesNeverGrow(before: PhotoHoldingsPage, via: string, after: PhotoHoldingsPage): boolean {
   return !(before.screen === "HoldingsList" && after.screen === "HoldingsList") || after.grants <= before.grants;
 }
 
-/** Story: A timed-out or moved link shows nothing / A closed link never opens again on the page (spec/photosMinePage.md) */
+/** Story: A timed-out or moved link shows nothing / A closed link never opens again on the page (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function holdingsActionOffered(page: PhotoHoldingsPage): boolean {
   return canTakeBack(page) || canRetryOpen(page);
 }
 
-/** Story: A timed-out or moved link shows nothing / A closed link never opens again on the page (spec/photosMinePage.md) */
+/** Story: A timed-out or moved link shows nothing / A closed link never opens again on the page (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function stepClosedLinkNeverReopens(before: PhotoHoldingsPage, after: PhotoHoldingsPage): boolean {
   return !holdingsClosed(before.screen) || equal_photosMinePage(after, before);
 }
 
-/** Story: A timed-out or moved link shows nothing / A closed link never opens again on the page (spec/photosMinePage.md) */
+/** Story: A timed-out or moved link shows nothing / A closed link never opens again on the page (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function lawClosedScreensOfferNothing(page: PhotoHoldingsPage): boolean {
   //@ ensures \result === true
   return !holdingsClosed(page.screen) || !holdingsActionOffered(page);
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesList(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.grants >= 1;
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesListNobodyHasThem(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.grants === 0 && page.takenBack === 0;
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesEmpty(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsEmpty";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesTimedOut(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsTimedOut";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesUnavailable(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsUnavailable";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesOtherPhone(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsOtherPhone";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesOpenUnreachable(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsOpenFailed" && page.notice === "HoldingsUnreachable";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesOpenFailed(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsOpenFailed" && page.notice === "HoldingsFailed";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesTakingBack(page: PhotoHoldingsPage): boolean {
   return page.pending === "HoldingsTakingBack";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesTakenBack(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.takenBack >= 1 && page.grants >= 1;
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesAllTakenBack(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.takenBack >= 1 && page.grants === 0;
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesTakeBackUnreachable(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.notice === "HoldingsUnreachable";
 }
 
-/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) */
+/** Story: Reach every outcome / A person can see the list, the empty list, each closed link and each retry, and take back a share or fail to (spec/photosMinePage.md) @throws {never} */
 //@ pure
 export function sometimesTakeBackFailed(page: PhotoHoldingsPage): boolean {
   return page.screen === "HoldingsList" && page.notice === "HoldingsFailed" && canTakeBack(page);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: PhotoHoldingsPage, event: Event): boolean {
   if (event.type === "openHoldingsPage") return canOpenHoldingsPage(current);
@@ -580,7 +580,7 @@ export function enabled(current: PhotoHoldingsPage, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: PhotoHoldingsPage, event: Event): PhotoHoldingsPage {
   //@ requires inv(current)
@@ -598,7 +598,7 @@ export function step(current: PhotoHoldingsPage, event: Event): PhotoHoldingsPag
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -622,9 +622,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): PhotoHoldingsPage | undefined {
@@ -646,10 +646,10 @@ export function initialHolds(): PhotoHoldingsPage {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_photosMinePage(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_photosMinePage(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

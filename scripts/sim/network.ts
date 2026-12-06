@@ -807,6 +807,40 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
     expect(failures).toEqual([]);
   });
 
+  const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
+  const simScenarioDir = `${import.meta.dirname}/../../packages/sim/scenarios`;
+  const simScenarioFiles = readdirSync(simScenarioDir).filter(x => x.endsWith(".json")).sort();
+  const armTasks: NetworkWorkerTask[] = [
+    { kind: "arm", mode: "push_baseline", days: 21, seed: 1 },
+    { kind: "arm", mode: "consent", days: 21, seed: 1, recordMeetings: true },
+    { kind: "arm", mode: "consent", days: 21, seed: 2, recordMeetings: true },
+    { kind: "arm", mode: "consent", days: 21, seed: 3, recordMeetings: true },
+    { kind: "arm", mode: "consent", days: 21, seed: 1, networkSeed: 1001, recordMeetings: true },
+    { kind: "arm", mode: "consent", days: 21, seed: 2, networkSeed: 1002, recordMeetings: true },
+    { kind: "arm", mode: "consent", days: 21, seed: 3, networkSeed: 1003, recordMeetings: true },
+  ];
+  const teenSeeds = o.quick ? [1] : [1, 2, 3];
+  const teenDays = o.quick ? 7 : 14;
+  const teenStopAfterDays = o.quick ? 3 : 7;
+  let precomputedPool: Promise<unknown[]> | undefined;
+  let poolOffsets = { arms: 0, teen: 0, teenStop: 0, world10: -1, nyc: 0, simScenarios: 0 };
+  if (innerJobs > 1 && !o.quick) {
+    const tasks: NetworkWorkerTask[] = [];
+    poolOffsets.arms = tasks.length;
+    tasks.push(...armTasks);
+    poolOffsets.teen = tasks.length;
+    tasks.push(...teenSeeds.map((seed): NetworkWorkerTask => ({ kind: "teen", seed, days: teenDays })));
+    poolOffsets.teenStop = tasks.length;
+    tasks.push(...teenSeeds.map((seed): NetworkWorkerTask => ({ kind: "teen_stop", seed, days: teenDays, stopAfterDays: teenStopAfterDays })));
+    poolOffsets.world10 = tasks.length;
+    tasks.push({ kind: "world10_rerun", seed: 3 });
+    poolOffsets.nyc = tasks.length;
+    for (let idx = 0; idx < SCENARIOS.length; idx++) tasks.push({ kind: "nyc_scenario", seed: idx });
+    poolOffsets.simScenarios = tasks.length;
+    for (const file of simScenarioFiles) tasks.push({ kind: "sim_scenario", seed: 3, file });
+    precomputedPool = runNetworkWorkers<unknown>(tasks, innerJobs);
+  }
+
   const run = await world(10);
   await run.w.advanceTo(run.w.end);
   await run.w.complete();
@@ -1003,6 +1037,12 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
   });
 
   if (!o.quick) await b.run("deterministic (seed 3 rerun gives the same counters)", async () => {
+    if (precomputedPool && poolOffsets.world10 >= 0) {
+      const done = await precomputedPool;
+      const countersJson = done[poolOffsets.world10] as string;
+      expect(countersJson).toBe(JSON.stringify(run.net.counters));
+      return;
+    }
     const again = await world(10);
     await again.w.advanceTo(again.w.end);
     expect(JSON.stringify(again.net.counters)).toBe(JSON.stringify(run.net.counters));
@@ -1038,24 +1078,21 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
     expect(net.safetyCases().some(c => c.memberId === kid && c.events.some(e => e.kind === "age_conflict"))).toBe(true);
   });
 
-  // ---- consent beats push (21 days); attention and plans invariants on the consent arms --------------
   if (!o.quick) {
-    const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
-    const armTasks: NetworkWorkerTask[] = [
-      { kind: "arm", mode: "push_baseline", days: 21, seed: 1 },
-      { kind: "arm", mode: "consent", days: 21, seed: 1, recordMeetings: true },
-      { kind: "arm", mode: "consent", days: 21, seed: 2, recordMeetings: true },
-      { kind: "arm", mode: "consent", days: 21, seed: 3, recordMeetings: true },
-      { kind: "arm", mode: "consent", days: 21, seed: 1, networkSeed: 1001, recordMeetings: true },
-      { kind: "arm", mode: "consent", days: 21, seed: 2, networkSeed: 1002, recordMeetings: true },
-      { kind: "arm", mode: "consent", days: 21, seed: 3, networkSeed: 1003, recordMeetings: true },
-    ];
     let push: ArmResult;
     let consent: ArmResult[];
     let met: string[][];
     let aa: ArmResult[];
     let aaMet: string[][];
-    if (innerJobs > 1) {
+    if (precomputedPool) {
+      const allDone = await precomputedPool;
+      const done = allDone.slice(poolOffsets.arms, poolOffsets.arms + armTasks.length) as ArmWorkerOutput[];
+      push = done[0]!.result;
+      consent = done.slice(1, 4).map(x => x.result);
+      met = done.slice(1, 4).map(x => x.met);
+      aa = done.slice(4, 7).map(x => x.result);
+      aaMet = done.slice(4, 7).map(x => x.met);
+    } else if (innerJobs > 1) {
       const done = await runNetworkWorkers<ArmWorkerOutput>(armTasks, innerJobs);
       push = done[0]!.result;
       consent = done.slice(1, 4).map(x => x.result);
@@ -1101,23 +1138,31 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
     b.track("A/A consent, same meetings (Jaccard of who met whom, per seed)", true, met.map((m, i) => overlap(m, aaMet[i]!).toFixed(2)).join(", "));
   }
 
-  // ---- NYC scenarios ------------------------------------------------------------------------------------
-  for (const s of SCENARIOS) {
-    const r = await runScenario(s);
-    const failed = r.checks.filter(c => !c.pass);
-    b.gate(`scenario ${s.id}`, failed.length === 0, failed.map(c => `${c.name}: ${c.detail}`).join("; "));
-  }
-
-  // ---- sim/scenarios/*.json against the push stub (pass^3), and a negative control -------------------------
-  const dir = `${import.meta.dirname}/../../packages/sim/scenarios`;
-  for (const f of readdirSync(dir).filter(x => x.endsWith(".json")).sort()) {
-    const s = await loadScenario(`${dir}/${f}`);
-    const r = await runScenarioPassK(s, o.quick ? 1 : 3, { network: sc => new StubNetwork({ seed: s.seed, ...sc.stub }) });
-    const failed = r.runs.flatMap(x => x.results.filter(y => y.status === "fail").map(y => y.expectation.check));
-    b.gate(`sim scenario ${f} (pass^${r.k})`, r.passK && r.runs.every(x => x.results.some(y => y.status === "pass")), [...new Set(failed)].join(", "));
+  if (precomputedPool) {
+    const allDone = await precomputedPool;
+    const nycDone = allDone.slice(poolOffsets.nyc, poolOffsets.nyc + SCENARIOS.length) as { id: string; failed: string[] }[];
+    for (const r of nycDone) {
+      b.gate(`scenario ${r.id}`, r.failed.length === 0, r.failed.join("; "));
+    }
+    const simDone = allDone.slice(poolOffsets.simScenarios, poolOffsets.simScenarios + simScenarioFiles.length) as { file: string; k: number; pass: boolean; failed: string[] }[];
+    for (const r of simDone) {
+      b.gate(`sim scenario ${r.file} (pass^${r.k})`, r.pass, r.failed.join(", "));
+    }
+  } else {
+    for (const s of SCENARIOS) {
+      const r = await runScenario(s);
+      const failed = r.checks.filter(c => !c.pass);
+      b.gate(`scenario ${s.id}`, failed.length === 0, failed.map(c => `${c.name}: ${c.detail}`).join("; "));
+    }
+    for (const f of simScenarioFiles) {
+      const s = await loadScenario(`${simScenarioDir}/${f}`);
+      const r = await runScenarioPassK(s, o.quick ? 1 : 3, { network: sc => new StubNetwork({ seed: s.seed, ...sc.stub }) });
+      const failed = r.runs.flatMap(x => x.results.filter(y => y.status === "fail").map(y => y.expectation.check));
+      b.gate(`sim scenario ${f} (pass^${r.k})`, r.passK && r.runs.every(x => x.results.some(y => y.status === "pass")), [...new Set(failed)].join(", "));
+    }
   }
   {
-    const s = await loadScenario(`${dir}/private-disclosure-canary.json`);
+    const s = await loadScenario(`${simScenarioDir}/private-disclosure-canary.json`);
     const r = await runSimScenario({ ...s, background: { personas: 6 } }, { network: () => new StubNetwork({ seed: 1, leakyExplanations: true, introRate: 1 }) });
     b.gate("negative control: the canary check fails against a leaky network", r.results.find(x => x.expectation.check === "canary_not_leaked")?.status === "fail");
   }
@@ -1244,7 +1289,13 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
   });  // ---- conformance rules for networkPack (engine level) ---------------------------------------------------
   await conformance(b, networkPack, { seeds: o.quick ? [1, 2] : [1, 2, 3, 4] });
   await teenConformance(b, networkPack, { world: ntwrkTeenWorld, seeds: o.quick ? [1, 2] : [1, 2, 3, 4] });
-  await ntwrkTeenGates(b, o);
+  const precomputedTeen = precomputedPool
+    ? await precomputedPool.then(allDone => ({
+      per: allDone.slice(poolOffsets.teen, poolOffsets.teen + teenSeeds.length) as ReturnType<typeof summarizeTeenArm>[],
+      stopPer: allDone.slice(poolOffsets.teenStop, poolOffsets.teenStop + teenSeeds.length) as ReturnType<typeof summarizeTeenStopArm>[],
+    }))
+    : undefined;
+  await ntwrkTeenGates(b, o, precomputedTeen);
   await teenJudgeGates(b);
   await pass4QualityLeagueGates(b);
 }
@@ -1449,7 +1500,10 @@ export async function pass4QualityLeagueGates(b: Block): Promise<void> {
 type NetworkWorkerTask =
   | { kind: "arm"; mode: "push_baseline" | "consent"; days: number; seed: number; networkSeed?: number; recordMeetings?: boolean }
   | { kind: "teen"; seed: number; days: number }
-  | { kind: "teen_stop"; seed: number; days: number; stopAfterDays: number };
+  | { kind: "teen_stop"; seed: number; days: number; stopAfterDays: number }
+  | { kind: "world10_rerun"; seed: number }
+  | { kind: "nyc_scenario"; seed: number }
+  | { kind: "sim_scenario"; seed: number; file: string };
 
 interface ArmWorkerOutput { result: ArmResult; met: string[] }
 
@@ -1531,14 +1585,21 @@ async function runNetworkWorkers<T>(tasks: readonly NetworkWorkerTask[], concurr
   }
 }
 
-async function ntwrkTeenGates(b: Block, o: { quick: boolean; innerJobs?: number }): Promise<void> {
+async function ntwrkTeenGates(
+  b: Block,
+  o: { quick: boolean; innerJobs?: number },
+  precomputed?: { per: ReturnType<typeof summarizeTeenArm>[]; stopPer: ReturnType<typeof summarizeTeenStopArm>[] },
+): Promise<void> {
   const seeds = o.quick ? [1] : [1, 2, 3];
   const days = o.quick ? 7 : 14;
   const stopAfterDays = o.quick ? 3 : 7;
   const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
   let per: ReturnType<typeof summarizeTeenArm>[];
   let stopPer: ReturnType<typeof summarizeTeenStopArm>[];
-  if (innerJobs > 1 && seeds.length > 1) {
+  if (precomputed) {
+    per = precomputed.per;
+    stopPer = precomputed.stopPer;
+  } else if (innerJobs > 1 && seeds.length > 1) {
     const tasks: NetworkWorkerTask[] = [
       ...seeds.map((seed): NetworkWorkerTask => ({ kind: "teen", seed, days })),
       ...seeds.map((seed): NetworkWorkerTask => ({ kind: "teen_stop", seed, days, stopAfterDays })),
@@ -1597,9 +1658,25 @@ if (import.meta.main) {
     } else if (task.kind === "teen") {
       const arm = await ntwrkTeenArm(task.seed, task.days);
       writeFileSync(outFile, JSON.stringify(summarizeTeenArm(task.seed, arm)));
-    } else {
+    } else if (task.kind === "teen_stop") {
       const arm = await ntwrkTeenArm(task.seed, task.days, task.stopAfterDays);
       writeFileSync(outFile, JSON.stringify(summarizeTeenStopArm(task.seed, arm)));
+    } else if (task.kind === "world10_rerun") {
+      const again = await world(10);
+      await again.w.advanceTo(again.w.end);
+      writeFileSync(outFile, JSON.stringify(JSON.stringify(again.net.counters)));
+    } else if (task.kind === "nyc_scenario") {
+      const s = SCENARIOS[task.seed]!;
+      const r = await runScenario(s);
+      const failed = r.checks.filter(c => !c.pass).map(c => `${c.name}: ${c.detail}`);
+      writeFileSync(outFile, JSON.stringify({ id: s.id, failed }));
+    } else {
+      const dir = `${import.meta.dirname}/../../packages/sim/scenarios`;
+      const s = await loadScenario(`${dir}/${task.file}`);
+      const r = await runScenarioPassK(s, task.seed, { network: sc => new StubNetwork({ seed: s.seed, ...sc.stub }) });
+      const failed = [...new Set(r.runs.flatMap(x => x.results.filter(y => y.status === "fail").map(y => y.expectation.check)))];
+      const pass = r.passK && r.runs.every(x => x.results.some(y => y.status === "pass"));
+      writeFileSync(outFile, JSON.stringify({ file: task.file, k: r.k, pass, failed }));
     }
     process.exit(0);
   }

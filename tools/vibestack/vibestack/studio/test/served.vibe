@@ -31,7 +31,7 @@ export effect function scratch(files: Record<string, string>) {
 
 /** The door, from the fixtures, as a scratch project's only spec. */
 effect function scratchDoor(files: Record<string, string> = {}) {
-  return try scratch({ "spec/door.md": try (try FileSystem.FileSystem).readFileString(`${REPO_ROOT}/vibestack/fixtures/door.md`), ...files })
+  return try scratch({ "spec/door.md": try (try FileSystem.FileSystem).readFileString(`${REPO_ROOT}/selftest/fixtures/door.md`), ...files })
 }
 
 if (import.meta.main) NodeRuntime.runMain(Effect.provide(scoped(effect {

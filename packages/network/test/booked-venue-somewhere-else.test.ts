@@ -90,6 +90,20 @@ test.each([
   "no need  to swap the spot",
   "please don't  change the spot",
   "don't change the spot, change the time",
+  "I said not to change the venue",
+  "I told you not to change the venue",
+  "not to swap the venue please",
+  "I don't want to change the venue",
+  "I do not want to change the venue",
+  "never want to change the venue",
+  "don't need to change the venue",
+  "don't ever change the venue",
+  "do not ever swap the spot",
+  "I don't want you to change the venue",
+  "I don't think it's too far",
+  "don't think it is too far",
+  "I don't find it too loud",
+  "I don't think the place is too far",
 ])("a negated venue change %s does not swap the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
@@ -107,10 +121,12 @@ test.each([
   "why  not change the venue?",
   "Why   not swap the spot?",
   "why \tnot change the place",
+  "why not to change the venue?",
   "if not change the venue",
   "If  not, swap the spot",
   "don't mind, change the place",
   "not a fan, change the spot please",
+  "don't think it's too far but change the venue",
 ])("a venue change after a negation elsewhere %s swaps the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;

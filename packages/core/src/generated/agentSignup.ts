@@ -39,38 +39,38 @@ export type Event =
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
 export const initial: AgentSignup = { phase: "CheckingCapability", transport: "TransportUndecided", connectorSetup: "SetupNotChecked", age: "AgeNotStated", inviteOnly: false, approved: false, minorNotified: false, handoffs: 0, browserEnrolled: false, inviteAccepted: false, submits: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: AgentSignup): boolean {
   return alwaysTransportFixedAfterChoice(current) && alwaysAwaitingConnectorWasOffered(current) && alwaysNoConnectorPathFollowsSetupCheck(current) && alwaysNoTransportStops(current) && alwaysUnderThirteenStops(current) && alwaysMinorToldMatchingIsAdult(current) && alwaysApprovedProfileHasJoinAge(current) && alwaysNothingSentBeforeApproval(current) && alwaysTextHandoffIsApproved(current) && alwaysNoApprovalBeforeDecision(current) && alwaysNativeEnrollmentKeepsInvitationGate(current) && alwaysOneApprovedNativeHandoff(current) && alwaysHandedOffBeforeBrowserResult(current) && alwaysPeonConnectorStepsFollowApproval(current) && alwaysBrowserStepFollowsHandoff(current) && alwaysOneAuthorizedSubmission(current) && alwaysSavedNeedsConfirmedSave(current) && alwaysExistingMemberKeepsProfile(current) && alwaysNothingSubmittedBeforeSubmit(current);
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function skillKindFor(app: brandIdentity_AppKey): SkillKind {
   return app === "Peon" ? "PeonSkill" : "NativeConnectorSkill";
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function transportFor(skillKind: SkillKind, connectorTools: boolean): Transport {
   return skillKind === "PeonSkill" ? (connectorTools ? "ConnectorHandoff" : "MessagesHandoff") : (connectorTools ? "NativeConnectorHandoff" : "NoTransport");
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function lawNativeSkillRequiresItsConnector(connectorTools: boolean): boolean {
   //@ ensures \result === true
   return (transportFor("NativeConnectorSkill", connectorTools) === "NativeConnectorHandoff") === connectorTools;
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canCheckConnectorSetup(s: AgentSignup): boolean {
   return s.phase === "CheckingCapability" && s.connectorSetup === "SetupNotChecked";
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function checkConnectorSetup(s: AgentSignup, clientCanAdd: boolean): AgentSignup {
   //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> (refinesH(\result) === refinesH(s))
@@ -98,13 +98,13 @@ export function checkConnectorSetup(s: AgentSignup, clientCanAdd: boolean): Agen
   return clientCanAdd ? ({ ...s, connectorSetup: "SetupOffered", phase: "AwaitingConnector" } as AgentSignup) : ({ ...s, connectorSetup: "SetupImpossible" } as AgentSignup);
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canResumeAfterConnector(s: AgentSignup): boolean {
   return s.phase === "AwaitingConnector";
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function resumeAfterConnector(s: AgentSignup): AgentSignup {
   //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> (refinesH(\result) === refinesH(s))
@@ -132,13 +132,13 @@ export function resumeAfterConnector(s: AgentSignup): AgentSignup {
   return { ...s, phase: "CheckingCapability" };
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canChooseTransport(s: AgentSignup, connectorTools: boolean): boolean {
   return s.phase === "CheckingCapability" && (connectorTools || s.connectorSetup !== "SetupNotChecked");
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function chooseTransport(s: AgentSignup, skillKind: SkillKind, connectorTools: boolean): AgentSignup {
   //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> (refinesH(\result) === refinesH(s))
@@ -167,31 +167,31 @@ export function chooseTransport(s: AgentSignup, skillKind: SkillKind, connectorT
   return { ...s, transport: local_0, phase: local_0 === "NoTransport" ? "Unsupported" : (local_0 === "NativeConnectorHandoff" ? "ReadingApp" : "Drafting") };
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysTransportFixedAfterChoice(s: AgentSignup): boolean {
   return (s.phase === "CheckingCapability" || s.phase === "AwaitingConnector") === (s.transport === "TransportUndecided");
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysAwaitingConnectorWasOffered(s: AgentSignup): boolean {
   return !(s.phase === "AwaitingConnector") || s.connectorSetup === "SetupOffered";
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysNoConnectorPathFollowsSetupCheck(s: AgentSignup): boolean {
   return !(s.transport === "NoTransport" || s.transport === "MessagesHandoff") || s.connectorSetup !== "SetupNotChecked";
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canReadAppFacts(s: AgentSignup): boolean {
   return s.phase === "ReadingApp" && s.transport === "NativeConnectorHandoff";
 }
 
-/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function readAppFacts(s: AgentSignup, appMatches: boolean, inviteMode: boolean): AgentSignup {
   //@ ensures (inv(s) && canReadAppFacts(s)) ==> (refinesH(\result) === refinesH(s))
@@ -219,25 +219,25 @@ export function readAppFacts(s: AgentSignup, appMatches: boolean, inviteMode: bo
   return { ...s, inviteOnly: inviteMode, phase: appMatches ? "Drafting" : "WrongApp" };
 }
 
-/** Story: Join through my agent and confirm my own phone / A client without a transport stops (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / A client without a transport stops (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysNoTransportStops(s: AgentSignup): boolean {
   return !(s.transport === "NoTransport") || s.phase === "Unsupported";
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function lowerBand(a: AgeBand, b: AgeBand): AgeBand {
   return a === "AgeNotStated" ? b : (b === "AgeNotStated" ? a : (a === "Under13" || b === "Under13" ? "Under13" : (a === "Teen" || b === "Teen" ? "Teen" : "Adult")));
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canDraftProfile(s: AgentSignup, statedAge: AgeBand): boolean {
   return s.phase === "Drafting" && statedAge !== "AgeNotStated";
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function draftProfile(s: AgentSignup, statedAge: AgeBand): AgentSignup {
   //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> (refinesH(\result) === refinesH(s))
@@ -266,13 +266,13 @@ export function draftProfile(s: AgentSignup, statedAge: AgeBand): AgentSignup {
   return { ...s, age: local_1, minorNotified: local_1 === "Teen", phase: local_1 === "Under13" ? "BelowJoinAge" : "AwaitingApproval" };
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canDecideApproval(s: AgentSignup): boolean {
   return s.phase === "AwaitingApproval";
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function decideApproval(s: AgentSignup, decision: agentPhoneHandoff_Approval): AgentSignup {
   //@ ensures (inv(s) && canDecideApproval(s)) ==> (refinesH(\result) === refinesH(s) || (agentPhoneHandoff_canDecideApproval(refinesH(s)) && refinesH(\result) === agentPhoneHandoff_decideApproval(refinesH(s), decision)))
@@ -300,49 +300,49 @@ export function decideApproval(s: AgentSignup, decision: agentPhoneHandoff_Appro
   return decision === "ApproveExact" ? ({ ...s, approved: true, phase: s.transport === "NativeConnectorHandoff" ? "ReadyForHandoff" : (s.transport === "ConnectorHandoff" ? "HandedOff" : "HandedToMessages") } as AgentSignup) : (decision === "AskChanges" ? ({ ...s, phase: "Drafting" } as AgentSignup) : ({ ...s, phase: "Declined" } as AgentSignup));
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysUnderThirteenStops(s: AgentSignup): boolean {
   return !(s.age === "Under13") || s.phase === "BelowJoinAge";
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysMinorToldMatchingIsAdult(s: AgentSignup): boolean {
   return !(s.age === "Teen") || s.minorNotified;
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysApprovedProfileHasJoinAge(s: AgentSignup): boolean {
   return !(s.approved || s.phase === "AwaitingApproval") || (s.age === "Teen" || s.age === "Adult");
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysNothingSentBeforeApproval(s: AgentSignup): boolean {
   return !(!s.approved) || (s.handoffs === 0 && s.submits === 0);
 }
 
-/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysTextHandoffIsApproved(s: AgentSignup): boolean {
   return !(s.phase === "HandedToMessages") || (s.approved && s.transport === "MessagesHandoff");
 }
 
-/** Story: Join through my agent and confirm my own phone / Nothing is approved before the person decides (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Nothing is approved before the person decides (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysNoApprovalBeforeDecision(s: AgentSignup): boolean {
   return !(s.phase === "CheckingCapability" || s.phase === "AwaitingConnector" || s.phase === "ReadingApp" || s.phase === "Drafting" || s.phase === "AwaitingApproval") || !s.approved;
 }
 
-/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canOfferHandoff(s: AgentSignup): boolean {
   return s.phase === "ReadyForHandoff" && s.approved && s.transport === "NativeConnectorHandoff" && s.handoffs === 0;
 }
 
-/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function offerHandoff(s: AgentSignup, linkAvailable: boolean): AgentSignup {
   //@ ensures (inv(s) && canOfferHandoff(s)) ==> (refinesH(\result) === refinesH(s) || (agentPhoneHandoff_canOfferHandoff(refinesH(s)) && refinesH(\result) === agentPhoneHandoff_offerHandoff(refinesH(s), linkAvailable)))
@@ -370,13 +370,13 @@ export function offerHandoff(s: AgentSignup, linkAvailable: boolean): AgentSignu
   return linkAvailable ? ({ ...s, phase: "HandedOff", handoffs: 1 } as AgentSignup) : ({ ...s, phase: "Unsupported" } as AgentSignup);
 }
 
-/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canObserveBrowser(s: AgentSignup, result: BrowserResult): boolean {
   return s.phase === "HandedOff" && (s.transport === "NativeConnectorHandoff" || s.transport === "ConnectorHandoff") && (result !== "BrowserNewOpen" || !s.inviteOnly);
 }
 
-/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function observeBrowser(s: AgentSignup, result: BrowserResult, appWriteGrant: boolean): AgentSignup {
   //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> (refinesH(\result) === refinesH(s) || (agentPhoneHandoff_canObserveBrowser(refinesH(s)) && refinesH(\result) === agentPhoneHandoff_observeBrowser(refinesH(s))))
@@ -405,43 +405,43 @@ export function observeBrowser(s: AgentSignup, result: BrowserResult, appWriteGr
   return { ...s, browserEnrolled: local_2, inviteAccepted: local_2 && result === "BrowserNewInvited", phase: result === "BrowserWaiting" ? "HandedOff" : (result === "BrowserWrongApp" ? "WrongApp" : (result === "BrowserBelowAge" ? "BelowJoinAge" : (result === "BrowserNeedsInvite" ? "NeedsInvite" : (result === "BrowserInvalidInvite" ? "InvitationUnavailable" : (result === "BrowserHeld" ? "OnReview" : (result === "BrowserRefused" ? "Declined" : (result === "BrowserChanged" || !appWriteGrant ? "SaveUnconfirmed" : "CheckingStatus"))))))) };
 }
 
-/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysNativeEnrollmentKeepsInvitationGate(s: AgentSignup): boolean {
   return !(s.browserEnrolled && s.inviteOnly) || s.inviteAccepted;
 }
 
-/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysOneApprovedNativeHandoff(s: AgentSignup): boolean {
   return s.handoffs >= 0 && s.handoffs <= 1 && (!(s.handoffs > 0) || (s.approved && s.transport === "NativeConnectorHandoff"));
 }
 
-/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The app's browser confirms the owner, enrolls if eligible and asks separately for connector access (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysHandedOffBeforeBrowserResult(s: AgentSignup): boolean {
   return !(s.phase === "HandedOff") || !s.browserEnrolled;
 }
 
-/** Story: Join through my agent and confirm my own phone / The Peon connector path also confirms the phone in the browser (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The Peon connector path also confirms the phone in the browser (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysPeonConnectorStepsFollowApproval(s: AgentSignup): boolean {
   return !(s.transport === "ConnectorHandoff" && (s.phase === "HandedOff" || s.phase === "CheckingStatus" || s.phase === "ReadyToSubmit")) || (s.approved && s.submits === 0 && !s.browserEnrolled);
 }
 
-/** Story: Join through my agent and confirm my own phone / A native browser result follows the one handoff (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / A native browser result follows the one handoff (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysBrowserStepFollowsHandoff(s: AgentSignup): boolean {
   return !(s.browserEnrolled || (s.transport === "NativeConnectorHandoff" && s.phase === "HandedOff")) || (s.transport === "NativeConnectorHandoff" && s.handoffs === 1);
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canCheckSiteStatus(s: AgentSignup): boolean {
   return s.phase === "CheckingStatus" && (s.transport === "NativeConnectorHandoff" || s.transport === "ConnectorHandoff");
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function checkSiteStatus(s: AgentSignup, siteApp: boolean, siteStatus: SiteStatus): AgentSignup {
   //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> (refinesH(\result) === refinesH(s) || (agentPhoneHandoff_canCheckSiteStatus(refinesH(s)) && refinesH(\result) === agentPhoneHandoff_checkSiteStatus(refinesH(s), siteApp)))
@@ -469,13 +469,13 @@ export function checkSiteStatus(s: AgentSignup, siteApp: boolean, siteStatus: Si
   return { ...s, phase: !siteApp ? "WrongApp" : (siteStatus === "SiteStopped" ? "MessagesStopped" : (siteStatus === "SiteOnHold" ? "OnReview" : (siteStatus === "SiteOnboarding" || siteStatus === "SiteActive" ? (s.transport === "NativeConnectorHandoff" && !s.browserEnrolled ? "ExistingMember" : "ReadyToSubmit") : (s.transport === "ConnectorHandoff" ? "HandedOff" : "SaveUnconfirmed")))) };
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canSubmitProfile(s: AgentSignup): boolean {
   return s.phase === "ReadyToSubmit" && s.approved && s.submits === 0 && (s.transport === "ConnectorHandoff" || (s.transport === "NativeConnectorHandoff" && s.browserEnrolled));
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function submitProfile(s: AgentSignup, accepted: boolean): AgentSignup {
   //@ ensures (inv(s) && canSubmitProfile(s)) ==> (refinesH(\result) === refinesH(s) || (agentPhoneHandoff_canSubmitProfile(refinesH(s)) && refinesH(\result) === agentPhoneHandoff_submitProfile(refinesH(s), accepted)))
@@ -503,13 +503,13 @@ export function submitProfile(s: AgentSignup, accepted: boolean): AgentSignup {
   return { ...s, submits: exact_agentSignup(s.submits + 1), phase: accepted ? "ConfirmingProfile" : "ProfileNotSent" };
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function canConfirmProfile(s: AgentSignup): boolean {
   return s.phase === "ConfirmingProfile" && s.submits === 1;
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function confirmProfile(s: AgentSignup, stillLive: boolean): AgentSignup {
   //@ ensures (inv(s) && canConfirmProfile(s)) ==> (refinesH(\result) === refinesH(s) || (agentPhoneHandoff_canConfirmProfile(refinesH(s)) && refinesH(\result) === agentPhoneHandoff_confirmProfile(refinesH(s), stillLive)))
@@ -537,37 +537,37 @@ export function confirmProfile(s: AgentSignup, stillLive: boolean): AgentSignup 
   return { ...s, phase: stillLive ? "Saved" : "SaveUnconfirmed" };
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysOneAuthorizedSubmission(s: AgentSignup): boolean {
   return s.submits >= 0 && s.submits <= 1 && (!(s.submits > 0) || (s.approved && (s.transport === "ConnectorHandoff" || (s.handoffs === 1 && s.browserEnrolled && s.transport === "NativeConnectorHandoff"))));
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysSavedNeedsConfirmedSave(s: AgentSignup): boolean {
   return !(s.phase === "Saved") || (s.approved && s.submits === 1);
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysExistingMemberKeepsProfile(s: AgentSignup): boolean {
   return !(s.phase === "ExistingMember") || (!s.browserEnrolled && s.submits === 0);
 }
 
-/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / The connector submits once and reports saved only after the exact durable result (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function stepSavedFollowsConfirmation(before: AgentSignup, via: string, after: AgentSignup): boolean {
   return !(after.phase === "Saved" && before.phase !== "Saved") || via === "confirmProfile";
 }
 
-/** Story: Join through my agent and confirm my own phone / No profile is sent before the status check allows it (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / No profile is sent before the status check allows it (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function alwaysNothingSubmittedBeforeSubmit(s: AgentSignup): boolean {
   return !(s.phase === "ReadyForHandoff" || s.phase === "HandedOff" || s.phase === "CheckingStatus" || s.phase === "ReadyToSubmit") || s.submits === 0;
 }
 
-/** Story: Join through my agent and confirm my own phone / Each native signup is a run of the signup handoff (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each native signup is a run of the signup handoff (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function refinesH(s: AgentSignup): agentPhoneHandoff_PhoneHandoff {
   const local_3 = s.transport === "NativeConnectorHandoff";
@@ -576,146 +576,146 @@ export function refinesH(s: AgentSignup): agentPhoneHandoff_PhoneHandoff {
   return { phase: !local_4 ? "DraftingHandoff" : (!local_5 ? "AwaitingPhoneConfirmation" : (s.submits === 0 ? (s.phase === "ReadyToSubmit" ? "ReadyForSignupProfile" : "AwaitingSignupGrant") : (s.phase === "Saved" ? "SignupProfileSaved" : (s.phase === "SaveUnconfirmed" ? "SignupProfileUnconfirmed" : (s.phase === "ConfirmingProfile" ? "AwaitingSignupReadBack" : "HandoffRefused"))))), approvedDraft: local_3 && s.approved, verifiedEnrollment: local_5, matchingGrant: local_5 && (s.submits > 0 || s.phase === "ReadyToSubmit") };
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function reportFor(phase: SignupPhase): SignupReport {
   return phase === "Saved" ? "ReportSaved" : (phase === "SaveUnconfirmed" ? "ReportSaveUnconfirmed" : (phase === "HandedToMessages" ? "ReportSendTheText" : (phase === "ExistingMember" ? "ReportAlreadyMember" : (phase === "BelowJoinAge" ? "ReportUnderAge" : (phase === "NeedsInvite" ? "ReportInviteNeeded" : (phase === "InvitationUnavailable" ? "ReportInviteUnavailable" : (phase === "OnReview" ? "ReportOnHold" : (phase === "MessagesStopped" ? "ReportStopped" : (phase === "Unsupported" ? "ReportUnsupported" : (phase === "ProfileNotSent" ? "ReportNotSaved" : (phase === "Declined" ? "ReportDeclined" : (phase === "WrongApp" ? "ReportOtherApp" : "ReportWorking"))))))))))));
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function endReportFor(transport: Transport): SignupReport {
   return transport === "NativeConnectorHandoff" || transport === "ConnectorHandoff" ? "ReportSaved" : (transport === "MessagesHandoff" ? "ReportSendTheText" : "ReportUnsupported");
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function lawOnlySavedReportsSuccess(phase: SignupPhase): boolean {
   //@ ensures \result === true
   return (reportFor(phase) === "ReportSaved") === (phase === "Saved");
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function stepFinishedStaysFinished(before: AgentSignup, via: string, after: AgentSignup): boolean {
   return !(reportFor(before.phase) !== "ReportWorking") || equal_agentSignup(after, before);
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesSavedThroughNativeConnector(s: AgentSignup): boolean {
   return s.phase === "Saved" && s.transport === "NativeConnectorHandoff" && !s.inviteOnly;
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesSavedWithBrowserInvitation(s: AgentSignup): boolean {
   return s.phase === "Saved" && s.transport === "NativeConnectorHandoff" && s.inviteOnly && s.inviteAccepted;
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesSavedThroughPeonConnector(s: AgentSignup): boolean {
   return s.phase === "Saved" && s.transport === "ConnectorHandoff";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesHandedToMessages(s: AgentSignup): boolean {
   return s.phase === "HandedToMessages";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesExistingMember(s: AgentSignup): boolean {
   return s.phase === "ExistingMember";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesUnconfirmed(s: AgentSignup): boolean {
   return s.phase === "SaveUnconfirmed";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesNeedsInvite(s: AgentSignup): boolean {
   return s.phase === "NeedsInvite";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesInvitationUnavailable(s: AgentSignup): boolean {
   return s.phase === "InvitationUnavailable";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesOnReview(s: AgentSignup): boolean {
   return s.phase === "OnReview";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesBelowJoinAge(s: AgentSignup): boolean {
   return s.phase === "BelowJoinAge";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesTeenApproved(s: AgentSignup): boolean {
   return s.age === "Teen" && s.approved;
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesUnsupported(s: AgentSignup): boolean {
   return s.phase === "Unsupported";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesAwaitingConnector(s: AgentSignup): boolean {
   return s.phase === "AwaitingConnector";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesSavedAfterConnectorSetup(s: AgentSignup): boolean {
   return s.phase === "Saved" && s.transport === "NativeConnectorHandoff" && s.connectorSetup === "SetupOffered";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesUnsupportedWithoutConnectorSupport(s: AgentSignup): boolean {
   return s.phase === "Unsupported" && s.connectorSetup === "SetupImpossible";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesDeclined(s: AgentSignup): boolean {
   return s.phase === "Declined";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesWrongApp(s: AgentSignup): boolean {
   return s.phase === "WrongApp";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesProfileNotSent(s: AgentSignup): boolean {
   return s.phase === "ProfileNotSent";
 }
 
-/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) */
+/** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function sometimesMessagesStopped(s: AgentSignup): boolean {
   return s.phase === "MessagesStopped";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: AgentSignup, event: Event): boolean {
   if (event.type === "checkConnectorSetup") return canCheckConnectorSetup(current);
@@ -732,7 +732,7 @@ export function enabled(current: AgentSignup, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: AgentSignup, event: Event): AgentSignup {
   //@ requires inv(current)
@@ -754,7 +754,7 @@ export function step(current: AgentSignup, event: Event): AgentSignup {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -781,9 +781,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): AgentSignup | undefined {
@@ -806,10 +806,10 @@ export function initialHolds(): AgentSignup {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_agentSignup(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_agentSignup(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

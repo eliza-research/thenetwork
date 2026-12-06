@@ -6,7 +6,8 @@ import {
   type ServiceContext,
   type ServiceResult,
 } from "../http-helpers.ts";
-import { getLayer2State, type SeedJob } from "../seeds/index.ts";
+import { getLayer2State, type SeedCity, type SeedJob } from "../seeds/index.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 function matchesQuery(haystack: string, q: string): boolean {
   if (!q.trim()) return true;
@@ -29,6 +30,12 @@ function normalizeCityParam(raw: string): string {
   }
   if (s.includes("los angeles") || s === "la" || s.includes("santa monica")) {
     return "la";
+  }
+  if (s.includes("chicago") || s === "chi") {
+    return "chicago";
+  }
+  if (s.includes("miami") || s === "mia") {
+    return "miami";
   }
   return s;
 }
@@ -357,23 +364,41 @@ export async function handleJobsRequest(
     };
   }
 
-  // ── 2. Greenhouse Job Board API ─────────────────────────────────────────
   const ghMatch = /^\/ats\/greenhouse\/v1\/boards\/([^/]+)\/jobs\/?$/.exec(path);
   if (ghMatch && method === "GET") {
     const slug = decodeURIComponent(ghMatch[1]!).toLowerCase();
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "greenhouse" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const jobs = matched.map((j) => ({
-      id: j.id,
-      title: j.title,
-      location: { name: j.location },
-      content: `<p>${j.description}</p>`,
-      absolute_url: j.url,
-      updated_at: new Date(j.postedAtMs).toISOString(),
-      departments: [{ name: j.team }],
-      company: j.company,
-    }));
+    const jobs = matched.map((j, idx) => {
+      const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
+      const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
+      const iso = new Date(j.postedAtMs).toISOString();
+      return {
+        id: numericId,
+        internal_job_id: numericId + 100_000,
+        title: j.title,
+        location: { name: j.location },
+        content: `<p>${j.description}</p>`,
+        absolute_url: j.url,
+        updated_at: iso,
+        first_published: iso,
+        language: "en",
+        departments: [{ name: j.team }],
+        company: j.company,
+        company_name: j.company,
+        data_compliance: [
+          {
+            type: "gdpr",
+            requires_consent: false,
+            requires_processing_consent: false,
+            requires_retention_consent: false,
+            retention_period: null,
+            demographic_data_consent_applies: false,
+          },
+        ],
+      };
+    });
     return {
       service: "jobs",
       response: jsonResponse({ jobs, meta: { total: jobs.length } }),
@@ -381,8 +406,42 @@ export async function handleJobsRequest(
       responseSummary: { count: jobs.length },
     };
   }
+  if (ghMatch && method === "POST") {
+    const slug = decodeURIComponent(ghMatch[1]!).toLowerCase();
+    const body = await parseJsonBody(req);
+    const id = ctx.registry.nextId(ctx.state, "job_gh");
+    const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
+    const city: SeedCity =
+      cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc";
+    const created: SeedJob = {
+      id,
+      platform: "greenhouse",
+      boardSlug: slug,
+      company: strField(body, "company", slug),
+      title: strField(body, "title", "Software Engineer"),
+      team: strField(body, "team", "Engineering"),
+      city,
+      location: strField(body, "location", city.toUpperCase()),
+      remote: body.remote === true,
+      compensation: strField(body, "compensation") || undefined,
+      description: strField(body, "description", "Open role posted via Greenhouse."),
+      url: `${ctx.baseUrl}/ats/greenhouse/v1/boards/${slug}/jobs/${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["greenhouse", city],
+    };
+    l2.jobs.set(id, created);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
+      platform: "greenhouse",
+      job: created,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, id, job: formatMcpJob(created) }, 201),
+      requestSummary: { ats: "greenhouse", op: "create_job", slug },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
 
-  // ── 3. Lever Postings API ───────────────────────────────────────────────
   const leverMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)\/?$/.exec(path);
   if (leverMatch && method === "GET") {
     const slug = decodeURIComponent(leverMatch[1]!).toLowerCase();
@@ -392,9 +451,25 @@ export async function handleJobsRequest(
     const postings = matched.map((j) => ({
       id: j.id,
       text: j.title,
-      categories: { location: j.location, team: j.team, commitment: "Full-time" },
+      categories: {
+        location: j.location,
+        allLocations: [j.location],
+        team: j.team,
+        commitment: "Full-time",
+      },
+      country: "US",
+      workplaceType: j.remote ? "remote" : "hybrid",
+      opening: `<p>${j.description}</p>`,
+      openingPlain: j.description,
+      description: `<p>${j.description}</p>`,
       descriptionPlain: j.description,
+      descriptionBody: `<p>${j.description}</p>`,
+      descriptionBodyPlain: j.description,
+      additional: "",
+      additionalPlain: "",
+      lists: [{ text: "Requirements", content: `<li>${j.description}</li>` }],
       hostedUrl: j.url,
+      applyUrl: `${j.url}/apply`,
       createdAt: j.postedAtMs,
     }));
     return {
@@ -404,8 +479,42 @@ export async function handleJobsRequest(
       responseSummary: { count: postings.length },
     };
   }
+  if (leverMatch && method === "POST") {
+    const slug = decodeURIComponent(leverMatch[1]!).toLowerCase();
+    const body = await parseJsonBody(req);
+    const id = ctx.registry.nextId(ctx.state, "job_lv");
+    const cityNorm = normalizeCityParam(strField(body, "city", "sf"));
+    const city: SeedCity =
+      cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc";
+    const created: SeedJob = {
+      id,
+      platform: "lever",
+      boardSlug: slug,
+      company: strField(body, "company", slug),
+      title: strField(body, "title") || strField(body, "text", "Product Engineer"),
+      team: strField(body, "team", "Product"),
+      city,
+      location: strField(body, "location", city.toUpperCase()),
+      remote: body.remote === true,
+      compensation: strField(body, "compensation") || undefined,
+      description: strField(body, "description") || strField(body, "descriptionPlain", "Open role posted via Lever."),
+      url: `${ctx.baseUrl}/ats/lever/v0/postings/${slug}/${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["lever", city],
+    };
+    l2.jobs.set(id, created);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
+      platform: "lever",
+      job: created,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, id, posting: formatMcpJob(created) }, 201),
+      requestSummary: { ats: "lever", op: "create_job", slug },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
 
-  // ── 4. Ashby Job Board API ──────────────────────────────────────────────
   const ashbyMatch = /^\/ats\/ashby\/posting-api\/job-board\/([^/]+)\/?$/.exec(path);
   if (ashbyMatch && method === "GET") {
     const slug = decodeURIComponent(ashbyMatch[1]!).toLowerCase();
@@ -418,8 +527,31 @@ export async function handleJobsRequest(
       title: j.title,
       location: j.location,
       department: j.team,
+      team: j.team,
+      employmentType: "FullTime",
+      workplaceType: j.remote ? "Remote" : "Hybrid",
+      isListed: true,
+      address: {
+        postalAddress: {
+          addressLocality: j.location,
+          addressCountry: "US",
+        },
+      },
+      secondaryLocations: [
+        {
+          location: j.location,
+          address: {
+            postalAddress: {
+              addressLocality: j.location,
+              addressCountry: "US",
+            },
+          },
+        },
+      ],
+      descriptionHtml: `<p>${j.description}</p>`,
       descriptionPlain: j.description,
       jobUrl: j.url,
+      applyUrl: `${j.url}/application`,
       publishedAt: new Date(j.postedAtMs).toISOString(),
       isRemote: j.remote,
       ...(includeComp && j.compensation
@@ -431,6 +563,42 @@ export async function handleJobsRequest(
       response: jsonResponse({ apiVersion: "1", jobs }),
       requestSummary: { ats: "ashby", slug, includeComp },
       responseSummary: { count: jobs.length },
+    };
+  }
+  if ((ashbyMatch || path === "/ats/ashby/posting-api/jobs") && method === "POST") {
+    const slug = ashbyMatch ? decodeURIComponent(ashbyMatch[1]!).toLowerCase() : "default";
+    const body = await parseJsonBody(req);
+    const boardSlug = strField(body, "boardSlug", slug);
+    const id = ctx.registry.nextId(ctx.state, "job_ash");
+    const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
+    const city: SeedCity =
+      cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc";
+    const created: SeedJob = {
+      id,
+      platform: "ashby",
+      boardSlug,
+      company: strField(body, "company", boardSlug),
+      title: strField(body, "title", "Staff Engineer"),
+      team: strField(body, "department") || strField(body, "team", "Engineering"),
+      city,
+      location: strField(body, "location", city.toUpperCase()),
+      remote: body.isRemote === true || body.remote === true,
+      compensation: strField(body, "compensation") || undefined,
+      description: strField(body, "description") || strField(body, "descriptionPlain", "Open role posted via Ashby."),
+      url: `${ctx.baseUrl}/ats/ashby/posting-api/job-board/${boardSlug}#${id}`,
+      postedAtMs: nowMs,
+      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["ashby", city],
+    };
+    l2.jobs.set(id, created);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
+      platform: "ashby",
+      job: created,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ success: true, id, job: formatMcpJob(created) }, 201),
+      requestSummary: { ats: "ashby", op: "create_job", boardSlug },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -511,6 +679,46 @@ export async function handleJobsRequest(
     };
   }
 
+  if (path === "/jobs/wellfound/intros" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const targetId = strField(body, "targetId") || strField(body, "citizenId") || strField(body, "handle");
+    const note = strField(body, "note") || strField(body, "message", "Interested in connecting on Wellfound.");
+    const introId = ctx.registry.nextId(ctx.state, "wf_intro");
+    const citizen = targetId
+      ? resolveCitizen(ctx.state, { citizenId: targetId, handle: targetId, email: targetId })
+      : undefined;
+    if (citizen) {
+      onCitizenOutboundTouch(ctx, {
+        surface: "job_outreach",
+        citizen,
+        text: note,
+      });
+    }
+    const action = {
+      id: introId,
+      listingId: targetId || "wellfound_target",
+      site: "wellfound" as const,
+      kind: "intro" as const,
+      fromName: strField(body, "fromName", "Candidate"),
+      fromEmail: strField(body, "fromEmail", "candidate@ntwrk.local"),
+      message: note,
+      createdAtMs: nowMs,
+      status: "sent" as const,
+      updatedAtMs: nowMs,
+    };
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "intro.requested", {
+      provider: "wellfound",
+      intro: action,
+      ...(citizen ? { citizenId: citizen.citizenId } : {}),
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, id: introId, intro: action }, 201),
+      requestSummary: { provider: "wellfound", op: "intro", targetId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
   // ── 8. TaskRabbit API ───────────────────────────────────────────────────
   if (path === "/exchange/taskrabbit/v1/taskers" && method === "GET") {
     const city = normalizeCityParam(url.searchParams.get("city") ?? "");
@@ -537,6 +745,114 @@ export async function handleJobsRequest(
     };
   }
 
+  const ghApplyMatch = /^\/ats\/greenhouse\/v1\/boards\/([^/]+)\/jobs\/([^/]+)\/applications\/?$/.exec(path);
+  if (ghApplyMatch && method === "POST") {
+    const jobId = decodeURIComponent(ghApplyMatch[2]!);
+    const body = await parseJsonBody(req);
+    const appRec = {
+      id: ctx.registry.nextId(ctx.state, "gh_app"),
+      jobId,
+      platform: "greenhouse",
+      candidateName: strField(body, "first_name", "") || strField(body, "name", "Candidate"),
+      candidateEmail: strField(body, "email", "candidate@ntwrk.local"),
+      note: strField(body, "notes", "") || strField(body, "cover_letter", "Application submitted"),
+      status: "applied" as const,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    l2.jobApplications.push(appRec);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "application.submitted", {
+      platform: "greenhouse",
+      application: appRec,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, id: appRec.id, status: appRec.status, application: appRec }, 201),
+      requestSummary: { ats: "greenhouse", op: "apply", jobId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const leverApplyMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)\/([^/]+)\/?$/.exec(path);
+  if (leverApplyMatch && method === "POST") {
+    const jobId = decodeURIComponent(leverApplyMatch[2]!);
+    const body = await parseJsonBody(req);
+    const appRec = {
+      id: ctx.registry.nextId(ctx.state, "lv_app"),
+      jobId,
+      platform: "lever",
+      candidateName: strField(body, "name", "Candidate"),
+      candidateEmail: strField(body, "email", "candidate@ntwrk.local"),
+      note: strField(body, "comments", "Application submitted"),
+      status: "applied" as const,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    l2.jobApplications.push(appRec);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "application.submitted", {
+      platform: "lever",
+      application: appRec,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, applicationId: appRec.id, status: appRec.status, application: appRec }, 201),
+      requestSummary: { ats: "lever", op: "apply", jobId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  if (path === "/ats/ashby/posting-api/application.submit" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const jobId = strField(body, "jobPostingId", "") || strField(body, "jobId", "job_ashby_1");
+    const appRec = {
+      id: ctx.registry.nextId(ctx.state, "ash_app"),
+      jobId,
+      platform: "ashby",
+      candidateName: strField(body, "name", "Candidate"),
+      candidateEmail: strField(body, "email", "candidate@ntwrk.local"),
+      note: strField(body, "note", "Application submitted"),
+      status: "applied" as const,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    l2.jobApplications.push(appRec);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "application.submitted", {
+      platform: "ashby",
+      application: appRec,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ success: true, results: { id: appRec.id, status: appRec.status }, application: appRec }, 201),
+      requestSummary: { ats: "ashby", op: "apply", jobId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const atsStageMatch = /^\/ats\/(greenhouse|lever|ashby)\/applications\/([^/]+)\/stage\/?$/.exec(path);
+  if (atsStageMatch && (method === "PATCH" || method === "POST")) {
+    const platform = atsStageMatch[1]!;
+    const appId = decodeURIComponent(atsStageMatch[2]!);
+    const rec = l2.jobApplications.find((a) => a.id === appId);
+    if (!rec) {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "application_not_found", appId }, 404) };
+    }
+    const body = await parseJsonBody(req);
+    const next = strField(body, "status", "interview");
+    if (next === "applied" || next === "screening" || next === "interview" || next === "hired" || next === "rejected") {
+      rec.status = next;
+      rec.updatedAtMs = nowMs;
+    }
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "application.stage_changed", {
+      platform,
+      application: rec,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, application: rec }, 200),
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
   if (path === "/exchange/taskrabbit/v1/tasks" && method === "POST") {
     const body = await parseJsonBody(req);
     const taskerId = strField(body, "taskerId", "") || strField(body, "id", "");
@@ -549,12 +865,44 @@ export async function handleJobsRequest(
       fromEmail: strField(body, "requesterEmail", "member@ntwrk.local"),
       message: strField(body, "description", "Task request"),
       createdAtMs: nowMs,
+      status: "requested" as const,
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "task.requested", {
+      provider: "taskrabbit",
+      task: action,
+    });
     return {
       service: "jobs",
-      response: jsonResponse({ ok: true, task: action, status: "requested" }, 201),
+      response: jsonResponse({ ok: true, task: action, status: action.status }, 201),
       requestSummary: { provider: "taskrabbit", taskerId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const trTaskMatch = /^\/exchange\/taskrabbit\/v1\/tasks\/([^/]+)(?:\/(accept|complete|cancel))?\/?$/.exec(path);
+  if (trTaskMatch && (method === "PATCH" || method === "POST")) {
+    const taskId = decodeURIComponent(trTaskMatch[1]!);
+    const verb = trTaskMatch[2];
+    const existing = l2.exchangeActions.find((a) => a.id === taskId && a.site === "taskrabbit");
+    if (!existing) {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "task_not_found", taskId }, 404) };
+    }
+    const body = await parseJsonBody(req);
+    const next = verb === "accept" ? "accepted" : verb === "complete" ? "completed" : verb === "cancel" ? "cancelled" : strField(body, "status", "accepted");
+    if (next === "requested" || next === "accepted" || next === "completed" || next === "cancelled") {
+      existing.status = next;
+      existing.updatedAtMs = nowMs;
+    }
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", `task.${existing.status}`, {
+      provider: "taskrabbit",
+      task: existing,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, task: existing, status: existing.status }, 200),
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -599,12 +947,73 @@ export async function handleJobsRequest(
       fromEmail: strField(body, "requesterEmail", "member@ntwrk.local"),
       message: strField(body, "projectDetails", "Quote request"),
       createdAtMs: nowMs,
+      status: "sent" as const,
+      updatedAtMs: nowMs,
     };
     l2.exchangeActions.push(action);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "quote.requested", {
+      provider: "thumbtack",
+      quote: action,
+    });
     return {
       service: "jobs",
-      response: jsonResponse({ ok: true, quote: action, status: "sent" }, 201),
+      response: jsonResponse({ ok: true, quote: action, status: action.status }, 201),
       requestSummary: { provider: "thumbtack", proId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const ttQuoteMatch = /^\/exchange\/thumbtack\/v[12]\/quotes\/([^/]+)(?:\/(accept|complete|cancel))?\/?$/.exec(path);
+  if (ttQuoteMatch && (method === "PATCH" || method === "POST")) {
+    const quoteId = decodeURIComponent(ttQuoteMatch[1]!);
+    const verb = ttQuoteMatch[2];
+    const existing = l2.exchangeActions.find((a) => a.id === quoteId && a.site === "thumbtack");
+    if (!existing) {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "quote_not_found", quoteId }, 404) };
+    }
+    const body = await parseJsonBody(req);
+    const next = verb === "accept" ? "accepted" : verb === "complete" ? "completed" : verb === "cancel" ? "cancelled" : strField(body, "status", "accepted");
+    if (next === "sent" || next === "accepted" || next === "completed" || next === "cancelled") {
+      existing.status = next;
+      existing.updatedAtMs = nowMs;
+    }
+    const replyText = strField(body, "replyText", "");
+    if (replyText) existing.replyText = replyText;
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", `quote.${existing.status}`, {
+      provider: "thumbtack",
+      quote: existing,
+    });
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, quote: existing, status: existing.status }, 200),
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  if (path === "/jobs/hn/api/v1/comments" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const objectID = ctx.registry.nextId(ctx.state, "hn_cmt");
+    const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
+    const city = (cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc");
+    const threadKind = strField(body, "threadKind", "hiring") === "seeking" ? "seeking" : "hiring";
+    const comment = {
+      objectID,
+      storyId: threadKind === "seeking" ? 43001001 : 43001000,
+      storyTitle: threadKind === "seeking" ? "Ask HN: Who wants to be hired?" : "Ask HN: Who is hiring?",
+      threadKind: threadKind as "hiring" | "seeking",
+      city: city as "nyc" | "sf" | "la" | "chicago" | "miami",
+      author: strField(body, "author", "hn_member"),
+      title: strField(body, "title", "HN Thread Comment"),
+      commentText: strField(body, "comment_text", "") || strField(body, "text", "Looking to connect."),
+      url: `https://news.ycombinator.com/item?id=${objectID}`,
+      points: 1,
+      createdAtMs: nowMs,
+    };
+    l2.hnComments.set(objectID, comment);
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: true, comment }, 201),
+      requestSummary: { provider: "hn_algolia", op: "post_comment", objectID },
     };
   }
 
@@ -612,33 +1021,69 @@ export async function handleJobsRequest(
     (path === "/jobs/hn/api/v1/search_by_date" || path === "/jobs/hn/api/v1/search") &&
     method === "GET"
   ) {
-    const query = url.searchParams.get("query") ?? "NYC";
+    const query = (url.searchParams.get("query") ?? "").trim();
     const hitsPerPage = Math.max(1, Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? "10") || 10));
-    const createdAtI = Math.floor(nowMs / 1000) - 86_400;
-    const matched = filterJobs(l2.jobs.values(), { keywords: query, limit: hitsPerPage });
-    const hits =
-      matched.length > 0
-        ? matched.map((j, idx) => ({
-            objectID: String(43001900 + idx),
-            created_at_i: createdAtI - idx * 3600,
-            created_at: new Date((createdAtI - idx * 3600) * 1000).toISOString(),
-            author: `hn_hiring_${idx + 1}`,
-            story_title: "Ask HN: Who is hiring?",
-            comment_text: `${j.company} | ${j.title} | ${j.location} | ${j.description}`,
-          }))
-        : [
-            {
-              objectID: "43001988",
-              created_at_i: createdAtI,
-              created_at: new Date(createdAtI * 1000).toISOString(),
-              author: "hn_hiring_1",
-              story_title: "Ask HN: Who is hiring?",
-              comment_text: `Meridian Labs | Staff Systems Engineer | ${query} | Building distributed TypeScript and Postgres systems.`,
-            },
-          ];
+    const qLower = query.toLowerCase();
+    const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
+    const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
+    const tokens = qLower
+      .replace(/who(?:'s| is)? hiring|who wants to be hired/g, " ")
+      .split(/[\s,]+/)
+      .filter((t) => t.length >= 2);
+    const allComments = [...l2.hnComments.values()];
+    const byKind = wantsSeeking
+      ? allComments.filter((c) => c.threadKind === "seeking")
+      : wantsHiring
+        ? allComments.filter((c) => c.threadKind === "hiring")
+        : allComments;
+    const matched = byKind.filter((c) => {
+      if (tokens.length === 0) return true;
+      const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
+      return tokens.some((t) => hay.includes(t));
+    });
+    const chosen = (matched.length > 0 ? matched : byKind).slice(0, hitsPerPage);
+    const hits = chosen.map((c) => {
+      const iso = new Date(c.createdAtMs).toISOString();
+      return {
+        objectID: c.objectID,
+        story_id: c.storyId,
+        story_title: c.storyTitle,
+        title: c.title,
+        author: c.author,
+        comment_text: c.commentText,
+        url: c.url,
+        points: c.points,
+        num_comments: 1,
+        children: [c.storyId],
+        created_at_i: Math.floor(c.createdAtMs / 1000),
+        created_at: iso,
+        updated_at: iso,
+        _tags: ["comment", `author_${c.author}`, `story_${c.storyId}`],
+        _highlightResult: {
+          author: { value: c.author, matchLevel: "none", matchedWords: [] },
+          title: { value: c.title, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
+          story_text: { value: c.commentText, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
+          url: { value: c.url, matchLevel: "none", matchedWords: [] },
+        },
+      };
+    });
     return {
       service: "jobs",
-      response: jsonResponse({ hits, nbHits: hits.length, page: 0, nbPages: 1 }),
+      response: jsonResponse({
+        hits,
+        nbHits: hits.length,
+        page: 0,
+        nbPages: 1,
+        hitsPerPage,
+        exhaustiveNbHits: true,
+        exhaustiveTypo: true,
+        exhaustive: { nbHits: true, typo: true },
+        query,
+        params: url.search.replace(/^\?/, ""),
+        processingTimeMS: 1,
+        serverTimeMS: 1,
+        processingTimingsMS: { _request: { roundTrip: 1 }, fetch: { query: 1, scanning: 0, total: 1 }, total: 1 },
+      }),
       requestSummary: { provider: "hn_algolia", query },
       responseSummary: { count: hits.length },
     };

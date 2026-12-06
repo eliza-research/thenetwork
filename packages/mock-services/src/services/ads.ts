@@ -51,13 +51,47 @@ export function advanceAdAuctions(
   return { impressions: totalImpressions, clicks: totalClicks, spentCents: totalSpentCents };
 }
 
-function incrementPlatformConversions(ctx: ServiceContext, platform: AdCampaignState["platform"], count = 1): void {
+function extractCampaignAttributionId(raw: unknown): string | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  for (const key of ["campaign_id", "campaignId", "click_id", "clickId", "fbclid", "gclid", "ttclid", "rdt_cid"]) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  const nested = obj.custom_data ?? obj.user_data ?? obj.properties ?? obj.event ?? obj.conv;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    return extractCampaignAttributionId(nested);
+  }
+  return undefined;
+}
+
+function incrementPlatformConversions(
+  ctx: ServiceContext,
+  platform: AdCampaignState["platform"],
+  count = 1,
+  rawEvent?: unknown,
+): string | undefined {
+  const hint = extractCampaignAttributionId(rawEvent);
+  if (hint) {
+    const direct = ctx.state.adCampaigns.get(hint);
+    if (direct && direct.platform === platform) {
+      direct.conversions += count;
+      return direct.id;
+    }
+    for (const c of ctx.state.adCampaigns.values()) {
+      if (c.platform === platform && (hint.includes(c.id) || c.id.includes(hint))) {
+        c.conversions += count;
+        return c.id;
+      }
+    }
+  }
   for (const c of ctx.state.adCampaigns.values()) {
     if (c.platform === platform && c.status === "ACTIVE") {
       c.conversions += count;
-      return;
+      return c.id;
     }
   }
+  return undefined;
 }
 
 export async function handleAdsRequest(
@@ -144,14 +178,23 @@ export async function handleAdsRequest(
     if (req.method === "POST" && capiMatch) {
       const pixelId = capiMatch[1]!;
       const events = Array.isArray(body.data) ? body.data : [];
+      const attributed: string[] = [];
       for (const ev of events) {
-        ctx.state.adConversions.push({ platform: "meta_ads", pixelId, atMs: nowMs, event: ev });
-        incrementPlatformConversions(ctx, "meta_ads", 1);
+        const cid = incrementPlatformConversions(ctx, "meta_ads", 1, ev);
+        if (cid) attributed.push(cid);
+        ctx.state.adConversions.push({ platform: "meta_ads", pixelId, campaignId: cid, atMs: nowMs, event: ev });
       }
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "ads", "conversion.recorded", {
+        platform: "meta_ads",
+        pixelId,
+        count: events.length,
+        campaignIds: attributed,
+      });
       return {
         service,
-        response: jsonResponse({ events_received: events.length, fbtrace_id: ctx.registry.nextId(ctx.state, "fb") }, 200, headers),
+        response: jsonResponse({ events_received: events.length, attributed_campaigns: attributed, fbtrace_id: ctx.registry.nextId(ctx.state, "fb") }, 200, headers),
         rateLimit: rateMeta,
+        ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
       };
     }
 
@@ -262,15 +305,24 @@ export async function handleAdsRequest(
         : body.event || body.event_id || body.conversionAction
           ? [body]
           : [];
+      const attributed: string[] = [];
       for (const conv of conversions) {
-        ctx.state.adConversions.push({ platform: "google_ads", customerId, atMs: nowMs, conv });
-        incrementPlatformConversions(ctx, "google_ads", 1);
+        const cid = incrementPlatformConversions(ctx, "google_ads", 1, conv);
+        if (cid) attributed.push(cid);
+        ctx.state.adConversions.push({ platform: "google_ads", customerId, campaignId: cid, atMs: nowMs, conv });
       }
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "ads", "conversion.recorded", {
+        platform: "google_ads",
+        customerId,
+        count: conversions.length,
+        campaignIds: attributed,
+      });
       return {
         service,
-        response: jsonResponse({ results: conversions.map((_, i) => ({ index: i, status: "UPLOADED" })) }, 200, headers),
+        response: jsonResponse({ results: conversions.map((_, i) => ({ index: i, status: "UPLOADED" })), attributed_campaigns: attributed }, 200, headers),
         responseSummary: { uploaded: conversions.length },
         rateLimit: rateMeta,
+        ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
       };
     }
   }
@@ -318,9 +370,19 @@ export async function handleAdsRequest(
     }
 
     if (req.method === "POST" && normSub === "/open_api/v1.3/event/track") {
-      ctx.state.adConversions.push({ platform: "tiktok_ads", atMs: nowMs, body });
-      incrementPlatformConversions(ctx, "tiktok_ads", 1);
-      return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };
+      const cid = incrementPlatformConversions(ctx, "tiktok_ads", 1, body);
+      ctx.state.adConversions.push({ platform: "tiktok_ads", campaignId: cid, atMs: nowMs, body });
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "ads", "conversion.recorded", {
+        platform: "tiktok_ads",
+        count: 1,
+        campaignIds: cid ? [cid] : [],
+      });
+      return {
+        service,
+        response: jsonResponse({ code: 0, message: "OK", data: { campaign_id: cid ?? null } }, 200, headers),
+        rateLimit: rateMeta,
+        ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+      };
     }
 
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
@@ -409,11 +471,24 @@ export async function handleAdsRequest(
     if (req.method === "POST" && convMatch) {
       const accountId = convMatch[1]!;
       const events = Array.isArray(body.events) ? body.events : [body];
+      const attributed: string[] = [];
       for (const ev of events) {
-        ctx.state.adConversions.push({ platform: "reddit_ads", accountId, atMs: nowMs, ev });
-        incrementPlatformConversions(ctx, "reddit_ads", 1);
+        const cid = incrementPlatformConversions(ctx, "reddit_ads", 1, ev);
+        if (cid) attributed.push(cid);
+        ctx.state.adConversions.push({ platform: "reddit_ads", accountId, campaignId: cid, atMs: nowMs, ev });
       }
-      return { service, response: jsonResponse({ message: "Events received", count: events.length }, 200, headers), rateLimit: rateMeta };
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "ads", "conversion.recorded", {
+        platform: "reddit_ads",
+        accountId,
+        count: events.length,
+        campaignIds: attributed,
+      });
+      return {
+        service,
+        response: jsonResponse({ message: "Events received", count: events.length, attributed_campaigns: attributed }, 200, headers),
+        rateLimit: rateMeta,
+        ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+      };
     }
   }
 
@@ -482,11 +557,24 @@ export async function handleAdsRequest(
     if (req.method === "POST" && convMatch) {
       const accountId = convMatch[1]!;
       const conversions = Array.isArray(body.conversions) ? body.conversions : [body];
+      const attributed: string[] = [];
       for (const conv of conversions) {
-        ctx.state.adConversions.push({ platform: "x_ads", accountId, atMs: nowMs, conv });
-        incrementPlatformConversions(ctx, "x_ads", 1);
+        const cid = incrementPlatformConversions(ctx, "x_ads", 1, conv);
+        if (cid) attributed.push(cid);
+        ctx.state.adConversions.push({ platform: "x_ads", accountId, campaignId: cid, atMs: nowMs, conv });
       }
-      return { service, response: jsonResponse({ conversions_processed: conversions.length, request_id: ctx.registry.nextId(ctx.state, "xconv") }, 200, headers), rateLimit: rateMeta };
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "ads", "conversion.recorded", {
+        platform: "x_ads",
+        accountId,
+        count: conversions.length,
+        campaignIds: attributed,
+      });
+      return {
+        service,
+        response: jsonResponse({ conversions_processed: conversions.length, attributed_campaigns: attributed, request_id: ctx.registry.nextId(ctx.state, "xconv") }, 200, headers),
+        rateLimit: rateMeta,
+        ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+      };
     }
   }
 

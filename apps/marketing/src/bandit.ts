@@ -8,6 +8,7 @@ import {
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { Rng } from "../../../packages/core/src/rng.ts";
 import { getCityPack } from "./city-registry.ts";
+import type { DesireLaneId } from "./desire-lanes.ts";
 import { evaluateBanditArmEligibility } from "./policy.ts";
 import type {
   AppId,
@@ -28,7 +29,12 @@ export type BanditTrack =
   | "bd_venue"
   | "vip_salon"
   | "video_factory"
-  | "organic_play";
+  | "organic_play"
+  | "social_organic"
+  | "paid_meta"
+  | "paid_tiktok"
+  | "paid_google"
+  | "cold_email";
 
 export const VALID_BANDIT_TRACKS: ReadonlySet<string> = new Set<BanditTrack>([
   "street_fliering",
@@ -40,9 +46,30 @@ export const VALID_BANDIT_TRACKS: ReadonlySet<string> = new Set<BanditTrack>([
   "vip_salon",
   "video_factory",
   "organic_play",
+  "social_organic",
+  "paid_meta",
+  "paid_tiktok",
+  "paid_google",
+  "cold_email",
 ]);
 
-/** Canonical bandit arm IDs shared across the marketing engine, game session, and unified sim. */
+export const CANONICAL_TRACK_TO_DESIRE_LANE: Readonly<Record<BanditTrack, DesireLaneId>> = {
+  street_fliering: "ideal_friends",
+  creator_video: "soulmate_dating",
+  event_activation: "ideal_friends",
+  print_qr: "money_work",
+  agency_reserve: "elite_serendipity",
+  bd_venue: "soulmate_dating",
+  vip_salon: "elite_serendipity",
+  video_factory: "soulmate_dating",
+  organic_play: "ideal_friends",
+  social_organic: "ideal_friends",
+  paid_meta: "soulmate_dating",
+  paid_tiktok: "soulmate_dating",
+  paid_google: "money_work",
+  cold_email: "money_work",
+};
+
 export const CANONICAL_GAME_BANDIT_ARMS: readonly string[] = [
   "creator_video",
   "vip_salon",
@@ -511,7 +538,7 @@ export function createDefaultCityBanditArms(
       playCode: `${upper}-TRACK-A`,
       city: cityCode,
       appId: "all",
-      desireLane: "ideal_friends",
+      desireLane: CANONICAL_TRACK_TO_DESIRE_LANE.street_fliering,
       alpha: 2,
       beta: 8,
       decayGamma: 0.92,
@@ -537,7 +564,7 @@ export function createDefaultCityBanditArms(
       playCode: `${upper}-TRACK-B`,
       city: cityCode,
       appId: "slop",
-      desireLane: "soulmate_dating",
+      desireLane: CANONICAL_TRACK_TO_DESIRE_LANE.creator_video,
       alpha: 2,
       beta: 8,
       decayGamma: 0.92,
@@ -563,7 +590,7 @@ export function createDefaultCityBanditArms(
       playCode: `${upper}-TRACK-C`,
       city: cityCode,
       appId: "friends",
-      desireLane: "ideal_friends",
+      desireLane: CANONICAL_TRACK_TO_DESIRE_LANE.event_activation,
       alpha: 2,
       beta: 8,
       decayGamma: 0.92,
@@ -589,7 +616,7 @@ export function createDefaultCityBanditArms(
       playCode: `${upper}-TRACK-D`,
       city: cityCode,
       appId: "all",
-      desireLane: "money_work",
+      desireLane: CANONICAL_TRACK_TO_DESIRE_LANE.print_qr,
       alpha: 2,
       beta: 8,
       decayGamma: 0.92,
@@ -615,7 +642,7 @@ export function createDefaultCityBanditArms(
       playCode: `${upper}-TRACK-E`,
       city: cityCode,
       appId: "all",
-      desireLane: "elite_serendipity",
+      desireLane: CANONICAL_TRACK_TO_DESIRE_LANE.agency_reserve,
       alpha: 1,
       beta: 4,
       decayGamma: 0.92,
@@ -1104,6 +1131,80 @@ function inferTrackFromTaskKind(kind: MarketingTask["taskKind"]): BanditTrack {
   return "organic_play";
 }
 
+export interface ResolveBanditArmHint {
+  readonly armId?: string | null;
+  readonly channel?: string | null;
+  readonly taskKind?: string | null;
+  readonly qrBatchCode?: string | null;
+  readonly desireLane?: string | null;
+  readonly appId?: AppId | null;
+}
+
+function inferTrackFromChannel(channel: string | null | undefined): BanditTrack | null {
+  const c = channel?.trim().toLowerCase() ?? "";
+  if (!c) return null;
+  if (c === "email" || c === "gmail" || c === "cold_email") return "cold_email";
+  if (c === "tiktok" || c === "instagram" || c === "youtube" || c === "youtube_shorts") return "creator_video";
+  if (c === "x" || c === "reddit" || c === "discord" || c === "linkedin") return "social_organic";
+  if (c === "luma" || c === "meetup" || c === "eventbrite" || c === "partiful") return "event_activation";
+  if (c === "venue" || c === "bd") return "bd_venue";
+  if (c === "vip" || c === "salon") return "vip_salon";
+  if (c === "street" || c === "flyer" || c === "rentahuman") return "street_fliering";
+  if (c === "sms" || c === "blooio") return "organic_play";
+  return null;
+}
+
+export function resolveBanditArmForChannel(
+  storedArms: readonly StoredBanditArm[],
+  hint: ResolveBanditArmHint,
+): StoredBanditArm | null {
+  if (storedArms.length === 0) return null;
+  if (hint.armId) {
+    const exact = storedArms.find((a) => a.id === hint.armId || a.armKey === hint.armId);
+    if (exact) return exact;
+  }
+  if (hint.taskKind) {
+    const track = inferTrackFromTaskKind(hint.taskKind as MarketingTask["taskKind"]);
+    const byTask = storedArms.find((a) => a.track === track && a.status !== "killed");
+    if (byTask) return byTask;
+  }
+  if (hint.qrBatchCode) {
+    const track = inferTrackFromQrCode(hint.qrBatchCode);
+    if (track) {
+      const byQr =
+        storedArms.find((a) => a.track === track && a.status !== "killed") ??
+        (track === "bd_venue"
+          ? storedArms.find((a) => a.track === "event_activation" && a.status !== "killed")
+          : undefined);
+      if (byQr) return byQr;
+    }
+  }
+  if (hint.channel) {
+    const track = inferTrackFromChannel(hint.channel);
+    if (track) {
+      const byChannel =
+        storedArms.find((a) => a.track === track && a.status !== "killed") ??
+        (track === "cold_email"
+          ? storedArms.find((a) => (a.track === "vip_salon" || a.track === "bd_venue") && a.status !== "killed")
+          : track === "social_organic"
+            ? storedArms.find((a) => (a.track === "organic_play" || a.track === "creator_video") && a.status !== "killed")
+            : undefined);
+      if (byChannel) return byChannel;
+    }
+  }
+  if (hint.desireLane) {
+    const byLane = storedArms.find(
+      (a) => a.desireLane === hint.desireLane && a.status !== "killed" && a.track !== "agency_reserve",
+    );
+    if (byLane) return byLane;
+  }
+  return (
+    storedArms.find((a) => a.status === "active" && a.track !== "agency_reserve") ??
+    storedArms[0] ??
+    null
+  );
+}
+
 export async function applyAttributionToBandit(
   store: BanditAttributionStore,
   event: AttributionEvent & { readonly replayed?: boolean; readonly banditApplied?: boolean },
@@ -1142,49 +1243,18 @@ export async function applyAttributionToBandit(
         ? Math.floor(meta.ftcFailCount)
         : 0;
 
-  const obs: BanditObservation = {
-    exposures:
-      EXPOSURE_EVENT_KINDS.has(event.eventKind) || T2_JOIN_EVENT_KINDS.has(event.eventKind)
-        ? count
-        : 0,
-    verifiedT2Joins: T2_JOIN_EVENT_KINDS.has(event.eventKind) ? count : 0,
-    verifiedT3Matches: T3_MATCH_EVENT_KINDS.has(event.eventKind) ? count : 0,
-    stopCount: metaStops,
-    ftcFailCount: metaFtcFails,
-    spentCents: metaSpend,
-  };
+  const isExposureEvent = EXPOSURE_EVENT_KINDS.has(event.eventKind);
+  const isT2JoinEvent = T2_JOIN_EVENT_KINDS.has(event.eventKind);
+  const isT3MatchEvent = T3_MATCH_EVENT_KINDS.has(event.eventKind);
 
-  const selectTarget = (storedArms: StoredBanditArm[]): StoredBanditArm | undefined => {
-    let target: StoredBanditArm | undefined;
-    if (event.armId) {
-      target = storedArms.find((a) => a.id === event.armId || a.armKey === event.armId);
-    }
-    if (!target && task) {
-      const track = inferTrackFromTaskKind(task.taskKind);
-      target = storedArms.find((a) => a.track === track && a.status !== "killed");
-    }
-    if (!target && event.qrBatchCode) {
-      const track = inferTrackFromQrCode(event.qrBatchCode);
-      if (track) {
-        target =
-          storedArms.find((a) => a.track === track && a.status !== "killed") ??
-          (track === "bd_venue"
-            ? storedArms.find((a) => a.track === "event_activation" && a.status !== "killed")
-            : undefined);
-      }
-    }
-    if (!target && event.desireLane) {
-      target = storedArms.find(
-        (a) => a.desireLane === event.desireLane && a.status !== "killed" && a.track !== "agency_reserve",
-      );
-    }
-    if (!target) {
-      target =
-        storedArms.find((a) => a.status === "active" && a.track !== "agency_reserve") ??
-        storedArms[0];
-    }
-    return target;
-  };
+  const selectTarget = (storedArms: StoredBanditArm[]): StoredBanditArm | undefined =>
+    resolveBanditArmForChannel(storedArms, {
+      armId: event.armId,
+      channel: typeof meta.channel === "string" ? meta.channel : null,
+      taskKind: task?.taskKind ?? null,
+      qrBatchCode: event.qrBatchCode,
+      desireLane: event.desireLane,
+    }) ?? undefined;
 
   const computeNext = (
     storedArms: StoredBanditArm[],
@@ -1195,6 +1265,19 @@ export async function applyAttributionToBandit(
     if (storedArms.length === 0) return null;
     const target = selectTarget(storedArms);
     if (!target) return null;
+    const exposureIncrement = isExposureEvent
+      ? count
+      : isT2JoinEvent
+        ? Math.max(0, target.signups + count - target.totalContacts)
+        : 0;
+    const obs: BanditObservation = {
+      exposures: exposureIncrement,
+      verifiedT2Joins: isT2JoinEvent ? count : 0,
+      verifiedT3Matches: isT3MatchEvent ? count : 0,
+      stopCount: metaStops,
+      ftcFailCount: metaFtcFails,
+      spentCents: metaSpend,
+    };
     if (
       !obs.exposures &&
       !obs.verifiedT2Joins &&

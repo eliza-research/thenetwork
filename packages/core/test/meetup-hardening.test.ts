@@ -734,14 +734,15 @@ describe("Pass 2 Core Meetup Hardening", () => {
       expect(validateOutboundSms(friendsInvite.text)).toEqual([]);
     }
 
+    const isWellFormedUtf16 = (s: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
     expect(clampSms("a".repeat(400), undefined, 360).length).toBeLessThanOrEqual(360);
     const clampedEmoji = clampSms(`${"a".repeat(356)}\u{1F680}${"b".repeat(20)}`, undefined, 360);
     expect(clampedEmoji).toBe(`${"a".repeat(356)}...`);
-    expect(clampedEmoji.isWellFormed()).toBe(true);
+    expect(isWellFormedUtf16(clampedEmoji)).toBe(true);
     expect(clampedEmoji.length).toBeLessThanOrEqual(360);
     const clampedSpacedEmoji = clampSms(`${"a".repeat(355)} \u{1F680}${"b".repeat(20)}`, undefined, 360);
     expect(clampedSpacedEmoji).toBe(`${"a".repeat(355)}...`);
-    expect(clampedSpacedEmoji.isWellFormed()).toBe(true);
+    expect(isWellFormedUtf16(clampedSpacedEmoji)).toBe(true);
     expect(styleViolations("Looks great.")).toEqual([]);
   });
 

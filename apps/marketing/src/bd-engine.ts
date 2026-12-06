@@ -121,6 +121,23 @@ export interface Day14MysteryAuditPayload {
   readonly params: {
     readonly title: string;
     readonly city: string;
+    readonly category: "labor-gigs";
+    readonly location: {
+      readonly city: string;
+      readonly state?: string;
+      readonly country: string;
+      readonly isRemoteAllowed: false;
+    };
+    readonly pay: {
+      readonly type: "fixed";
+      readonly amount: number;
+      readonly estimatedHours: number;
+    };
+    readonly proof: {
+      readonly criteria: string;
+      readonly types: readonly ["photo", "text"];
+    };
+    readonly dryRun: true;
     readonly payoutUsd: number;
     readonly buyerFeeUsd: number;
     readonly totalEscrowUsd: number;
@@ -773,6 +790,12 @@ export class BdPipelineEngine {
       : cityCfg.label;
     const batchLabel = deal.batchCode?.trim() || deal.qrBatchId || "assigned";
 
+    const requiredProofs = [
+      "1 timestamped exterior storefront photo confirming venue location",
+      "1 timestamped interior tabletop/coaster photo showing readable batch QR code",
+      "Short status note confirming whether staff knew about the placement",
+    ] as const;
+
     return {
       dealId: deal.id,
       venueName: venueLabel,
@@ -783,6 +806,23 @@ export class BdPipelineEngine {
       params: {
         title: `Day-14 Venue Placement Audit — ${venueLabel} (${locationLabel})`,
         city: cityCfg.label,
+        category: "labor-gigs",
+        location: {
+          city: cityCfg.label,
+          ...(cityCfg.stateCode ? { state: cityCfg.stateCode } : {}),
+          country: cityCfg.country,
+          isRemoteAllowed: false,
+        },
+        pay: {
+          type: "fixed",
+          amount: safePayoutCents,
+          estimatedHours: 1,
+        },
+        proof: {
+          criteria: requiredProofs.join(" "),
+          types: ["photo", "text"],
+        },
+        dryRun: true,
         payoutUsd: Number((safePayoutCents / 100).toFixed(2)),
         buyerFeeUsd: Number((buyerFeeCents / 100).toFixed(2)),
         totalEscrowUsd: Number((totalEscrowCents / 100).toFixed(2)),
@@ -791,11 +831,7 @@ export class BdPipelineEngine {
           `Verify serialized QR coasters or tabletop cards (Batch ${batchLabel}) are visibly placed for 18+ guests.`,
           "Do not disrupt staff or photograph private patrons without consent. 18+ auditors only.",
         ].join(" "),
-        requiredProofs: [
-          "1 timestamped exterior storefront photo confirming venue location",
-          "1 timestamped interior tabletop/coaster photo showing readable batch QR code",
-          "Short status note confirming whether staff knew about the placement",
-        ],
+        requiredProofs,
       },
     };
   }
@@ -1013,6 +1049,7 @@ export interface PrepareBdKitShipmentInput {
   readonly workerPayoutCents?: number;
   readonly paidAdapters?: BdPaidAdapterLike;
   readonly dryRun?: boolean;
+  readonly dispatchAuditImmediately?: boolean;
 }
 
 export interface PrepareBdKitShipmentResult {
@@ -1020,8 +1057,245 @@ export interface PrepareBdKitShipmentResult {
   readonly qrPlan: QrBatchPlan;
   readonly qrBatch: QrBatch;
   readonly auditPayload: Day14MysteryAuditPayload;
+  readonly auditScheduledFor: string;
   readonly dubDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
   readonly auditDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
+}
+
+export interface DispatchDueMysteryAuditInput {
+  readonly deal: BdDeal & { readonly auditDueAt?: string | null };
+  readonly store: MarketingStore;
+  readonly paidAdapters: BdPaidAdapterLike;
+  readonly engine?: BdPipelineEngine;
+  readonly clock?: Clock;
+  readonly workerPayoutCents?: number;
+  readonly dryRun?: boolean;
+  readonly force?: boolean;
+}
+
+export interface DispatchDueMysteryAuditResult {
+  readonly dispatched: boolean;
+  readonly reason?: string;
+  readonly auditDueAtIso: string | null;
+  readonly auditPayload?: Day14MysteryAuditPayload;
+  readonly auditDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
+}
+
+const AUDIT_DUE_NOTE_RE = /\[audit_due:([^\]]+)\]/;
+const AUDIT_DISPATCHED_NOTE_RE = /\[audit_dispatched:([^\]]+)\]/;
+
+export function extractDealAuditDueAt(
+  deal: Pick<BdDeal, "notes"> & { readonly auditDueAt?: string | null },
+): string | null {
+  if (typeof deal.auditDueAt === "string" && deal.auditDueAt.trim().length > 0) {
+    return deal.auditDueAt.trim();
+  }
+  const match = deal.notes ? AUDIT_DUE_NOTE_RE.exec(deal.notes) : null;
+  return match?.[1]?.trim() || null;
+}
+
+async function executeMysteryAuditBounty(
+  store: MarketingStore,
+  deal: BdDeal,
+  auditPayload: Day14MysteryAuditPayload,
+  batchCode: string,
+  auditNeighborhood: string,
+  paidAdapters: BdPaidAdapterLike,
+  dryRun: boolean,
+): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }> {
+  const isRegistry = "listStatus" in paidAdapters;
+  const totalEscrowCents = Math.round(auditPayload.params.totalEscrowUsd * 100);
+  const auditCtx = await buildBdPaidContext(
+    store,
+    deal.campaignId,
+    totalEscrowCents,
+    `bd-audit:${deal.id}:${batchCode}`,
+    dryRun,
+  );
+  const rawAudit = isRegistry
+    ? await paidAdapters.execute(
+        "rentahuman",
+        {
+          title: auditPayload.params.title,
+          city: auditPayload.params.city,
+          brief: auditPayload.params.description,
+          neighborhood: auditNeighborhood,
+          shiftHours: auditPayload.params.pay.estimatedHours,
+          budgetCents: totalEscrowCents,
+          qrBatchCode: batchCode,
+        },
+        auditCtx,
+      )
+    : await (
+        paidAdapters as unknown as {
+          execute(
+            tool: "rentahuman",
+            payload: Record<string, unknown>,
+            ctx: AdapterExecuteContext & { dryRun: boolean },
+          ): Promise<{
+            ok: boolean;
+            data?: Record<string, unknown>;
+            error?: string;
+            reason?: string;
+          }>;
+        }
+      ).execute(
+        "rentahuman",
+        {
+          ...auditPayload.params,
+          dueAtIso: auditPayload.auditDueAtIso,
+        },
+        auditCtx,
+      );
+  return {
+    ok: rawAudit.ok,
+    data: rawAudit.data ?? undefined,
+    ...("error" in rawAudit && rawAudit.error
+      ? { error: rawAudit.error }
+      : !rawAudit.ok && "reason" in rawAudit && rawAudit.reason
+        ? { error: rawAudit.reason }
+        : {}),
+  };
+}
+
+export async function dispatchDueMysteryAudit(
+  input: DispatchDueMysteryAuditInput,
+): Promise<DispatchDueMysteryAuditResult> {
+  const clock = input.clock ?? input.store.clock ?? new RealClock();
+  const engine = input.engine ?? new BdPipelineEngine({ clock, store: input.store });
+  const dueAtIso = extractDealAuditDueAt(input.deal);
+  if (!dueAtIso) {
+    return { dispatched: false, reason: "no_audit_scheduled", auditDueAtIso: null };
+  }
+  if (input.deal.notes && AUDIT_DISPATCHED_NOTE_RE.test(input.deal.notes)) {
+    return { dispatched: false, reason: "audit_already_dispatched", auditDueAtIso: dueAtIso };
+  }
+  const dueMs = Date.parse(dueAtIso);
+  if (!input.force && Number.isFinite(dueMs) && clock.now() < dueMs) {
+    return { dispatched: false, reason: "audit_not_due_yet", auditDueAtIso: dueAtIso };
+  }
+  const batches = await input.store.listQrBatches({
+    campaignId: input.deal.campaignId,
+    city: input.deal.city,
+  });
+  const matchedBatch = batches.find((b) => b.id === input.deal.qrBatchId || b.assignedToId === input.deal.id);
+  const batchCode = matchedBatch?.batchCode ?? input.deal.qrBatchId ?? "assigned";
+  const cityCfg = getCityConfig(input.deal.city);
+  const auditNeighborhood = cityCfg.corridors[0]?.neighborhood ?? cityCfg.label;
+  const shippedAtIso = new Date(
+    (Number.isFinite(dueMs) ? dueMs : clock.now()) - MYSTERY_AUDIT_DELAY_DAYS * 86_400_000,
+  ).toISOString();
+  const auditPayload = engine.buildDay14MysteryAuditPayload(
+    { ...input.deal, batchCode, neighborhood: auditNeighborhood },
+    shippedAtIso,
+    input.workerPayoutCents,
+  );
+  const auditDispatch = await executeMysteryAuditBounty(
+    input.store,
+    input.deal,
+    auditPayload,
+    batchCode,
+    auditNeighborhood,
+    input.paidAdapters,
+    Boolean(input.dryRun),
+  );
+  if (auditDispatch.ok) {
+    const marker = `[audit_dispatched:${new Date(clock.now()).toISOString()}]`;
+    const nextNotes = [input.deal.notes, marker].filter(Boolean).join(" ").slice(0, 2000);
+    await input.store.updateBdDeal(input.deal.id, { notes: nextNotes });
+  }
+  return {
+    dispatched: auditDispatch.ok,
+    ...(auditDispatch.ok ? {} : { reason: auditDispatch.error ?? "audit_dispatch_failed" }),
+    auditDueAtIso: dueAtIso,
+    auditPayload,
+    auditDispatch,
+  };
+}
+
+export async function dispatchDueBdAudits(input: {
+  readonly store: MarketingStore;
+  readonly paidAdapters: BdPaidAdapterLike;
+  readonly clock?: Clock;
+  readonly city?: string;
+  readonly campaignId?: string;
+  readonly dryRun?: boolean;
+}): Promise<{ readonly checked: number; readonly dispatchedDealIds: readonly string[] }> {
+  const deals = await input.store.listBdDeals({
+    campaignId: input.campaignId,
+    city: input.city,
+    limit: 500,
+  });
+  const dispatchedDealIds: string[] = [];
+  for (const deal of deals) {
+    if (deal.stage === "closed_lost" || deal.stage === "audited") continue;
+    const res = await dispatchDueMysteryAudit({
+      deal,
+      store: input.store,
+      paidAdapters: input.paidAdapters,
+      clock: input.clock,
+      dryRun: input.dryRun,
+    });
+    if (res.dispatched) {
+      dispatchedDealIds.push(deal.id);
+    }
+  }
+  return { checked: deals.length, dispatchedDealIds };
+}
+
+export interface BringAFriendQrBatchInput {
+  readonly city: string;
+  readonly appId: "slop" | "friends";
+  readonly campaignId: string;
+  readonly sequenceNumber: number;
+  readonly neighborhood?: string;
+  readonly env?: Record<string, string | undefined>;
+}
+
+export interface BringAFriendQrBatchPlan {
+  readonly appId: "slop" | "friends";
+  readonly loopKind: "nominate_one_friend" | "three_plus_three_table";
+  readonly city: string;
+  readonly batchCode: string;
+  readonly destinationUrl: string;
+  readonly shortUrlPreview: string;
+  readonly cardHeadline: string;
+  readonly adultOnlyNotice: string;
+}
+
+export function buildBringAFriendQrBatchPlan(
+  input: BringAFriendQrBatchInput,
+): BringAFriendQrBatchPlan {
+  const cityCfg = getCityConfig(input.city);
+  const seq = String(Math.max(1, Math.floor(input.sequenceNumber))).padStart(3, "0");
+  const batchCode = `${cityCfg.code.toUpperCase()}-BAF-${input.appId.toUpperCase()}-${seq}`;
+  const isSlop = input.appId === "slop";
+  const baseDomain = isSlop ? "https://slop.date" : "https://friends.help";
+  const shortDomain = APP_SHORT_DOMAINS[input.appId];
+  const loopKind = isSlop ? "nominate_one_friend" : "three_plus_three_table";
+  const params = new URLSearchParams({
+    utm_source: "bring_a_friend_qr",
+    utm_medium: "offline_card",
+    utm_campaign: input.campaignId,
+    utm_content: batchCode,
+    loop: loopKind,
+    city: cityCfg.code,
+  });
+  const destinationUrl = `${baseDomain}/?${params.toString()}`;
+  const hood = input.neighborhood?.trim() || cityCfg.corridors[0]?.neighborhood || cityCfg.label;
+  const cardHeadline = isSlop
+    ? `Nominate one great single friend in ${hood} — real offline dates, zero swiping.`
+    : `Bring a friend to a ${hood} 3+3 dinner table — 6 locals who actually show up.`;
+  return {
+    appId: input.appId,
+    loopKind,
+    city: cityCfg.code,
+    batchCode,
+    destinationUrl,
+    shortUrlPreview: `https://${shortDomain}/${batchCode}`,
+    cardHeadline,
+    adultOnlyNotice: "18+ verified adults only. Double opt-in before any intro.",
+  };
 }
 
 export async function prepareBdKitShipment(
@@ -1120,76 +1394,35 @@ export async function prepareBdKitShipment(
         assignedToId: input.deal.id,
       });
 
-  const updatedDeal = await input.store.updateBdDeal(input.deal.id, {
-    qrBatchId: qrBatch.id,
-  });
-
   const cityCfg = getCityConfig(input.deal.city);
   const auditNeighborhood = cityCfg.corridors[0]?.neighborhood ?? cityCfg.label;
   const auditPayload = engine.buildDay14MysteryAuditPayload(
-    { ...updatedDeal, batchCode: qrBatch.batchCode, neighborhood: auditNeighborhood },
+    { ...input.deal, qrBatchId: qrBatch.id, batchCode: qrBatch.batchCode, neighborhood: auditNeighborhood },
     new Date(clock.now()).toISOString(),
     input.workerPayoutCents,
   );
+  const auditMarker = `[audit_due:${auditPayload.auditDueAtIso}]`;
+  const nextNotes = input.deal.notes?.includes("[audit_due:")
+    ? input.deal.notes.replace(AUDIT_DUE_NOTE_RE, auditMarker)
+    : [input.deal.notes, auditMarker].filter(Boolean).join(" ").slice(0, 2000);
+  const dealPatch = {
+    qrBatchId: qrBatch.id,
+    notes: nextNotes,
+    auditDueAt: auditPayload.auditDueAtIso,
+  } as Parameters<MarketingStore["updateBdDeal"]>[1];
+  const updatedDeal = await input.store.updateBdDeal(input.deal.id, dealPatch);
+
   let auditDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
-  if (input.paidAdapters) {
-    const totalEscrowCents = Math.round(auditPayload.params.totalEscrowUsd * 100);
-    const auditCtx = await buildBdPaidContext(
+  if (input.paidAdapters && input.dispatchAuditImmediately === true) {
+    auditDispatch = await executeMysteryAuditBounty(
       input.store,
-      input.deal.campaignId,
-      totalEscrowCents,
-      `bd-audit:${input.deal.id}:${qrBatch.batchCode}`,
+      updatedDeal,
+      auditPayload,
+      qrBatch.batchCode,
+      auditNeighborhood,
+      input.paidAdapters,
       Boolean(input.dryRun),
     );
-    const rawAudit = isRegistry
-      ? await (input.paidAdapters as PaidAdapterRegistry).execute(
-          "rentahuman",
-          {
-            title: auditPayload.params.title,
-            city: auditPayload.params.city,
-            brief: auditPayload.params.description,
-            neighborhood: auditNeighborhood,
-            shiftHours: 1,
-            budgetCents: totalEscrowCents,
-            qrBatchCode: qrBatch.batchCode,
-          },
-          auditCtx,
-        )
-      : await (
-          input.paidAdapters as {
-            execute(
-              tool: "rentahuman",
-              payload: Record<string, unknown>,
-              ctx: AdapterExecuteContext & { dryRun: boolean },
-            ): Promise<{
-              ok: boolean;
-              data?: Record<string, unknown>;
-              error?: string;
-              reason?: string;
-            }>;
-          }
-        ).execute(
-          "rentahuman",
-          {
-            title: auditPayload.params.title,
-            city: auditPayload.params.city,
-            payoutUsd: auditPayload.params.payoutUsd,
-            totalEscrowUsd: auditPayload.params.totalEscrowUsd,
-            description: auditPayload.params.description,
-            requiredProofs: [...auditPayload.params.requiredProofs],
-            dueAtIso: auditPayload.auditDueAtIso,
-          },
-          auditCtx,
-        );
-    auditDispatch = {
-      ok: rawAudit.ok,
-      data: rawAudit.data ?? undefined,
-      ...("error" in rawAudit && rawAudit.error
-        ? { error: rawAudit.error }
-        : !rawAudit.ok && "reason" in rawAudit && rawAudit.reason
-          ? { error: rawAudit.reason }
-          : {}),
-    };
   }
 
   return {
@@ -1197,6 +1430,7 @@ export async function prepareBdKitShipment(
     qrPlan,
     qrBatch,
     auditPayload,
+    auditScheduledFor: auditPayload.auditDueAtIso,
     ...(dubDispatch ? { dubDispatch } : {}),
     ...(auditDispatch ? { auditDispatch } : {}),
   };

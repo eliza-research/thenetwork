@@ -2,12 +2,15 @@ import { describe, expect, test } from "vitest";
 import {
   buildLumaCreateEventRequest,
   buildLumaUpdateGuestStatusRequest,
+  dispatchLumaCancelEvent,
   dispatchLumaCreateEvent,
   dispatchLumaUpdateGuestStatus,
+  dispatchMeetupCancelEvent,
   dispatchMeetupCreateEvent,
   dispatchMeetupPollRsvps,
   executeExternalEventRequest,
   LUMA_API_BASE,
+  LUMA_CANCEL_EVENT_URL,
   LUMA_CREATE_EVENT_URL,
   LUMA_UPDATE_GUEST_STATUS_URL,
   MEETUP_GRAPHQL_ENDPOINT,
@@ -335,5 +338,119 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       groupUrlname: "nyc-hangouts",
       configured: true,
     });
+  });
+
+  test("dispatchLumaCancelEvent posts /v1/events/cancel with redirect:error, canonical host / dev loopback guard, and error handling", async () => {
+    expect(await dispatchLumaCancelEvent({ apiKey: "", eventId: "evt_1" })).toEqual({
+      ok: false,
+      error: "missing_luma_credentials",
+    });
+
+    const seen: Array<{ url: string; method?: string; redirect?: RequestRedirect; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      seen.push({
+        url,
+        method: init?.method,
+        redirect: init?.redirect,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const okRes = await dispatchLumaCancelEvent({
+      apiKey: "luma_key_cancel",
+      eventId: "evt_cancel_1",
+      fetchFn: mockFetch,
+    });
+    expect(okRes).toEqual({ ok: true, status: 200 });
+    expect(seen[0]).toEqual({
+      url: LUMA_CANCEL_EVENT_URL,
+      method: "POST",
+      redirect: "error",
+      headers: { "x-luma-api-key": "luma_key_cancel", "content-type": "application/json" },
+      body: { event_api_id: "evt_cancel_1" },
+    });
+
+    const badHost = await dispatchLumaCancelEvent({
+      apiKey: "luma_key_cancel",
+      eventId: "evt_cancel_1",
+      baseUrl: "https://evil.example",
+      fetchFn: mockFetch,
+    });
+    expect(badHost).toEqual({ ok: false, error: "invalid_request_url" });
+
+    const devLoopback = await dispatchLumaCancelEvent({
+      apiKey: "luma_key_cancel",
+      eventId: "evt_cancel_2",
+      baseUrl: "http://127.0.0.1:45555",
+      env: { PLATFORM_ENV: "dev" },
+      fetchFn: mockFetch,
+    });
+    expect(devLoopback).toEqual({ ok: true, status: 200 });
+    expect(seen[1]?.url).toBe("http://127.0.0.1:45555/v1/events/cancel");
+
+    const httpErr = await dispatchLumaCancelEvent({
+      apiKey: "luma_key_cancel",
+      eventId: "evt_cancel_3",
+      fetchFn: async () => new Response("{}", { status: 404 }),
+    });
+    expect(httpErr).toEqual({ ok: false, status: 404, error: "http_404" });
+  });
+
+  test("dispatchMeetupCancelEvent sends CancelEvent GraphQL mutation with redirect:error and checks GraphQL errors", async () => {
+    expect(await dispatchMeetupCancelEvent({ accessToken: "", eventId: "m_1" })).toEqual({
+      ok: false,
+      error: "missing_meetup_credentials",
+    });
+
+    const seen: Array<{ url: string; redirect?: RequestRedirect; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      seen.push({
+        url,
+        redirect: init?.redirect,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      });
+      return Response.json({ data: { cancelEvent: { event: { id: "m_cancel_1", status: "CANCELLED" }, errors: [] } } });
+    };
+
+    const okRes = await dispatchMeetupCancelEvent({
+      accessToken: "meetup_tok_1",
+      eventId: "m_cancel_1",
+      fetchFn: mockFetch,
+    });
+    expect(okRes).toEqual({ ok: true, status: 200 });
+    expect(seen[0]?.url).toBe(MEETUP_GRAPHQL_ENDPOINT);
+    expect(seen[0]?.redirect).toBe("error");
+    expect(seen[0]?.headers.authorization).toBe("Bearer meetup_tok_1");
+    expect(String(seen[0]?.body.query)).toContain("mutation CancelEvent");
+    expect(seen[0]?.body.variables).toEqual({ input: { eventId: "m_cancel_1" } });
+
+    const badHost = await dispatchMeetupCancelEvent({
+      accessToken: "meetup_tok_1",
+      eventId: "m_cancel_1",
+      graphqlUrl: "https://evil.example/gql",
+      fetchFn: mockFetch,
+    });
+    expect(badHost).toEqual({ ok: false, error: "invalid_request_url" });
+
+    const gqlErr = await dispatchMeetupCancelEvent({
+      accessToken: "meetup_tok_1",
+      eventId: "m_cancel_2",
+      fetchFn: async () => Response.json({ errors: [{ message: "forbidden" }] }),
+    });
+    expect(gqlErr).toEqual({ ok: false, status: 200, error: "graphql_error" });
+
+    const payloadErr = await dispatchMeetupCancelEvent({
+      accessToken: "meetup_tok_1",
+      eventId: "m_cancel_3",
+      fetchFn: async () => Response.json({
+        data: { cancelEvent: { event: null, errors: [{ code: "NOT_FOUND", message: "missing" }] } },
+      }),
+    });
+    expect(payloadErr).toEqual({ ok: false, status: 200, error: "meetup_cancel_event_error" });
   });
 });

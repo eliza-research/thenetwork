@@ -21,6 +21,10 @@
     "spec:conformance": "node scripts/vibestack.ts conformance",
     "spec:explore": "corepack pnpm@10.24.0 run connector:css && node scripts/vibestack.ts explore",
     "spec:qa": "node scripts/vibestack.ts qa",
+    "spec:cache-why": "node scripts/vibestack.ts cache why",
+    "spec:mutate": "node scripts/vibestack.ts mutate",
+    "spec:compare": "node scripts/vibestack.ts compare",
+    "spec:doctor": "node scripts/vibestack.ts doctor",
     "quint:check": "node --env-file-if-exists=.env scripts/quint-check.ts",
     "test:integration": "corepack pnpm@10.24.0 run connector:css && node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration",
     "test:e2e": "corepack pnpm@10.24.0 run connector:css && node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project e2e",
@@ -54,6 +58,7 @@
     "db:migrate": "node --import tsx --env-file-if-exists=.env packages/db/migrate.ts",
     "sites:dev": "corepack pnpm@10.24.0 run design:build && node --import tsx --env-file-if-exists=.env scripts/sites-dev.ts",
     "platform:dev": "corepack pnpm@10.24.0 run connector:css && node --import tsx --env-file-if-exists=.env scripts/platform-dev.ts",
+    "dev:emulate": "corepack pnpm@10.24.0 run design:build && corepack pnpm@10.24.0 run connector:css && node --import tsx --env-file-if-exists=.env scripts/emulate-dev.ts",
     "start:backend": "corepack pnpm@10.24.0 run connector:css && node --import tsx --env-file-if-exists=.env deploy/backend/server.ts",
     "sites:build": "corepack pnpm@10.24.0 run design:build && node --import tsx --env-file-if-exists=.env sites/sites.ts",
     "dev:cf": "ALCHEMY_FAST_DISTILLED=1 bash scripts/alchemy.sh dev",
@@ -66,7 +71,7 @@
     "ui:gen": "corepack pnpm@10.24.0 --filter @thenetwork/ui run gen",
     "ui:storybook": "corepack pnpm@10.24.0 run design:build && corepack pnpm@10.24.0 --filter @thenetwork/ui run storybook",
     "ui:test": "corepack pnpm@10.24.0 run design:build && corepack pnpm@10.24.0 run ui:gen && corepack pnpm@10.24.0 --filter @thenetwork/ui run test",
-    "lint:ui": "corepack pnpm@10.24.0 run design:build && eslint packages/ui apps packages/mcp/src/pages packages/mcp/src/pages.ts --max-warnings 0 --no-error-on-unmatched-pattern"
+    "lint:ui": "corepack pnpm@10.24.0 run design:build && eslint packages/ui apps packages/mcp/src/pages packages/mcp/src/pages.ts --max-warnings 0 --no-error-on-unmatched-pattern --cache --cache-location .cache/eslint/.eslintcache --cache-strategy content"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",

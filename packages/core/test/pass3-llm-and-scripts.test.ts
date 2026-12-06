@@ -665,12 +665,31 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
       "Sure am! 42",
       "Indeed, over 18",
       "Turning 30 next week",
+      "I turned 18 yesterday",
+      "Just turned 18",
+      "Turned 18 last month",
+      "I just turned 21 last week",
     ]) {
       expect(parseAdult18PlusAnswer(adult, { nowYear: 2026 }), adult).toBe(true);
     }
 
     for (const blocked of [
       "turning 18 next week",
+      "I turned 17 yesterday",
+      "Yes, I turned 17 yesterday",
+      "I haven't turned 18 yet",
+      "Yes, I haven't turned 18 yet",
+      "I have not turned 18 yet",
+      "Still haven't turned 18",
+      "I've not turned 18",
+      "Not yet turned 18",
+      "never turned 18",
+      "My brother turned 18 yesterday",
+      "I will have turned 18 next month",
+      "I'll have turned 18 next week",
+      "once I've turned 18",
+      "I turned 18 next week",
+      "I turned 18 in 2027",
       "tengo 16 años",
       "high school senior",
       "born in 2008",

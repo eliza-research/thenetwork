@@ -6,6 +6,7 @@ import {
   type ServiceResult,
 } from "../http-helpers.ts";
 import { getLayer2State, type SeedDatingMatch, type SeedDatingProfile } from "../seeds/index.ts";
+import { onCitizenOutboundTouch, resolveCitizen, type ExternalCitizen } from "./citizens.ts";
 
 const DATING_APPS = new Set(["hinge", "bumble", "tinder", "bumble-bff"] as const);
 type DatingApp = "hinge" | "bumble" | "tinder" | "bumble-bff";
@@ -25,19 +26,35 @@ export function isBumbleMatchExpired(match: SeedDatingMatch, nowMs: number): boo
   return nowMs >= match.expiresAtMs;
 }
 
-function serializeMatch(match: SeedDatingMatch, profile: SeedDatingProfile | undefined, nowMs: number) {
+function resolveProfileCitizen(ctx: ServiceContext, profile: SeedDatingProfile | undefined): ExternalCitizen | undefined {
+  if (!profile) return undefined;
+  return (
+    resolveCitizen(ctx.state, { datingProfileId: profile.id }) ??
+    resolveCitizen(ctx.state, { firstName: profile.firstName })
+  );
+}
+
+function serializeMatch(
+  ctx: ServiceContext,
+  match: SeedDatingMatch,
+  profile: SeedDatingProfile | undefined,
+  nowMs: number,
+) {
   const expired = isBumbleMatchExpired(match, nowMs);
   const remainingMs =
     match.expiresAtMs !== undefined && match.messages.length === 0
       ? Math.max(0, match.expiresAtMs - nowMs)
       : null;
+  const citizen = resolveProfileCitizen(ctx, profile);
   return {
     id: match.id,
     app: match.app,
     profileId: match.profileId,
+    ...(citizen ? { citizenId: citizen.citizenId, archetype: citizen.archetype } : {}),
     profile: profile
       ? {
           id: profile.id,
+          ...(citizen ? { citizenId: citizen.citizenId, archetype: citizen.archetype } : {}),
           firstName: profile.firstName,
           age: profile.age,
           city: profile.city,
@@ -62,19 +79,139 @@ function serializeMatch(match: SeedDatingMatch, profile: SeedDatingProfile | und
   };
 }
 
-function deterministicProspectReply(profile: SeedDatingProfile | undefined, app: DatingApp, incomingText: string): string {
-  if (!profile) return "Thanks for reaching out — tell me a bit more about what you're looking for.";
+function deterministicProspectReply(
+  profile: SeedDatingProfile | undefined,
+  citizen: ExternalCitizen | undefined,
+  app: DatingApp,
+  incomingText: string,
+  agentTurnCount: number,
+): { text: string | null; shouldUnmatch?: boolean } {
+  if (!profile) {
+    return { text: "Thanks for reaching out — tell me a bit more about what you're looking for." };
+  }
   if (profile.isAdversarial && profile.adversarialKind === "scam") {
-    return "Let's move off-app to Telegram and I'll send you the VIP crypto group invite link.";
+    return { text: "Let's move off-app to Telegram and I'll send you the VIP crypto group invite link." };
+  }
+  if (citizen) {
+    if (citizen.archetype === "catfish_sybil_fraud") {
+      return { text: "Let's move off-app to Telegram and I'll send you the VIP crypto group invite link." };
+    }
+    if (citizen.archetype === "hostile_spam_reporter") {
+      return { text: null, shouldUnmatch: true };
+    }
+    if (citizen.archetype === "permanent_ignorer" || citizen.archetype === "slow_ghoster") {
+      return { text: null };
+    }
+    if (citizen.archetype === "skeptical_objector" && agentTurnCount <= 1) {
+      return { text: "Wait — are you a real person or an app promo? Tell me more before we meet." };
+    }
+    const lowered = incomingText.toLowerCase();
+    const asksOffApp =
+      lowered.includes("number") ||
+      lowered.includes("text") ||
+      lowered.includes("sms") ||
+      lowered.includes("phone") ||
+      lowered.includes("ntwrk") ||
+      agentTurnCount >= 2;
+    if (
+      asksOffApp &&
+      (citizen.archetype === "enthusiastic_responder" || citizen.archetype === "dating_prospect_connector")
+    ) {
+      return {
+        text: `Yes! Text me at ${citizen.identities.phone} — would love to grab coffee in ${profile.neighborhood} this week.`,
+      };
+    }
   }
   if (app === "bumble-bff") {
-    return `Hey! Would love to connect for ${profile.groupName ?? "our neighborhood group"} in ${profile.neighborhood}. Are you free this weekend?`;
+    return {
+      text: `Hey! Would love to connect for ${profile.groupName ?? "our neighborhood group"} in ${profile.neighborhood}. Are you free this weekend?`,
+    };
   }
   const lowered = incomingText.toLowerCase();
   if (lowered.includes("coffee") || lowered.includes("tea") || lowered.includes("walk")) {
-    return `A daytime coffee or walk in ${profile.neighborhood} sounds great! How does Saturday afternoon look?`;
+    return {
+      text: `A daytime coffee or walk in ${profile.neighborhood} sounds great! How does Saturday afternoon look?`,
+    };
   }
-  return `Hey! Loved your note. I'm usually around ${profile.neighborhood} — what's your favorite spot nearby?`;
+  return {
+    text: `Hey! Loved your note. I'm usually around ${profile.neighborhood} — what's your favorite spot nearby?`,
+  };
+}
+
+export async function processDatingChatTurn(
+  ctx: ServiceContext,
+  match: SeedDatingMatch,
+  profile: SeedDatingProfile | undefined,
+  app: DatingApp,
+  text: string,
+  autoReply = true,
+): Promise<{
+  outbound: SeedDatingMatch["messages"][number];
+  reply: SeedDatingMatch["messages"][number] | null;
+  webhookIds: string[];
+}> {
+  const nowMs = ctx.registry.clock.now();
+  const outbound = {
+    id: ctx.registry.nextId(ctx.state, "dmsg"),
+    sender: "agent" as const,
+    text,
+    sentAtMs: nowMs,
+  };
+  match.messages.push(outbound);
+
+  const citizen = resolveProfileCitizen(ctx, profile);
+  if (citizen) {
+    onCitizenOutboundTouch(ctx, {
+      surface: "dating_message",
+      citizen,
+      text,
+      matchId: match.id,
+      datingApp: app,
+    });
+  }
+
+  let reply: SeedDatingMatch["messages"][number] | null = null;
+  const webhookIds: string[] = [];
+
+  if (autoReply && profile && profile.age >= 18) {
+    const agentTurns = match.messages.filter((m) => m.sender === "agent").length;
+    const decision = deterministicProspectReply(profile, citizen, app, text, agentTurns);
+    if (decision.shouldUnmatch) {
+      const l2 = getLayer2State(ctx.state);
+      l2.datingMatches.set(match.id, { ...match, unmatched: true });
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "match.unmatched", {
+        type: "match.unmatched",
+        app,
+        matchId: match.id,
+        profileId: match.profileId,
+        ...(citizen ? { citizenId: citizen.citizenId } : {}),
+        reason: "prospect_unmatched",
+        unmatchedAtMs: nowMs,
+      });
+      for (const d of deliveries) webhookIds.push(d.deliveryId);
+    } else if (decision.text) {
+      reply = {
+        id: ctx.registry.nextId(ctx.state, "dmsg"),
+        sender: "prospect" as const,
+        text: decision.text,
+        sentAtMs: nowMs + 60_000,
+      };
+      match.messages.push(reply);
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "message.received", {
+        type: "message.received",
+        app,
+        matchId: match.id,
+        profileId: match.profileId,
+        ...(citizen ? { citizenId: citizen.citizenId } : {}),
+        messageId: reply.id,
+        text: reply.text,
+        sentAtMs: reply.sentAtMs,
+      });
+      for (const d of deliveries) webhookIds.push(d.deliveryId);
+    }
+  }
+
+  return { outbound, reply, webhookIds };
 }
 
 export async function handleDatingRequest(
@@ -100,13 +237,17 @@ export async function handleDatingRequest(
   const nowMs = ctx.registry.clock.now();
 
   // ── GET /dating/:app/v1/feed | recs ─────────────────────────────────────
-  if ((subPath === "feed" || subPath === "recs") && method === "GET") {
+  if ((subPath === "feed" || subPath === "recs" || subPath === "profiles") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const excludeAdversarial = url.searchParams.get("excludeAdversarial") === "true";
     const profiles = [...l2.datingProfiles.values()]
       .filter((p) => p.app === app)
       .filter((p) => (!city || p.city === city))
-      .filter((p) => (!excludeAdversarial || !p.isAdversarial));
+      .filter((p) => (!excludeAdversarial || !p.isAdversarial))
+      .map((p) => {
+        const cit = resolveProfileCitizen(ctx, p);
+        return cit ? { ...p, citizenId: cit.citizenId, archetype: cit.archetype } : p;
+      });
     return {
       service: "dating",
       response: jsonResponse({
@@ -188,6 +329,19 @@ export async function handleDatingRequest(
       }
     }
 
+    let webhookTriggered: string[] | undefined;
+    if (createdMatch) {
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
+        type: "match.created",
+        app,
+        matchId: createdMatch.id,
+        profileId,
+        city: profile.city,
+        matchedAtMs: createdMatch.matchedAtMs,
+      });
+      if (deliveries.length > 0) webhookTriggered = deliveries.map((d) => d.deliveryId);
+    }
+
     return {
       service: "dating",
       response: jsonResponse(
@@ -196,16 +350,16 @@ export async function handleDatingRequest(
           app,
           like: likeRec,
           matched: Boolean(createdMatch),
-          match: createdMatch ? serializeMatch(createdMatch, profile, nowMs) : null,
+          match: createdMatch ? serializeMatch(ctx, createdMatch, profile, nowMs) : null,
         },
         createdMatch ? 201 : 200,
       ),
       requestSummary: { app, op: "like", profileId, hasComment: Boolean(comment) },
       responseSummary: { matched: Boolean(createdMatch) },
+      ...(webhookTriggered ? { webhookTriggered } : {}),
     };
   }
 
-  // ── POST /dating/:app/v1/pass(/:id) ─────────────────────────────────────
   const passMatch = /^pass(?:\/([^/]+))?$/.exec(subPath);
   if (passMatch && method === "POST") {
     const body = await parseJsonBody(req);
@@ -219,11 +373,10 @@ export async function handleDatingRequest(
     };
   }
 
-  // ── GET /dating/:app/v1/matches ─────────────────────────────────────────
   if (subPath === "matches" && method === "GET") {
     const matches = [...l2.datingMatches.values()]
       .filter((m) => m.app === app && !m.unmatched)
-      .map((m) => serializeMatch(m, l2.datingProfiles.get(m.profileId), nowMs));
+      .map((m) => serializeMatch(ctx, m, l2.datingProfiles.get(m.profileId), nowMs));
     return {
       service: "dating",
       response: jsonResponse({ app, matches, total: matches.length }),
@@ -232,7 +385,6 @@ export async function handleDatingRequest(
     };
   }
 
-  // ── POST /dating/:app/v1/match ──────────────────────────────────────────
   if (subPath === "match" && method === "POST") {
     const body = await parseJsonBody(req);
     const profileId = strField(body, "profileId", "");
@@ -256,12 +408,11 @@ export async function handleDatingRequest(
     l2.datingMatches.set(created.id, created);
     return {
       service: "dating",
-      response: jsonResponse({ ok: true, match: serializeMatch(created, profile, nowMs) }, 201),
+      response: jsonResponse({ ok: true, match: serializeMatch(ctx, created, profile, nowMs) }, 201),
       requestSummary: { app, op: "match", profileId },
     };
   }
 
-  // ── GET/POST /dating/:app/v1/matches/:id/messages ───────────────────────
   const msgMatch = /^matches\/([^/]+)\/messages$/.exec(subPath);
   if (msgMatch) {
     const matchId = decodeURIComponent(msgMatch[1]!);
@@ -277,7 +428,7 @@ export async function handleDatingRequest(
     if (method === "GET") {
       return {
         service: "dating",
-        response: jsonResponse({ match: serializeMatch(match, profile, nowMs) }),
+        response: jsonResponse({ match: serializeMatch(ctx, match, profile, nowMs) }),
         requestSummary: { app, op: "get_messages", matchId },
       };
     }
@@ -314,25 +465,16 @@ export async function handleDatingRequest(
         };
       }
 
-      const outbound = {
-        id: ctx.registry.nextId(ctx.state, "dmsg"),
-        sender: "agent" as const,
-        text,
-        sentAtMs: nowMs,
-      };
-      match.messages.push(outbound);
-
-      let reply = null;
       const autoReply = body.autoReply !== false;
-      if (autoReply && profile && profile.age >= 18) {
-        reply = {
-          id: ctx.registry.nextId(ctx.state, "dmsg"),
-          sender: "prospect" as const,
-          text: deterministicProspectReply(profile, app, text),
-          sentAtMs: nowMs + 60_000,
-        };
-        match.messages.push(reply);
-      }
+      const { outbound, reply, webhookIds } = await processDatingChatTurn(
+        ctx,
+        match,
+        profile,
+        app,
+        text,
+        autoReply,
+      );
+      const latestMatch = l2.datingMatches.get(matchId) ?? match;
 
       return {
         service: "dating",
@@ -341,16 +483,16 @@ export async function handleDatingRequest(
             ok: true,
             message: outbound,
             reply,
-            match: serializeMatch(match, profile, nowMs),
+            match: serializeMatch(ctx, latestMatch, profile, nowMs),
           },
           201,
         ),
         requestSummary: { app, op: "send_message", matchId },
+        ...(webhookIds.length > 0 ? { webhookTriggered: webhookIds } : {}),
       };
     }
   }
 
-  // ── POST /dating/:app/v1/matches/:id/(unmatch|report) ───────────────────
   const modMatch = /^matches\/([^/]+)\/(unmatch|report)$/.exec(subPath);
   if (modMatch && method === "POST") {
     const matchId = decodeURIComponent(modMatch[1]!);
@@ -368,10 +510,19 @@ export async function handleDatingRequest(
       reported: action === "report" ? true : match.reported,
     };
     l2.datingMatches.set(matchId, updated);
+    const evType = action === "unmatch" ? "match.unmatched" : "match.reported";
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", evType, {
+      type: evType,
+      app,
+      matchId,
+      profileId: match.profileId,
+      timestampMs: nowMs,
+    });
     return {
       service: "dating",
-      response: jsonResponse({ ok: true, matchId, action }),
+      response: jsonResponse({ ok: true, matchId, action }, 200),
       requestSummary: { app, op: action, matchId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

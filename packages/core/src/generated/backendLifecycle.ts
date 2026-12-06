@@ -19,41 +19,41 @@ export type Event =
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
 export const initial: BackendLifecycle = { phase: "Serving", ticking: ([] as string[]), timerStarted: false, ticksFrom: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: BackendLifecycle): boolean {
   return true;
 }
 
-/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function backendAcceptsWork(s: BackendLifecycle): boolean {
   return s.phase === "Serving";
 }
 
-/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function canReserveTick(s: BackendLifecycle, tickKey: string): boolean {
   return backendAcceptsWork(s) && !s.ticking.includes(tickKey);
 }
 
-/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function reserveTick(s: BackendLifecycle, tickKey: string): BackendLifecycle {
   //@ ensures (inv(s) && canReserveTick(s, tickKey)) ==> stepNewTicksRequireServing(s, "reserveTick", \result)
   //@ ensures (inv(s) && canReserveTick(s, tickKey)) ==> stepDrainNeverReopens(s, \result)
   //@ ensures (inv(s) && canReserveTick(s, tickKey)) ==> stepCleanDrainWaitsForListeners(s, \result)
   //@ ensures (inv(s) && canReserveTick(s, tickKey)) ==> stepCleanDrainHasNoTicks(s, \result)
-  return { ...s, ticking: s.ticking.concat(([tickKey] as string[]).filter((set_x: string) => !s.ticking.includes(set_x))) };
+  return { ...s, ticking: union0_backendLifecycle(s.ticking, ([tickKey] as string[])) };
 }
 
-/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function canReleaseTick(s: BackendLifecycle, tickKey: string): boolean {
   return s.ticking.includes(tickKey);
 }
 
-/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function releaseTick(s: BackendLifecycle, tickKey: string): BackendLifecycle {
   //@ ensures (inv(s) && canReleaseTick(s, tickKey)) ==> stepNewTicksRequireServing(s, "releaseTick", \result)
@@ -63,19 +63,19 @@ export function releaseTick(s: BackendLifecycle, tickKey: string): BackendLifecy
   return { ...s, ticking: s.ticking.filter((set_x: string) => !([tickKey] as string[]).includes(set_x)) };
 }
 
-/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function stepNewTicksRequireServing(before: BackendLifecycle, via: string, after: BackendLifecycle): boolean {
   return !(via === "reserveTick") || (before.phase === "Serving" && after.phase === "Serving");
 }
 
-/** Story: Run one tick per worker at a time / A timer start records when tick monitoring began (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / A timer start records when tick monitoring began (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function canStartTimer(s: BackendLifecycle): boolean {
   return backendAcceptsWork(s);
 }
 
-/** Story: Run one tick per worker at a time / A timer start records when tick monitoring began (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / A timer start records when tick monitoring began (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function startTimer(s: BackendLifecycle, at: number): BackendLifecycle {
   //@ ensures (inv(s) && canStartTimer(s)) ==> stepNewTicksRequireServing(s, "startTimer", \result)
@@ -85,19 +85,19 @@ export function startTimer(s: BackendLifecycle, at: number): BackendLifecycle {
   return { ...s, timerStarted: true, ticksFrom: at };
 }
 
-/** Story: Run one tick per worker at a time / A timer start records when tick monitoring began (spec/backendLifecycle.md) */
+/** Story: Run one tick per worker at a time / A timer start records when tick monitoring began (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesTimerStarts(s: BackendLifecycle): boolean {
   return s.timerStarted;
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function canBeginShutdown(s: BackendLifecycle): boolean {
   return backendAcceptsWork(s);
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function beginShutdown(s: BackendLifecycle): BackendLifecycle {
   //@ ensures (inv(s) && canBeginShutdown(s)) ==> stepNewTicksRequireServing(s, "beginShutdown", \result)
@@ -107,13 +107,13 @@ export function beginShutdown(s: BackendLifecycle): BackendLifecycle {
   return { ...s, phase: "StoppingListeners" };
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function canRecordListenerDrain(s: BackendLifecycle): boolean {
   return s.phase === "StoppingListeners";
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function recordListenerDrain(s: BackendLifecycle): BackendLifecycle {
   //@ ensures (inv(s) && canRecordListenerDrain(s)) ==> stepNewTicksRequireServing(s, "recordListenerDrain", \result)
@@ -123,19 +123,19 @@ export function recordListenerDrain(s: BackendLifecycle): BackendLifecycle {
   return { ...s, phase: "WaitingForWork" };
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function ticksReleased(s: BackendLifecycle): boolean {
   return s.ticking.length === 0;
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function canSettleWorkDrain(s: BackendLifecycle, timedOut: boolean): boolean {
   return (s.phase === "WaitingForWork" && (timedOut || ticksReleased(s))) || (s.phase === "StoppingListeners" && timedOut);
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function settleWorkDrain(s: BackendLifecycle, timedOut: boolean): BackendLifecycle {
   //@ ensures (inv(s) && canSettleWorkDrain(s, timedOut)) ==> stepNewTicksRequireServing(s, "settleWorkDrain", \result)
@@ -145,13 +145,13 @@ export function settleWorkDrain(s: BackendLifecycle, timedOut: boolean): Backend
   return { ...s, phase: timedOut ? "ClosingTimedOut" : "ClosingClean" };
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function canRecordBackendClose(s: BackendLifecycle): boolean {
   return s.phase === "ClosingClean" || s.phase === "ClosingTimedOut";
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function recordBackendClose(s: BackendLifecycle): BackendLifecycle {
   //@ ensures (inv(s) && canRecordBackendClose(s)) ==> stepNewTicksRequireServing(s, "recordBackendClose", \result)
@@ -161,43 +161,43 @@ export function recordBackendClose(s: BackendLifecycle): BackendLifecycle {
   return { ...s, phase: s.phase === "ClosingClean" ? "ClosedClean" : "ClosedTimedOut" };
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function shutdownWasClean(s: BackendLifecycle): boolean {
   return s.phase === "ClosingClean" || s.phase === "ClosedClean";
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function stepDrainNeverReopens(before: BackendLifecycle, after: BackendLifecycle): boolean {
   return !(!backendAcceptsWork(before)) || !backendAcceptsWork(after);
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function stepCleanDrainWaitsForListeners(before: BackendLifecycle, after: BackendLifecycle): boolean {
   return !(before.phase !== "ClosingClean" && after.phase === "ClosingClean") || before.phase === "WaitingForWork";
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function stepCleanDrainHasNoTicks(before: BackendLifecycle, after: BackendLifecycle): boolean {
   return !(before.phase !== "ClosingClean" && after.phase === "ClosingClean") || ticksReleased(before);
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesClosesCleanly(s: BackendLifecycle): boolean {
   return s.phase === "ClosedClean";
 }
 
-/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) */
+/** Story: Drain work before closing the backend / The grace period covers listener and work drain (spec/backendLifecycle.md) @throws {never} */
 //@ pure
 export function sometimesClosesAfterGrace(s: BackendLifecycle): boolean {
   return s.phase === "ClosedTimedOut";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: BackendLifecycle, event: Event): boolean {
   if (event.type === "reserveTick") return canReserveTick(current, event.tickKey);
@@ -210,7 +210,7 @@ export function enabled(current: BackendLifecycle, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: BackendLifecycle, event: Event): BackendLifecycle {
   //@ requires inv(current)
@@ -228,7 +228,7 @@ export function step(current: BackendLifecycle, event: Event): BackendLifecycle 
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -251,9 +251,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): BackendLifecycle | undefined {
@@ -270,4 +270,10 @@ export function parseState(x: unknown): BackendLifecycle | undefined {
 export function initialHolds(): BackendLifecycle {
   //@ ensures inv(\result)
   return initial;
+}
+
+/** Set union keeping elements unique without re-evaluating either operand. */
+//@ pure
+export function union0_backendLifecycle(a: string[], b: string[]): string[] {
+  return a.concat(b.filter((set_x: string) => !a.includes(set_x)));
 }

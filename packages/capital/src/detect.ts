@@ -57,24 +57,50 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const mutual = (a: MemberId, b: MemberId) => (confirmsOf(a).get(b) ?? 0) > 0 && (confirmsOf(b).get(a) ?? 0) > 0;
   const confirmedOf = (m: MemberId) => (byMember.get(m) ?? []).filter(e => e.provenance.confirmedBy.some(c => c !== m));
 
+  const stagedPairs = new Map<string, { a: MemberId; b: MemberId; plans: Set<string> }>();
+  for (const e of recent) {
+    if (e.category !== "attendance" || e.provenance.eventType !== "plan_attended") continue;
+    const v = e.provenance.verification ?? [];
+    if (e.provenance.origin === "engine" || !v.length || v.some(x => x !== "counterpart")) continue;
+    for (const cp of e.provenance.counterparts) {
+      const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
+      const k = `${a}|${b}`;
+      const p = stagedPairs.get(k) ?? { a, b, plans: new Set<string>() };
+      p.plans.add(e.provenance.planId ?? e.provenance.eventId);
+      stagedPairs.set(k, p);
+    }
+  }
+  const staged = [...stagedPairs.values()].filter(p => p.plans.size >= d.stagedRepeat);
+  const stagedAttendance = new Set<string>();
+  for (const p of staged) for (const planId of p.plans) {
+    stagedAttendance.add(`${p.a}|${planId}`);
+    stagedAttendance.add(`${p.b}|${planId}`);
+  }
+  const ringRelevant = (m: MemberId, confirmed: LedgerEntry[], singleConfirmer: boolean) => singleConfirmer
+    ? confirmed.filter(e => e.category !== "attendance")
+    : confirmed.filter(e => e.category !== "attendance" || !stagedAttendance.has(`${m}|${e.provenance.planId ?? e.provenance.eventId}`));
+
   // reciprocal_ring
   for (const m of byMember.keys()) {
     const confirmed = confirmedOf(m);
     if (confirmed.length < d.ringMinCredits) continue;
     const back = reach2(m);
     const recipConfirmers = new Set<MemberId>();
-    let recip = 0;
     for (const e of confirmed) {
-      const rc = e.provenance.confirmedBy.filter(c => back.has(c));
-      if (rc.length) { recip++; rc.forEach(c => recipConfirmers.add(c)); }
+      for (const c of e.provenance.confirmedBy) if (back.has(c)) recipConfirmers.add(c);
     }
-    const share = recip / confirmed.length;
     // A two-person "ring" whose credits are mostly plans together is the staged_meetup pattern; it is
     // judged there (stagedRepeat), so honest close friends are not flagged twice. A pair still
     // counts here on its other credits (help, needs).
-    const evidence = recipConfirmers.size === 1 ? confirmed.filter(e => e.category !== "attendance").length : confirmed.length;
-    if (share >= d.ringShare && recipConfirmers.size <= d.ringMaxSize && evidence >= d.ringMinCredits) {
-      add({ kind: "reciprocal_ring", members: [m, ...recipConfirmers], t: now, evidence: { confirmedCredits: confirmed.length, reciprocalShare: round(share), ringSize: recipConfirmers.size + 1 } });
+    const relevant = ringRelevant(m, confirmed, recipConfirmers.size === 1);
+    const relevantRecipConfirmers = new Set<MemberId>();
+    for (const e of relevant) {
+      for (const c of e.provenance.confirmedBy) if (back.has(c)) relevantRecipConfirmers.add(c);
+    }
+    const recip = relevant.filter(e => e.provenance.confirmedBy.some(c => back.has(c))).length;
+    const share = relevant.length ? recip / relevant.length : 0;
+    if (share >= d.ringShare && relevantRecipConfirmers.size > 0 && relevantRecipConfirmers.size <= d.ringMaxSize && relevant.length >= d.ringMinCredits) {
+      add({ kind: "reciprocal_ring", members: [m, ...relevantRecipConfirmers], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: relevantRecipConfirmers.size + 1 } });
     }
   }
 
@@ -85,28 +111,14 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (scc.length < 3 || scc.length > d.ringMaxMembers) continue;
     const inside = new Set(scc);
     const farming = scc.filter(m => {
-      const confirmed = confirmedOf(m);
-      const fromInside = confirmed.filter(e => e.provenance.confirmedBy.some(c => inside.has(c))).length;
-      return confirmed.length >= d.ringMinCredits && fromInside / confirmed.length >= d.ringShare;
+      const relevant = ringRelevant(m, confirmedOf(m), false);
+      const fromInside = relevant.filter(e => e.provenance.confirmedBy.some(c => inside.has(c))).length;
+      return relevant.length >= d.ringMinCredits && fromInside / relevant.length >= d.ringShare;
     });
     if (farming.length * 2 >= scc.length) add({ kind: "reciprocal_ring", members: scc, t: now, evidence: { ringSize: scc.length, farming: farming.length } });
   }
 
   // staged_meetup, per pair
-  const pairs = new Map<string, { a: MemberId; b: MemberId; plans: Set<string> }>();
-  for (const e of recent) {
-    if (e.category !== "attendance" || e.provenance.eventType !== "plan_attended") continue;
-    const v = e.provenance.verification ?? [];
-    if (e.provenance.origin === "engine" || !v.length || v.some(x => x !== "counterpart")) continue;
-    for (const cp of e.provenance.counterparts) {
-      const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
-      const k = `${a}|${b}`;
-      const p = pairs.get(k) ?? { a, b, plans: new Set<string>() };
-      p.plans.add(e.provenance.planId ?? e.provenance.eventId);
-      pairs.set(k, p);
-    }
-  }
-  const staged = [...pairs.values()].filter(p => p.plans.size >= d.stagedRepeat);
   // Pairs that share a member are one staged set (a trio staging together is one flag).
   const group = new Map<MemberId, MemberId>();
   const root = (x: MemberId): MemberId => { let r = x; while (group.get(r) !== r) r = group.get(r)!; return r; };

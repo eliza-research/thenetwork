@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { SimClock } from "../../core/src/clock.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { OutboundQueue, isAgentInitiated, recipientWindowHasher, type AppChecks, type MessageKind, type QueueOptions } from "../src/outbound-queue.ts";
+import { DryRunAdapter } from "../src/adapters/blooio-adapter.ts";
 import type { ChannelAdapter, SendRequest } from "../src/types.ts";
 
 interface MockRow {
@@ -409,5 +410,27 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     await q.drain();
     expect(sent).toHaveLength(0);
     expect(state.rows.get("half-hour-quiet")?.status).toBe("deferred_quiet_hours");
+  });
+
+  test("DryRunAdapter masks recipient address and omits raw message text from logs", async () => {
+    const logs: string[] = [];
+    const inner: ChannelAdapter = {
+      kind: "blooio",
+      async send() { return { providerMessageId: "unused", status: "queued" }; },
+    };
+    const dry = new DryRunAdapter(inner, line => logs.push(line));
+    const receipt = await dry.send({
+      to: "+12125558912",
+      text: "Secret dinner code 99421 at hidden address",
+      idempotencyKey: "tn:dry-pii-1",
+    });
+    expect(receipt.status).toBe("queued");
+    expect(dry.sent).toHaveLength(1);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("***8912");
+    expect(logs[0]).toContain("len=42");
+    expect(logs[0]).toContain("tn:dry-pii-1");
+    expect(logs[0]).not.toContain("+12125558912");
+    expect(logs[0]).not.toContain("Secret dinner code");
   });
 });

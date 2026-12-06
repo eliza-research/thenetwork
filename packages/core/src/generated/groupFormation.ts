@@ -25,19 +25,19 @@ export const circleShareScale: number = 1000;
 /** Story: Grow circles that fit and keep crews together / An earlier circle is tried before new triangles (spec/groupFormation.md) */
 export const circleRepeatWindowDays: number = 21;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: Formation): boolean {
   return alwaysPrimaryRequiredAfterSearch(current) && alwaysPrimaryCircleCoherent(current) && alwaysAlternateLimitHolds(current);
 }
 
-/** Story: Form a compatible group and keep eligible backups / Only eligible adults enter the group search (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / Only eligible adults enter the group search (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function canStartSearch(g: Formation, forcedEligible: boolean): boolean {
   return g.phase === "AwaitingPool" && forcedEligible;
 }
 
-/** Story: Form a compatible group and keep eligible backups / Only eligible adults enter the group search (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / Only eligible adults enter the group search (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function startSearch(g: Formation, forcedEligible: boolean, hostRequired: boolean): Formation {
   //@ ensures (inv(g) && canStartSearch(g, forcedEligible)) ==> alwaysPrimaryRequiredAfterSearch(\result)
@@ -47,31 +47,31 @@ export function startSearch(g: Formation, forcedEligible: boolean, hostRequired:
   return { ...g, phase: "Forming", hostRequired: hostRequired };
 }
 
-/** Story: Form a compatible group and keep eligible backups / Only eligible adults enter the group search (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / Only eligible adults enter the group search (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function poolEligible(ageEligible: boolean): boolean {
   return ageEligible;
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function groupLocationAllowed(hasOverlap: boolean, requiresCity: boolean, matchingCity: boolean): boolean {
   return hasOverlap && (!requiresCity || matchingCity);
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function primaryAllowed(g: Formation, meetsMinimum: boolean, hasHost: boolean): boolean {
   return g.phase === "Forming" && meetsMinimum && (!g.hostRequired || hasHost);
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function canChoosePrimary(g: Formation, members: string[], meetsMinimum: boolean, hasHost: boolean, circle: CircleEvidence, circleLimits: CircleLimits): boolean {
   return members.length > 0 && circle.size === members.length && circleCoherent(circle, circleLimits.minimum, circleLimits.maximum, circleLimits.pairFloor, circleLimits.parityBand) && primaryAllowed(g, meetsMinimum, hasHost);
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function choosePrimary(g: Formation, members: string[], meetsMinimum: boolean, hasHost: boolean, circle: CircleEvidence, circleLimits: CircleLimits): Formation {
   //@ ensures (inv(g) && canChoosePrimary(g, members, meetsMinimum, hasHost, circle, circleLimits)) ==> alwaysPrimaryRequiredAfterSearch(\result)
@@ -81,57 +81,57 @@ export function choosePrimary(g: Formation, members: string[], meetsMinimum: boo
   return { ...g, phase: "PrimaryChosen", primary: members, circle: circle, circleLimits: circleLimits };
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary group has a common place and meets its requirements (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function alwaysPrimaryRequiredAfterSearch(g: Formation): boolean {
   return !(g.phase === "PrimaryChosen" || g.phase === "RankingAlternates" || g.phase === "Finished") || g.primary.length > 0;
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary circle values every pair and keeps a narrow standing spread (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary circle values every pair and keeps a narrow standing spread (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function circleCoherent(e: CircleEvidence, minimum: number, maximum: number, pairFloor: number, parityBand: number): boolean {
   return e.size >= 1 && minimum <= e.size && e.size <= maximum && e.pairCount === quotient_groupFormation(exact_groupFormation(e.size * exact_groupFormation(e.size - 1)), 2) && (e.pairCount === 0 || (e.lowestPairValue >= 0 && e.lowestPairValue >= pairFloor && e.pairValueTotal >= exact_groupFormation(pairFloor * e.pairCount))) && e.uncertaintyTotal >= 0 && e.standingLow <= e.standingHigh && exact_groupFormation(e.standingHigh - e.standingLow) <= exact_groupFormation(parityBand + e.uncertaintyTotal);
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary circle values every pair and keeps a narrow standing spread (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary circle values every pair and keeps a narrow standing spread (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function alwaysPrimaryCircleCoherent(g: Formation): boolean {
   return !(g.phase === "PrimaryChosen" || g.phase === "RankingAlternates" || g.phase === "Finished") || (g.circle.size === g.primary.length && circleCoherent(g.circle, g.circleLimits.minimum, g.circleLimits.maximum, g.circleLimits.pairFloor, g.circleLimits.parityBand));
 }
 
-/** Story: Form a compatible group and keep eligible backups / A primary circle values every pair and keeps a narrow standing spread (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A primary circle values every pair and keeps a narrow standing spread (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function sometimesPairCircleChosen(g: Formation): boolean {
   return g.phase === "PrimaryChosen" && g.circle.size === 2;
 }
 
-/** Story: Form a compatible group and keep eligible backups / A member's share of a circle is highest when the circle is a clique (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A member's share of a circle is highest when the circle is a clique (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function circleMemberShare(neighbours: number, circleSize: number): number {
   const local_0 = neighbours < 0 ? 0 : (neighbours > exact_groupFormation(circleSize - 1) ? exact_groupFormation(circleSize - 1) : neighbours);
   return circleSize <= 0 ? 0 : quotient_groupFormation(exact_groupFormation(circleShareScale * local_0), circleSize);
 }
 
-/** Story: Form a compatible group and keep eligible backups / A member's share of a circle is highest when the circle is a clique (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / A member's share of a circle is highest when the circle is a clique (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function lawCliqueShareIsHighest(neighbours: number, circleSize: number): boolean {
   //@ ensures \result === true
   return circleMemberShare(neighbours, circleSize) <= circleMemberShare(exact_groupFormation(circleSize - 1), circleSize);
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function alternateAllowed(alreadyPrimary: boolean, compatible: boolean, sameCityOverlap: boolean): boolean {
   return !alreadyPrimary && compatible && sameCityOverlap;
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function canOpenAlternates(g: Formation, alternateLimit: number): boolean {
   return g.phase === "PrimaryChosen" && alternateLimit >= 0;
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function openAlternates(g: Formation, alternateLimit: number): Formation {
   //@ ensures (inv(g) && canOpenAlternates(g, alternateLimit)) ==> alwaysPrimaryRequiredAfterSearch(\result)
@@ -141,13 +141,13 @@ export function openAlternates(g: Formation, alternateLimit: number): Formation 
   return { ...g, phase: "RankingAlternates", alternateLimit: alternateLimit };
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function canReserveAlternate(g: Formation, member: string, compatible: boolean, sameCityOverlap: boolean, pairedWithReserved: boolean): boolean {
   return g.phase === "RankingAlternates" && g.alternates.length < g.alternateLimit && !g.alternates.includes(member) && alternateAllowed(g.primary.includes(member), compatible && pairedWithReserved, sameCityOverlap);
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function reserveAlternate(g: Formation, member: string, compatible: boolean, sameCityOverlap: boolean, pairedWithReserved: boolean): Formation {
   //@ ensures (inv(g) && canReserveAlternate(g, member, compatible, sameCityOverlap, pairedWithReserved)) ==> alwaysPrimaryRequiredAfterSearch(\result)
@@ -157,13 +157,13 @@ export function reserveAlternate(g: Formation, member: string, compatible: boole
   return { ...g, alternates: g.alternates.concat([member]) };
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function canFinishGroup(g: Formation): boolean {
   return g.phase === "RankingAlternates";
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function finishGroup(g: Formation): Formation {
   //@ ensures (inv(g) && canFinishGroup(g)) ==> alwaysPrimaryRequiredAfterSearch(\result)
@@ -173,38 +173,38 @@ export function finishGroup(g: Formation): Formation {
   return { ...g, phase: "Finished" };
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function alwaysAlternateLimitHolds(g: Formation): boolean {
   return g.alternates.length <= g.alternateLimit && (!(g.phase === "AwaitingPool" || g.phase === "Forming" || g.phase === "PrimaryChosen") || g.alternates.length === 0);
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function stepFinishedStaysFinished(before: Formation, after: Formation): boolean {
   return !(before.phase === "Finished") || after.phase === "Finished";
 }
 
-/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) */
+/** Story: Form a compatible group and keep eligible backups / An alternate can join the primary group in its city (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function sometimesFinishedWithAlternate(g: Formation): boolean {
   return g.phase === "Finished" && g.alternates.length > 0;
 }
 
-/** Story: Grow circles that fit and keep crews together / An earlier circle is tried before new triangles (spec/groupFormation.md) */
+/** Story: Grow circles that fit and keep crews together / An earlier circle is tried before new triangles (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function circleSeedAllowed(circleSize: number, maximum: number, membersOpen: boolean, lowestPairValue: number, pairFloor: number, spreadAllowed: boolean): boolean {
   return 2 <= circleSize && circleSize <= maximum && membersOpen && lowestPairValue >= pairFloor && spreadAllowed;
 }
 
-/** Story: Grow circles that fit and keep crews together / An earlier circle is tried before new triangles (spec/groupFormation.md) */
+/** Story: Grow circles that fit and keep crews together / An earlier circle is tried before new triangles (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function lawAllowedSeedFitsTheCircle(circleSize: number, maximum: number, membersOpen: boolean, lowestPairValue: number, pairFloor: number, spreadAllowed: boolean): boolean {
   //@ ensures \result === true
   return !circleSeedAllowed(circleSize, maximum, membersOpen, lowestPairValue, pairFloor, spreadAllowed) || (lowestPairValue >= pairFloor && circleSize <= maximum && membersOpen && spreadAllowed);
 }
 
-/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) */
+/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function circleSwapImproves(lowestFirst: number, lowestSecond: number, lowestFirstAfter: number, lowestSecondAfter: number): boolean {
   const local_1 = lowestFirst < lowestSecond ? lowestFirst : lowestSecond;
@@ -212,20 +212,20 @@ export function circleSwapImproves(lowestFirst: number, lowestSecond: number, lo
   return local_2 > local_1 && exact_groupFormation(lowestFirstAfter + lowestSecondAfter) >= exact_groupFormation(lowestFirst + lowestSecond);
 }
 
-/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) */
+/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function circleSwapRoundRuns(ranked: boolean, forcedCount: number): boolean {
   return !ranked && forcedCount <= 0;
 }
 
-/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) */
+/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function lawForcedBuildKeepsGreedyCircles(ranked: boolean, forcedCount: number): boolean {
   //@ ensures \result === true
   return !(ranked || forcedCount > 0) || !circleSwapRoundRuns(ranked, forcedCount);
 }
 
-/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) */
+/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function lawSwapLosesNoMoreThanItGains(lowestFirst: number, lowestSecond: number, lowestFirstAfter: number, lowestSecondAfter: number): boolean {
   //@ ensures \result === true
@@ -237,14 +237,14 @@ export function lawSwapLosesNoMoreThanItGains(lowestFirst: number, lowestSecond:
   return !local_7 || exact_groupFormation(local_4 - local_6) <= exact_groupFormation(local_5 - local_3);
 }
 
-/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) */
+/** Story: Grow circles that fit and keep crews together / A swap between two circles raises the lower of their lowest pair values (spec/groupFormation.md) @throws {never} */
 //@ pure
 export function lawSwapLeavesNoCircleAtTheOldLow(lowestFirst: number, lowestSecond: number, lowestFirstAfter: number, lowestSecondAfter: number): boolean {
   //@ ensures \result === true
   return !circleSwapImproves(lowestFirst, lowestSecond, lowestFirstAfter, lowestSecondAfter) || ((lowestFirstAfter > lowestFirst || lowestFirstAfter > lowestSecond) && (lowestSecondAfter > lowestFirst || lowestSecondAfter > lowestSecond));
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: Formation, event: Event): boolean {
   if (event.type === "startSearch") return canStartSearch(current, event.forcedEligible);
@@ -255,7 +255,7 @@ export function enabled(current: Formation, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: Formation, event: Event): Formation {
   //@ requires inv(current)
@@ -271,7 +271,7 @@ export function step(current: Formation, event: Event): Formation {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -294,9 +294,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): Formation | undefined {
@@ -320,7 +320,7 @@ export function initialHolds(): Formation {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_groupFormation(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
 /** Whole-number division as Quint does it: towards zero. */

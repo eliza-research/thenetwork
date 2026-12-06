@@ -29,6 +29,7 @@ export function profileReadRequest(
     t = t.replace(/[.,;!?\s]+(?:thank you|thanks|right now|real quick|please|asap|pls|now)$/u, "").trim();
   const read =
     /^(?:please )?(?:show|read|check|view|see)(?: me| back| me back)? (.+)$/u.exec(t) ??
+    /^(?:please )?(?:let me|i want to|i'd like to|i would like to) (?:see|view|check|read) (.+)$/u.exec(t) ??
     /^what does (.+) say$/u.exec(t) ??
     /^what(?: is|'s|s) (?:on|in) (.+)$/u.exec(t) ??
     /^what(?: is|'s|s) (.+)$/u.exec(t);

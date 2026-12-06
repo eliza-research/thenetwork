@@ -1725,4 +1725,121 @@ describe("audit pass2 marketing regressions", () => {
     });
     expect(capturedRedirect).toBe("error");
   });
+
+  test("enforces operator auth, zero-PII CSV/JSON export allowlist, and circuit breaker reset audit", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 15, 16, 0, 0));
+    const store = new MemoryMarketingStore({ clock });
+    const camp = await store.createCampaign({
+      slug: "nyc-export-audit",
+      name: "NYC Export Audit",
+      city: "nyc",
+      appId: "ntwrk",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 10_000,
+      maxTaskCents: 2_000,
+      status: "active",
+    });
+    await store.createBdDeal({
+      campaignId: camp.id,
+      city: "nyc",
+      venueName: "Quiet Roasters",
+      vertical: "friends",
+      contactEmail: "owner@secret-cafe.example",
+      businessPhone: "+12125550199",
+      offeredCents: 5000,
+      notes: "Private phone note 212-555-0199",
+    });
+    await store.createVipProspect({
+      campaignId: camp.id,
+      city: "nyc",
+      name: "Secret Founder",
+      archetype: "founder",
+      organization: "Stealth Co",
+      publicSource: "conference",
+      prestigeScore: 88,
+      contactEmail: "founder@stealth.example",
+    });
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: "hmac-export-1",
+      contactEmail: "worker@private.example",
+      displayLabel: "Private Worker Name",
+      channel: "email",
+      role: "street_worker",
+      city: "nyc",
+    });
+    const server = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: TEST_TOKEN,
+    });
+    const headers = {
+      Authorization: `Bearer ${TEST_TOKEN}`,
+      "Content-Type": "application/json",
+    };
+    try {
+      const unauthExport = await fetch(`${server.url}/api/export/campaigns?format=json`);
+      expect(unauthExport.status).toBe(401);
+
+      const unauthReset = await fetch(`${server.url}/api/compliance/breakers/outreach:nyc/reset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(unauthReset.status).toBe(401);
+
+      const badEntity = await fetch(`${server.url}/api/export/not_an_entity?format=json`, { headers });
+      expect(badEntity.status).toBe(400);
+
+      const badFormat = await fetch(`${server.url}/api/export/campaigns?format=xml`, { headers });
+      expect(badFormat.status).toBe(400);
+
+      const dealsCsv = await fetch(`${server.url}/api/export/deals?format=csv`, { headers });
+      expect(dealsCsv.status).toBe(200);
+      expect(dealsCsv.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+      expect(dealsCsv.headers.get("content-disposition")).toContain("attachment;");
+      const dealsCsvText = await dealsCsv.text();
+      expect(dealsCsvText).toContain("Quiet Roasters");
+      expect(dealsCsvText).not.toContain("owner@secret-cafe.example");
+      expect(dealsCsvText).not.toContain("2125550199");
+      expect(dealsCsvText).not.toContain("212-555-0199");
+
+      const vipsJson = await fetch(`${server.url}/api/export/vips?format=json`, { headers });
+      expect(vipsJson.status).toBe(200);
+      expect(vipsJson.headers.get("content-type")).toContain("application/json");
+      expect(vipsJson.headers.get("content-disposition")).toContain("attachment;");
+      const vipsText = await vipsJson.text();
+      expect(vipsText).not.toContain("founder@stealth.example");
+      expect(vipsText).not.toContain("Secret Founder");
+
+      const humansJson = await fetch(`${server.url}/api/export/humans?format=json`, { headers });
+      expect(humansJson.status).toBe(200);
+      const humansText = await humansJson.text();
+      expect(humansText).toContain(human.id);
+      expect(humansText).not.toContain("worker@private.example");
+      expect(humansText).not.toContain("Private Worker Name");
+
+      for (const entity of ["campaigns", "attribution", "channels", "experiments", "supply_demand", "funnel", "bounties"]) {
+        const res = await fetch(`${server.url}/api/export/${entity}?format=json`, { headers });
+        expect(res.status, entity).toBe(200);
+      }
+
+      const resetRes = await fetch(`${server.url}/api/compliance/breakers/outreach:nyc/reset`, {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      expect(resetRes.status).toBe(200);
+      const resetBody = (await resetRes.json()) as { ok: boolean; scope: string; status: string };
+      expect(resetBody.ok).toBe(true);
+      expect(resetBody.scope).toBe("outreach:nyc");
+      expect(resetBody.status).toBe("closed");
+
+      const auditRows = await store.listOperatorAudit(20);
+      expect(auditRows.some((a) => a.action === "breaker_reset" && a.targetId === "outreach:nyc")).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
 });

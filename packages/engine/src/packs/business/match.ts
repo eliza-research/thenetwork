@@ -2,6 +2,7 @@ import type { MemberId, StructuredTagRecord } from "@thenetwork/core";
 import {
   boundedTagDeltaPm,
   buildTagIdfTable,
+  canBeMatched,
   DAY,
   directedTagAffinityPm,
   projectTagsForLane,
@@ -171,7 +172,7 @@ function hireStructuredTagsFor(w: World, id: MemberId): readonly StructuredTagRe
   const raw = map[id];
   if (!raw || raw.length === 0) { cache.set(id, EMPTY_HIRE_TAGS); return EMPTY_HIRE_TAGS; }
   const member = w.get(id)?.m;
-  const minor = member ? member.age < 18 : true;
+  const minor = !member || !canBeMatched(member.age);
   const projected = projectTagsForLane(raw, "Hire", minor, false);
   cache.set(id, projected);
   return projected;

@@ -496,6 +496,7 @@ export class MarketingAnalyticsRuntime {
   private updateMemberLifecycle(
     target: Map<string, MemberLifecycleRecord>,
     ev: FunnelEvent,
+    extra?: { invitedByFriend?: boolean },
   ): void {
     if (
       ev.stage !== "signup_verified" &&
@@ -506,6 +507,13 @@ export class MarketingAnalyticsRuntime {
     ) {
       return;
     }
+    const channelLower = (ev.channel ?? "").trim().toLowerCase();
+    const referralHit =
+      extra?.invitedByFriend === true ||
+      channelLower === "referral" ||
+      channelLower === "friend_invite" ||
+      channelLower === "bring_a_friend" ||
+      channelLower === "vouch";
     let existing = target.get(ev.actorKey);
     if (!existing) {
       existing = {
@@ -516,14 +524,18 @@ export class MarketingAnalyticsRuntime {
         channel: ev.channel,
         campaignId: ev.campaignId,
         ageBand: ev.ageBand ?? "18+",
+        ...(referralHit ? { invitedByFriend: true } : {}),
         joinedAt: ev.occurredAt,
         activeDays: [0],
       };
       target.set(ev.actorKey, existing);
-    } else if (ev.occurredAt < existing.joinedAt) {
-      const shiftDays = Math.floor((existing.joinedAt - ev.occurredAt) / 86_400_000);
-      existing.joinedAt = ev.occurredAt;
-      existing.activeDays = [...new Set([0, ...existing.activeDays.map((d) => d + shiftDays)])];
+    } else {
+      if (referralHit) existing.invitedByFriend = true;
+      if (ev.occurredAt < existing.joinedAt) {
+        const shiftDays = Math.floor((existing.joinedAt - ev.occurredAt) / 86_400_000);
+        existing.joinedAt = ev.occurredAt;
+        existing.activeDays = [...new Set([0, ...existing.activeDays.map((d) => d + shiftDays)])];
+      }
     }
     const dayOffset = Math.max(0, Math.floor((ev.occurredAt - existing.joinedAt) / 86_400_000));
     if (!existing.activeDays.includes(dayOffset)) {
@@ -678,6 +690,18 @@ export class MarketingAnalyticsRuntime {
         typeof ev.metadata.enjoyment === "number" && Number.isFinite(ev.metadata.enjoyment)
           ? ev.metadata.enjoyment
           : undefined;
+      const entrySurface =
+        typeof ev.metadata.entrySurface === "string" ? ev.metadata.entrySurface.trim().toLowerCase() : "";
+      const utmSource =
+        typeof ev.metadata.utmSource === "string" ? ev.metadata.utmSource.trim().toLowerCase() : "";
+      const invitedByFriend =
+        ev.metadata.invitedByFriend === true ||
+        entrySurface === "referral" ||
+        entrySurface === "bring_a_friend" ||
+        entrySurface === "vouch" ||
+        utmSource === "bring_a_friend_qr" ||
+        utmSource === "friend_referral" ||
+        channel.toLowerCase() === "referral";
       for (let i = 0; i < count; i += 1) {
         const eventId = `${ev.id}-${i}`;
         if (seenEventIds.has(eventId)) continue;
@@ -696,7 +720,7 @@ export class MarketingAnalyticsRuntime {
           enjoyment,
         };
         funnelEvents.push(fe);
-        this.updateMemberLifecycle(members, fe);
+        this.updateMemberLifecycle(members, fe, { invitedByFriend });
       }
     }
 
@@ -1036,7 +1060,12 @@ export class MarketingAnalyticsRuntime {
     >();
 
     if (bridge) {
-      const k5Snapshot = await bridge.getSupplyDemandK5(normalizedFilter).catch(() => null);
+      const [k5Snapshot, deficits] = await Promise.all([
+        bridge.getSupplyDemandK5(normalizedFilter).catch(() => null),
+        typeof bridge.getSupplyDeficits === "function"
+          ? bridge.getSupplyDeficits(normalizedFilter).catch(() => [])
+          : Promise.resolve([]),
+      ]);
       for (const row of k5Snapshot?.signals ?? []) {
         const city = row.city.trim().toLowerCase();
         const lane = row.appId.trim().toLowerCase();
@@ -1050,6 +1079,25 @@ export class MarketingAnalyticsRuntime {
         };
         prev.supply += Math.max(0, row.activeAdultBucket);
         prev.demand += Math.max(0, row.activeAdultBucket + row.openReviewCount + row.outboundWaitingCount);
+        cellsByKey.set(key, prev);
+      }
+      for (const def of deficits ?? []) {
+        const city = def.city.trim().toLowerCase();
+        const lane = def.desireLane.trim().toLowerCase();
+        if (!city || !lane) continue;
+        const key = `${city}:${lane}`;
+        const prev = cellsByKey.get(key) ?? {
+          city,
+          lane,
+          supply: 0,
+          demand: 0,
+          includesMinor: false,
+        };
+        prev.supply = Math.max(prev.supply, Math.max(0, def.activeAdultBucket));
+        prev.demand = Math.max(
+          prev.demand,
+          Math.max(0, def.activeAdultBucket + def.unmetAdultBucket),
+        );
         cellsByKey.set(key, prev);
       }
     }

@@ -44,6 +44,29 @@ import {
   summarizeCfAccessState,
 } from "./services/cf-access.ts";
 import {
+  ALL_CITIZEN_ARCHETYPES,
+  getCitizensRegistry,
+  handleCitizensControlRequest,
+  onCitizenOutboundTouch,
+  performDubLinkClick,
+  resetCitizensRegistry,
+  resolveCitizen,
+  summarizeCitizensState,
+  tickCitizens,
+  triggerCitizenEvent,
+  type CitizenArchetype,
+  type CitizenEmailStatus,
+  type CitizenLinkedInConnection,
+  type CitizenPhoneLineType,
+  type CitizenScheduledAction,
+  type CitizenTimelineEntry,
+  type CitizenTriggerAction,
+  type ExternalCitizen,
+  type ExternalCitizenIdentities,
+  type ExternalCitizenState,
+  type ExternalCitizensRegistry,
+} from "./services/citizens.ts";
+import {
   configureCloudAuthSecrets,
   getCloudAuthTwinState,
   handleCloudAuthRequest,
@@ -57,6 +80,8 @@ import { handleDiscoveryRequest } from "./services/discovery.ts";
 import { handleEmailRequest } from "./services/email.ts";
 import { handleEventsRequest } from "./services/events.ts";
 import { handleExchangeRequest } from "./services/exchange.ts";
+import { handleUpworkRequest } from "./services/upwork.ts";
+import { handleYcRequest } from "./services/yc.ts";
 import {
   configureGmailWeb,
   createMockGmailClient,
@@ -146,6 +171,28 @@ export {
   triggerBlooioInbound,
 } from "./services/blooio.ts";
 export { summarizeCfAccessState } from "./services/cf-access.ts";
+export {
+  ALL_CITIZEN_ARCHETYPES,
+  getCitizensRegistry,
+  onCitizenOutboundTouch,
+  performDubLinkClick,
+  resetCitizensRegistry,
+  resolveCitizen,
+  summarizeCitizensState,
+  tickCitizens,
+  triggerCitizenEvent,
+  type CitizenArchetype,
+  type CitizenEmailStatus,
+  type CitizenLinkedInConnection,
+  type CitizenPhoneLineType,
+  type CitizenScheduledAction,
+  type CitizenTimelineEntry,
+  type CitizenTriggerAction,
+  type ExternalCitizen,
+  type ExternalCitizenIdentities,
+  type ExternalCitizenState,
+  type ExternalCitizensRegistry,
+};
 export { registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
 export { getWebhooksSinkTwinState, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
 export { createMockGmailClient, type MockGmailClient } from "./services/gmail-web.ts";
@@ -207,6 +254,7 @@ const SOCIAL_PLATFORMS: readonly SocialPlatform[] = [
   "reddit",
   "linkedin",
   "discord",
+  "youtube_shorts",
 ];
 
 function detectServiceFromPath(pathname: string): MockServiceName | null {
@@ -216,6 +264,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/social/reddit")) return "reddit";
   if (pathname.startsWith("/social/linkedin")) return "linkedin";
   if (pathname.startsWith("/social/discord")) return "discord";
+  if (pathname.startsWith("/social/youtube_shorts") || pathname.startsWith("/social/youtube")) return "youtube_shorts";
   if (pathname.startsWith("/blooio/") || pathname.startsWith("/media/")) return "blooio";
   if (pathname.startsWith("/twilio/")) return "twilio";
   if (pathname.startsWith("/email/resend")) return "resend";
@@ -246,14 +295,18 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   ) return "webhooks_sink";
   if (pathname.startsWith("/ops/")) return "ops";
   if (pathname.startsWith("/tiles/")) return "tiles";
-  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "discovery";
+  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
   if (pathname.startsWith("/cf/")) return "workers_ai";
   if (pathname.startsWith("/cf-access/")) return "cf_access";
   if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
   if (pathname.startsWith("/cloud/")) return "cloud_auth";
   if (pathname.startsWith("/wda/adb/")) return "devices";
   if (pathname.startsWith("/wda")) return "wda";
+  if (pathname.startsWith("/web/dating/")) return "dating";
+  if (pathname.startsWith("/web/exchange/")) return "exchange";
   if (pathname.startsWith("/web/")) return "web";
+  if (pathname.startsWith("/exchange/upwork")) return "upwork";
+  if (pathname.startsWith("/jobs/yc")) return "yc";
   if (
     pathname === "/mcp/jobs" ||
     pathname.startsWith("/ats/") ||
@@ -267,9 +320,14 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/discovery/") || pathname.startsWith("/municipal/")) return "discovery";
+  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
+  if (pathname.startsWith("/discovery/")) return "discovery";
   if (pathname.startsWith("/webhooks-sink/")) return "webhooks_sink";
-  if (pathname.startsWith("/work-comms/")) return "work_comms";
+  if (
+    pathname.startsWith("/work-comms/") ||
+    pathname.startsWith("/work-email/") ||
+    pathname.startsWith("/video/")
+  ) return "work_comms";
   return null;
 }
 
@@ -321,9 +379,11 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       cloudAuth: summarizeCloudAuthState(state),
       devices: summarizeDevicesState(state),
       workComms: summarizeWorkCommsState(state),
+      citizens: summarizeCitizensState(state),
       layer2: summarizeLayer2State(state),
     };
   }
+  if (service === "citizens") return summarizeCitizensState(state);
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
   if (service === "cloud_auth" || service === "cloud-auth") return summarizeCloudAuthState(state);
@@ -445,14 +505,6 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "stripe") {
     return summarizeStripeState(state);
   }
-  if (service === "webhooks_sink" || service === "webhooks-sink") {
-    return {
-      alerts: state.webhooksSink.alerts,
-      opsHeartbeats: state.webhooksSink.opsHeartbeats,
-      backupHeartbeats: state.webhooksSink.backupHeartbeats,
-      attributions: state.webhooksSink.attributions,
-    };
-  }
   return {
     opsRecords: [...state.opsRecords.values()],
     rentahumanBounties: [...state.rentahumanBounties.values()],
@@ -508,6 +560,7 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   reddit: ["/social/reddit/*"],
   linkedin: ["/social/linkedin/*"],
   discord: ["/social/discord/*"],
+  youtube_shorts: ["/social/youtube_shorts/*", "/social/youtube/*"],
   email: ["/email/*", "/gmail*"],
   resend: ["/email/resend/*"],
   sendgrid: ["/email/sendgrid/*"],
@@ -568,8 +621,11 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   eventbrite: ["/events/eventbrite/*", "/discovery/eventbrite*", "/web/eventbrite*", "/web/events/eventbrite*"],
   partiful: ["/discovery/partiful*", "/events/partiful/*", "/web/partiful*", "/web/events/partiful*"],
   meetup: ["/discovery/meetup*", "/events/meetup/*", "/web/meetup*", "/web/events/meetup*"],
-  dating: ["/dating/*"],
-  exchange: ["/exchange/*"],
+  dating: ["/dating/*", "/web/dating/*"],
+  exchange: ["/exchange/*", "/web/exchange/*"],
+  upwork: ["/exchange/upwork/*"],
+  yc: ["/jobs/yc/*"],
+  ycombinator: ["/jobs/yc/*"],
   discovery: ["/discovery/*", "/municipal/*"],
   hn_algolia: ["/discovery/hn*", "/jobs/hn/*", "/api/v1/search*"],
   algolia: ["/discovery/hn*", "/jobs/hn/*", "/api/v1/search*"],
@@ -965,6 +1021,13 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       return jsonResponse({ ok: true, cleared: true, armed: faults.list(), chaosRules: chaos.listRules() });
     }
 
+    if (path.startsWith("/__control/citizens")) {
+      const targetNs = sanitizeNamespace(query.namespace) ?? namespace;
+      const ctx = makeCtx(targetNs);
+      const citizensRes = await handleCitizensControlRequest(ctx, req, url, body);
+      if (citizensRes) return citizensRes;
+    }
+
     return jsonResponse({ ok: false, error: "unknown_control_route" }, 404);
   }
 
@@ -977,6 +1040,10 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     const { namespace: sessionId } = resolveRequestNamespace(req, url);
     const ctx = makeCtx(sessionId);
 
+    if (path.startsWith("/_mock/citizens")) {
+      const citizensRes = await handleCitizensControlRequest(ctx, req, url);
+      if (citizensRes) return citizensRes;
+    }
     if (path.startsWith("/_mock/venues/")) {
       const venueRes = await handleVenuesRequest(ctx, req, url);
       if (venueRes) return venueRes.response;
@@ -1032,15 +1099,21 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       const cities = Array.isArray(body.cities)
         ? body.cities
             .map((c) => String(c).trim().toLowerCase())
-            .filter((c): c is SeedCity => c === "nyc" || c === "sf" || c === "la")
+            .filter((c): c is SeedCity => c === "nyc" || c === "sf" || c === "la" || c === "chicago" || c === "miami")
         : undefined;
       seedLayer2State(targetState, { profile, ...(cities && cities.length > 0 ? { cities } : {}) });
       getVenuesTwinState(targetState);
+      if (body.reset === true || body.citizens === true) {
+        resetCitizensRegistry(targetState);
+      } else {
+        getCitizensRegistry(targetState);
+      }
       return jsonResponse({
         ok: true,
         sessionId: targetState.sessionId,
         profile,
         summary: summarizeLayer2State(targetState),
+        citizens: summarizeCitizensState(targetState),
       });
     }
 
@@ -1318,12 +1391,14 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
       const ads = advanceAdAuctions(ctx, hours);
       const social = advanceSocialEngagement(ctx, hours);
+      const citizens = await tickCitizens(ctx);
       return jsonResponse({
         ok: true,
         nowMs: registry.clock.now(),
         iso: registry.clock.iso(),
         ads,
         social,
+        citizens,
       });
     }
 
@@ -1398,6 +1473,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
 
     const rawHeaders = normalizeWebHeaders(req.headers);
     const redactedHeaders = redactHeaders(rawHeaders);
+    const redactedRawBody = capturedBodyText ? redactStringSecrets(capturedBodyText.slice(0, 8192)) : "";
     const parsedForLog: ParsedRequest = {
       method: req.method.toUpperCase(),
       url,
@@ -1407,13 +1483,12 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       cookies: {},
       query: queryToRecord(url),
       headers: redactedHeaders,
-      rawBody: capturedBodyText ? redactStringSecrets(capturedBodyText.slice(0, 8192)) : "",
+      rawBody: redactedRawBody,
+      rawBytes: Buffer.from(redactedRawBody, "utf8"),
       body:
         capturedBodyJson !== null
           ? redactPayload(capturedBodyJson)
-          : capturedBodyText
-            ? redactStringSecrets(capturedBodyText.slice(0, 8192))
-            : undefined,
+          : redactedRawBody || undefined,
       params: {},
     };
     const recorded = requests.record(parsedForLog) as ReturnType<RequestLog["record"]> & {
@@ -1646,6 +1721,10 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleWdaRequest(ctx, req, url);
     } else if (p.startsWith("/web/")) {
       result = await handleWebTwinRequest(ctx, req, url);
+    } else if (p.startsWith("/exchange/upwork")) {
+      result = await handleUpworkRequest(ctx, req, url);
+    } else if (p.startsWith("/jobs/yc")) {
+      result = await handleYcRequest(ctx, req, url);
     } else if (
       p === "/mcp/jobs" ||
       p.startsWith("/ats/") ||
@@ -1709,8 +1788,15 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleOpsRequest(ctx, req, url);
     } else if (p.startsWith("/webhooks-sink/")) {
       result = await handleOpsWebhooksSinkRequest(ctx, req, url);
-    } else if (p.startsWith("/work-comms/")) {
-      result = await handleWorkCommsRequest(ctx, req, url);
+    } else if (p.startsWith("/work-comms/") || p.startsWith("/work-email/") || p.startsWith("/video/")) {
+      const targetUrl = p.startsWith("/work-comms/")
+        ? url
+        : (() => {
+            const rewritten = new URL(url.toString());
+            rewritten.pathname = `/work-comms${p}`;
+            return rewritten;
+          })();
+      result = await handleWorkCommsRequest(ctx, req, targetUrl);
     } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/") || p.startsWith("/public-events/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
     }

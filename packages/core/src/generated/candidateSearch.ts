@@ -23,64 +23,64 @@ export const searchTouchesPerCheck: number = 8;
 /** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) */
 export const initial: CandidateSearch = { phase: "Idle", limit: 0, budget: 0, checks: 0, kept: ([] as RankedCandidate[]), bestDropped: pairValue_noPairValue, bestDroppedOrdinal: 0, unseenBound: pairValue_noPairValue };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: CandidateSearch): boolean {
   return alwaysIdleSearchIsEmpty(current) && alwaysChecksWithinBudget(current) && alwaysKeptWithinLimit(current) && alwaysKeptValuesAreRealPairs(current) && alwaysDroppedOnlyWhenFull(current) && alwaysKeptOrdinalsDistinct(current) && alwaysKeptBeatDropped(current) && alwaysKeptRankAboveDropped(current) && alwaysExactBeatsUnseen(current);
 }
 
-/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function searchWindowLow(standing: number, offset: number, band: number, uncertainty: number, uncertaintyCeiling: number): number {
   return exact_candidateSearch(exact_candidateSearch(standing - offset) - exact_candidateSearch(exact_candidateSearch(band + uncertainty) + uncertaintyCeiling));
 }
 
-/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function searchWindowHigh(standing: number, offset: number, band: number, uncertainty: number, uncertaintyCeiling: number): number {
   return exact_candidateSearch(exact_candidateSearch(standing - offset) + exact_candidateSearch(exact_candidateSearch(band + uncertainty) + uncertaintyCeiling));
 }
 
-/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function inSearchWindow(otherStanding: number, standing: number, offset: number, band: number, uncertainty: number, uncertaintyCeiling: number): boolean {
   return searchWindowLow(standing, offset, band, uncertainty, uncertaintyCeiling) <= otherStanding && otherStanding <= searchWindowHigh(standing, offset, band, uncertainty, uncertaintyCeiling);
 }
 
-/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / The standing window contains every partner that the parity rule allows (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawWindowComplete(standing: number, otherStanding: number, offset: number, band: number, uncertainty: number, otherUncertainty: number, uncertaintyCeiling: number): boolean {
   //@ ensures \result === true
   return !(otherUncertainty <= uncertaintyCeiling && pairValue_parityAllowed(pairValue_standingGap(standing, otherStanding, offset), band, uncertainty, otherUncertainty)) || inSearchWindow(otherStanding, standing, offset, band, uncertainty, uncertaintyCeiling);
 }
 
-/** Story: Search only where a pair can have a value / Segment blocking never drops a pair the pair gate admits (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / Segment blocking never drops a pair the pair gate admits (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function segmentPairAllowed(reachesOther: boolean, otherReaches: boolean): boolean {
   return reachesOther && otherReaches;
 }
 
-/** Story: Search only where a pair can have a value / Segment blocking never drops a pair the pair gate admits (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / Segment blocking never drops a pair the pair gate admits (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawSegmentBlockingComplete(reachesOther: boolean, otherReaches: boolean): boolean {
   //@ ensures \result === true
   return !segmentPairAllowed(reachesOther, otherReaches) || reachesOther;
 }
 
-/** Story: Search only where a pair can have a value / Mutual acceptance masks never drop a pair the pack rules admit (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / Mutual acceptance masks never drop a pair the pack rules admit (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function maskPairAllowed(acceptsOther: boolean, otherAccepts: boolean): boolean {
   return acceptsOther && otherAccepts;
 }
 
-/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function bucketValueBound(utilityBound: number, otherUtilityBound: number, leastPenalty: number): number {
   const local_0 = exact_candidateSearch(pairValue_harmonicValue(utilityBound, otherUtilityBound) - leastPenalty);
   return local_0 > 0 ? local_0 : 0;
 }
 
-/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawBucketBoundSound(utility: number, otherUtility: number, penalty: number, utilityBound: number, otherUtilityBound: number, leastPenalty: number): boolean {
   //@ ensures \result === true
@@ -89,7 +89,7 @@ export function lawBucketBoundSound(utility: number, otherUtility: number, penal
   return !(utility <= utilityBound && otherUtility <= otherUtilityBound && penalty >= leastPenalty && leastPenalty >= 0) || local_2 <= bucketValueBound(utilityBound, otherUtilityBound, leastPenalty);
 }
 
-/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function unseenValueBound(utilityBound: number, otherUtilityBound: number, exchangeBound: number, otherExchangeBound: number, rules: pairValue_PairRules): number {
   const local_3 = utilityBound < rules.utilityFloor || otherUtilityBound < rules.utilityFloor;
@@ -97,60 +97,60 @@ export function unseenValueBound(utilityBound: number, otherUtilityBound: number
   return local_3 || local_4 ? pairValue_noPairValue : bucketValueBound(utilityBound, otherUtilityBound, 0);
 }
 
-/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawCandidateBoundSound(side: pairValue_PairSide, other: pairValue_PairSide, offset: number, rules: pairValue_PairRules, utilityBound: number, otherUtilityBound: number): boolean {
   //@ ensures \result === true
   return !(side.utility <= utilityBound && other.utility <= otherUtilityBound) || pairValue_pairValue(side, other, offset, rules) <= pairValue_pairValue(({ ...side, utility: utilityBound } as pairValue_PairSide), ({ ...other, utility: otherUtilityBound } as pairValue_PairSide), offset, rules);
 }
 
-/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawPackBoundSound(weight: number, packValue: number, packBound: number): boolean {
   //@ ensures \result === true
   return !(packValue <= packBound) || exact_candidateSearch(pairValue_utilityTermWeight(({ weight: weight, value: packValue } as pairValue_UtilityTerm)) * pairValue_boundedValue(packValue)) <= exact_candidateSearch(pairValue_utilityTermWeight(({ weight: weight, value: packBound } as pairValue_UtilityTerm)) * pairValue_boundedValue(packBound));
 }
 
-/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A bound is never below the value of the pair it covers (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawUnseenBoundSound(side: pairValue_PairSide, other: pairValue_PairSide, offset: number, rules: pairValue_PairRules, utilityBound: number, otherUtilityBound: number, exchangeBound: number, otherExchangeBound: number): boolean {
   //@ ensures \result === true
   return !(side.utility <= utilityBound && other.utility <= otherUtilityBound && side.exchange <= exchangeBound && other.exchange <= otherExchangeBound) || pairValue_pairValue(side, other, offset, rules) <= unseenValueBound(utilityBound, otherUtilityBound, exchangeBound, otherExchangeBound, rules);
 }
 
-/** Story: Search only where a pair can have a value / The posting walk covers or bounds every partner in the window (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / The posting walk covers or bounds every partner in the window (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function searchMayTouch(touches: number, budget: number): boolean {
   return touches < exact_candidateSearch(searchTouchesPerCheck * budget);
 }
 
-/** Story: Search only where a pair can have a value / The posting walk covers or bounds every partner in the window (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / The posting walk covers or bounds every partner in the window (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawSearchTouchesStayWithinLimit(touches: number, budget: number): boolean {
   //@ ensures \result === true
   return !searchMayTouch(touches, budget) || exact_candidateSearch(touches + 1) <= exact_candidateSearch(searchTouchesPerCheck * budget);
 }
 
-/** Story: Search only where a pair can have a value / A pack class cap bounds the pack term of every partner the walk did not touch (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A pack class cap bounds the pack term of every partner the walk did not touch (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function searchUntouchedSharesNoTag(openAffinity: number, openComplement: number, openReturned: number): boolean {
   return openAffinity === 0 && openComplement === 0 && openReturned === 0;
 }
 
-/** Story: Search only where a pair can have a value / A pack class cap bounds the pack term of every partner the walk did not touch (spec/candidateSearch.md) */
+/** Story: Search only where a pair can have a value / A pack class cap bounds the pack term of every partner the walk did not touch (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function lawUntouchedSharesNoTag(openAffinity: number, openComplement: number, openReturned: number, affinityHits: number, complementHits: number, returnedHits: number): boolean {
   //@ ensures \result === true
   return !(0 <= affinityHits && affinityHits <= openAffinity && 0 <= complementHits && complementHits <= openComplement && 0 <= returnedHits && returnedHits <= openReturned && searchUntouchedSharesNoTag(openAffinity, openComplement, openReturned)) || (affinityHits === 0 && complementHits === 0 && returnedHits === 0);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function canBeginSearch(s: CandidateSearch, limit: number, budget: number): boolean {
   return s.phase === "Idle" && limit > 0 && budget >= limit;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function beginSearch(s: CandidateSearch, limit: number, budget: number): CandidateSearch {
   //@ ensures (inv(s) && canBeginSearch(s, limit, budget)) ==> alwaysIdleSearchIsEmpty(\result)
@@ -167,49 +167,49 @@ export function beginSearch(s: CandidateSearch, limit: number, budget: number): 
   return { ...s, phase: "Scanning", limit: limit, budget: budget };
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysIdleSearchIsEmpty(s: CandidateSearch): boolean {
   return !(s.phase === "Idle") || (s.checks === 0 && s.kept.length === 0 && s.bestDropped === pairValue_noPairValue);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search starts once with a positive limit and a budget no smaller than the limit (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysChecksWithinBudget(s: CandidateSearch): boolean {
   return s.checks <= s.budget;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function candidateRanksAbove(candidate: RankedCandidate, other: RankedCandidate): boolean {
   return candidate.value > other.value || (candidate.value === other.value && candidate.ordinal < other.ordinal);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function searchHigherRanked(left: RankedCandidate, right: RankedCandidate): RankedCandidate {
   return candidateRanksAbove(right, left) ? right : left;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function searchDroppedRank(s: CandidateSearch): RankedCandidate {
   return { value: s.bestDropped, ordinal: s.bestDroppedOrdinal };
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function worstKeptScan(kept: RankedCandidate[]): WorstKeptScan {
   return kept.reduce((scan: WorstKeptScan, candidate: RankedCandidate) => scan.worstPosition < 0 || candidateRanksAbove(scan.worst, candidate) ? ({ position: exact_candidateSearch(scan.position + 1), worstPosition: scan.position, worst: candidate } as WorstKeptScan) : ({ ...scan, position: exact_candidateSearch(scan.position + 1) } as WorstKeptScan), ({ position: 0, worstPosition: -1, worst: ({ value: 0, ordinal: 0 } as RankedCandidate) } as WorstKeptScan));
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function canCheckCandidate(s: CandidateSearch, ordinal: number): boolean {
   return s.phase === "Scanning" && s.checks < s.budget && !s.kept.some((c: RankedCandidate) => c.ordinal === ordinal);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function checkCandidate(s: CandidateSearch, value: number, ordinal: number): CandidateSearch {
   //@ ensures (inv(s) && canCheckCandidate(s, ordinal)) ==> alwaysIdleSearchIsEmpty(\result)
@@ -231,68 +231,68 @@ export function checkCandidate(s: CandidateSearch, value: number, ordinal: numbe
   return value < 0 ? local_9 : (s.kept.length < s.limit ? ({ ...local_9, kept: s.kept.concat([local_5]) } as CandidateSearch) : (local_6.worstPosition >= 0 && local_6.worstPosition < s.kept.length && candidateRanksAbove(local_5, local_6.worst) ? ({ ...local_9, kept: removeAt0_candidateSearch(s.kept, local_6.worstPosition).concat([local_5]), bestDropped: local_7.value, bestDroppedOrdinal: local_7.ordinal } as CandidateSearch) : ({ ...local_9, bestDropped: local_8.value, bestDroppedOrdinal: local_8.ordinal } as CandidateSearch)));
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysKeptWithinLimit(s: CandidateSearch): boolean {
   return s.kept.length <= s.limit;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysKeptValuesAreRealPairs(s: CandidateSearch): boolean {
   return !s.kept.some((c: RankedCandidate) => !(c.value >= 0));
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysDroppedOnlyWhenFull(s: CandidateSearch): boolean {
   return !(s.bestDropped > pairValue_noPairValue) || s.kept.length === s.limit;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysKeptOrdinalsDistinct(s: CandidateSearch): boolean {
   return !s.kept.some((c: RankedCandidate) => !(s.kept.filter((d: RankedCandidate) => d.ordinal === c.ordinal).length === 1));
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysKeptBeatDropped(s: CandidateSearch): boolean {
   return !s.kept.some((c: RankedCandidate) => !(c.value >= s.bestDropped));
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysKeptRankAboveDropped(s: CandidateSearch): boolean {
   const local_10: RankedCandidate = searchDroppedRank(s);
   return !(s.bestDropped > pairValue_noPairValue) || !s.kept.some((c: RankedCandidate) => !candidateRanksAbove(c, local_10));
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function stepEachCheckCountsOnce(before: CandidateSearch, via: string, after: CandidateSearch): boolean {
   return via === "checkCandidate" ? after.checks === exact_candidateSearch(before.checks + 1) : after.checks === before.checks;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / Each check counts once and keeps the candidate only when it ranks among the best (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function sometimesDroppedCandidate(s: CandidateSearch): boolean {
   return s.bestDropped >= 0;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function searchStopsExact(s: CandidateSearch, unseenBound: number): boolean {
   return unseenBound < 0 || (s.kept.length === s.limit && !s.kept.some((c: RankedCandidate) => !(c.value > unseenBound)));
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function canCloseExact(s: CandidateSearch, unseenBound: number): boolean {
   return s.phase === "Scanning" && searchStopsExact(s, unseenBound);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function closeExact(s: CandidateSearch, unseenBound: number): CandidateSearch {
   //@ ensures (inv(s) && canCloseExact(s, unseenBound)) ==> alwaysIdleSearchIsEmpty(\result)
@@ -309,25 +309,25 @@ export function closeExact(s: CandidateSearch, unseenBound: number): CandidateSe
   return { ...s, phase: "Exact", unseenBound: unseenBound };
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function alwaysExactBeatsUnseen(s: CandidateSearch): boolean {
   return !(s.phase === "Exact") || searchStopsExact(s, s.unseenBound);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / An exact search stops only when no unseen candidate can enter the kept list (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function sometimesExact(s: CandidateSearch): boolean {
   return s.phase === "Exact" && s.unseenBound >= 0;
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function canCloseBudgeted(s: CandidateSearch, unseenBound: number, walkSpent: boolean, touchedBound: number): boolean {
   return s.phase === "Scanning" && (s.checks >= s.budget || (walkSpent && searchStopsExact(s, touchedBound))) && !searchStopsExact(s, unseenBound);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function closeBudgeted(s: CandidateSearch, unseenBound: number, walkSpent: boolean, touchedBound: number): CandidateSearch {
   //@ ensures (inv(s) && canCloseBudgeted(s, unseenBound, walkSpent, touchedBound)) ==> alwaysIdleSearchIsEmpty(\result)
@@ -344,19 +344,19 @@ export function closeBudgeted(s: CandidateSearch, unseenBound: number, walkSpent
   return { ...s, phase: "Budgeted", unseenBound: unseenBound };
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function stepClosedSearchStaysClosed(before: CandidateSearch, after: CandidateSearch): boolean {
   return !(before.phase === "Exact" || before.phase === "Budgeted") || equal_candidateSearch(after, before);
 }
 
-/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) */
+/** Story: Keep the best candidates within a fixed number of pair checks / A search that spends its budget or its posting walk before it is exact reports the value it may have missed (spec/candidateSearch.md) @throws {never} */
 //@ pure
 export function sometimesBudgeted(s: CandidateSearch): boolean {
   return s.phase === "Budgeted";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: CandidateSearch, event: Event): boolean {
   if (event.type === "beginSearch") return canBeginSearch(current, event.limit, event.budget);
@@ -366,7 +366,7 @@ export function enabled(current: CandidateSearch, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: CandidateSearch, event: Event): CandidateSearch {
   //@ requires inv(current)
@@ -381,7 +381,7 @@ export function step(current: CandidateSearch, event: Event): CandidateSearch {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -401,9 +401,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): CandidateSearch | undefined {
@@ -423,7 +423,7 @@ export function initialHolds(): CandidateSearch {
   return initial;
 }
 
-/** The list without the element at index `i`, or unchanged if outside the list. */
+/** The list without the element at index `i`, or unchanged if outside the list. @throws {never} */
 //@ pure
 export function removeAt0_candidateSearch(xs: RankedCandidate[], i: number): RankedCandidate[] {
   return 0 <= i && i < xs.length ? xs.slice(0, i).concat(xs.slice(i + 1)) : xs;
@@ -432,10 +432,10 @@ export function removeAt0_candidateSearch(xs: RankedCandidate[], i: number): Ran
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_candidateSearch(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_candidateSearch(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

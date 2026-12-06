@@ -32,13 +32,14 @@ import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_
 import { DEFAULT_MEMBER_WORK_MODES, type MemberWorkModes } from "../../core/src/types.ts";
 import { getTagNode, isKnownTagId, isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
-import { type OtpProvider, OtpService, type OtpLimits } from "./otp.ts";
+import { devOtpCodeFromEnv, type OtpProvider, OtpService, type OtpLimits } from "./otp.ts";
 import { maskPhone, normalizePhone } from "./phone.ts";
 import { readCappedText } from "./body.ts";
+import { resolveConsent } from "./consent.ts";
 import { verifyProxyHeaders } from "./proxy.ts";
 import { SessionService, SESSION_TTL_MS, tokenHash, signupAccountView } from "./sessions.ts";
 import type { PeopleStore } from "./store.ts";
-import type { TurnstileVerifier } from "./turnstile.ts";
+import { DevTurnstileBypass, devTurnstileBypassFromEnv, type TurnstileVerifier } from "./turnstile.ts";
 import type { PhotoService } from "./photos.ts";
 import { PHOTO_PAGE_API, type PhotoPages } from "./photo-pages.ts";
 import { PHOTO_UPLOAD_PATH, type PhotoUploadLinks } from "./photo-upload-link.ts";
@@ -190,13 +191,16 @@ export function parseCookies(header: string | null): Map<string, string> {
 export function createPublicApi(o: PublicApiOptions): PublicApi {
   const env = o.env ?? process.env;
   const dev = devShortcutsAllowed(env);
+  devOtpCodeFromEnv(env);
+  const bypassTurnstile = devTurnstileBypassFromEnv(env);
+  const turnstile = bypassTurnstile ? new DevTurnstileBypass(env) : o.turnstile;
   const hashKey = o.hashKey ?? env.PLATFORM_HASH_KEY ?? (dev ? DEV_HASH_KEY : undefined);
   if (!hashKey) throw new Error("PLATFORM_HASH_KEY is required in production and outside PLATFORM_ENV=dev");
   const sessionSecret = o.sessionSecret || env.PLATFORM_SESSION_SECRET || (dev ? DEV_SESSION_SECRET : "");
   if (!sessionSecret) throw new Error("PLATFORM_SESSION_SECRET is required in production and outside PLATFORM_ENV=dev");
   if (!dev && sessionSecret === hashKey) throw new Error("PLATFORM_SESSION_SECRET must differ from PLATFORM_HASH_KEY outside PLATFORM_ENV=dev");
   if (o.trustForwardedHost && !dev) throw new Error("trustForwardedHost is for the dev site proxy only (PLATFORM_ENV=dev)");
-  if (!o.turnstile && !dev) throw new Error("a Turnstile verifier is required outside PLATFORM_ENV=dev (TURNSTILE_SECRET_KEY)");
+  if (!turnstile && !dev) throw new Error("a Turnstile verifier is required outside PLATFORM_ENV=dev (TURNSTILE_SECRET_KEY)");
   const proxySecret = o.proxySecret ?? env.PLATFORM_PROXY_SECRET ?? undefined;
   const now = o.now ?? Date.now;
   const localOrigin = (raw: string | undefined) => {
@@ -590,7 +594,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         try {
           const e164 = normalizePhone(b.phone);
           if (!e164) return json(400, { ok: false, error: "invalid_phone" });
-          if (o.turnstile && !(await o.turnstile.verify(typeof b.turnstileToken === "string" ? b.turnstileToken : undefined, ip, dev ? undefined : siteHosts(appId, env)))) {
+          if (turnstile && !(await turnstile.verify(typeof b.turnstileToken === "string" ? b.turnstileToken : undefined, ip, dev ? undefined : siteHosts(appId, env)))) {
             return json(400, { ok: false, error: "turnstile" });
           }
           const r = await otp.start(app, e164, ip, await accounts.banned(e164));
@@ -801,6 +805,9 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           }
           if (!person) return json(403, { ok: false, error: "not_member" });
           if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
+          if (resolveConsent(await o.store.lastConsent(who.e164, appId)) === "opted_out") {
+            return json(403, { ok: false, error: "stopped", enabledDomains: [], availableDomains: [] });
+          }
           const memberships = await o.store.memberships(person.id);
           const activeMemberships = memberships.filter(m => m.state !== "removed" && m.state !== "invited");
           if (activeMemberships.length === 0) return json(403, { ok: false, error: "not_member" });

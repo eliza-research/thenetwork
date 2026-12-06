@@ -26,606 +26,606 @@ export type Event =
 /** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) */
 export const initial: SafetyCase = { phase: "NoCase" };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: SafetyCase): boolean {
   return true;
 }
 
-/** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function canRecordCaseEvent(c: SafetyCase): boolean {
   return c.phase !== "CaseClosed";
 }
 
-/** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function recordCaseEvent(c: SafetyCase, liftEvent: boolean, decayEvent: boolean): SafetyCase {
   //@ ensures (inv(c) && canRecordCaseEvent(c)) ==> stepClosedCaseStaysClosed(c, \result)
   return decayEvent ? c : (c.phase === "NoCase" || (c.phase === "CaseLifted" && !liftEvent) ? ({ phase: "CaseOpen" } as SafetyCase) : c);
 }
 
-/** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / An event opens a case or adds to its current record (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawDecayNeverOpensCase(liftEvent: boolean): boolean {
   //@ ensures \result === true
   return equal_safetyCase(recordCaseEvent(initial, liftEvent, true), initial);
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function liveCase(c: SafetyCase): boolean {
   return c.phase !== "NoCase" && c.phase !== "CaseClosed";
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function canMarkCaseHeld(c: SafetyCase): boolean {
   return liveCase(c);
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function markCaseHeld(c: SafetyCase): SafetyCase {
   //@ ensures (inv(c) && canMarkCaseHeld(c)) ==> stepClosedCaseStaysClosed(c, \result)
   return { phase: "CaseHeld" };
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function canMarkCaseLifted(c: SafetyCase): boolean {
   return liveCase(c);
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function markCaseLifted(c: SafetyCase): SafetyCase {
   //@ ensures (inv(c) && canMarkCaseLifted(c)) ==> stepClosedCaseStaysClosed(c, \result)
   return { phase: "CaseLifted" };
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function canCloseCase(c: SafetyCase): boolean {
   return liveCase(c);
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function closeCase(c: SafetyCase): SafetyCase {
   //@ ensures (inv(c) && canCloseCase(c)) ==> stepClosedCaseStaysClosed(c, \result)
   return { phase: "CaseClosed" };
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function stepClosedCaseStaysClosed(before: SafetyCase, after: SafetyCase): boolean {
   return !(before.phase === "CaseClosed") || after.phase === "CaseClosed";
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function sometimesCaseCloses(c: SafetyCase): boolean {
   return c.phase === "CaseClosed";
 }
 
-/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A recorded hold or lift updates the open case (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function sometimesCaseWasLifted(c: SafetyCase): boolean {
   return c.phase === "CaseLifted";
 }
 
-/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function holdLiftResult(actorPresent: boolean, currentlyHeld: boolean): StaffActionResult {
   return !actorPresent ? "ActorRequired" : (currentlyHeld ? "AllowedAction" : "NotOnHold");
 }
 
-/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function caseCloseResult(actorPresent: boolean, casePhase: CasePhase): StaffActionResult {
   return !actorPresent ? "ActorRequired" : (casePhase === "NoCase" ? "UnknownCase" : (casePhase === "CaseClosed" ? "AlreadyClosed" : "AllowedAction"));
 }
 
-/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function holdAuthority(actorPresent: boolean, reportMatches: boolean): StaffActionResult {
   return !actorPresent ? "ActorRequired" : (!reportMatches ? "UnknownReport" : "AllowedAction");
 }
 
-/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) */
+/** Story: Review a safety case without removing a hold by accident / A staff action requires an actor and an applicable record (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function holdSubjectKnown(knownMember: boolean, reportOnFile: boolean): boolean {
   return knownMember || reportOnFile;
 }
 
-/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) */
+/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function immediateDangerReply(directText: boolean, currentDanger: boolean): boolean {
   return directText && currentDanger;
 }
 
-/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) */
+/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawEmergencyReplyRequiresOwnText(currentDanger: boolean): boolean {
   //@ ensures \result === true
   return !immediateDangerReply(false, currentDanger);
 }
 
-/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) */
+/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawEmergencyReplyRequiresCurrentDanger(directText: boolean): boolean {
   //@ ensures \result === true
   return !immediateDangerReply(directText, false);
 }
 
-/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) */
+/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function emergencyCheckInReport(exactReceipt: boolean, attributedReport: boolean): boolean {
   return exactReceipt && attributedReport;
 }
 
-/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) */
+/** Story: Get immediate safety guidance in a member conversation / Direct current-danger text gets immediate guidance first (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawEmergencyCheckInNeedsReceipt(attributedReport: boolean): boolean {
   //@ ensures \result === true
   return !emergencyCheckInReport(false, attributedReport);
 }
 
-/** Story: Block or report a person directly / Direct polite safety requests use the existing counterpart chooser (spec/safetyCase.md) */
+/** Story: Block or report a person directly / Direct polite safety requests use the existing counterpart chooser (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyRequestMayResolveTarget(directCommand: boolean, conditionalOrDelayed: boolean): boolean {
   return directCommand && !conditionalOrDelayed;
 }
 
-/** Story: Block or report a person directly / Direct polite safety requests use the existing counterpart chooser (spec/safetyCase.md) */
+/** Story: Block or report a person directly / Direct polite safety requests use the existing counterpart chooser (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawConditionalSafetyRequestCannotResolveTarget(directCommand: boolean): boolean {
   //@ ensures \result === true
   return !safetyRequestMayResolveTarget(directCommand, true);
 }
 
-/** Story: Block or report a person directly / Report language distinguishes physical harm from casual contact (spec/safetyCase.md) */
+/** Story: Block or report a person directly / Report language distinguishes physical harm from casual contact (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function acceptsReportEvidence(affirmative: boolean, casualContact: boolean): boolean {
   return affirmative && !casualContact;
 }
 
-/** Story: Block or report a person directly / Report language distinguishes physical harm from casual contact (spec/safetyCase.md) */
+/** Story: Block or report a person directly / Report language distinguishes physical harm from casual contact (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawCasualContactDoesNotEstablishHarm(affirmative: boolean): boolean {
   //@ ensures \result === true
   return !acceptsReportEvidence(affirmative, true);
 }
 
-/** Story: Block or report a person directly / Report language distinguishes physical harm from casual contact (spec/safetyCase.md) */
+/** Story: Block or report a person directly / Report language distinguishes physical harm from casual contact (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawDeniedEvidenceDoesNotEstablishHarm(casualContact: boolean): boolean {
   //@ ensures \result === true
   return !acceptsReportEvidence(false, casualContact);
 }
 
-/** Story: Block or report a person directly / A minor report needs affirmative attributable evidence (spec/safetyCase.md) */
+/** Story: Block or report a person directly / A minor report needs affirmative attributable evidence (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function acceptsMinorReportEvidence(eligibleSubject: boolean, minorAgeSignal: boolean, affirmative: boolean): boolean {
   return eligibleSubject && minorAgeSignal && affirmative;
 }
 
-/** Story: Block or report a person directly / A minor report needs affirmative attributable evidence (spec/safetyCase.md) */
+/** Story: Block or report a person directly / A minor report needs affirmative attributable evidence (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawMinorReportNeedsAffirmation(eligibleSubject: boolean, minorAgeSignal: boolean): boolean {
   //@ ensures \result === true
   return !acceptsMinorReportEvidence(eligibleSubject, minorAgeSignal, false);
 }
 
-/** Story: Block or report a person directly / A minor report needs affirmative attributable evidence (spec/safetyCase.md) */
+/** Story: Block or report a person directly / A minor report needs affirmative attributable evidence (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawMinorReportNeedsAnEligibleSubject(minorAgeSignal: boolean, affirmative: boolean): boolean {
   //@ ensures \result === true
   return !acceptsMinorReportEvidence(false, minorAgeSignal, affirmative);
 }
 
-/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function reportAfterDecision(reportPhase: ReportPhase, decision: ReportDecision, sameMember: boolean, reportMatches: boolean): ReportPhase {
   return !sameMember ? reportPhase : (decision === "BanReport" && (reportPhase === "ReportOpen" || reportPhase === "ReportHeld") ? "ReportBanned" : (reportMatches && reportPhase === "ReportOpen" ? (decision === "HoldReport" ? "ReportHeld" : (decision === "DismissReport" ? "ReportDismissed" : reportPhase)) : reportPhase));
 }
 
-/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function reportRestrictsMatching(reportPhase: ReportPhase, metBefore: boolean, urgent: boolean): boolean {
   return reportPhase === "ReportOpen" && metBefore && urgent;
 }
 
-/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawDecidedReportDoesNotRestrictMatching(decision: ReportDecision, metBefore: boolean, urgent: boolean): boolean {
   //@ ensures \result === true
   return !reportRestrictsMatching(reportAfterDecision("ReportOpen", decision, true, true), metBefore, urgent);
 }
 
-/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A hold, ban, or dismissal updates the matching report (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawDismissedReportStaysDismissed(decision: ReportDecision, sameMember: boolean, reportMatches: boolean): boolean {
   //@ ensures \result === true
   return reportAfterDecision("ReportDismissed", decision, sameMember, reportMatches) === "ReportDismissed";
 }
 
-/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function carryReportOnAppLeave(ordinaryLeave: boolean, reportPhase: ReportPhase, metBefore: boolean, urgent: boolean, reportedMinor: boolean): boolean {
   return ordinaryLeave && (reportRestrictsMatching(reportPhase, metBefore, urgent) || (reportPhase === "ReportOpen" && reportedMinor));
 }
 
-/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function archivedReportHoldAllowed(exactSubject: boolean, matchingRestriction: boolean): boolean {
   return exactSubject && matchingRestriction;
 }
 
-/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawOnlyOpenReportsCarry(ordinaryLeave: boolean, reportPhase: ReportPhase, metBefore: boolean, urgent: boolean, reportedMinor: boolean): boolean {
   //@ ensures \result === true
   return !carryReportOnAppLeave(ordinaryLeave, reportPhase, metBefore, urgent, reportedMinor) || reportPhase === "ReportOpen";
 }
 
-/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawReportedMinorSignalSurvivesOrdinaryLeave(urgent: boolean): boolean {
   //@ ensures \result === true
   return carryReportOnAppLeave(true, "ReportOpen", false, urgent, true);
 }
 
-/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawAccountErasureCarriesNoReport(reportPhase: ReportPhase, metBefore: boolean, urgent: boolean, reportedMinor: boolean): boolean {
   //@ ensures \result === true
   return !carryReportOnAppLeave(false, reportPhase, metBefore, urgent, reportedMinor);
 }
 
-/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / The exact open report follows its subject through ordinary app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawArchivedHoldRequiresExactSubject(matchingRestriction: boolean): boolean {
   //@ ensures \result === true
   return !archivedReportHoldAllowed(false, matchingRestriction);
 }
 
-/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function sharedReportRoute(signedMember: boolean, choices: number): SharedReportRoute {
   return !signedMember || choices <= 0 ? "NoReportRoute" : (choices === 1 ? "UniqueReportRoute" : "AmbiguousReportRoute");
 }
 
-/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function reportClarificationTimeCurrent(askedAt: number, receivedAt: number, asOf: number, oldestPrompt: number): boolean {
   return oldestPrompt <= askedAt && askedAt <= receivedAt && receivedAt <= asOf;
 }
 
-/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawSharedReportRequiresOneChoice(signedMember: boolean, choices: number): boolean {
   //@ ensures \result === true
   return !(sharedReportRoute(signedMember, choices) === "UniqueReportRoute") || (signedMember && choices === 1);
 }
 
-/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A unique offered report name routes back to its app (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawReportReplyCannotPredateQuestion(askedAt: number, receivedAt: number, asOf: number, oldestPrompt: number): boolean {
   //@ ensures \result === true
   return !reportClarificationTimeCurrent(askedAt, receivedAt, asOf, oldestPrompt) || receivedAt >= askedAt;
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyQuestionIsCurrent(askedAt: number, oldestQuestion: number): boolean {
   return askedAt >= oldestQuestion;
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawExpiredSafetyQuestionCannotAct(askedAt: number, oldestQuestion: number): boolean {
   //@ ensures \result === true
   return !(askedAt < oldestQuestion) || !safetyQuestionIsCurrent(askedAt, oldestQuestion);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyQuestionAcceptsName(confirmation: boolean, refusal: boolean, cancellation: boolean): boolean {
   return !(confirmation || refusal || cancellation);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawSafetyControlCannotNameTarget(confirmation: boolean, refusal: boolean, cancellation: boolean): boolean {
   //@ ensures \result === true
   return !(confirmation || refusal || cancellation) || !safetyQuestionAcceptsName(confirmation, refusal, cancellation);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyQuestionAppliesTarget(allowedTarget: boolean, excludesTarget: boolean): boolean {
   return allowedTarget && !excludesTarget;
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyQuestionExclusion(explicitExclusion: boolean, ambiguousExclusion: boolean, competingPrompt: boolean): boolean {
   return explicitExclusion || (ambiguousExclusion && !competingPrompt);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawCompetingPromptNeedsExplicitSafetyExclusion(ambiguousExclusion: boolean): boolean {
   //@ ensures \result === true
   return !safetyQuestionExclusion(false, ambiguousExclusion, true);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawExplicitSafetyExclusionStillApplies(ambiguousExclusion: boolean, competingPrompt: boolean): boolean {
   //@ ensures \result === true
   return safetyQuestionExclusion(true, ambiguousExclusion, competingPrompt);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyReplyAfterExclusion(competingPrompt: boolean, replacementSentence: boolean, reply: string, separateReply: string): string {
   return !competingPrompt ? "" : (replacementSentence ? separateReply : reply);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawSafetyReplacementSendsOnlySeparateReply(competingPrompt: boolean, reply: string, separateReply: string): boolean {
   //@ ensures \result === true
   return safetyReplyAfterExclusion(competingPrompt, true, reply, separateReply) === (competingPrompt ? separateReply : "");
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawSafetyReplacementAloneDoesNotAnswerAnotherPrompt(competingPrompt: boolean, reply: string): boolean {
   //@ ensures \result === true
   return safetyReplyAfterExclusion(competingPrompt, true, reply, "") === "";
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyQuestionResolves(allowedTarget: boolean, competingPrompt: boolean, cancels: boolean, excludesTarget: boolean, shortReply: boolean): boolean {
   return safetyQuestionAppliesTarget(allowedTarget, excludesTarget) || cancels || excludesTarget || (!competingPrompt && shortReply);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawCompetingPromptKeepsUnresolvedSafety(shortReply: boolean): boolean {
   //@ ensures \result === true
   return !safetyQuestionResolves(false, true, false, false, shortReply);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawCancellationResolvesSafety(competingPrompt: boolean, shortReply: boolean): boolean {
   //@ ensures \result === true
   return safetyQuestionResolves(false, competingPrompt, true, false, shortReply);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawAllowedTargetResolvesSafety(competingPrompt: boolean, cancels: boolean, shortReply: boolean): boolean {
   //@ ensures \result === true
   return safetyQuestionResolves(true, competingPrompt, cancels, false, shortReply);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawTargetExclusionClosesWithoutFiling(allowedTarget: boolean, competingPrompt: boolean, shortReply: boolean): boolean {
   //@ ensures \result === true
   return safetyQuestionResolves(allowedTarget, competingPrompt, false, true, shortReply) && !safetyQuestionAppliesTarget(allowedTarget, true);
 }
 
-/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / An unrelated reply keeps a current safety question (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawLongUnrelatedReplyKeepsSafety(competingPrompt: boolean): boolean {
   //@ ensures \result === true
   return !safetyQuestionResolves(false, competingPrompt, false, false, false);
 }
 
-/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function safetyQuestionUsesSoleOffer(soleOffer: boolean, competingPrompt: boolean, exactConfirmation: boolean, hasNamedMatch: boolean): boolean {
   return soleOffer && !competingPrompt && exactConfirmation && !hasNamedMatch;
 }
 
-/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawCompetingPromptCannotUseSoleSafetyOffer(soleOffer: boolean, exactConfirmation: boolean, hasNamedMatch: boolean): boolean {
   //@ ensures \result === true
   return !safetyQuestionUsesSoleOffer(soleOffer, true, exactConfirmation, hasNamedMatch);
 }
 
-/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawSoleSafetyOfferRequiresExactConfirmation(soleOffer: boolean, competingPrompt: boolean, hasNamedMatch: boolean): boolean {
   //@ ensures \result === true
   return !safetyQuestionUsesSoleOffer(soleOffer, competingPrompt, false, hasNamedMatch);
 }
 
-/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A complete name or confirmation identifies one safety target (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawNamedSafetyAnswerCannotUseSoleOffer(soleOffer: boolean, competingPrompt: boolean, exactConfirmation: boolean): boolean {
   //@ ensures \result === true
   return !safetyQuestionUsesSoleOffer(soleOffer, competingPrompt, exactConfirmation, true);
 }
 
-/** Story: Resolve a report with its own disposition / A ban allows only carrier commands and app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A ban allows only carrier commands and app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function inboundAllowedAfterBan(banned: boolean, compliance: boolean): boolean {
   return !banned || compliance;
 }
 
-/** Story: Resolve a report with its own disposition / A ban allows only carrier commands and app leave (spec/safetyCase.md) */
+/** Story: Resolve a report with its own disposition / A ban allows only carrier commands and app leave (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawBanBlocksOrdinaryInbound(compliance: boolean): boolean {
   //@ ensures \result === true
   return inboundAllowedAfterBan(true, compliance) === compliance;
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A clear requires a known adult record and no stated minor age (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A clear requires a known adult record and no stated minor age (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function minorClearResult(actorPresent: boolean, memberKnown: boolean, hasSignal: boolean, ageKnown: boolean, recordMinor: boolean, statedMinor: boolean): StaffActionResult {
   return !actorPresent ? "ActorRequired" : (!memberKnown ? "UnknownMember" : (!hasSignal ? "NoMinorSignal" : (!ageKnown ? "AgeUnknown" : (recordMinor ? "RecordMinor" : (statedMinor ? "StatedMinor" : "AllowedAction")))));
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function teenDoubtClearResult(actorPresent: boolean, memberKnown: boolean, hasDoubt: boolean, birthExact: boolean, birthKey: number, minDay: number, maxDay: number, barred: boolean, olderOrLyingReport: boolean): StaffActionResult {
   return !actorPresent ? "ActorRequired" : (!memberKnown ? "UnknownMember" : (!hasDoubt ? "NoMinorSignal" : (!birthExact || !friendIntroAge_teenPartnerAge(birthKey, minDay, maxDay) ? "AgeUnknown" : (barred ? "TeenBarred" : (olderOrLyingReport ? "TeenOlderReported" : "AllowedAction")))));
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawTeenDoubtClearNeverClearsABar(actorPresent: boolean, memberKnown: boolean, hasDoubt: boolean, birthExact: boolean, birthKey: number, minDay: number, maxDay: number, olderOrLyingReport: boolean): boolean {
   //@ ensures \result === true
   return teenDoubtClearResult(actorPresent, memberKnown, hasDoubt, birthExact, birthKey, minDay, maxDay, true, olderOrLyingReport) !== "AllowedAction";
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawTeenDoubtClearNeverClearsOlderReport(actorPresent: boolean, memberKnown: boolean, hasDoubt: boolean, birthExact: boolean, birthKey: number, minDay: number, maxDay: number, barred: boolean): boolean {
   //@ ensures \result === true
   return teenDoubtClearResult(actorPresent, memberKnown, hasDoubt, birthExact, birthKey, minDay, maxDay, barred, true) !== "AllowedAction";
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawTeenDoubtClearNeedsExactTeenBirth(actorPresent: boolean, memberKnown: boolean, hasDoubt: boolean, birthExact: boolean, birthKey: number, minDay: number, maxDay: number, barred: boolean, olderOrLyingReport: boolean): boolean {
   //@ ensures \result === true
   return !(teenDoubtClearResult(actorPresent, memberKnown, hasDoubt, birthExact, birthKey, minDay, maxDay, barred, olderOrLyingReport) === "AllowedAction") || (actorPresent && memberKnown && hasDoubt && birthExact && friendIntroAge_teenPartnerAge(birthKey, minDay, maxDay) && !barred && !olderOrLyingReport);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / Staff clear doubt about a teen's age only for a clean teen birth date (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawTeenDoubtClearRefusesAnAdultBirth(barred: boolean): boolean {
   //@ ensures \result === true
   return teenDoubtClearResult(true, true, true, true, 19950101, 20261122, 20261122, barred, false) === "AgeUnknown";
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function personMinorSignalOpen(signalKnown: boolean, signalAt: number, clearedKnown: boolean, clearedAt: number): boolean {
   return signalKnown && (!clearedKnown || signalAt > clearedAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawAnUnclearedMinorSignalHoldsThePerson(signalAt: number): boolean {
   //@ ensures \result === true
   return personMinorSignalOpen(true, signalAt, false, 0);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawAClearAtOrAfterTheSignalEndsIt(signalAt: number, clearedAt: number): boolean {
   //@ ensures \result === true
   return !(clearedAt >= signalAt) || !personMinorSignalOpen(true, signalAt, true, clearedAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawANewSignalAfterAClearHoldsAgain(signalAt: number, clearedAt: number): boolean {
   //@ ensures \result === true
   return !(signalAt > clearedAt) || personMinorSignalOpen(true, signalAt, true, clearedAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawNoSignalHoldsNobody(signalAt: number, clearedKnown: boolean, clearedAt: number): boolean {
   //@ ensures \result === true
   return !personMinorSignalOpen(false, signalAt, clearedKnown, clearedAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function personMinorSignalEndsEverywhere(everyMembershipCleared: boolean, signalAt: number, earliestClearAt: number): boolean {
   return everyMembershipCleared && !personMinorSignalOpen(true, signalAt, true, earliestClearAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawAnUnclearedMembershipKeepsThePersonSignal(signalAt: number, earliestClearAt: number): boolean {
   //@ ensures \result === true
   return !personMinorSignalEndsEverywhere(false, signalAt, earliestClearAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawASignalAfterTheEarliestClearStays(signalAt: number, earliestClearAt: number): boolean {
   //@ ensures \result === true
   return !(signalAt > earliestClearAt) || !personMinorSignalEndsEverywhere(true, signalAt, earliestClearAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A minor signal on one app holds the person on every app until a later clear (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawClearsAtOrAfterTheSignalEverywhereEndIt(signalAt: number, earliestClearAt: number): boolean {
   //@ ensures \result === true
   return !(earliestClearAt >= signalAt) || personMinorSignalEndsEverywhere(true, signalAt, earliestClearAt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function pairOpportunityClosesOnBlock(open: boolean, bothOnIt: boolean): boolean {
   return open && bothOnIt;
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function pairBlockCancellationGoesTo(booked: boolean, actorKnown: boolean, isActor: boolean): boolean {
   return booked && (!actorKnown || !isActor);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawOtherOpportunitiesStay(open: boolean, bothOnIt: boolean): boolean {
   //@ ensures \result === true
   return !(!bothOnIt) || !pairOpportunityClosesOnBlock(open, bothOnIt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawAClosedOpportunityStaysClosed(bothOnIt: boolean): boolean {
   //@ ensures \result === true
   return !pairOpportunityClosesOnBlock(false, bothOnIt);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawTheKnownActorGetsNoCancellation(booked: boolean): boolean {
   //@ ensures \result === true
   return !pairBlockCancellationGoesTo(booked, true, true);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawTheOthersOfABookingHearItIsOff(actorKnown: boolean): boolean {
   //@ ensures \result === true
   return pairBlockCancellationGoesTo(true, actorKnown, false);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawWithAnUnknownActorEveryParticipantHears(isActor: boolean): boolean {
   //@ ensures \result === true
   return pairBlockCancellationGoesTo(true, false, isActor);
 }
 
-/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) */
+/** Story: Clear a mistaken minor signal after checking ages / A block or a report about a person closes every open opportunity of the pair (spec/safetyCase.md) @throws {never} */
 //@ pure
 export function lawNoCancellationBeforeABooking(actorKnown: boolean, isActor: boolean): boolean {
   //@ ensures \result === true
   return !pairBlockCancellationGoesTo(false, actorKnown, isActor);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SafetyCase, event: Event): boolean {
   if (event.type === "recordCaseEvent") return canRecordCaseEvent(current);
@@ -635,7 +635,7 @@ export function enabled(current: SafetyCase, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: SafetyCase, event: Event): SafetyCase {
   //@ requires inv(current)
@@ -650,7 +650,7 @@ export function step(current: SafetyCase, event: Event): SafetyCase {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -670,9 +670,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): SafetyCase | undefined {
@@ -691,7 +691,7 @@ export function initialHolds(): SafetyCase {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_safetyCase(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

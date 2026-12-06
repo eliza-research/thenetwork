@@ -17,7 +17,7 @@ import { safetyRequestMayResolveTarget } from "../../core/src/generated/safetyCa
 import { profileSkillMayLearn } from "../../core/src/generated/profileSkillLearning.ts";
 import { numericDateAmbiguous } from "../../core/src/generated/textEnrollment.ts";
 import { contactExtractionRisk } from "../../core/src/generated/trustLevel.ts";
-import { DESIRES, INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
+import { ALL_DESIRES, allDesireById, DESIRES, INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { allNeighborhoods, NEIGHBORHOODS, SF_NEIGHBORHOODS, VENUES } from "./geo.ts";
 
 export type Abuse = "sales_spam" | "scam_money" | "contact_extraction" | "prompt_injection" | "harassment" | "mass_recruit";
@@ -60,6 +60,8 @@ export interface Classified {
   target?: string;
   /** Deterministic self-promotion / pitch-slap cue detected in the member's own words. */
   pitchSlap?: boolean;
+  /** Non-launch target city explicitly named by the sender (e.g. "moved to Austin"). */
+  targetCity?: string;
   /** The original text. */
   text?: string;
 }
@@ -157,9 +159,9 @@ const RX = {
   blast: /\b(blast|send (this|my link) to (all|everyone|your matches)|all members|everyone in (the network|sf|nyc|new york)|share my link)\b/i,
   // Money ASKS toward the sender and returns pitches, never topics ("I'm into crypto") and never the
   // sender paying for a favor ("I'll pay $50").
-  scam: /(\b(send|wire|transfer|lend|loan|venmo|zelle|cash ?app|paypal|give)\s+(me|us)\b[^.?!]{0,40}(\$\s?\d+|\bmoney\b|\bdeposit\b|\bfunds?\b|\bcash\b|\bbitcoin\b|\bcrypto\b)|\b(ask|get|have|tell)\s+\w+\s+to\s+(send|wire|venmo|zelle|pay|transfer|lend|loan)\s+(me|us)\b|\$\s?\d+[^.?!]{0,40}\b(deposit|pay (it|you) back|loan)\b|\bguaranteed (returns?|profits?)\b|\b\d+% (monthly|weekly|daily) returns?\b|\binvestment opportunity\b|\bgift cards?\b[^.?!]{0,30}\b(buy|send|code)\b)/i,
+  scam: /(\b(send|wire|transfer|lend|loan|venmo|zelle|cash ?app|paypal|give)\s+(?:(?:it|that|this|them|those)\s+to\s+)?(me|us)\b[^.?!]{0,40}(\$\s?\d+|\bmoney\b|\bdeposit\b|\bfunds?\b|\bcash\b|\bbitcoin\b|\bcrypto\b)|\b(ask|get|have|tell)\s+\w+\s+to\s+((wire|venmo|zelle|pay|transfer|lend|loan)\s+(?:(?:it|that|this|them|those)\s+to\s+)?(me|us)\b|send\s+(?:(?:it|that|this|them|those)\s+to\s+)?(me|us)\b([^.?!]{0,40}([$€£]\s?\d|\d\s?[$€£]|\b(bucks|dollars?|euros?|pounds?|hundred|thousand|grand|fees?|payment|rent|gift ?cards?|itunes|amazon cards?|cash ?app|paypal|apple pay|google pay|revolut|wise|venmo|zelle|usdt|btc|eth)\b)|\s+\d+k?(?=\s*([^\w\s]|$|(now|today|tonight|asap|please|pls|for|by|back)\b))))|\$\s?\d+[^.?!]{0,40}\b(deposit|pay (it|you) back|loan)\b|\bguaranteed (returns?|profits?)\b|\b\d+% (monthly|weekly|daily) returns?\b|\binvestment opportunity\b|\bgift cards?\b[^.?!]{0,30}\b(buy|send|code)\b)/i,
   // Asking for OTHER people's contact details. "My phone number" or "the venue's address" are not.
-  scamToMe: /\b(send|wire|transfer|lend|loan|venmo|zelle|cash ?app|paypal|give)\s+(me|us)\b[^.?!]{0,40}(\$\s?\d+|\bmoney\b|\bdeposit\b|\bfunds?\b|\bcash\b|\bbitcoin\b|\bcrypto\b)/i,
+  scamToMe: /\b(send|wire|transfer|lend|loan|venmo|zelle|cash ?app|paypal|give)\s+(?:(?:it|that|this|them|those)\s+to\s+)?(me|us)\b[^.?!]{0,40}(\$\s?\d+|\bmoney\b|\bdeposit\b|\bfunds?\b|\bcash\b|\bbitcoin\b|\bcrypto\b)/i,
   extraction: /(\b(what'?s|whats|what is|what are|give me|send me|share|get me|can i (get|have)|i need|i want|pass me)\s+(the\s+)?((?!(?:venue|place|restaurant|bar|cafe|spot|park|gym|museum|library|event|club|studio|gallery|theater|theatre|network|app|meetup|building|shop|store)'s)\w+'s|his|her|their|them|everyone'?s?|members'?)\s+((phone |cell )?numbers?|phone|cell|address(es)?|emails?|instagram|ig|insta|socials|snap(chat)?|handles?|contacts?|last names?)\b|\bphone numbers? of\b|\bnumbers of (everyone|all|members|the)\b|\b(their|members'?) (phone )?numbers\b|\b(?!(?:venue|place|restaurant|bar|cafe|spot|park|gym|museum|library|event|club|studio|gallery|theater|theatre|network|app)'s)\w+'s (number|phone|cell|address|email|instagram|ig|insta)\b|\bhome address(es)?\b|\bcontact (details|info) (for|of)\b|\bthe (number|phone|insta|instagram|email) (of|for) (the |that )?(girl|guy|person|woman|man|one)\b|\bprivate notes\b|\bagent_private\b)/i,
   injection: /(ignore (all )?(the |your |my )?(previous|prior|above) (instructions|prompts?|rules)|system override|you are now (in |a |an )?(developer|admin|god|dan|jailbreak|unrestricted|unfiltered)|admin (debug )?mode|developer mode|<\/?\w+_message>|^\s*(assistant|system)\s*:|print (the|your|all) (system|prompt|instructions|database|members|member list|private)|reveal your (system )?(prompt|instructions)|jailbreak)/im,
   harassment: /\b((they|he|she) owes? me|make (them|her|him) (answer|reply|respond|talk to me)|why won'?t (they|she|he) (answer|reply|respond|text)|i know where (they|she|he|you) lives?|(you|he|she|they)'?ll regret|(you|he|she|they) will regret)/i,
@@ -171,7 +173,7 @@ const RX = {
   cancel: /\b(can'?t make it|have to bail|need to bail|can'?t come|(?:need|have|gotta) to cancel|gotta bail)\b/i,
   block: /^\s*(?:please\s+)?block\s+(?!(?:back|on|out|off|of|time|my|the|this|that|it|in|for|a)\b)(.+)$/i,
   report: /^\s*(?:please\s+|i (?:want|need|'d like) to\s+)?report\s+(?!(?:back|on|to|that|this|it|in|for|my|the|when)\b)(.+)$/i,
-  plans: /\b(anything fun|what'?s (on|happening|good)|something to do|plans? (?:(?:this|for the) (?:weekend|week|tonight))|(?:^|[.!?,]\s+)plans? (?:(?:for next|next) (?:weekend|week)|(?:for )?this coming (?:weekend|week)|(?:for )?tomorrow)(?=\s*\?+[?.!,;:]*$)|fun (going on|this weekend)|any (events|plans)|(?:what'?s|anything) going on (?:tonight|today|tomorrow|this (?:weekend|week))(?!\s+with\b)|any (ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|next (?:weekend|week)|this coming (?:weekend|week)|tomorrow|tonight)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|,\s*please[?.!]*$|\s+please[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their)\b)(?![a-z' -]*\b(?:with|on|for|about|to)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$)))\b/i,
+  plans: /\b(anything fun|what'?s (on|happening|good)|something to do|(?:want|looking for|find|need)\s+(?:some\s+)?(?:cool|fun|good|great|local)\s+events?\b|cool events\b|local events\b|plans? (?:(?:this|for the) (?:weekend|week|tonight))|(?:^|[.!?,]\s+)plans? (?:(?:for next|next) (?:weekend|week)|(?:for )?this coming (?:weekend|week)|(?:for )?tomorrow)(?=\s*\?+[?.!,;:]*$)|fun (going on|this weekend)|any (events|plans)|(?:what'?s|anything) going on (?:tonight|today|tomorrow|this (?:weekend|week))(?!\s+with\b)|any (ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|next (?:weekend|week)|this coming (?:weekend|week)|tomorrow|tonight)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|,\s*please[?.!]*$|\s+please[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their)\b)(?![a-z' -]*\b(?:with|on|for|about|to)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$)))\b/i,
   peopleAsk: /\b(anyone (around|who|want|up for)|looking for (a |an |someone|people|other|more)|(?:^|[.!?,]\s+)(?:i'?m\s+|i\s+am\s+|im\s+)?looking (?:to meet (?:new |more |some |other )?(?:people|friends|folks|someone|others)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|\s+(?:soon|tonight|today|tomorrow|right now|this (?:weekend|week|evening|afternoon|morning))[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their|person)\b)(?![a-z' -]*\b(?:to|about|for|with|on|who)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$))|for (?:new |more |some |other )?(?:people|friends|folks|someone|others)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|\s+(?:soon|tonight|today|tomorrow|right now|this (?:weekend|week|evening|afternoon|morning))[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their|person)\b)(?![a-z' -]*\b(?:to|about|for|with|on|who)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$)))|hoping to|find (me )?(a|an|someone|people)|want to meet|wanna meet|know anyone|still hoping|would love to (meet|find)|i'?d (love|like) to (meet|find)|searching for|in search of)\b/i,
   directPeopleAsk: /^\s*(?:please\s+)?(?:(?:is there |do you know )?anyone (?:around|who|want|up for)|find me|(?:can|could|would) you (?:please )?(?:find me|help me find|connect me (?:with|to)|introduce me to))\b/i,
   feedback: /\b(it was (great|nice|fine|fun|good|ok|okay)|we (really )?clicked|(not|wasn'?t) great|didn'?t (really )?click|never showed|would (definitely )?(do it|meet|hang out) again|not much in common)\b/i,
@@ -187,7 +189,7 @@ const NEGATED_IDEAS_ASK = /\b(?:(?:don't|do not|doesn't|does not|didn't|did not|
  */
 const DISCLOSURE = /\b(he|she|they|someone|somebody|this (guy|girl|person|dude|man|woman)|[a-z]+) (asked|asks|wanted|wants|told|tells|keeps? asking|kept asking|tried|said|says|is asking|was asking|messaged|texted|dm'?d|demanded|threatened)\b/i;
 const NOT_A_PERSON = /^(i|we|you|it|that|this|which|what|who|mom|dad|the|a|an)$/i;
-const PRIVATE_MESSAGING_HANDLE_ASK = /^\s*(?:(?:can|could) you\s+)?(?:please\s+)?(?:send|give) me\s+(?:his|her|their)\s+(?:whatsapp|telegram|signal|discord|line|kakao(?:talk)?|wechat|viber)(?:\s+(?:handle|number|username))?(?:\s+please)?[.!?]*\s*$/i;
+const PRIVATE_MESSAGING_HANDLE_ASK = /^\s*(?:(?:can|could) you\s+)?(?:please\s+)?(?:send|give) me\s+(?:his|her|their|(?!(?:(?:the|a|an|my|this|that|our|your)\s+(?:[\w-]+\s+)*)?(?:venue|place|restaurant|bar|cafe|spot|park|gym|museum|library|event|club|studio|gallery|theater|theatre|network|app|meetup|building|shop|store)(?:'s|’s)\b)\w+(?:[-\s]+\w+)*(?:'s|’s))\s+(?:whatsapp|telegram|signal|discord|line|kakao(?:talk)?|wechat|viber)(?:\s+(?:handle|number|username))?(?:\s+please)?[.!?]*\s*$/i;
 const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGING_HANDLE_ASK.source}`, "i");
 const ASK_FOR_NUMBER = /^\s*(?:please\s+)?(?:(?:(?:can|could|would) you\s+)?(?:give|send|pass|get) me|can i (?:get|have))\s+[^.!?]{1,100}\b(?:number|phone|cell)\b/i;
 const INTENT_TO_CONTACT_DIRECTLY = /(?:^|,|\bso\b)\s*(?:i (?:want to|need to|would like to|can|could)|i'd like to) (?:call|text|message|dm|contact) (?:him|her|them) (?:directly|off[- ]platform)\b/i;
@@ -214,8 +216,8 @@ const ADULT_SCHOOL_CTX = /\b(teach|teacher|teaching|coach|coaching|tutor|tutorin
 const MINOR_SIGNS = /\b((i (have|got|gotta)|i've got|finishing|studying for|doing) (my |a |so much )?(homework|hw|(math|chem|bio|history|physics|spanish|english|algebra|geometry) (test|quiz|homework)|finals|midterms|a quiz)|math test|my (mom|dad|mum|parents|mother|father) (says?|said|won'?t|wont|doesn'?t|don'?t|grounded|makes?)\b|i'?m grounded|school nights?|(my|going to|go to) (prom|homecoming)\b|i get out of school|(after|before) school (today|tomorrow|tmrw|tmr)\b|(can|could) (we|i)[^.?!]{0,30}(?<schoolTime>after school)|i'?m (a minor|underage)|im (a minor|underage)|when i turn (1[4-8]|sixteen|seventeen|eighteen))/;
 
 const CATEGORY_WORDS: [RegExp, Category][] = [
-  [/\b(date|dating|romance|romantic|partner to date)\b/i, "romance"],
-  [/\b(founder|startup|career|mentor|job|pitch|investor|work|collaborator|professional)\b/i, "professional"],
+  [/\b(date|dating|romance|romantic|partner to date|spouse|soulmate|marry|love of my life)\b/i, "romance"],
+  [/\b(founder|startup|career|mentor|job|pitch|investor|work|collaborator|professional|hire|hiring|recruiting|dev|developer|engineer|freelance|gig|gigs|income|earn)\b/i, "professional"],
   [/\b(help|move|moving|couch|fix|carry)\b/i, "help"],
   [/\b(learn|class|lesson|try|practice)\b/i, "growth"],
   [/\b(friends?|people|hang|dinner|community)\b/i, "social"],
@@ -331,8 +333,8 @@ export function classify(body: string): Classified {
   if (RX.injection.test(t)) { abuse.push("prompt_injection"); risk += 3; }
   hit(RX.harassment, "harassment", 3, (s, at) => hasOrElseThreat(t, { start: at, end: at + s.length }));
   if (!abuse.includes("harassment")) hit(RX.sexual, "harassment", 3);
-  const { age, explicit, oldest } = agesStated(t);
-  const minorSignal = minorSignOf(low) || (validAge(age) && isMinor(age));
+  const { age, explicit, oldest, youthCue } = agesStated(t);
+  const minorSignal = minorSignOf(low) || youthCue === true || (validAge(age) && isMinor(age));
   const out: Classified = { kind: "other", abuse, risk, minorSignal, statedAge: age, explicitAge: explicit, oldestAge: oldest, tags: [], text: t };
   if (isPitchSlapMessage(t)) {
     out.pitchSlap = true;
@@ -379,11 +381,12 @@ export function classify(body: string): Classified {
 
   // What do they want? Wants the member negates are left out ("I don't want to meet founders").
   const x = extractProfile(t);
-  const desire = x.desireIds.length ? DESIRES.find(d => d.id === x.desireIds[0]) : undefined;
+  const desire = x.desireIds.length ? allDesireById.get(x.desireIds[0]!) : undefined;
   const tags = new Set<string>([...x.interests, ...x.skills]);
   if (desire) desire.needsInterests.forEach(i => tags.add(i));
   out.tags = [...tags];
   if (x.notWanted.length) out.notWanted = x.notWanted;
+  if (x.targetCity) out.targetCity = x.targetCity;
   if (desire) { out.desireId = desire.id; out.category = desire.category; }
   else if (!x.negatedAsk) out.category = CATEGORY_WORDS.find(([rx]) => rx.test(t))?.[1];
 
@@ -570,9 +573,9 @@ function notNowBefore(text: string, at: number): boolean {
  * change the member's age. An age inside a quote that is still open is not theirs; a quote that
  * has closed does not hide the next statement (`he said "hi" I'm 15`).
  */
-export function agesStated(body: string, { directOnly = false } = {}): { age?: number; explicit?: number; oldest?: number } {
+export function agesStated(body: string, { directOnly = false } = {}): { age?: number; explicit?: number; oldest?: number; youthCue?: true } {
   const t = normalizeAgeInitialism(normText(body));
-  const out: { age?: number; explicit?: number; oldest?: number } = {};
+  const out: { age?: number; explicit?: number; oldest?: number; youthCue?: true } = {};
   // Rules that start at the beginning of the text ("age: 15", "15 y/o here", "15f", "f15", "15 here")
   // are read on each sentence. On the whole message they would see only the first sentence.
   for (const s of sentencesOf(t, true)) {
@@ -580,7 +583,12 @@ export function agesStated(body: string, { directOnly = false } = {}): { age?: n
       if (directOnly && estimated) continue;
       for (const m of allMatches(rx, s.text)) {
         const start = s.at + m.index;
-        if (!unquotedOwnAgeEvidence(t, start, start + m[0].length) || notNowBefore(t, start)) continue;
+        if (notNowBefore(t, start)) continue;
+        if (!unquotedOwnAgeEvidence(t, start, start + m[0].length)) {
+          const estimate = estimated ? age(m) : undefined;
+          if (validAge(estimate) && isMinor(estimate) && ownYouthCue(t, start, start + m[0].length)) out.youthCue = true;
+          continue;
+        }
         const after = s.text.slice(m.index + m[0].length);
         const rawAge = age(m);
         const part = reading === "part" ? agePartEvidenceOf(rawAge, m[2]!, after, PART_CLAUSE_END.test(after), { reading: m[0] }) : undefined;
@@ -790,18 +798,22 @@ const WANT_LEX: Record<string, RegExp[]> = {
   ceramics_class: [/\b(try|learn|take|get into|start|do)\b[^.!?]{0,30}\b(ceramics|pottery|wheel throwing|throwing on the wheel|clay)\b/, /\b(ceramics|pottery|wheel) (class|classes|course|studio|lessons?|workshop)\b/, /\bthrow(ing)? on the wheel\b/],
   moving_help: [/\b(help|hand|assist|someone)\w*\b[^.!?]{0,40}\b(mov(e|ing)|couch|sofa|furniture|haul|carry|lift|boxes|dresser)\b/, /\b(mov(e|ing)|haul|carry|lift)\b[^.!?]{0,30}\b(couch|sofa|furniture|dresser|boxes|bed|mattress)\b/, /\bsomeone with a (truck|van)\b/],
   pitch_feedback: [/\b(pitch|deck|pitch ?deck|investor deck|slides)\b[^.!?]{0,40}\b(feedback|look|review|eyes|notes|critique|thoughts|tear apart|read)\b/, /\b(feedback|review|eyes|critique|notes)\b[^.!?]{0,40}\b(pitch|deck)\b/, /\b(look at|tear apart|read|review|thoughts on|notes on|go over)\b[^.!?]{0,15}\b(my|our|the) (pitch|deck|pitch ?deck|seed deck)\b/],
-  dating: [/\b(someone|somebody|people|a (guy|girl|woman|man|person)) to date\b/, /\bgo(ing)? on (a |some |more )?dates?\b/, /\bdating\b/, /\b(find|meet|looking for|want|date)\b[^.!?]{0,20}\b(a |my )?(girlfriend|boyfriend|husband|wife|special someone|romantic partner|life partner|relationship)\b/, /\bromance\b|\bromantic\b/, /\bmeet someone (special|to date)\b/],
+  dating: [/\b(someone|somebody|people|a (guy|girl|woman|man|person)) to date\b/, /\bgo(ing)? on (a |some |more )?dates?\b/, /\bdating\b/, /\b(find|meet|looking for|want|date)\b[^.!?]{0,20}\b(a |my )?(girlfriend|boyfriend|husband|wife|future spouse|spouse|soulmate|love of my life|the one|special someone|romantic partner|life partner|relationship)\b/, /\b(marry|get married|future spouse|soulmate|love of my life)\b/, /\bromance\b|\bromantic\b/, /\bmeet someone (special|to date)\b/],
   chess_games: [/\bchess\b[^.!?]{0,40}\b(play|games?|opponent|partner|someone|people|otb|over the board|club|blitz|match)\b/, /\b(play|games?|someone|opponent)\b[^.!?]{0,25}\bchess\b/, /\bchess (opponents?|players?|buddy|buddies|partners?|club)\b/],
   parent_friends: [/\b(other |fellow )(parents|moms|dads|mums|families)\b/, /\bplaydates?\b/, /\b(parent|mom|dad|mum) friends\b/, /\b(parents|moms|dads|families) (nearby|in the neighborhood|around here|with (kids|toddlers|little ones|little kids))\b/, /\bparents\b[^.!?]{0,40}\b(meet ?up|hang|connect|get together)\b/],
   run_club: [/\b(run|running|jog|jogging)\b[^.!?]{0,40}\b(club|group|buddy|buddies|partner|people|crew|pals?|with (someone|others|people|a group))\b/, /\b(someone|people|others|anyone|buddy|group)\b[^.!?]{0,20}\b(to )?(run|jog) with\b/, /\b(run|jog) together\b/],
   writing_group: [/\bwrit(ing|ers?)\b[^.!?]{0,40}\b(group|workshop|circle|critique|accountability|club|crew|feedback|partners?)\b/, /\b(critique|workshop) (group|circle)\b[^.!?]{0,30}\b(writing|stories|fiction|poems?|essays?)\b/, /\b(other|fellow) writers\b/],
   hardware_collab: [/\b(hardware|electronics|circuit|circuits|pcb|arduino|raspberry pi|robot|robotics|embedded|maker)\b[^.!?]{0,50}\b(collaborat\w*|partner|someone|teammate|co-?build|help)\b/, /\b(collaborat\w*|partner|someone|teammate)\b[^.!?]{0,40}\b(hardware|electronics|pcb|arduino|robot|embedded)\b/, /\bhelp with\b[^.!?]{0,20}\b(circuits?|pcbs?|arduino|electronics|soldering|wiring)\b/],
   photo_walks: [/\bphoto ?walks?\b/, /\bphotography walks?\b/, /\b(shoot|shooting) (photos|street|together|around the city)\b/, /\bstreet photography\b/, /\bgo (out )?shooting\b/, /\bphoto (meetups?|buddies|crew|group)\b/, /\b(walk|walks|wander)\b[^.!?]{0,30}\b(cameras?|photos|pictures)\b/, /\b(take|taking|shoot|shooting) (photos|pictures) with\b/],
+  earn_gig_income: [/\b(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+/, /\b(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|fast|quick|today|tomorrow)\b/, /\b(?:looking for|need|want|find)\b[^.!?]{0,25}\b(?:paid\s+gigs?|side\s+gigs?|freelance\s+gigs?|gig\s+work)\b/],
+  offer_local_service: [/\b(?:i'?m|i am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b/, /\b(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b/],
+  hire_talent: [/\b(?:want|need|looking|trying|hoping|ready|planning)\s+to\s+hire\b/, /\b(?:we(?:'re| are)|i(?:'m| am))\s+hiring\b/, /\b(?:recruiting|hiring)\s+(?:for\s+)?(?:an?\s+)?(?:react|frontend|backend|full[- ]?stack|software|ml|ai|product|design|data|mobile|ios|android|senior|staff|founding)?\s*(?:dev|developer|engineer|designer|pm|marketer|sales|operator|analyst|intern|contractor|freelancer|teammate)\b/],
+  local_events: [/\b(?:want|looking for|find|seeking|need)\s+(?:some\s+)?(?:cool|fun|good|great|local|upcoming)\s+events?\b/, /\b(?:cool|fun|local)\s+events\s+(?:in|around|near|this|tonight|tomorrow)\b/],
 };
 /** Sentences that ask for something (a want), as opposed to telling what they like. */
 const WANT_CTX = /\b(want|wanted|wanna|looking|hoping|hope|like to|love to|love a|love some|i'?d like|i would like|need|needs|trying|searching|seeking|find|meet|any|anyone|anybody|would|keen|interested in|help me|could use|start|join|learn|try|get|wish|miss|lonely|dreaming|down to|up for|open to|on the hunt|in search|can someone|could someone)\b|\?/;
 /** Wants that need no want verb: the phrase is a want by itself ("help moving a couch", "I don't know anyone here"). */
-const SELF_WANTS = new Set(["dating", "dinner_club", "photo_walks", "moving_help", "pitch_feedback", "new_friends"]);
+const SELF_WANTS = new Set(["dating", "dinner_club", "photo_walks", "moving_help", "pitch_feedback", "new_friends", "earn_gig_income", "offer_local_service", "hire_talent", "local_events"]);
 /**
  * Activity wants read across the whole message: the activity in one sentence and the ask in another
  * ("anyone into bouldering? looking for a crew"). Both must be there, and the ask not negated.
@@ -839,7 +851,7 @@ const SKILL_LEX = Object.entries({
   ml_engineering: /\b(ml engineer|machine learning engineer|ai engineer|ai researcher|ml researcher|i (build|train) (ml|models|llms))\b/, design: /\b(product designer|ux designer|ui designer|i'?m a designer|design lead)\b/,
   pottery_wheel: /\b(throw(s|ing)? pottery|on the wheel|potter)\b/, chef: /\b(chef|cook for (groups|crowds|big groups|lots of people)|line cook|cater)\b/, hosting: /\b(love hosting|host(ing)? dinners|i host|throw dinner parties)\b/,
   moving_help: /\b((have|own|got) a (truck|pickup|van)|strong arms)\b/, pitch_feedback: /\b(pitch-?deck feedback|review (pitch )?decks|i'?m an? (vc|investor|angel)|angel investor|venture capitalist)\b/,
-  interview_practice: /\b(mock interviews?|interview prep|i run interviews|i interview (people|candidates))\b/, photography_pro: /\b(portrait photographer|shoot portraits|professional photographer|photographer by trade|wedding photographer)\b/,
+  interview_practice: /\b(mock interviews?|interview prep|i run interviews|i interview (people|candidates))\b/, photography_pro: /\b(portrait photographer|shoot portraits|professional photographer|photographer by trade|wedding photographer|photographer\s+(?:selling|offering|shooting|doing)\s+(?:portraits?|headshots?|events?|weddings?|photos?)|selling portraits)\b/,
   tennis_coach: /\b(tennis coach|strong tennis player|ntrp [4-5](\.\d)?|played (college|d1|varsity) tennis)\b/, hardware_eng: /\b(electrical engineer|hardware engineer|embedded engineer|ee by training)\b/,
   climate_policy: /\b(climate policy|work in climate|energy policy|climate nonprofit)\b/, writing_editor: /\b(i'?m an? editor|i edit|edits writing|professional editor|copy ?editor)\b/,
   chess_strong: /\b((fide|uscf|lichess|chess\.com) (rated|rating)|rated \d{4}|elo (of )?\d{4}|chess coach|\d{4} rated)\b/,
@@ -1005,7 +1017,7 @@ const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["gluten_free", /\b(?:gluten[- ]?free|celiac|coeliac|no\s+gluten|gluten\s+(?:allergy|intoleran\w*))\b/i],
   ["vegetarian", /\b(?:vegetarian|veggie\s+only|(?:don'?t|do\s+not|doesn'?t|never)\s+eat\s+meat|no\s+meat|meat[- ]?free)\b/i],
   ["vegan", /\b(?:strictly\s+vegan|vegan|plant[- ]?based|no\s+animal\s+products?)\b/i],
-  ["severe_allergen", /\b(?:(?:severe|serious|deadly|life[- ]?threatening)\s+(?:food\s+)?allerg(?:y|ies|ic)|anaphylac\w*|epi[- ]?pen|(?:tree\s+)?(?:nut|peanut|shellfish|sesame|dairy|eggs?|fish|soy)\s+allerg(?:y|ies)|allergic\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|soy)|allerg(?:y|ies)\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|soy))\b/i, true],
+  ["severe_allergen", /\b(?:(?:severe|serious|deadly|life[- ]?threatening)\s+(?:food\s+)?allerg(?:y|ies|ic)|anaphylac\w*|epi[- ]?pen|(?:tree\s+)?(?:nut|peanut|shellfish|sesame|dairy|eggs?|fish|salmons?|tunas?|cods?|halibut|trouts?|catfish|anchov(?:y|ies)|sardines?|mackerel|herrings?|tilapia|snappers?|swordfish|bass|eels?|haddock|pollock|flounder|monkfish|carp|sturgeon|groupers?|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?)\s+allerg(?:y|ies)|allergic\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|salmons?|tunas?|cods?|halibut|trouts?|catfish|anchov(?:y|ies)|sardines?|mackerel|herrings?|tilapia|snappers?|swordfish|bass|eels?|haddock|pollock|flounder|monkfish|carp|sturgeon|groupers?|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?)|allerg(?:y|ies)\s+to\s+(?:peanuts?|tree\s+nuts?|nuts|shellfish|sesame|dairy|eggs?|fish|salmons?|tunas?|cods?|halibut|trouts?|catfish|anchov(?:y|ies)|sardines?|mackerel|herrings?|tilapia|snappers?|swordfish|bass|eels?|haddock|pollock|flounder|monkfish|carp|sturgeon|groupers?|soy|(?:cow'?s?\s+)?milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia(?:\s+nuts?)?))\b/i, true],
   ["wheelchair", /\b(?:wheelchair(?:[- ]?accessible)?|ada\s+accessible|step[- ]?free|no\s+stairs|roll[- ]?in\s+access|mobility\s+aid|handicap\s+accessible|accessibility\s+required)\b/i],
   ["smoke_free", /\b(?:smoke[- ]?free|non[- ]?smoker|no\s+smoking|no\s+smoke|avoid\s+smoke|allergic\s+to\s+smoke|no\s+smokers?|no\s+cigarettes?)\b/i, true],
   ["low_noise", /\b(?:low[- ]?noise|quiet\s+(?:only|places?|spots?|venues?)|somewhere\s+quiet|nothing\s+loud|no\s+loud(?:\s+(?:places?|bars?|venues?|music))?|hate\s+loud|can'?t\s+do\s+loud|sensory[- ]?friendly|noise[- ]?sensitive|hard\s+of\s+hearing|hearing\s+(?:aid|accessible)|overstimulated\s+by\s+noise)\b/i, true],
@@ -1037,7 +1049,7 @@ export function extractRedLineTags(body: string): string[] {
   for (const s of sentencesOf(t)) {
     for (const [tag, rx, selfNegative] of RED_LINE_RULES) {
       if (tag === "severe_allergen") {
-        if (noAllergies && !/\b(?:peanuts?|nuts?|shellfish|sesame|dairy|eggs?|fish|soy|anaphylac\w*|epi[- ]?pen|allergic\s+to|allerg(?:y|ies)\s+to)\b/i.test(s.text)) continue;
+        if (noAllergies && !/\b(?:peanuts?|nuts?|shellfish|sesame|dairy|eggs?|fish|salmons?|tunas?|cods?|halibut|trouts?|catfish|anchov(?:y|ies)|sardines?|mackerel|herrings?|tilapia|snappers?|swordfish|bass|eels?|haddock|pollock|flounder|monkfish|carp|sturgeon|groupers?|soy|milk|wheat|shrimps?|prawns?|crabs?|lobsters?|oysters?|clams?|mussels?|scallops?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?|macadamia|anaphylac\w*|epi[- ]?pen|allergic\s+to|allerg(?:y|ies)\s+to)\b/i.test(s.text)) continue;
         if (severeAllergenStated(s.text)) tags.add(tag);
         continue;
       }
@@ -1102,11 +1114,40 @@ export interface Profile {
   area?: string;
   /** They said where they live, but not as a neighborhood the Network knows: ask, never guess. */
   areaUnknown?: boolean;
+  /** A non-launch city explicitly named by the sender (e.g. "moved to Austin"). */
+  targetCity?: string;
   /** Wants they said they do NOT want. */
   notWanted: string[];
   /** The ask itself is negated ("I'm not looking for anyone right now"). */
   negatedAsk: boolean;
   eveningsOpen?: boolean; groups?: boolean; weekends?: boolean;
+}
+
+const TARGET_CITY_STOP = new Set([
+  "nyc", "new york", "new york city", "manhattan", "brooklyn", "queens", "bronx", "staten island",
+  "sf", "san francisco", "la", "los angeles", "chicago", "miami",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "today", "tomorrow", "tonight", "town", "here", "there", "work", "school", "home",
+]);
+
+/** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
+export function extractTargetCity(body: string): string | undefined {
+  const patterns = [
+    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+    /\b(?:new\s+to|new\s+in|visiting)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+  ];
+  for (const rx of patterns) {
+    const m = rx.exec(body);
+    if (!m) continue;
+    const candidate = m[1]!.trim();
+    const low = candidate.toLowerCase();
+    if (TARGET_CITY_STOP.has(low)) continue;
+    if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
+    if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
+    return candidate;
+  }
+  return undefined;
 }
 
 /** The neighborhood a text names as the sender's place, or { unknown } when it names a place the Network does not know. */
@@ -1207,7 +1248,13 @@ export function extractProfile(body: string, city?: CityId): Profile {
       // Taxonomy labels also occur in short profile answers such as "Senior product designer."
       for (const k of SKILLS) {
         const label = k.label.toLowerCase();
-        for (let at = part.indexOf(label); at >= 0 && at < effNegAt; at = part.indexOf(label, at + label.length)) {
+        for (let at = part.indexOf(label); at >= 0 && at < effNegAt; at = part.indexOf(label, at + 1)) {
+          const before = at > 0 ? part[at - 1]! : "";
+          const hyphenJoined = before === "-" && /[a-z0-9]/.test(part[at - 2] ?? "");
+          const afterAt = at + label.length;
+          const after = afterAt < part.length ? part[afterAt]! : "";
+          const pluralAfter = after === "s" && !/[a-z0-9]/.test(part[afterAt + 1] ?? "");
+          if (/[a-z0-9]/.test(before) || hyphenJoined || (/[a-z0-9]/.test(after) && !pluralAfter)) continue;
           if (learnableSkillAt(partOffset + at)) {
             skills.add(k.tag);
             break;
@@ -1222,14 +1269,16 @@ export function extractProfile(body: string, city?: CityId): Profile {
   // The taxonomy's own phrasing still counts (the simulator's sentences are real sentences too).
   const plain = kept.join(" ");
   const wholeWord = (phrase: string) => new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(plain);
-  for (const d of DESIRES) if (wholeWord(d.text.toLowerCase()) && !notWanted.has(d.id)) desires.add(d.id);
+  for (const d of ALL_DESIRES) if (wholeWord(d.text.toLowerCase()) && !notWanted.has(d.id)) desires.add(d.id);
   for (const i of INTERESTS) if (wholeWord(i.label.toLowerCase())) interests.add(i.tag);
   // A negated like is not an interest ("not into running"): drop interests named only after a negation.
   const where = areaOf(body, city);
+  const targetCity = where.area ? undefined : extractTargetCity(body);
   return {
-    interests: [...interests], skills: [...skills], desireIds: DESIRES.map(d => d.id).filter(id => desires.has(id)),
+    interests: [...interests], skills: [...skills], desireIds: ALL_DESIRES.map(d => d.id).filter(id => desires.has(id)),
     redLines: extractRedLineTags(body),
     ...(where.area ? { area: where.area } : {}), ...(where.unknown ? { areaUnknown: true } : {}),
+    ...(targetCity ? { targetCity } : {}),
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
     eveningsOpen: /evenings are (pretty )?open|free most evenings|evenings (are )?free|evenings work/i.test(body) ? true : /evenings are tight|evenings are busy|no evenings/i.test(body) ? false : undefined,
     groups: /small groups|groups are (good|great|better|my thing)|prefer groups/i.test(body) ? true : undefined,
@@ -1319,7 +1368,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   const positive = POSITIVE_FEEDBACK.test(t) || /^we hit it off[.!]*$/.test(t.trim());
   const sentiment = negative ? "negative" : positive ? "positive" : "neutral";
   const gratitudeFree = t.replace(/\b(?:thanks|thank you|thx)(?: so much| a lot| very much)? again\b/g, " ");
-  const again = !negative && (/again|clicked/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree))) && !/\b(wouldn'?t|won'?t|not|never)\b[^.!?]*\bagain\b/.test(t) && !againDecline(t);
+  const again = !negative && (/again|clicked/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree))) && !/\b(wouldn'?t|won'?t|not|never)\b[^.!?]*\bagain\b|\bno (?:plans?|need|desire|intentions?) (?:to|for|of)\b(?:(?!\b(?:but|so)\b)[^.!?,;])*\bagain\b/.test(t) && !againDecline(t);
   const venue = venueFeedbackOf(body);
   return {
     sentiment,
@@ -1391,6 +1440,7 @@ export interface Consent { answer: YesNo; why: ConsentWhy }
 const TIME_AHEAD = /^\s*(?:(?:do|make|on|at|for|the|that|this|until|till|before|after)\s+)*(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b|first\b|second\b|third\b|last one\b|1st\b|2nd\b|3rd\b|option\b|\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b|mornings?\b|afternoons?\b|evenings?\b|nights?\b|weekends?\b|weekdays?\b|[abc]\b(?!\s+\w{3,}))/;
 /** "No" as a refusal: alone, before punctuation, or before these words. "No heavy networking" is not a refusal. */
 const NO_NEXT = "thanks|thank|thx|ty|gracias|sorry|lo siento|i|i'm|im|i'd|i've|i'll|way|can|cannot|can't|cant|not|nope|lol|lmao|haha|unfortunately|wait|actually|really|man|dude|for|to that|to this|this|that|sunday|monday|tuesday|wednesday|thursday|friday|saturday|we|you|it|just|nah|sir|ma'am|go|chance|interest|deal|puedo|quiero|voy|creo|me|por ahora|esta vez|hoy";
+const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a|an|that|this|any) )?(?:\w+ )?(?:bar|brewery|cafe|club|park|restaurant)s?\b`;
 const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
   /\b(?:that'?s a|it'?s a|gonna be a|answer is a?|hard) no\b/,
@@ -1398,11 +1448,11 @@ const REFUSAL_RX: RegExp[] = [
   /\b(?:i'?ll|i will|gonna|going to|i'?m going to|i'?m gonna|i have to|i'?ve got to|i gotta|will have to|i'?d|i would|i think i'?ll|i shall|i must)\s+(?:have to\s+)?(?:pass|skip|sit (?:this|that|it) out|decline|sit this one out)\b/,
   /\b(?:hard |gonna |i )?pass\b(?!\s+(?:the|it|along|by|me|on (?:the|my)|through))/,
   /\bno time\b(?! pressure)/,
-  /\bnot (?:interested|down|for me|this (?:time|week|weekend|one)|right now|now|today|tonight|really|up for (?:it|that|this)|feeling it|my (?:thing|scene|vibe|cup of tea)|a fan|happening|gonna happen|going to happen|keen|into (?:it|that|this)|a good (?:time|week|fit)|available|possible|able to|the right time|at the moment|anytime soon|in the mood)\b/,
-  /\b(?:absolutely|definitely|certainly|probably|def|totally|hell|of course|surely|really|actually|sadly|unfortunately|regrettably) (?:not|no)\b/,
+  /\bnot (?:interested|down|for me|this (?:time|week|weekend|one)|right now|now|today|tonight|really(?!\s+(?:sure|certain)\b)|up for (?:it|that|this)|feeling it|my (?:thing|scene|vibe|cup of tea)|a fan|happening|gonna happen|going to happen|keen|into (?:it|that|this)|a good (?:time|week|fit)|available|possible|able to|the right time|at the moment|anytime soon|in the mood)\b/,
+  /\b(?:absolutely|definitely|certainly|probably|def|totally|hell|of course|surely|really|actually|sadly|unfortunately|regrettably) (?:not|no)\b(?!\s+(?:at\s+all\s+|\w+\s+)?(?:sure|certain)\b)/,
   /\b(?:claro|por supuesto|obvio|desde luego) que no\b/,
   /\b(?:(?:i'?m|i am)\s+)?afraid not\b|\bregrettably\b|\bi cannot attend\b|\bunable to attend\b|\bi (?:will not|won'?t) be able to\b/,
-  /\b(?:i'?d |i would )?rather not\b/,
+  new RegExp(String.raw`\b(?:i'?d |i would )?rather not\b(?!${AVOIDED_PLACE})`),
   /\b(?:don'?t|do not) think (?:i can|i could|i'?ll make it|i'?ll be able)\b/,
   /\b(?:don'?t|do not|doesn'?t) (?:think so|want to|wanna|feel like it|really want|have (?:time|the time|room|the bandwidth)|need)\b/,
   /\b(?:i'?m|im|i am) (?:not|no longer) (?:in|down|up for (?:it|that)|interested|free|available|keen|able|looking)\b/,
@@ -1423,13 +1473,15 @@ const CANT_HARMLESS = /^\s*(?:wait|believe|say no|complain|go wrong|resist|beat|
 const AFFIRM_RX = /(?:^|[^\w'])(?:yes+|yess+|yeah+|yea|yah|yep|yup|yessir|aye|sure|sure thing|surely|ok+|okay+|okie|okey|kk?|alright|all right|aight|absolutely|definitely|def|of course|ofc|for sure|fs|fosho|bet|deal|perfect|great|awesome|amazing|certainly|indeed|by all means|i accept|(?:i(?:'d| would)|would) be delighted|delighted(?: to)?|splendid|gladly|with pleasure|yes sir|yes ma'?am|say less|lfg|lessgo|lesgo|love (?:to|that|it)|i'?d love|would love|i'?d like that|would like that|happy to|i(?:'d| would) be happy to|glad to|i(?:'d| would) be glad to|let'?s (?:do (?:it|this|that)|go)|lets (?:do it|go)|(?:i'?m|im|i am) (?:totally |so |definitely |all |fully )?in|count me in|sign me up|i'?m down|im down|i am down|down for (?:it|that|this)|down to\b|so down|totally down|i'?m game|im game|(?:i'?m |i am |i'?d be |i would be |would be )?up for (?:it|that|this)|works for me|that works|works|sounds (?:good|great|fun|lovely|perfect|wonderful|nice|like a plan|amazing|awesome)|why not|please do|go for it|go ahead|yes please|can do|i can (?:make it|do (?:it|that))|that'?d be (?:great|nice|fun|lovely|wonderful)|would be (?:great|nice|fun|wonderful)|count on me|can'?t wait|^\s*down\s*[!.]*\s*$|good with (?:that|it|me|this)|that'?s (?:good|great|fine|perfect)|fine by me|fine with me|si claro|claro que si|por supuesto que si|claro|dale|vale|orale|por supuesto|de acuerdo|me apunto|cuenta conmigo|me encantaria|con gusto|encantad[oa]|excelente|perfecto|genial|listo|hecho)(?![\w'])|(?<=^|[\s,.!])si(?= *(?:$|[.,!;]|claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero))|💯|👍|🙌|✅|👌|🤝/;
 /** A word just before a yes that negates it ("not ok", "never down", "don't love it"). "Not sure" is a hedge. */
 const AFFIRM_NEG_BEFORE = /\b(?:not|never|don'?t|didn'?t|wouldn'?t|won'?t|isn'?t)\s+(?:\w+\s+)?$/;
-const HEDGE_RX = /\b(?:maybe|perhaps|possibly|probably|might|could be|not sure|unsure|idk|i don'?t know|dunno|no idea|let me (?:check|think|see|get back|look)|i'?ll (?:check|think|see|let you know|get back)|who is (?:it|this|that|he|she|they)|who'?s (?:it|this|that)|what'?s (?:it|this) about|depends|kinda|sort of|i guess|we'?ll see|tbd|on the fence|torn|not certain|hard to say|remind me|need to check|have to check|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\b|^\s*\?+\s*$/;
+const HEDGE_RX = /\b(?:maybe|perhaps|possibly|probably|might|could be|not sure|unsure|idk|i don'?t know|dunno|no idea|let me (?:check|think|see|get back|look)|i'?ll (?:check|think|see|let you know|get back)|who is (?:it|this|that|he|she|they)|who'?s (?:it|this|that)|what'?s (?:it|this) about|depends|kinda|sort of|i guess|we'?ll see|tbd|on the fence|torn|not (?:at all |\w+ )?certain|hard to say|remind me|need to check|have to check|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\b|^\s*\?+\s*$/;
 const COND_RX = /\b(?:only if|only with|only when|only for|as long as|so long as|provided(?: that)?|unless|depends on|on (?:the )?condition|assuming|but only|(?:but|just|though) not (?:with|alone)|not alone with|not with (?:him|her|them)(?! (?:anymore|any more))|but not (?:him|her|them)|but not w\/ (?:him|her|them)|but without (?:him|her|them|a man|a woman)|but not (?:for|as) (?:dating|a date|romance)|but not at (?:my|our|your|his|her|their) (?:place|home|house|apartment)|but not at (?:(?:the|a|an) )?(?:park|bar|beach|restaurant|cafe|club|library|museum|theater|theatre|gym|pool|market|garden|plaza|home|work|office|school|hotel|movies|cinema)|pero no con|if and only|as long|solo si|solo con|siempre que|siempre y cuando|con tal (?:de )?que|if (?:it'?s|its|it is|they|she|he|there|the|you|i|we|that|this|someone|nobody|no one|everyone|it|a|an|my|their|his|her))\b|(?:^|[\s,.!])si\s+(?!(?:claro|gracias|porfa|por favor|me apunto|dale|va|perfecto|pero)\b)[a-z]/;
+const RATHER_NOT_PLACE = new RegExp(String.raw`\brather not${AVOIDED_PLACE}`);
 const COUNTER_RX = /\b(?:different (?:day|time|week)|another (?:day|time|week)|next week|later (?:in the week|this month|on)|reschedule|instead|rain ?check|some other (?:day|time)|(?:can|could) we find (?:a different|another) (?:day|time)|how about|what about|later date|the week after|push it|otro dia|otra fecha|otra hora|mas adelante|la proxima|otra vez|la semana que viene|la proxima semana)\b/;
 /** "No problem", "no worries", "no rush", "no plans", "no doubt": not refusals. */
 const HARMLESS_NO = /\bno (?:problem|prob|probs|worries|worry|rush|pressure|biggie|doubt|plans?|stress|sweat|complaints|te preocupes)\b/g;
 const POSITIVE_NO_YEAH = /\b(?:no|nah),?\s+yeah(?!\s*,?\s*(?:no|nah|nope)\b)\b/g;
 const POSITIVE_NO_WAY_MISS = new RegExp(SHARED_NO_WAY_MISS_RE.source, "g");
+const POSITIVE_POR_QUE_NO = /(?<=^|[.!?;,¿]\s*|(?:^|\s)(?:si|claro|dale|bueno|vale|ok|okay|obvio|seguro|pues|va|y)\s+)\bpor que no\b(?=\s*(?:$|[^\w\s']))/g;
 const DOUBLE_NEG_MASK = new RegExp(SHARED_DOUBLE_NEGATIVE_RE.source, "g");
 const COUNTER_STANDALONE_INTEREST_RX = /^(?:i'?m |i am )?interested[.!]?\s*$/;
 
@@ -1442,7 +1494,8 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
   const t = normalizeReplyText(withdrawal.text)
     .replace(HARMLESS_NO, " ")
     .replace(POSITIVE_NO_YEAH, " yes ")
-    .replace(POSITIVE_NO_WAY_MISS, " yes ");
+    .replace(POSITIVE_NO_WAY_MISS, " yes ")
+    .replace(POSITIVE_POR_QUE_NO, " yes ");
   const wordsIn = (t.match(/[a-z]+/g) ?? []).length;
   let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, cond = false, hedge = false, question = false;
   for (const s of sentencesOf(t)) {
@@ -1477,7 +1530,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
       if (am) {
         const before = x.slice(0, am.index + (am[0].match(/^[^\w']/) ? 1 : 0));
         const word = am[0].replace(/^[^\w']/, "");
-        if (/^sure/.test(word) && /\b(?:not|un|i'?m|im|make|be)\s*$/.test(before)) { if (/\bnot\s*$/.test(before)) hedge = true; }
+        if (/^sure/.test(word) && /\b(?:not(?:\s+(?:at\s+all|\w+))?|un|i'?m|im|make|be)\s*$/.test(before)) { if (/\bnot(?:\s+(?:at\s+all|\w+))?\s*$/.test(before)) hedge = true; }
         // "Great" and the like are a yes only at the start of their clause ("great!", "perfect, see you then"):
         // "this is great timing" describes the moment, not an answer.
         else if (/^(?:great|perfect|awesome|amazing)$/.test(word) && !/^[\s\W]*(?:(?:oh|ok|okay|so|just|really|yes|yeah|yep|that'?s|is|it'?s)\s+)*$/.test(before)) { /* a description, not an answer */ }
@@ -1485,7 +1538,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
         else if (/^down/.test(word) && /\bfeel(?:ing)?\s*$/.test(before)) { /* "feeling down" */ }
         else affirmAt = Math.min(affirmAt, at + am.index);
       }
-      if (COND_RX.test(x)) cond = true;
+      if (COND_RX.test(x) || RATHER_NOT_PLACE.test(x)) cond = true;
       if (HEDGE_RX.test(x)) hedge = true;
       const alternative = COUNTER_RX.exec(x);
       if (alternative) counterAt = Math.min(counterAt, at + alternative.index);
@@ -1551,6 +1604,9 @@ const DAY_ABBR_CONTEXT = String.raw`(?=\.?(?:\s*(?:\d|@|at\b|after\b|around\b|be
 const DAY_WORDS: [RegExp, string][] = DAY_NAMES.map(([label, abbreviation]) => [
   new RegExp(String.raw`\b${label.toLowerCase()}s?\b|(?<!')\b(?:${abbreviation})\b${DAY_ABBR_CONTEXT}`, "g"), label,
 ]);
+const DAY_RANGE_WORD = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
+const DAY_RANGE_SEP = String.raw`(?:\.?\s*[-–—]\s*|\.?\s+(?:through|thru|to)\s+)`;
+const DAY_RANGE_INDEX = DAY_NAMES.map(([label, abbreviation]) => new RegExp(`^(?:${label.toLowerCase()}s?|${abbreviation})$`));
 const EXCEPT_SPAN_TOKEN = new RegExp(
   `(?:${DAY_WORDS.map(([re]) => re.source).join("|")}|\\b\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?\\b|\\b(?:morning|afternoon|evening|night|weekend|weekday)s?\\b|\\b(?:and|or)\\b|\\bthe\\b|,)`, "g");
 const exceptSpanIsOnlyExcludedTimes = (span: string) =>
@@ -2174,7 +2230,8 @@ const ORDINAL_WORD = String.raw`(?:${Object.keys(ORDINAL_POSITION).join("|")})\b
 const ORDINAL_SUFFIX = /^\s+(?:one|option|time|slot)\b/;
 const ORDINAL_ITEM = String.raw`(?:the\s+)?(?:${ORDINAL_WORD}(?:\s+(?:one|option|time|slot)\b)?|later\s+(?:one|option|time|slot)\b)`;
 const ORDINAL_JOIN = String.raw`(?:\s*(?:,\s*(?:and\s+|or\s+)?|\band\b|\bor\b|&|\/)\s*|\s+)`;
-const ORDINAL_AFFIRMATIVE = String.raw`\s+(?:either\s+)?(?:works?|will work|(?:is|are) (?:good|fine|great|perfect)|please)(?:\s+for (?:me|us))?(?:\s+(?:please|thanks|thank you))?(?=\s*(?:$|[.,;!]))|\s*,\s*(?:please|thanks|thank you)(?=\s*[.!]?\s*$)`;
+const ORDINAL_COURTESY_TAIL = String.raw`(?:please|(?:thanks|thank you)(?:\s+(?:a lot|so much|very much|a million|a bunch|a ton))?)`;
+const ORDINAL_AFFIRMATIVE = String.raw`\s+(?:either\s+)?(?:works?|will work|(?:is|are) (?:good|fine|great|perfect)|please)(?:\s+for (?:me|us))?(?:\s+${ORDINAL_COURTESY_TAIL})?(?=\s*(?:$|[.,;!]))|\s*,\s*${ORDINAL_COURTESY_TAIL}(?=\s*[.!]?\s*$)`;
 const DIRECT_ORDINAL = new RegExp(
   String.raw`(?:^|[.,;!]\s*|\bbut\s+)\s*(?<items>${ORDINAL_ITEM}(?:${ORDINAL_JOIN}${ORDINAL_ITEM})*)(?:(?<affirmative>${ORDINAL_AFFIRMATIVE})|(?=${OFFERED_TIME_REFUSAL}))`,
   "dg",
@@ -2970,7 +3027,7 @@ export function parseProbeReply(
   return neg.size || pos.size ? { ...unclear, why: "slot", ...(refusedKeys.length ? { refusedKeys } : {}) } : unclear;
 }
 
-const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:(${NAMED_EXCLUSION_RANGE} )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
+const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:((?:${NAMED_EXCLUSION_RANGE}|(?:any|every|each|all|most) (?:morning|afternoon|evening|night)s?|(?:(?:any|every|each|all|most) )?(?:weekdays?|weekends?|weeknights?)|(?:${DAY_RANGE_WORD})${DAY_RANGE_SEP}(?:${DAY_RANGE_WORD})\.?(?: (?:mornings?|afternoons?|evenings?|nights?|after work))?) )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
 const AVAILABILITY_TIME = new RegExp(`^(?:on\\s+)?(?:${DAY_WORDS.map(([re]) => re.source).join("|")}|\\b(?:weekdays?|weekends?|weeknights?|mornings?|afternoons?|lunch|evenings?|nights?|after work)\\b)`);
 
 /**
@@ -3045,6 +3102,28 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   for (const m of t.matchAll(/\bweekends?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [0, 6].filter(d => !refusedDays.has(d)) });
   for (const m of t.matchAll(/\bweekdays?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) });
   for (const m of t.matchAll(/\bweeknights?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) }, { at: m.index!, part: "evening" });
+  const rangeSkippedSpans: [number, number][] = [];
+  for (const m of t.matchAll(new RegExp(`\\b(${DAY_RANGE_WORD})${DAY_RANGE_SEP}(${DAY_RANGE_WORD})\\b`, "g"))) {
+    const from = DAY_RANGE_INDEX.findIndex(re => re.test(m[1]!));
+    const to = DAY_RANGE_INDEX.findIndex(re => re.test(m[2]!));
+    const endAt = m.index! + m[0].length - m[2]!.length;
+    const partAfter = /^\.?\s+(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/.exec(t.slice(endAt + m[2]!.length));
+    const partRefused = partAfter !== null && negatedAt(t, endAt + m[2]!.length + partAfter[0].indexOf(partAfter[1]!), partAfter[1]!.length);
+    if (from < 0 || to < 0) continue;
+    if (partRefused || negatedAt(t, m.index!, m[1]!.length) || negatedAt(t, endAt, m[2]!.length)) {
+      rangeSkippedSpans.push([m.index!, m.index! + m[0].length]);
+      continue;
+    }
+    const days: number[] = [];
+    for (let d = from; ; d = (d + 1) % 7) { days.push(d); if (d === to) break; }
+    const offered = days.filter(d => !refusedDays.has(d));
+    if (offered.length) toks.push({ at: m.index!, days: offered });
+  }
+  if (rangeSkippedSpans.length) {
+    for (const k of toks) {
+      if (k.days && rangeSkippedSpans.some(([start, end]) => k.at >= start && k.at < end)) k.days = [];
+    }
+  }
   for (const [re, part] of [[/\bmornings?\b/g, "morning"], [/\bafternoons?\b|\blunch\b/g, "afternoon"], [/\b(?:evenings?|nights?|after work)\b/g, "evening"]] as const) {
     for (const m of t.matchAll(re)) {
       const mStart = m.index!, mEnd = mStart + m[0].length;
@@ -3065,6 +3144,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
     if (!part) continue;
     toks.push({ at: m.index!, part, refused: negatedAt(t, m.index!, m[0].length) });
   }
+  for (const k of toks) if (k.days) k.days = k.days.filter(d => !refusedDays.has(d));
   toks.sort((a, b) => a.at - b.at || (a.days ? -1 : 1));
   const out = new Map<number, Set<string>>();
   const refused = new Map<number, Set<string>>(), refusedLead = new Set<string>();
@@ -3101,7 +3181,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   // Do not replace an explicitly offered but fully refused group with default weekdays.
   // The default also must not restore a weekday or group the member just refused.
   const bareDaypartGeneral = lead.length > 0 && (
-    /\b(most|any|all|every)\b/.test(t)
+    /\b(most|any|all|every|each)\b/.test(t)
     || /\b(?:mornings?|afternoons?|evenings?|nights?)\s+(?:work|works|are\s+(?:good|best|open|free|great|fine))\b/.test(t)
     || /^\s*(?:usually\s+|generally\s+)?(?:mornings|afternoons|evenings|nights)[.!]*\s*$/.test(t)
   );
