@@ -234,4 +234,127 @@ describe("work-comms transports", () => {
       opportunityId: "opp-custom-vid",
     });
   });
+
+  test("Daily.co video create recovers the existing room when a restart re-dispatches the same intro", async () => {
+    const clock = new SimClock(START_MS);
+    const rooms = new Map<string, { name: string; url: string; properties: Record<string, unknown> }>();
+    let refreshCalls = 0;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      const roomMatch = /^https:\/\/api\.daily\.co\/v1\/rooms\/([^/]+)$/.exec(url);
+      if (method === "POST" && url === "https://api.daily.co/v1/rooms") {
+        const name = String(body.name);
+        if (name === "ntwrk-opp-other-400") {
+          return new Response(
+            JSON.stringify({ error: "invalid-request-error", info: "exp must be in the future" }),
+            { status: 400 },
+          );
+        }
+        if (rooms.has(name)) {
+          return new Response(
+            JSON.stringify({ error: "invalid-request-error", info: `Room ${name} already exists` }),
+            { status: 400 },
+          );
+        }
+        const room = {
+          name,
+          url: `https://ntwrk.daily.co/${name}`,
+          properties: (body.properties as Record<string, unknown>) ?? {},
+        };
+        rooms.set(name, room);
+        return new Response(JSON.stringify({ id: "drm-1", name: room.name, url: room.url }), { status: 200 });
+      }
+      if (roomMatch && method === "POST") {
+        refreshCalls++;
+        const room = rooms.get(decodeURIComponent(roomMatch[1]!));
+        if (!room) return new Response(JSON.stringify({ error: "not-found" }), { status: 404 });
+        room.properties = { ...room.properties, ...((body.properties as Record<string, unknown>) ?? {}) };
+        return new Response(JSON.stringify({ id: "drm-1", name: room.name, url: room.url }), { status: 200 });
+      }
+      if (roomMatch && method === "GET") {
+        const room = rooms.get(decodeURIComponent(roomMatch[1]!));
+        if (!room) return new Response(JSON.stringify({ error: "not-found" }), { status: 404 });
+        return new Response(JSON.stringify({ id: "drm-1", name: room.name, url: room.url }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: "unknown" }), { status: 404 });
+    };
+
+    const transport = videoMeetingTransportFromEnv(
+      { PLATFORM_ENV: "production", DAILY_API_KEY: "daily_live_key" },
+      clock,
+      mockFetch,
+    )!;
+
+    const startAt = START_MS + 2 * HOUR;
+    const first = await transport.create({
+      oppId: "opp-restart-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(first).toEqual({
+      ok: true,
+      id: "ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+    });
+
+    const recovered = await transport.create({
+      oppId: "opp-restart-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(recovered).toEqual({
+      ok: true,
+      id: "ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+    });
+    const startSec = Math.floor(startAt / 1000);
+    expect(rooms.get("ntwrk-opp-restart-1")!.properties).toEqual({
+      nbf: startSec - 600,
+      exp: startSec + 30 * 60 + 1800,
+    });
+
+    const laterStartAt = startAt + HOUR;
+    const recoveredLater = await transport.create({
+      oppId: "opp-restart-1",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt: laterStartAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(recoveredLater).toEqual({
+      ok: true,
+      id: "ntwrk-opp-restart-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-restart-1",
+    });
+    const laterStartSec = Math.floor(laterStartAt / 1000);
+    expect(rooms.get("ntwrk-opp-restart-1")!.properties).toEqual({
+      nbf: laterStartSec - 600,
+      exp: laterStartSec + 30 * 60 + 1800,
+    });
+
+    const refreshBefore = refreshCalls;
+    const other = await transport.create({
+      oppId: "opp-other-400",
+      app: "peon",
+      candidateId: "cand_1",
+      managerId: "mgr_1",
+      startAt,
+      durationMinutes: 30,
+      title: "Staff Engineer chat",
+    });
+    expect(other).toEqual({ ok: false, error: "http_400" });
+    expect(refreshCalls).toBe(refreshBefore);
+  });
 });

@@ -1173,6 +1173,120 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     }
   }, T);
 
+  test("persisted video_create recovers the existing Daily room across restart and keeps the video URL", async () => {
+    const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+    const stub = await serveHttp({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async req => {
+        const u = new URL(req.url);
+        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+        calls.push({ method: req.method, path: u.pathname, body });
+        if (req.method === "POST" && u.pathname === "/rooms") {
+          return Response.json(
+            { error: "invalid-request-error", info: "Room ntwrk-opp-video-create-restart already exists" },
+            { status: 400 },
+          );
+        }
+        if (req.method === "POST" && u.pathname === "/rooms/ntwrk-opp-video-create-restart") {
+          return Response.json({
+            id: "drm-1",
+            name: "ntwrk-opp-video-create-restart",
+            url: "https://ntwrk.daily.co/ntwrk-opp-video-create-restart",
+          });
+        }
+        return Response.json({ error: "not-found" }, { status: 404 });
+      },
+    });
+    const base = `http://127.0.0.1:${stub.port}`;
+    const clock = new SimClock(WED_14_NYC);
+    const makeSvc = () => new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_ENV: "dev",
+        VIDEO_MEETING_PROVIDER: "daily",
+        VIDEO_MEETING_API_URL: `${base}/rooms`,
+        VIDEO_MEETING_API_KEY: "daily_test_key",
+      },
+      networks: [{ id: "peon:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      notify: false,
+      log: () => {},
+    });
+    const svc1 = makeSvc();
+    await svc1.start();
+    try {
+      const rt1 = svc1.runtimeFor("peon")!;
+      const c = await svc1.accounts.join(APPS.peon, { e164: "+12125550217", personId: null }, {
+        firstName: "Rin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      const m = await svc1.accounts.join(APPS.peon, { e164: "+12125550218", personId: null }, {
+        firstName: "Sol", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      expect(c.ok && m.ok).toBe(true);
+      if (!c.ok || !m.ok) return;
+      await rt1.unitOfWork(n => {
+        const opp = {
+          id: "opp-video-create-restart",
+          kind: "intro",
+          participants: [c.membership.memberId, m.membership.memberId],
+          alternates: [],
+          objective: "Rescheduled interview",
+          category: "professional",
+          city: "nyc",
+          window: { start: clock.now(), end: clock.now() + 7 * DAY },
+          score: 0.9,
+          components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.9, timingFit: 0.9, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
+          exploration: false,
+          explanations: { [c.membership.memberId]: "fit", [m.membership.memberId]: "fit" },
+          generator: "test",
+          createdAt: clock.now(),
+        };
+        const net = n as unknown as {
+          fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
+          dirty: boolean;
+        };
+        net.fromProposal(opp, "player", clock.now());
+        const savedOpp = n.opps.get("opp-video-create-restart") as unknown as Record<string, unknown>;
+        savedOpp.stage = "scheduled";
+        savedOpp.workIntro = {
+          channel: "ScheduledVideo",
+          candidateId: c.membership.memberId,
+          managerId: m.membership.memberId,
+          videoSlotAt: clock.now() + 48 * HOUR,
+        };
+        savedOpp.workIntroPending = {
+          kind: "ScheduledVideo",
+          candidateId: c.membership.memberId,
+          managerId: m.membership.memberId,
+          subject: "Rescheduled interview",
+          videoSlotAt: clock.now() + 48 * HOUR,
+        };
+        net.dirty = true;
+      });
+    } finally {
+      await svc1.close();
+    }
+
+    const svc2 = makeSvc();
+    await svc2.start();
+    try {
+      const rt2 = svc2.runtimeFor("peon")!;
+      await rt2.readState(() => {});
+      await rt2.flushPendingWorkIntros();
+      expect(calls.some(c => c.method === "POST" && c.path === "/rooms")).toBe(true);
+      expect(calls.some(c => c.method === "POST" && c.path === "/rooms/ntwrk-opp-video-create-restart")).toBe(true);
+      const after = await rt2.readState(n => n.opps.get("opp-video-create-restart") as unknown as { workIntro?: { channel?: string; videoUrl?: string }; workIntroPending?: unknown });
+      expect(after?.workIntro?.channel).toBe("ScheduledVideo");
+      expect(after?.workIntro?.videoUrl).toBe("https://ntwrk.daily.co/ntwrk-opp-video-create-restart");
+      expect(after?.workIntroPending).toBeUndefined();
+    } finally {
+      await svc2.close();
+      await stub.stop();
+    }
+  }, T);
+
   test("/webhooks/work-email verifies Resend Svix HMAC signatures and never falls back to API keys outside dev", async () => {
     const clock = new SimClock(WED_14_NYC);
     const rawSecret = Buffer.from("super-secret-svix-signing-key-32b").toString("base64");
