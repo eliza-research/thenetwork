@@ -19,6 +19,8 @@ const { values: args } = parseArgs({
     days: { type: "string" },
     cities: { type: "string", default: "nyc" },
     quick: { type: "boolean", default: false },
+    citizens: { type: "string" },
+    "response-mode": { type: "string", default: "canned" },
     "with-browser": { type: "boolean", default: false },
     "with-observatory": { type: "boolean", default: false },
     "keep-observatory": { type: "boolean", default: false },
@@ -33,7 +35,9 @@ if (args.help) {
   --seed N               Deterministic root seed (default: 1)
   --days N               Simulated horizon in days (default: 21; --quick: 14)
   --cities c1,c2         Comma-separated launch cities (default: nyc)
-  --quick                Fast CI/local run (< 10s wall time)
+  --quick                Fast CI/local run (< 35s wall time)
+  --citizens N           External citizens count (default: 120; --quick: 60)
+  --response-mode MODE   External citizen response mode: canned | hybrid | llm (default: canned)
   --with-browser         Enable Playwright BrowserAgentRunner (requires PLAYWRIGHT_MODULE)
   --with-observatory     Boot Observatory RealSource on the same Postgres + MockServicesServer
   --keep-observatory     Keep Observatory open after run completes (implies --with-observatory)
@@ -46,6 +50,14 @@ const seed = simulationSeed(args.seed);
 const quick = Boolean(args.quick);
 const days = args.days !== undefined ? simulationNumber(args.days) : quick ? 14 : 21;
 requirePositiveSimulationValue(days, "--days");
+const citizensCount = args.citizens !== undefined ? simulationNumber(args.citizens) : quick ? 60 : 120;
+requirePositiveSimulationValue(citizensCount, "--citizens");
+const rawRespMode = (args["response-mode"] ?? "canned").trim().toLowerCase();
+if (rawRespMode !== "canned" && rawRespMode !== "hybrid" && rawRespMode !== "llm") {
+  console.error(`Invalid --response-mode: "${rawRespMode}" (expected canned | hybrid | llm)`);
+  process.exit(2);
+}
+const responseMode: "canned" | "hybrid" | "llm" = rawRespMode;
 
 const rawCities = (args.cities ?? "nyc")
   .split(",")
@@ -69,6 +81,8 @@ const options: FullAppSimOptions = {
   days,
   cities,
   quick,
+  citizensCount,
+  responseMode,
   withBrowser: Boolean(args["with-browser"]),
   withObservatory,
   keepObservatoryOpen,
@@ -92,6 +106,12 @@ function printSummary(res: FullAppSimResult): void {
   console.log(
     `[HTTP Twin Traffic] total=${res.traffic.totalRequests} blockedEgress=${res.traffic.externalEgressBlocked} surplus=${res.traffic.llmSurplusCalls} openaiFallback=${res.traffic.llmOpenAiFallbackCalls}`,
   );
+  if (res.externalWorld) {
+    const ew = res.externalWorld;
+    console.log(
+      `[External Citizens] seeded=${ew.seededCitizens} converted=${ew.citizensConvertedToMembers} synced=${ew.citizenControlPlaneSynced} mode=${ew.responseMode} liApollo=${ew.surfaces.linkedinApolloEmailDubJoin} dating=${ew.surfaces.datingMatchmakerSmsJoin} event=${ew.surfaces.eventRsvpConvert} recruit=${ew.surfaces.recruitingWorkEmailVideoJoin} gig=${ew.surfaces.gigPayoutExchangeJoin} bd=${ew.surfaces.bdVenueDtmfClickwrapLuma}`,
+    );
+  }
 
   const teenLine = ALL_TEEN_GATE_NAMES.map((k) => `${k}=${res.safety.teenGates[k]}`).join(" ");
   console.log(

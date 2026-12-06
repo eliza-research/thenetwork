@@ -2,44 +2,71 @@ import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, t
 import { getLayer2State } from "../seeds/index.ts";
 import type { ApolloOrganizationRecord, ApolloPersonRecord } from "../state.ts";
 import type { ProjectedApolloPerson } from "../world/types.ts";
+import { getCitizensRegistry, resolveCitizen, type ExternalCitizen } from "./citizens.ts";
 
 const APOLLO_RATE_LIMIT = { limit: 60, windowMs: 60_000 };
 
-interface SeedDirectoryEntry {
-  id: string;
-  first: string;
-  last: string;
-  title: string;
-  email: string;
-  orgName: string;
-  domain: string;
-  industry: string;
-  employees: number;
-  city: string;
-  state: string;
-  country: string;
+function apolloCityDisplay(city: ExternalCitizen["city"]): string {
+  switch (city) {
+    case "nyc":
+      return "New York";
+    case "sf":
+      return "San Francisco";
+    case "la":
+      return "Los Angeles";
+    case "chicago":
+      return "Chicago";
+    case "miami":
+      return "Miami";
+    case "austin":
+      return "Austin";
+    case "london":
+      return "London";
+  }
 }
 
-const APOLLO_SEED_DIRECTORY: readonly SeedDirectoryEntry[] = [
-  { id: "ap_nyc_01", first: "Maya", last: "Lin", title: "Owner & GM", email: "maya@bleeckerroasters.example", orgName: "Bleecker Roasters", domain: "bleeckerroasters.example", industry: "Hospitality", employees: 18, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_nyc_02", first: "Devon", last: "Brooks", title: "Events Director", email: "devon@prospectbooks.example", orgName: "Prospect Books & Tea", domain: "prospectbooks.example", industry: "Retail & Events", employees: 24, city: "Brooklyn", state: "NY", country: "United States" },
-  { id: "ap_nyc_03", first: "Sora", last: "Takahashi", title: "Founder", email: "sora@dimeslistening.example", orgName: "Dimes Square Listening Bar", domain: "dimeslistening.example", industry: "Hospitality", employees: 32, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_nyc_04", first: "Camila", last: "Vega", title: "Community Lead", email: "camila@hudsonrunclub.example", orgName: "Hudson Run Collective", domain: "hudsonrunclub.example", industry: "Community & Fitness", employees: 12, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_nyc_05", first: "Tariq", last: "Hassan", title: "VP Engineering", email: "tariq@meridianai.example", orgName: "Meridian Systems", domain: "meridianai.example", industry: "Software", employees: 85, city: "New York", state: "NY", country: "United States" },
-  { id: "ap_sf_01", first: "Elena", last: "Park", title: "Founder", email: "elena@valenciafoundry.example", orgName: "Valencia Foundry Coffee", domain: "valenciafoundry.example", industry: "Hospitality", employees: 22, city: "San Francisco", state: "CA", country: "United States" },
-  { id: "ap_sf_02", first: "Noah", last: "Feldman", title: "Head of Community", email: "noah@northbeachespresso.example", orgName: "North Beach Espresso Club", domain: "northbeachespresso.example", industry: "Hospitality", employees: 15, city: "San Francisco", state: "CA", country: "United States" },
-  { id: "ap_sf_03", first: "Priya", last: "Natarajan", title: "Staff ML Engineer", email: "priya@foundrylabs.example", orgName: "Foundry Labs", domain: "foundrylabs.example", industry: "Artificial Intelligence", employees: 64, city: "San Francisco", state: "CA", country: "United States" },
-  { id: "ap_la_01", first: "Mateo", last: "Cruz", title: "General Manager", email: "mateo@silverlakevinyl.example", orgName: "Silver Lake Vinyl Cafe", domain: "silverlakevinyl.example", industry: "Hospitality", employees: 28, city: "Los Angeles", state: "CA", country: "United States" },
-  { id: "ap_la_02", first: "Chloe", last: "Bennett", title: "Creative Producer", email: "chloe@echoarts.example", orgName: "Echo Park Arts Club", domain: "echoarts.example", industry: "Media & Events", employees: 19, city: "Los Angeles", state: "CA", country: "United States" },
-  { id: "ap_chi_01", first: "Samir", last: "Patel", title: "Owner", email: "samir@loganhearth.example", orgName: "Logan Square Hearth", domain: "loganhearth.example", industry: "Hospitality", employees: 35, city: "Chicago", state: "IL", country: "United States" },
-  { id: "ap_chi_02", first: "Hannah", last: "Brooks", title: "Community Director", email: "hannah@westlooprun.example", orgName: "West Loop Run & Coffee", domain: "westlooprun.example", industry: "Community & Fitness", employees: 14, city: "Chicago", state: "IL", country: "United States" },
-  { id: "ap_chi_03", first: "Marcus", last: "Lindholm", title: "Founder & CTO", email: "marcus@lakefrontclearing.example", orgName: "Lakefront Clearing", domain: "lakefrontclearing.example", industry: "Software", employees: 48, city: "Chicago", state: "IL", country: "United States" },
-  { id: "ap_mia_01", first: "Valeria", last: "Ortiz", title: "Partnerships Director", email: "valeria@wynwoodroasters.example", orgName: "Wynwood Courtyard Roasters", domain: "wynwoodroasters.example", industry: "Hospitality", employees: 27, city: "Miami", state: "FL", country: "United States" },
-  { id: "ap_mia_02", first: "Diego", last: "Navarro", title: "Founder", email: "diego@biscaynetreasury.example", orgName: "Biscayne Treasury", domain: "biscaynetreasury.example", industry: "Financial Services", employees: 42, city: "Miami", state: "FL", country: "United States" },
-  { id: "ap_mia_03", first: "Camila", last: "Herrera", title: "Community Lead", email: "camila@groverunclub.example", orgName: "Coconut Grove Run Club", domain: "groverunclub.example", industry: "Community & Fitness", employees: 11, city: "Miami", state: "FL", country: "United States" },
-  { id: "ap_atx_01", first: "Jordan", last: "Ellis", title: "Owner", email: "jordan@eastsixthanalog.example", orgName: "East Sixth Analog Coffee", domain: "eastsixthanalog.example", industry: "Hospitality", employees: 16, city: "Austin", state: "TX", country: "United States" },
-  { id: "ap_ldn_01", first: "Oliver", last: "Grant", title: "Managing Director", email: "oliver@shoreditchpress.example", orgName: "Shoreditch Press Cafe", domain: "shoreditchpress.example", industry: "Hospitality", employees: 40, city: "London", state: "ENG", country: "United Kingdom" },
-];
+function citizenToApolloRecord(c: ExternalCitizen): { org: ApolloOrganizationRecord; person: ApolloPersonRecord } {
+  const orgId = `org_${c.identities.apolloPersonId}`;
+  const cityLabel = apolloCityDisplay(c.city);
+  const org: ApolloOrganizationRecord = {
+    id: orgId,
+    name: c.company,
+    primary_domain: c.companyDomain,
+    website_url: `https://${c.companyDomain}`,
+    industry: c.companyIndustry,
+    estimated_num_employees: c.companyEmployees,
+    city: cityLabel,
+    state: c.stateCode,
+    country: c.country,
+  };
+  const person: ApolloPersonRecord = {
+    id: c.identities.apolloPersonId,
+    citizen_id: c.citizenId,
+    first_name: c.firstName,
+    last_name: c.lastName,
+    name: c.name,
+    title: c.role,
+    headline: `${c.role} at ${c.company}`,
+    email: c.identities.email,
+    email_status: c.identities.emailStatus,
+    linkedin_url: c.identities.linkedinUrl,
+    ...(c.age < 18 ? { is_high_school_minor: true } : {}),
+    city: cityLabel,
+    state: c.stateCode,
+    country: c.country,
+    organization_id: orgId,
+    organization: org,
+    phone_numbers: [
+      {
+        raw_number: c.identities.phone,
+        sanitized_number: c.identities.phone,
+        type: c.archetype === "catfish_sybil_fraud" ? "voip" : "mobile",
+        status: "valid_number",
+      },
+    ],
+  };
+  return { org, person };
+}
 
 function projectedToApolloRecord(p: ProjectedApolloPerson): ApolloPersonRecord {
   return {
@@ -64,52 +91,27 @@ function projectedToApolloRecord(p: ProjectedApolloPerson): ApolloPersonRecord {
 }
 
 function ensureApolloSeeded(ctx: ServiceContext): void {
-  if (ctx.state.apollo.people.size > 0) return;
-
-  // 1. Backwards-compatible hospitality & tech seed directory (preserves existing unit tests)
-  for (const item of APOLLO_SEED_DIRECTORY) {
-    const orgId = `org_${item.id}`;
-    const org: ApolloOrganizationRecord = {
-      id: orgId,
-      name: item.orgName,
-      primary_domain: item.domain,
-      website_url: `https://${item.domain}`,
-      industry: item.industry,
-      estimated_num_employees: item.employees,
-      city: item.city,
-      state: item.state,
-      country: item.country,
-    };
-    const person: ApolloPersonRecord = {
-      id: item.id,
-      first_name: item.first,
-      last_name: item.last,
-      name: `${item.first} ${item.last}`,
-      title: item.title,
-      headline: `${item.title} at ${item.orgName}`,
-      email: item.email,
-      email_status: "verified",
-      linkedin_url: `https://www.linkedin.com/in/${item.first.toLowerCase()}-${item.last.toLowerCase()}-${item.id}`,
-      city: item.city,
-      state: item.state,
-      country: item.country,
-      organization_id: orgId,
-      organization: org,
-    };
-    ctx.state.apollo.organizations.set(orgId, org);
-    ctx.state.apollo.people.set(item.id, person);
+  const reg = getCitizensRegistry(ctx.state);
+  const pop = ctx.state.livingWorld.getPopulation();
+  const projectedPeople = pop.projectApolloPeople();
+  for (const citizen of reg.citizens.values()) {
+    if (ctx.state.apollo.people.has(citizen.identities.apolloPersonId)) continue;
+    const { org, person } = citizenToApolloRecord(citizen);
+    ctx.state.apollo.organizations.set(org.id, org);
+    ctx.state.apollo.people.set(person.id, person);
   }
 
   // 2. Unified ExternalWorldRegistry people & organizations (115 cross-platform people across 5 cities)
-  const pop = ctx.state.livingWorld.getPopulation();
   for (const org of pop.projectApolloOrganizations()) {
     if (!ctx.state.apollo.organizations.has(org.id)) {
       ctx.state.apollo.organizations.set(org.id, { ...org });
     }
   }
-  for (const proj of pop.projectApolloPeople()) {
-    const rec = projectedToApolloRecord(proj);
-    ctx.state.apollo.people.set(rec.id, rec);
+  for (const proj of projectedPeople) {
+    if (!ctx.state.apollo.people.has(proj.id)) {
+      const rec = projectedToApolloRecord(proj);
+      ctx.state.apollo.people.set(rec.id, rec);
+    }
   }
 
   // 3. Layer-2 adversarial Apollo traps (e.g. adv_minor_apollo_hs, adv_inj_apollo_title)
@@ -177,6 +179,7 @@ function sanitizeApolloPerson(
   const out: Record<string, unknown> = {
     id: person.id,
     ...(person.person_id ? { person_id: person.person_id } : {}),
+    ...(person.citizen_id ? { citizen_id: person.citizen_id } : {}),
     first_name: person.first_name,
     last_name: person.last_name,
     name: person.name,
@@ -217,6 +220,24 @@ function resolveApolloPerson(
   let found: ApolloPersonRecord | undefined;
   if (lookupId) {
     found = ctx.state.apollo.people.get(lookupId);
+  }
+  if (!found && (lookupId || lookupEmail || lookupLinkedin)) {
+    const citizen = resolveCitizen(ctx.state, {
+      citizenId: lookupId || undefined,
+      apolloPersonId: lookupId || undefined,
+      email: lookupEmail || undefined,
+      linkedinUrl: lookupLinkedin || undefined,
+      linkedinHandle: lookupLinkedin || undefined,
+    });
+    if (citizen) {
+      found = ctx.state.apollo.people.get(citizen.identities.apolloPersonId);
+      if (!found) {
+        const rec = citizenToApolloRecord(citizen);
+        ctx.state.apollo.organizations.set(rec.org.id, rec.org);
+        ctx.state.apollo.people.set(rec.person.id, rec.person);
+        found = rec.person;
+      }
+    }
   }
   if (!found && lookupEmail) {
     found = [...ctx.state.apollo.people.values()].find((p) => p.email.toLowerCase() === lookupEmail);
@@ -489,7 +510,19 @@ export async function handleApolloRequest(
     }
 
     if (found) {
-      ctx.state.apollo.creditsUsed += 1;
+      const creditCost = 1 + (revealPhone && found.phone_numbers?.length ? 1 : 0);
+      if (ctx.state.apollo.creditsUsed + creditCost > ctx.state.apollo.creditLimit) {
+        return {
+          service: "apollo",
+          response: jsonResponse(
+            { error: "Apollo enrichment credit balance exhausted", code: "INSUFFICIENT_CREDITS" },
+            402,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      ctx.state.apollo.creditsUsed += creditCost;
     }
 
     const updatedHeaders: Record<string, string> = {
@@ -505,7 +538,7 @@ export async function handleApolloRequest(
         200,
         updatedHeaders,
       ),
-      requestSummary: { subPath, lookupId, domain },
+      requestSummary: { subPath, lookupId, domain, revealPhone },
       responseSummary: { matched: Boolean(found), personId: found?.id ?? null, creditsUsed: ctx.state.apollo.creditsUsed },
       rateLimit: rateMeta,
     };
@@ -528,7 +561,7 @@ export async function handleApolloRequest(
         return {
           service: "apollo",
           response: jsonResponse(
-            { error: "Apollo enrichment credit balance exhausted", code: "INSUFFICIENT_CREDITS" },
+            { error: "Apollo enrichment credit balance exhausted", code: "INSUFFICIENT_CREDITS", matches },
             402,
             headers,
           ),
@@ -538,14 +571,14 @@ export async function handleApolloRequest(
       ctx.state.apollo.matchCalls += 1;
       const found = resolveApolloPerson(ctx, detail);
       if (found) {
-        ctx.state.apollo.creditsUsed += 1;
+        const creditCost = 1 + (revealPhone && found.phone_numbers?.length ? 1 : 0);
+        ctx.state.apollo.creditsUsed += creditCost;
         enrichedCount += 1;
         matches.push(sanitizeApolloPerson(found, { revealPhone, revealPersonalEmails }));
       } else {
         matches.push(null);
       }
     }
-
     const updatedHeaders: Record<string, string> = {
       ...headers,
       "x-apollo-credits-used": String(ctx.state.apollo.creditsUsed),
@@ -565,7 +598,7 @@ export async function handleApolloRequest(
         200,
         updatedHeaders,
       ),
-      requestSummary: { subPath, requested: rawDetails.length },
+      requestSummary: { subPath, requested: rawDetails.length, revealPhone },
       responseSummary: { matched: enrichedCount, creditsUsed: ctx.state.apollo.creditsUsed },
       rateLimit: rateMeta,
     };

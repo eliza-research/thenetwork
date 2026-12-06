@@ -1,6 +1,8 @@
 #!/usr/bin/env -S node --import=tsx
 import { parseArgs } from "node:util";
-import { startMockServices } from "./index.ts";
+import { getLayer2State } from "./seeds/index.ts";
+import { getCitizensRegistry } from "./services/citizens.ts";
+import { bootSimulationMode } from "./sim-mode.ts";
 
 const { values } = parseArgs({
   options: {
@@ -15,19 +17,25 @@ const port = Number.parseInt(values.port ?? "4900", 10);
 const seed = Number.parseInt(values.seed ?? "1", 10);
 const hostname = values.host ?? "127.0.0.1";
 
-const mock = await startMockServices({
+const sim = await bootSimulationMode({
   hostname,
   port: Number.isFinite(port) ? port : 4900,
   seed: Number.isFinite(seed) ? seed : 1,
   s3Dir: values["s3-dir"],
+  rootListeners: true,
+  installGlobalFetch: false,
 });
 
+const defaultState = sim.mock.registry.session("default");
+getLayer2State(defaultState);
+const citizensReg = getCitizensRegistry(defaultState);
+
 console.log(
-  `[mock-services] listening on ${mock.url} (seed=${seed}, control plane: ${mock.url}/_mock/health)`,
+  `[mock-services] listening on ${sim.mock.url} (seed=${seed}, citizens=${citizensReg.citizens.size}, r2=${sim.r2Endpoint}, cloud=${sim.cloudOrigin}, control plane: ${sim.mock.url}/_mock/health)`,
 );
 
 const shutdown = async () => {
-  await mock.stop(true);
+  await sim.stop(true);
   process.exit(0);
 };
 

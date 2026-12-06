@@ -640,6 +640,12 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "please, we're hiring a barista $20/hr",
       "please I want to hire a barista",
       "please, close my data analyst posting",
+      "please create a new job",
+      "create a job for a barista",
+      "I want to create a job for a barista",
+      "I'd like to create a new job",
+      "please cancel my data analyst posting",
+      "delete my data analyst posting",
     ]) {
       expect(isPostingCommand(valid), valid).toBe(true);
     }
@@ -647,6 +653,11 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "please hiring a barista",
       "please, are you hiring a data analyst?",
       "pleasepost a job",
+      "how do I create a new job",
+      "I don't want to create a new job",
+      "I want to create a new job?",
+      "delete my data analyst posting?",
+      "cancel my data analyst post?",
     ]) {
       expect(isPostingCommand(nonPost), nonPost).toBe(false);
     }

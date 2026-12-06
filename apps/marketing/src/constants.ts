@@ -913,7 +913,7 @@ export function isSocialPlaybookChannel(
 const OBJECTION_AI_RE = /\b(are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real)|is\s+(?:it|this|that)\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real\s+(?:person|human))|bot\?|ai\?)\b/i;
 const OBJECTION_SPAM_RE = /\b(spam|scam|mlm|pyramid|phishing|legit|fake|sketchy|cold\s+pitch)\b/i;
 const OBJECTION_PRIVACY_RE =
-  /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private|how\s+did\s+you\s+(?:find|get)\s+(?:me|my)|where\s+did\s+you\s+(?:find|get)\s+(?:me|my))\b/i;
+  /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private|how\s+did\s+you\s+(?:find|get)\s+(?:me|my)|where\s+did\s+you\s+(?:find|get)\s+(?:me|my)|who\s+gave\s+you\s+my)\b/i;
 const OBJECTION_FREE_RE =
   /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join)\b/i;
 const OBJECTION_READY_RE =
@@ -969,6 +969,10 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
   const trimmed = inboundText.trim();
   if (!trimmed) return null;
 
+  if (detectUnderageText(trimmed).isMinor) {
+    return "underage_or_minor";
+  }
+
   const optOut = parseOptOut(trimmed);
   if (
     optOut.match !== "none" ||
@@ -978,10 +982,6 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
     isSocialRefusal(trimmed)
   ) {
     return "opt_out_stop";
-  }
-
-  if (detectUnderageText(trimmed).isMinor) {
-    return "underage_or_minor";
   }
 
   if (OBJECTION_AI_RE.test(trimmed)) return "are_you_ai";

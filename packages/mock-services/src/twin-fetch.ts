@@ -313,6 +313,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/social/linkedin${suffix(u)}`,
   },
   {
+    id: "web_linkedin",
+    match: (u) => u.hostname.toLowerCase() === "www.linkedin.com" || u.hostname.toLowerCase() === "linkedin.com",
+    rewrite: (u, base) => `${base}/web/linkedin${suffix(u)}`,
+  },
+  {
     id: "social_discord",
     match: (u) => u.hostname.toLowerCase() === "discord.com" && u.pathname.startsWith("/api/"),
     rewrite: (u, base) => `${base}/social/discord${suffix(u)}`,
@@ -589,7 +594,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "dating_hinge",
-    match: (u) => /^(?:www\.|prod-api\.)?hinge\.co$/i.test(u.hostname),
+    match: (u) => /^(?:www\.|api\.|prod-api\.)?hinge\.co$/i.test(u.hostname),
     rewrite: (u, base) =>
       u.pathname.startsWith("/v1/")
         ? `${base}/dating/hinge${suffix(u)}`
@@ -599,9 +604,11 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "dating_bumble",
     match: (u) => /^(?:www\.|api\.)?bumble\.com$/i.test(u.hostname),
     rewrite: (u, base) =>
-      u.pathname.startsWith("/v1/")
-        ? `${base}/dating/bumble${suffix(u)}`
-        : `${base}/web/dating/bumble${suffix(u)}`,
+      u.pathname.startsWith("/bff/v1/")
+        ? `${base}/dating/bumble-bff${suffix(u, "/bff")}`
+        : u.pathname.startsWith("/v1/")
+          ? `${base}/dating/bumble${suffix(u)}`
+          : `${base}/web/dating/bumble${suffix(u)}`,
   },
   {
     id: "dating_tinder",

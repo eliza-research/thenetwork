@@ -1,5 +1,6 @@
 import { jsonResponse, parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
+import { onCitizenOutboundTouch } from "./citizens.ts";
 
 export type { TwilioVerificationRecord, TwilioVerifyState };
 
@@ -541,8 +542,7 @@ export async function handleTwilioRequest(
       date_created: new Date(nowMs).toUTCString(),
     };
     ctx.state.twilioMessages.push(rec);
-
-    let webhookTriggered: string[] | undefined;
+    const webhookIds: string[] = [];
     if (form.StatusCallback) {
       const deliveries = await ctx.webhooks.dispatchForm(
         ctx.state,
@@ -550,17 +550,16 @@ export async function handleTwilioRequest(
         "sms.status",
         {
           MessageSid: sid,
+          AccountSid: msgMatch[1] ?? "ACmock",
           MessageStatus: "delivered",
           SmsStatus: "delivered",
-          AccountSid: msgMatch[1] ?? "ACmock",
-          From: from,
           To: to,
+          From: from,
         },
         form.StatusCallback,
       );
-      if (deliveries.length) webhookTriggered = deliveries.map((d) => d.deliveryId);
+      for (const d of deliveries) webhookIds.push(d.deliveryId);
     }
-
     if (ctx.state.livingWorld.isEnabled()) {
       ctx.state.livingWorld.onTwilioSmsSent({
         messageSid: sid,
@@ -570,14 +569,18 @@ export async function handleTwilioRequest(
         nowMs,
       });
     }
-
+    onCitizenOutboundTouch(ctx, {
+      surface: "twilio_sms",
+      lookup: { phone: to },
+      text: bodyText,
+    });
     return {
       service: "twilio",
       response: jsonResponse(rec, 201, headers),
       requestSummary: { to, from, bodyLen: bodyText.length },
       responseSummary: { sid, status: rec.status },
       rateLimit: rateMeta,
-      ...(webhookTriggered ? { webhookTriggered } : {}),
+      ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
     };
   }
 
@@ -628,12 +631,36 @@ export async function handleTwilioRequest(
         nowMs,
       });
     }
+    const webhookIds: string[] = [];
+    if (form.StatusCallback) {
+      const deliveries = await ctx.webhooks.dispatchForm(
+        ctx.state,
+        "twilio",
+        "voice.status",
+        {
+          CallSid: sid,
+          AccountSid: callMatch[1] ?? "ACmock",
+          CallStatus: "ringing",
+          To: to,
+          From: from,
+        },
+        form.StatusCallback,
+      );
+      for (const d of deliveries) webhookIds.push(d.deliveryId);
+    }
+    onCitizenOutboundTouch(ctx, {
+      surface: "twilio_call",
+      lookup: { phone: to },
+      callSid: sid,
+      text: twiml,
+    });
     return {
       service: "twilio",
       response: jsonResponse(rec, 201, headers),
       requestSummary: { to, from, hasGather: Boolean(gather.action) },
       responseSummary: { sid, status: "queued", gatherAction: gather.action ?? null },
       rateLimit: rateMeta,
+      ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
     };
   }
 

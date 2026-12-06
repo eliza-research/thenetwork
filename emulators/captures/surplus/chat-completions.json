@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:35.431Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.surplusintelligence.ai/v1/chat/completions",
+    "headers": {
+      "authorization": "[REDACTED]",
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "gpt-6-luna",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with OK"
+        }
+      ],
+      "max_tokens": 5
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "x-request-id,x-si-secret-masking,x-si-secrets-masked,x-si-secrets-withheld,x-si-adapted-params,x-si-adapted-response,x-si-truncated,x-si-attempts,x-si-buyer-cost-micro,x-si-list-cost-micro,x-si-privacy-level,x-si-trace-id,x-ratelimit-limit,x-ratelimit-remaining,x-ratelimit-reset,retry-after,payment-required,payment-response,x-payment-required,x-payment-response,x-x402-version",
+      "cache-control": "no-store",
+      "cf-placement": "remote-IAD",
+      "cf-ray": "a65a8aa8d93142b8-EWR",
+      "content-encoding": "br",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Sun, 06 Dec 2026 10:17:35 GMT",
+      "server": "cloudflare",
+      "strict-transport-security": "max-age=31536000",
+      "vary": "Origin",
+      "x-ratelimit-limit": "1200",
+      "x-ratelimit-remaining": "1199",
+      "x-ratelimit-reset": "1796552280",
+      "x-request-id": "01M95DQSD5W5VPZ799P2HQ79VR",
+      "x-si-adapted-params": "max_tokens,prompt_cache_key",
+      "x-si-attempts": "",
+      "x-si-buyer-cost-micro": "1",
+      "x-si-cache-mode": "observe",
+      "x-si-cache-served-by-warm": "false",
+      "x-si-cache-warm": "none",
+      "x-si-marketplace-attempts": "1",
+      "x-si-marketplace-status": "served",
+      "x-si-preferred-key-status": "[REDACTED]",
+      "x-si-privacy-level": "seller_private",
+      "x-si-provider-family": "openai",
+      "x-si-route-objective": "price",
+      "x-si-routing-decision-ms": "0",
+      "x-si-served-by": "marketplace",
+      "x-si-trace-id": "01M95DQSD72EJFHQSHMCZY5TXR",
+      "x-si-truncated": "0",
+      "x-si-upstream-total-ms": "0"
+    },
+    "body": {
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "obfuscation": "",
+      "id": "chatcmpl-Es3bDMPDM3EfyxFZsLEqNtMTnEYeI",
+      "object": "chat.completion",
+      "created": 1796552255,
+      "model": "gpt-6-luna",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "OK"
+          },
+          "finish_reason": "stop",
+          "logprobs": null
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 9,
+        "completion_tokens": 4,
+        "total_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        },
+        "buyer_cost_micro": 1,
+        "cost": 0.000001
+      }
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "choices": {
+          "kind": "array",
+          "item": {
+            "kind": "object",
+            "fields": {
+              "finish_reason": {
+                "kind": "string"
+              },
+              "index": {
+                "kind": "number"
+              },
+              "logprobs": {
+                "kind": "null"
+              },
+              "message": {
+                "kind": "object",
+                "fields": {
+                  "content": {
+                    "kind": "string"
+                  },
+                  "role": {
+                    "kind": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "created": {
+          "kind": "number",
+          "volatile": "unix-timestamp"
+        },
+        "id": {
+          "kind": "string",
+          "volatile": "request-id"
+        },
+        "model": {
+          "kind": "string"
+        },
+        "obfuscation": {
+          "kind": "string"
+        },
+        "object": {
+          "kind": "string"
+        },
+        "service_tier": {
+          "kind": "string"
+        },
+        "system_fingerprint": {
+          "kind": "null"
+        },
+        "usage": {
+          "kind": "object",
+          "fields": {
+            "buyer_cost_micro": {
+              "kind": "number"
+            },
+            "completion_tokens": {
+              "kind": "number"
+            },
+            "completion_tokens_details": {
+              "kind": "object",
+              "fields": {
+                "accepted_prediction_tokens": {
+                  "kind": "number"
+                },
+                "audio_tokens": {
+                  "kind": "number"
+                },
+                "reasoning_tokens": {
+                  "kind": "number"
+                },
+                "rejected_prediction_tokens": {
+                  "kind": "number"
+                }
+              }
+            },
+            "cost": {
+              "kind": "number"
+            },
+            "prompt_tokens": {
+              "kind": "number"
+            },
+            "prompt_tokens_details": {
+              "kind": "object",
+              "fields": {
+                "audio_tokens": {
+                  "kind": "number"
+                },
+                "cache_write_tokens": {
+                  "kind": "number"
+                },
+                "cached_tokens": {
+                  "kind": "number"
+                }
+              }
+            },
+            "total_tokens": {
+              "kind": "number"
+            }
+          }
+        }
+      }
+    }
+  }
+}

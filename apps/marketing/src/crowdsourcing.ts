@@ -25,6 +25,7 @@ import {
 import {
   AntiFraudEngine,
   evaluateTripleFtc,
+  verifyPhoneLineTypeViaTwilio,
   type TripleFtcCheckInput,
 } from "./antifraud.ts";
 import {
@@ -237,6 +238,7 @@ export interface SubmitProofInput {
   payoutIdempotencyKey?: string;
   slopCashEnvEnabled?: boolean;
   phoneLineType?: PhoneLineType;
+  phoneE164?: string | null;
   tripleFtc?: TripleFtcCheckInput;
   hasW9?: boolean;
   priorLifetimeCents?: number;
@@ -1759,8 +1761,27 @@ export class CrowdsourcingEngine {
       latestClaim?.phoneLineType,
       ...workerClaims.map((c) => c.phoneLineType),
     ].filter((t): t is NonNullable<typeof input.phoneLineType> => Boolean(t));
-    const effectivePhoneLineType =
+    let effectivePhoneLineType =
       allLineTypes.sort((a, b) => lineTypeSeverity(b) - lineTypeSeverity(a))[0] ?? "unknown";
+    if (effectivePhoneLineType === "unknown" && this.paidAdapters) {
+      const candidatePhone =
+        input.phoneE164?.trim() ||
+        (human && typeof Reflect.get(human, "contactPhone") === "string"
+          ? String(Reflect.get(human, "contactPhone")).trim()
+          : "");
+      if (candidatePhone) {
+        const lookup = await verifyPhoneLineTypeViaTwilio({
+          phoneE164: candidatePhone,
+          paidAdapters: this.paidAdapters,
+          campaign,
+          idempotencyKey: `proof-lookup:${evaluation.task.id}:${this.clock.now()}`,
+          env: this.env,
+        }).catch(() => null);
+        if (lookup?.phoneLineType && lookup.phoneLineType !== "unknown") {
+          effectivePhoneLineType = lookup.phoneLineType;
+        }
+      }
+    }
     const priorLifetimeCents = Math.max(
       input.priorLifetimeCents ?? 0,
       human ? await this.store.getLifetimePersonBonusCents(human.id) : 0,

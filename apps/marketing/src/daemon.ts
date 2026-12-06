@@ -1,5 +1,5 @@
 import { RealClock } from "../../../packages/core/src/clock.ts";
-import { stopRateExceedsCeiling } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import { maxUnansweredCold, stopRateExceedsCeiling } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { computeBanditAllocations, toAllocatorBanditArm } from "./bandit.ts";
 import { banditMaxStopRateBps, DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import {
@@ -7,7 +7,7 @@ import {
   type NetworkCoreBridge,
   type SupplyDeficitSignal,
 } from "./network-bridge.ts";
-import { evaluateQueuePressure, isDeviceLeaseHeldByOther } from "./policy.ts";
+import { evaluateQueuePressure, isDeviceLeaseHeldByOther, keyedContactHash } from "./policy.ts";
 import type {
   BanditArm,
   BdDeal,
@@ -55,6 +55,16 @@ export interface AutopilotStore {
   listTasks?(filter?: { campaignId?: string; limit?: number; offset?: number }): Promise<MarketingTask[]>;
   listBdDeals?(filter?: { campaignId?: string; stage?: BdDeal["stage"]; limit?: number; offset?: number }): Promise<BdDeal[]>;
   listVipProspects?(filter?: { campaignId?: string; status?: VipProspect["status"]; limit?: number; offset?: number }): Promise<VipProspect[]>;
+  isContactSuppressed?(contactHash: string): Promise<{ reason: string; isMinor: boolean } | null>;
+  getContactTouchpointStats?(
+    contactHash: string,
+    nowMs: number,
+  ): Promise<{
+    daysSinceLastCold: number;
+    coldTouches30d: number;
+    unansweredColdStreak: number;
+    opTouchesToday: number;
+  }>;
 }
 
 export interface DaemonFollowUpItem {
@@ -129,6 +139,7 @@ export interface DaemonStatusSnapshot {
 export interface MarketingAutopilotDaemonOptions {
   readonly store: AutopilotStore;
   readonly clock?: Clock;
+  readonly env?: Record<string, string | undefined>;
   readonly bridge?: Pick<NetworkCoreBridge, "getDemandAndPressure"> & Partial<Pick<NetworkCoreBridge, "getSupplyDeficits">>;
   readonly intervalMs?: number;
   readonly minStopSamples?: number;
@@ -181,6 +192,7 @@ function queueKey(city: string, appId: BrandAppId): string {
 export class MarketingAutopilotDaemon {
   private readonly store: AutopilotStore;
   private readonly clock: Clock;
+  private readonly env: Record<string, string | undefined>;
   private readonly bridge?: Pick<NetworkCoreBridge, "getDemandAndPressure"> & Partial<Pick<NetworkCoreBridge, "getSupplyDeficits">>;
   private readonly intervalMs: number;
   private readonly minStopSamples: number;
@@ -229,6 +241,7 @@ export class MarketingAutopilotDaemon {
   constructor(opts: MarketingAutopilotDaemonOptions) {
     this.store = opts.store;
     this.clock = opts.clock ?? new RealClock();
+    this.env = opts.env ?? process.env;
     this.bridge = opts.bridge;
     this.intervalMs = Math.max(250, Math.floor(opts.intervalMs ?? DEFAULT_INTERVAL_MS));
     this.minStopSamples = Math.max(1, Math.floor(opts.minStopSamples ?? DEFAULT_MIN_STOP_SAMPLES));
@@ -1006,6 +1019,23 @@ export class MarketingAutopilotDaemon {
   ): Promise<void> {
     const nowMs = this.clock.now();
     const thresholdMs = this.followUpDays * 86_400_000;
+    const coldCap = maxUnansweredCold;
+
+    const followUpHygieneEligible = async (contactEmail?: string | null): Promise<boolean> => {
+      const normalized = contactEmail?.trim().toLowerCase();
+      if (!normalized) return true;
+      const hash = keyedContactHash("email", normalized, this.env);
+      if (!hash) return true;
+      if (typeof this.store.isContactSuppressed === "function") {
+        const suppressed = await this.store.isContactSuppressed(hash).catch(() => null);
+        if (suppressed) return false;
+      }
+      if (typeof this.store.getContactTouchpointStats === "function") {
+        const stats = await this.store.getContactTouchpointStats(hash, nowMs).catch(() => null);
+        if (stats && stats.unansweredColdStreak >= coldCap) return false;
+      }
+      return true;
+    };
 
     const beforeFollowUpsCount = followUpsDue.length;
     if (typeof this.store.listBdDeals === "function") {
@@ -1018,7 +1048,8 @@ export class MarketingAutopilotDaemon {
           const touchMs = Date.parse(deal.updatedAt || deal.createdAt);
           if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
           const key = `bd:${deal.id}`;
-          if (this.emittedFollowUps.has(key)) continue;
+          if (this.emittedFollowUps.get(key) === utcDay) continue;
+          if (!(await followUpHygieneEligible(deal.contactEmail))) continue;
           const item: DaemonFollowUpItem = {
             kind: "bd",
             campaignId: campaign.id,
@@ -1054,7 +1085,8 @@ export class MarketingAutopilotDaemon {
           const touchMs = Date.parse(vip.updatedAt || vip.createdAt);
           if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
           const key = `vip:${vip.id}`;
-          if (this.emittedFollowUps.has(key)) continue;
+          if (this.emittedFollowUps.get(key) === utcDay) continue;
+          if (!(await followUpHygieneEligible(vip.contactEmail))) continue;
           const item: DaemonFollowUpItem = {
             kind: "vip",
             campaignId: campaign.id,

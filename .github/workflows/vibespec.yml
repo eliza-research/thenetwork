@@ -89,8 +89,11 @@ jobs:
             case "$f" in
               spec/models/*|docs/*|prototype/*)
                 ;;
-              spec/*|packages/core/src/generated/*|packages/core/src/vibe/*|scripts/spec-snapshots.ts|scripts/*formal-shard*|scripts/vibestack.ts|scripts/check-verdict.ts|tools/vibestack/*|test/*|packages/*/src/*|packages/network/service/*|packages/db/*|deploy/backend/*|scripts/require-pg.ts|apps/observatory/src/*|packages/*/db/*|apps/marketing/db/*|packages/network/test/mini.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
+              spec/*|packages/core/src/*|packages/platform/src/*|packages/mcp/src/*|packages/notify/src/*|packages/blooio/src/*|packages/engine/src/*|scripts/vibestack.ts|tools/vibestack/*|test/bombadil.ts|test/fixtures/browserSignup.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
                 formal=true; browser=true
+                ;;
+              scripts/spec-snapshots.ts|scripts/*formal-shard*|scripts/check-verdict.ts|test/*|packages/*/src/*|packages/network/service/*|packages/db/*|deploy/backend/*|scripts/require-pg.ts|apps/observatory/src/*|packages/*/db/*|apps/marketing/db/*|packages/network/test/mini.ts)
+                formal=true
                 ;;
               apps/site/*|sites/*|packages/design-system/*|packages/ui/*|deploy/router.ts|scripts/sites-dev.ts)
                 browser=true
@@ -186,6 +189,9 @@ jobs:
       - name: Install pinned Quint Rust evaluator
         if: steps.shards.outputs.enabled == 'true'
         uses: ./.github/actions/setup-quint
+      - name: Set up pinned Dafny for parallel proof precompute
+        if: steps.shards.outputs.enabled == 'true'
+        uses: ./.github/actions/setup-dafny
       - &formal-previous
         name: Restore reusable actions from an earlier full check
         id: formal-previous
@@ -229,7 +235,7 @@ jobs:
             find .spec-cache/formal -maxdepth 1 -type f \( -name 'action-*.json.zst' -o -name 'action-*.json.gz' \) -printf '%f\n' > "$before"
             baseline=("$before")
           fi
-          timeout --kill-after=15s 15m node scripts/precompute-formal-shard.ts "$SHARD" 4 || {
+          timeout --kill-after=15s 15m node scripts/precompute-formal-shard.ts "$SHARD" 4 --with-proofs || {
             status=$?
             if (( status != 124 )); then
               exit "$status"
@@ -337,7 +343,7 @@ jobs:
         if: steps.shards.outputs.enabled == 'true'
         shell: bash
         run: |
-          if ! timeout --kill-after=15s 16m node scripts/precompute-formal-shard.ts 1 4; then
+          if ! timeout --kill-after=15s 16m node scripts/precompute-formal-shard.ts 1 4 --with-proofs; then
             echo '::warning::Local precompute did not complete. The full check will decide the verdict.'
           fi
       - name: Wait briefly for peer formal shards 2..4 (cold cache only)
@@ -493,11 +499,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install only browser runtime dependencies
         run: pnpm --dir tools/vibestack --filter vibestack --prod install --frozen-lockfile --ignore-scripts
+      - name: Restore Playwright Chromium for Bombadil
+        id: bombadil-browser-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: vibespec-playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/vibestack/pnpm-lock.yaml') }}
       - name: Install pinned Chromium for Bombadil
         working-directory: tools/vibestack
         shell: bash
         run: |
-          pnpm exec playwright install --no-shell chromium
+          if [ "${{ steps.bombadil-browser-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm exec playwright install --no-shell chromium
+          fi
           launch() {
             node --input-type=module -e '
               import { chromium } from "playwright";
@@ -509,4 +523,11 @@ jobs:
             pnpm exec playwright install-deps chromium
             launch
           fi
+      - name: Save Playwright Chromium for Bombadil
+        if: steps.bombadil-browser-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.bombadil-browser-cache.outputs.cache-primary-key }}
       - run: pnpm run spec:explore

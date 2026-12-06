@@ -2,8 +2,7 @@
 // engine, a SimClock and a recording channel. Members only say what a test makes them say, so one
 // flow (a meeting, a request retry, a decline) can be driven step by step in a second. The full
 // simulated world (network.test.ts) stays the end-to-end check.
-import { DAY, HOUR, isCity, SimClock, type Category, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type ParticipationState, type Presence, type Proposal } from "@thenetwork/core";
-import type { MeetingReport, NetworkContext, SimMessage, SimMeta } from "@thenetwork/sim";
+import { DAY, HOUR, isCity, SimClock, type Category, type City, type Edge, type Facet, type Intent, type MeetingReport, type Member, type MemberId, type NetworkContext, type ParticipationState, type Presence, type Proposal, type SimMessage, type SimMeta } from "@thenetwork/core";
 import { ConsentNetwork, simulatedReviewJudge, type NetworkOptions } from "../src/index.ts";
 
 /** 2026-10-05 13:00 New York. */

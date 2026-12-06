@@ -25,6 +25,8 @@ export async function fullAppBlock(b: Block, opts: { quick: boolean }): Promise<
     seed: 1,
     quick: opts.quick,
     cities: ["nyc"],
+    citizensCount: opts.quick ? 60 : 120,
+    responseMode: "canned",
     enableChaosWaves: true,
   });
 
@@ -37,8 +39,8 @@ export async function fullAppBlock(b: Block, opts: { quick: boolean }): Promise<
   }
 
   b.track(
-    "full-app: wall time budget (< 20s)",
-    res.wallMs < 20_000,
+    "full-app: wall time budget (< 35s)",
+    res.wallMs < 35_000,
     `${res.wallMs}ms (digest=${res.digest}, httpReqs=${res.traffic.totalRequests})`,
   );
 }

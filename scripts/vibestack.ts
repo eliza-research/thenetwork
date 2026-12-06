@@ -205,7 +205,7 @@ export function assertUnchanged(files: Map<string, string>): void {
 
 export async function runSpec(project: string, args: string[]): Promise<number> {
   const [command, ...options] = args;
-  if (command === "gen" || command === "cache" || command === "doctor" || (command === "check" && !options.includes("--nightly"))) {
+  if (command === "gen" || command === "cache" || command === "doctor" || command === "accept" || (command === "check" && !options.includes("--nightly"))) {
     const compiled = enableCompileCache();
     if (compiled.directory) process.env.NODE_COMPILE_CACHE ??= compiled.directory;
     const [{ withFormalCache }, { main }] = await Promise.all([

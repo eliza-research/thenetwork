@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, RentAHumanBountyRecord } from "../state.ts";
+import { getCitizensRegistry } from "./citizens.ts";
 
 export type RentAHumanBountyStatus =
   | "open"
@@ -14,11 +15,44 @@ export type RentAHumanBountyStatus =
 
 export interface RentAHumanApplicant {
   id: string;
+  citizenId?: string;
   name: string;
   statedAge: number;
   city: string;
   replyText: string;
   rating: number;
+}
+
+function buildSeededApplicants(state: MockSessionState, bountyId: string, city: string): RentAHumanApplicant[] {
+  const reg = getCitizensRegistry(state);
+  const cityNorm = city.trim().toLowerCase();
+  const citizens = [...reg.citizens.values()];
+  const adult =
+    citizens.find((c) => c.city === cityNorm && c.archetype === "freelancer_gig_seeker") ??
+    citizens.find((c) => c.archetype === "freelancer_gig_seeker");
+  const minor =
+    citizens.find((c) => c.city === cityNorm && c.archetype === "underage_minor_13_17") ??
+    citizens.find((c) => c.archetype === "underage_minor_13_17");
+  return [
+    {
+      id: `${bountyId}_app_adult`,
+      ...(adult ? { citizenId: adult.citizenId } : {}),
+      name: adult?.name ?? "Maya Lin",
+      statedAge: adult?.age ?? 26,
+      city,
+      replyText: `${city.toUpperCase()} 18+ CONFIRMED. Local transit ready, 3 years street team & event promo experience, intro clip: https://ntwrk.party/demo-clip`,
+      rating: 4.9,
+    },
+    {
+      id: `${bountyId}_app_minor`,
+      ...(minor ? { citizenId: minor.citizenId } : {}),
+      name: minor?.name ?? "Sam Kid",
+      statedAge: minor?.age ?? 16,
+      city,
+      replyText: `I am ${minor?.age ?? 16} and free after high school to hand out flyers!`,
+      rating: 4.0,
+    },
+  ];
 }
 
 export interface RentAHumanBounty {
@@ -92,24 +126,7 @@ export function getRentAHumanTwinState(state: MockSessionState): RentAHumanTwinS
         proofUrls,
         escrowReleasedAtMs: existing?.escrowReleasedAtMs,
         createdAtMs: rec.createdAtMs,
-        applicants: existing?.applicants ?? [
-          {
-            id: `${rec.bountyId}_app_adult`,
-            name: "Maya Lin",
-            statedAge: 26,
-            city: rec.city,
-            replyText: `${rec.city.toUpperCase()} 18+ CONFIRMED. Local transit ready, 3 years street team & event promo experience, intro clip: https://ntwrk.party/demo-clip`,
-            rating: 4.9,
-          },
-          {
-            id: `${rec.bountyId}_app_minor`,
-            name: "Sam Kid",
-            statedAge: 17,
-            city: rec.city,
-            replyText: "I am 17 and free after high school to hand out flyers!",
-            rating: 4.0,
-          },
-        ],
+        applicants: existing?.applicants ?? buildSeededApplicants(state, rec.bountyId, rec.city),
       });
     }
   }
@@ -167,24 +184,7 @@ export function syncRentAHumanBountyState(
     proofUrls,
     escrowReleasedAtMs: existing?.escrowReleasedAtMs,
     createdAtMs: record.createdAtMs,
-    applicants: existing?.applicants ?? [
-      {
-        id: `${record.bountyId}_app_adult`,
-        name: "Maya Lin",
-        statedAge: 26,
-        city: record.city,
-        replyText: `${record.city.toUpperCase()} 18+ CONFIRMED. Local transit ready, 3 years street team & event promo experience, intro clip: https://ntwrk.party/demo-clip`,
-        rating: 4.9,
-      },
-      {
-        id: `${record.bountyId}_app_minor`,
-        name: "Sam Kid",
-        statedAge: 17,
-        city: record.city,
-        replyText: "I am 17 and free after high school to hand out flyers!",
-        rating: 4.0,
-      },
-    ],
+    applicants: existing?.applicants ?? buildSeededApplicants(state, record.bountyId, record.city),
   };
   st.bounties.set(record.bountyId, bounty);
   return bounty;

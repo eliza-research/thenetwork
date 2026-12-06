@@ -50,11 +50,12 @@
 //             6-bad-actor / league-gap journey suite (<3s offline + optional --llm friction rubric)
 //   capital   network capital: 32 paired seeds, 90 days (--with-capital or --only capital)
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writePath } from "../packages/core/src/runtime/files.ts";
+import { simBlockHash } from "./ci-hash.ts";
 import { Block, type Gate } from "./sim/gate.ts";
 
 type MatchingPhase = "core" | "core-1" | "core-2" | "hard";
@@ -156,6 +157,10 @@ const parsePosNum = (flag: string): number | undefined => {
 const maxCostUsd = parsePosNum("max-cost-usd");
 const maxRequests = parsePosNum("max-requests");
 const workerOut = values("sim-worker").find(Boolean);
+const cacheWriteOnly = argv.includes("--cache-write-only");
+const useCache = argv.includes("--cache") || cacheWriteOnly || Boolean(process.env.SIM_CACHE_DIR);
+const cacheDir = values("cache-dir").find(Boolean) ?? (useCache ? (process.env.SIM_CACHE_DIR || join(process.cwd(), ".cache/sim-blocks")) : undefined);
+const PG_BLOCKS = new Set(["pipeline", "pipeline-slop", "safety", "ops", "audit", "full-app"]);
 const hasJobsFlag = argv.some(arg => arg === "--jobs" || arg.startsWith("--jobs="));
 let jobs = 1;
 if (hasJobsFlag) {
@@ -209,7 +214,59 @@ interface WorkerResult {
   readonly endMs: number;
 }
 
-function runWorkerTask(scriptPath: string, task: WorkerTask, outFile: string): Promise<WorkerResult> {
+function hasSkippedPgGate(block: string, gates: readonly Gate[]): boolean {
+  if (!PG_BLOCKS.has(block)) return false;
+  return gates.some(g => !g.blocking && /skipped/i.test(`${g.name} ${g.detail ?? ""}`));
+}
+
+function blockCacheFile(task: WorkerTask): { hash: string; file: string } | undefined {
+  if (!cacheDir || opts.quick || opts.llm) return undefined;
+  const pgTag = PG_BLOCKS.has(task.block) && process.env.REQUIRE_PG === "1" ? "pg1" : "pg0";
+  const hash = simBlockHash(task.block);
+  const safeId = task.id.replace(/[^a-z0-9_-]/gi, "_");
+  const phaseSuffix = task.block === "matching" && opts.matchingPhase ? `-${opts.matchingPhase}` : "";
+  return { hash, file: join(cacheDir, `${safeId}${phaseSuffix}-${pgTag}-${hash}.json`) };
+}
+
+function readBlockCache(task: WorkerTask): { hash: string; gates: Gate[] } | undefined {
+  if (cacheWriteOnly) return undefined;
+  const entry = blockCacheFile(task);
+  if (!entry || !existsSync(entry.file)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(entry.file, "utf8")) as { ok?: boolean; hash?: string; gates?: Gate[] };
+    if (parsed.ok !== true || parsed.hash !== entry.hash || !Array.isArray(parsed.gates)) return undefined;
+    if (parsed.gates.some(g => g.blocking && !g.pass)) return undefined;
+    if (process.env.REQUIRE_PG === "1" && hasSkippedPgGate(task.block, parsed.gates)) return undefined;
+    return { hash: entry.hash, gates: parsed.gates };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeBlockCache(task: WorkerTask, gates: readonly Gate[]): void {
+  const entry = blockCacheFile(task);
+  if (!entry) return;
+  if (gates.some(g => g.blocking && !g.pass)) return;
+  if (process.env.REQUIRE_PG === "1" && hasSkippedPgGate(task.block, gates)) return;
+  mkdirSync(cacheDir!, { recursive: true });
+  const tmp = `${entry.file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ok: true, hash: entry.hash, block: task.block, gates }) + "\n");
+  renameSync(tmp, entry.file);
+}
+
+function runWorkerTask(scriptPath: string, task: WorkerTask, outFile: string, workerInnerJobs?: number): Promise<WorkerResult> {
+  const cached = readBlockCache(task);
+  if (cached) {
+    const now = performance.now();
+    return Promise.resolve({
+      task,
+      gates: cached.gates,
+      stdout: `  cached ${task.id} (${cached.hash})\n`,
+      stderr: "",
+      startMs: now,
+      endMs: now,
+    });
+  }
   return new Promise(resolve => {
     const args = [...process.execArgv, scriptPath, "--only", task.block, "--sim-worker", outFile];
     if (task.pack) args.push("--matching-pack", task.pack);
@@ -221,7 +278,10 @@ function runWorkerTask(scriptPath: string, task: WorkerTask, outFile: string): P
     if (opts.maxRequests !== undefined) args.push("--max-requests", String(opts.maxRequests));
 
     const startMs = performance.now();
-    const child = spawn(process.execPath, args, { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    const env = workerInnerJobs && workerInnerJobs > 1
+      ? { ...process.env, SIM_INNER_JOBS: String(workerInnerJobs) }
+      : process.env;
+    const child = spawn(process.execPath, args, { env, stdio: ["ignore", "pipe", "pipe"] });
     const outChunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => outChunks.push(chunk));
@@ -243,6 +303,7 @@ function runWorkerTask(scriptPath: string, task: WorkerTask, outFile: string): P
         const why = spawnErr ? spawnErr.message : signal ? `killed by ${signal}` : `exited with code ${code}`;
         gates = [{ block: task.block, name: `${task.id} block ran to completion`, pass: false, blocking: true, detail: why }];
       }
+      if (code === 0) writeBlockCache(task, gates);
       resolve({ task, gates, stdout, stderr, startMs, endMs });
     };
 
@@ -260,11 +321,22 @@ const shouldParallelize = jobs > 1 && (run.length > 1 || (run.length === 1 && ru
 if (!shouldParallelize) {
   for (const name of run) {
     console.log(`\n== ${name}${opts.quick ? " (quick)" : ""}`);
+    const task: WorkerTask = { id: name === "matching" && opts.matchingPack ? `matching:${opts.matchingPack}` : name, block: name, ...(name === "matching" && opts.matchingPack ? { pack: opts.matchingPack } : {}) };
+    const cached = readBlockCache(task);
+    if (cached) {
+      console.log(`  cached ${task.id} (${cached.hash})`);
+      timings[name] = 0;
+      all.push(...cached.gates);
+      const failedCount = cached.gates.filter(g => g.blocking && !g.pass).length, tracked = cached.gates.filter(g => !g.blocking).length;
+      console.log(`-- ${name}: ${cached.gates.length - tracked - failedCount}/${cached.gates.length - tracked} blocking gates pass${tracked ? `, ${tracked} tracked` : ""} (0s)`);
+      continue;
+    }
     const b = new Block(name);
     const t = performance.now();
     try { await BLOCKS[name]!(b, opts); } catch (e) { b.gate(`${name} block ran to completion`, false, (e as Error)?.stack ?? String(e)); }
     timings[name] = Math.round((performance.now() - t) / 100) / 10;
     all.push(...b.gates);
+    writeBlockCache(task, b.gates);
     const failed = b.gates.filter(g => g.blocking && !g.pass).length, tracked = b.gates.filter(g => !g.blocking).length;
     console.log(`-- ${name}: ${b.gates.length - tracked - failed}/${b.gates.length - tracked} blocking gates pass${tracked ? `, ${tracked} tracked` : ""} (${timings[name]}s)`);
   }
@@ -321,7 +393,8 @@ if (!shouldParallelize) {
         const idx = cursor++;
         const task = queue[idx]!;
         const outFile = join(tmpDir, `${idx}-${task.id.replace(/[^a-z0-9_-]/gi, "_")}.json`);
-        const res = await runWorkerTask(scriptPath, task, outFile);
+        const inner = (task.block === "friends" || task.block === "slop") && jobs >= 4 ? 2 : undefined;
+        const res = await runWorkerTask(scriptPath, task, outFile, inner);
         results.set(task.id, res);
         flushReadyBlocks();
       }

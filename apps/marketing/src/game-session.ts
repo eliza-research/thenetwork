@@ -135,6 +135,22 @@ export interface MarketingGameSessionOptions {
   readonly onFunnelEvent?: (event: UnifiedFunnelEvent) => void;
   readonly externalTrajectoryWriter?: BufferedTrajectoryWriter;
   readonly sharedMockServer?: MockServicesServer;
+  readonly mockBaseUrl?: string;
+}
+
+const LOOPBACK_MOCK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+function normalizeLoopbackMockUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!LOOPBACK_MOCK_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    return trimmed.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
 }
 
 const VALID_SCENARIOS = new Set<string>([
@@ -197,6 +213,7 @@ export class MarketingGameSession {
   private readonly keyRing: MemoryTrajectoryKeyRing;
 
   private mockServer: MockServicesServer | null = null;
+  private mockBaseUrl: string | null = null;
   private readonly ownsMockServer: boolean;
   private simTrajectoryWriter: BufferedTrajectoryWriter | null = null;
   private coordinator: UnifiedSimCoordinator | null = null;
@@ -229,7 +246,11 @@ export class MarketingGameSession {
     this.onFunnelEvent = opts.onFunnelEvent;
     this.externalTrajectoryWriter = opts.externalTrajectoryWriter;
     this.mockServer = opts.sharedMockServer ?? null;
-    this.ownsMockServer = !opts.sharedMockServer;
+    this.mockBaseUrl =
+      opts.sharedMockServer?.url.replace(/\/+$/, "") ??
+      normalizeLoopbackMockUrl(opts.mockBaseUrl ?? this.env.MOCK_SERVICES_URL ?? this.env.MARKETING_MOCK_BASE_URL) ??
+      null;
+    this.ownsMockServer = !opts.sharedMockServer && !this.mockBaseUrl;
     const masterKey =
       this.env.TRAJECTORY_MASTER_KEY?.trim() ||
       randomBytes(32).toString("hex");
@@ -241,7 +262,18 @@ export class MarketingGameSession {
   }
 
   getMockBaseUrl(): string | null {
-    return this.mockServer?.url ?? null;
+    return this.mockBaseUrl ?? this.mockServer?.url ?? null;
+  }
+
+  private async tickExternalCitizens(nowMs?: number): Promise<void> {
+    const baseUrl = this.getMockBaseUrl();
+    if (!baseUrl) return;
+    await fetch(`${baseUrl}/__control/citizens/tick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(nowMs !== undefined ? { nowMs } : {}),
+      signal: AbortSignal.timeout(3_000),
+    }).catch(() => undefined);
   }
 
   async ensureInitialized(): Promise<void> {
@@ -264,15 +296,17 @@ export class MarketingGameSession {
     responseMode: ResponseMode,
   ): Promise<void> {
     this.stopPlayTimer();
-    if (!this.mockServer) {
+    if (!this.mockServer && !this.mockBaseUrl) {
       this.mockServer = await startMockServices({
         hostname: "127.0.0.1",
         port: 0,
         seed,
       });
+      this.mockBaseUrl = this.mockServer.url.replace(/\/+$/, "");
     }
+    const activeMockUrl = this.getMockBaseUrl() ?? "";
     if (!this.simTrajectoryWriter) {
-      const blobStore = new MockS3TrajectoryBlobStore(() => this.mockServer?.url ?? "", "sim-trajectories");
+      const blobStore = new MockS3TrajectoryBlobStore(() => this.getMockBaseUrl() ?? "", "sim-trajectories");
       this.simTrajectoryWriter = new BufferedTrajectoryWriter({
         blobStore,
         manifestStore: this.manifestStore,
@@ -321,7 +355,7 @@ export class MarketingGameSession {
       scenario: scenarioId,
       seed,
       app: activeApp,
-      mockBaseUrl: this.mockServer.url,
+      mockBaseUrl: activeMockUrl,
       responseMode,
       llmBudget: new LLMBudget({
         maxCostMicro: Math.round(this.llmBudgetLimitUsd * 1_000_000),
@@ -364,6 +398,7 @@ export class MarketingGameSession {
                 ? "+1h"
                 : "+15m";
         await this.coordinator.step(stepSize);
+        await this.tickExternalCitizens(this.coordinator.getSnapshot().simTimeMs);
         await this.simTrajectoryWriter?.flush().catch(() => undefined);
         this.onUpdate?.(this.buildStateSnapshot());
       })
@@ -417,7 +452,7 @@ export class MarketingGameSession {
           limitMicros: Math.round(this.llmBudgetLimitUsd * 1_000_000),
         },
       },
-      mockBaseUrl: this.mockServer?.url ?? null,
+      mockBaseUrl: this.getMockBaseUrl(),
       mockStats: summarizeMockTraffic(trafficEntries),
       recentEvents: coord.getFunnelEvents().slice(-80),
       recentAudit: coord.getAuditLog().slice(-50),
@@ -504,8 +539,9 @@ export class MarketingGameSession {
       }
       this.manifestStore = new MemoryTrajectoryManifestStore();
       this.llmBudgetLimitUsd = 0.5;
-      if (this.mockServer) {
-        await fetch(`${this.mockServer.url}/_mock/reset`, { method: "POST" }).catch(() => undefined);
+      const resetUrl = this.getMockBaseUrl();
+      if (this.ownsMockServer && resetUrl) {
+        await fetch(`${resetUrl}/_mock/reset`, { method: "POST" }).catch(() => undefined);
       }
       await this.bootstrap(nextScenario, nextSeed, nextMode);
       const state = this.buildStateSnapshot();
@@ -552,6 +588,9 @@ export class MarketingGameSession {
       }
       const step = rawStep as SimStepPreset;
       const res = await coord.dispatchCommand({ type: "step", step });
+      if (res.ok) {
+        await this.tickExternalCitizens(coord.getSnapshot().simTimeMs);
+      }
       ok = res.ok;
       reason = res.reason;
     } else if (type === "set_response_mode") {
@@ -762,8 +801,9 @@ export class MarketingGameSession {
   }
 
   async getMockServiceState(service: string): Promise<Record<string, unknown>> {
-    if (!this.mockServer) return {};
-    const res = await fetch(`${this.mockServer.url}/_mock/state/${encodeURIComponent(service)}`);
+    const baseUrl = this.getMockBaseUrl();
+    if (!baseUrl) return {};
+    const res = await fetch(`${baseUrl}/_mock/state/${encodeURIComponent(service)}`);
     if (!res.ok) return {};
     return (await res.json()) as Record<string, unknown>;
   }

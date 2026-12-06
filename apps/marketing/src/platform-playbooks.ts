@@ -860,6 +860,9 @@ export interface DispatchPlatformTouchInput {
     title?: string;
     recipientHandle?: string;
     isDm: boolean;
+    isConnectionRequest?: boolean;
+    interactionKind?: string;
+    matchId?: string;
     hasRecordedConsent: boolean;
     campaignId?: string | null;
   }) => Promise<{ ok: boolean; externalRef?: string | null; error?: string; needsTakeover?: boolean; shadowbanned?: boolean }>;
@@ -1039,7 +1042,7 @@ export async function dispatchPlatformTouch(
         : await input.bridge.checkContactFence(
             identifierKind === "phone"
               ? { phone: input.contactIdentifier, phoneHash: contactHash }
-              : { handleHash: contactHash },
+              : { handle: normalizedHandle || input.contactIdentifier, handleHash: contactHash },
           );
     if (!verdict.allowed) {
       bridgeBlocked = true;
@@ -1148,14 +1151,14 @@ export async function dispatchPlatformTouch(
       externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
     } else if (input.socialDispatch) {
       const normalizedKind = input.interactionKind.trim().toLowerCase();
-      const isLinkedinConnect =
+      const isConnectionRequest =
         input.platform === "linkedin" &&
         (normalizedKind === "connection_note" ||
           normalizedKind === "connect" ||
-          normalizedKind === "connection_request" ||
-          normalizedKind === "add_connection");
-      const isDmTouch = !isLinkedinConnect && normalizedKind.includes("dm");
-      const action: "post" | "dm" | "connect" | "comment" = isLinkedinConnect
+          normalizedKind.includes("connection") ||
+          normalizedKind.includes("invite"));
+      const isDmTouch = !isConnectionRequest && normalizedKind.includes("dm");
+      const action: "post" | "dm" | "connect" | "comment" = isConnectionRequest
         ? "connect"
         : isDmTouch
           ? "dm"
@@ -1172,6 +1175,8 @@ export async function dispatchPlatformTouch(
             ? normalizedHandle
             : input.contactIdentifier,
         isDm: isDmTouch,
+        isConnectionRequest,
+        interactionKind: input.interactionKind,
         hasRecordedConsent: !isCold,
         campaignId: input.campaignId ?? null,
       });

@@ -688,10 +688,14 @@ export async function handleLlmRequest(
       total_tokens: promptTokens + completionTokens,
       prompt_tokens_details: {
         cached_tokens: cachedTokens,
-        ...(cacheWriteTokens > 0 ? { cache_write_tokens: cacheWriteTokens } : {}),
+        audio_tokens: 0,
+        cache_write_tokens: cacheWriteTokens,
       },
       completion_tokens_details: {
         reasoning_tokens: reasoningTokens,
+        audio_tokens: 0,
+        accepted_prediction_tokens: 0,
+        rejected_prediction_tokens: 0,
       },
       ...(provider === "surplus"
         ? {
@@ -706,6 +710,8 @@ export async function handleLlmRequest(
       object: "chat.completion",
       created: Math.floor(nowMs / 1000),
       model,
+      service_tier: "default",
+      obfuscation: "",
       choices: [
         {
           index: 0,

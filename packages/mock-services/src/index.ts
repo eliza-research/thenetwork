@@ -44,6 +44,29 @@ import {
   summarizeCfAccessState,
 } from "./services/cf-access.ts";
 import {
+  ALL_CITIZEN_ARCHETYPES,
+  getCitizensRegistry,
+  handleCitizensControlRequest,
+  onCitizenOutboundTouch,
+  performDubLinkClick,
+  resetCitizensRegistry,
+  resolveCitizen,
+  summarizeCitizensState,
+  tickCitizens,
+  triggerCitizenEvent,
+  type CitizenArchetype,
+  type CitizenEmailStatus,
+  type CitizenLinkedInConnection,
+  type CitizenPhoneLineType,
+  type CitizenScheduledAction,
+  type CitizenTimelineEntry,
+  type CitizenTriggerAction,
+  type ExternalCitizen,
+  type ExternalCitizenIdentities,
+  type ExternalCitizenState,
+  type ExternalCitizensRegistry,
+} from "./services/citizens.ts";
+import {
   configureCloudAuthSecrets,
   getCloudAuthTwinState,
   handleCloudAuthRequest,
@@ -152,6 +175,28 @@ export {
   triggerBlooioInbound,
 } from "./services/blooio.ts";
 export { summarizeCfAccessState } from "./services/cf-access.ts";
+export {
+  ALL_CITIZEN_ARCHETYPES,
+  getCitizensRegistry,
+  onCitizenOutboundTouch,
+  performDubLinkClick,
+  resetCitizensRegistry,
+  resolveCitizen,
+  summarizeCitizensState,
+  tickCitizens,
+  triggerCitizenEvent,
+  type CitizenArchetype,
+  type CitizenEmailStatus,
+  type CitizenLinkedInConnection,
+  type CitizenPhoneLineType,
+  type CitizenScheduledAction,
+  type CitizenTimelineEntry,
+  type CitizenTriggerAction,
+  type ExternalCitizen,
+  type ExternalCitizenIdentities,
+  type ExternalCitizenState,
+  type ExternalCitizensRegistry,
+};
 export { registerS3Bucket, setS3BucketPublicLeak } from "./services/s3.ts";
 export { getWebhooksSinkTwinState, summarizeWebhooksSinkState } from "./services/webhooks-sink.ts";
 export { createMockGmailClient, type MockGmailClient } from "./services/gmail-web.ts";
@@ -349,9 +394,11 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       cloudAuth: summarizeCloudAuthState(state),
       devices: summarizeDevicesState(state),
       workComms: summarizeWorkCommsState(state),
+      citizens: summarizeCitizensState(state),
       layer2: summarizeLayer2State(state),
     };
   }
+  if (service === "citizens") return summarizeCitizensState(state);
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
   if (service === "cloud_auth" || service === "cloud-auth") return summarizeCloudAuthState(state);
@@ -1006,6 +1053,13 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       return jsonResponse({ ok: true, cleared: true, armed: faults.list(), chaosRules: chaos.listRules() });
     }
 
+    if (path.startsWith("/__control/citizens")) {
+      const targetNs = sanitizeNamespace(query.namespace) ?? namespace;
+      const ctx = makeCtx(targetNs);
+      const citizensRes = await handleCitizensControlRequest(ctx, req, url, body);
+      if (citizensRes) return citizensRes;
+    }
+
     return jsonResponse({ ok: false, error: "unknown_control_route" }, 404);
   }
 
@@ -1018,6 +1072,10 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     const { namespace: sessionId } = resolveRequestNamespace(req, url);
     const ctx = makeCtx(sessionId);
 
+    if (path.startsWith("/_mock/citizens")) {
+      const citizensRes = await handleCitizensControlRequest(ctx, req, url);
+      if (citizensRes) return citizensRes;
+    }
     if (path.startsWith("/_mock/venues/")) {
       const venueRes = await handleVenuesRequest(ctx, req, url);
       if (venueRes) return venueRes.response;
@@ -1077,11 +1135,17 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         : undefined;
       seedLayer2State(targetState, { profile, ...(cities && cities.length > 0 ? { cities } : {}) });
       getVenuesTwinState(targetState);
+      if (body.reset === true || body.citizens === true) {
+        resetCitizensRegistry(targetState);
+      } else {
+        getCitizensRegistry(targetState);
+      }
       return jsonResponse({
         ok: true,
         sessionId: targetState.sessionId,
         profile,
         summary: summarizeLayer2State(targetState),
+        citizens: summarizeCitizensState(targetState),
       });
     }
 
@@ -1471,17 +1535,21 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
 
       // 1. Sync LinkedIn invitation & connection state from world population
       for (const inv of ctx.state.linkedinInvitations.values()) {
-        const person = pop.resolveByAnyIdentifier(inv.handle) ?? pop.resolveByAnyIdentifier(inv.invitee);
+        const invHandle = inv.handle ?? inv.toHandle ?? "";
+        const invInvitee = inv.invitee ?? (invHandle ? `urn:li:person:${invHandle}` : "");
+        const person =
+          (invHandle ? pop.resolveByAnyIdentifier(invHandle) : undefined) ??
+          (invInvitee ? pop.resolveByAnyIdentifier(invInvitee) : undefined);
         if (person && person.linkedin.connectionStatus !== "none") {
           inv.status = person.linkedin.connectionStatus;
           if (person.linkedin.respondedAtMs) {
             inv.updatedAtMs = Math.max(inv.updatedAtMs, person.linkedin.respondedAtMs);
           }
-          if (inv.status === "accepted") {
-            ctx.state.linkedinConnections.set(inv.handle, {
+          if (inv.status === "accepted" && invHandle) {
+            ctx.state.linkedinConnections.set(invHandle, {
               id: inv.id,
-              handle: inv.handle,
-              invitee: inv.invitee,
+              handle: invHandle,
+              invitee: invInvitee,
               status: "accepted",
               updatedAtMs: inv.updatedAtMs,
             });
@@ -1617,12 +1685,14 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
       const ads = advanceAdAuctions(ctx, hours);
       const social = advanceSocialEngagement(ctx, hours);
+      const citizens = await tickCitizens(ctx);
       return jsonResponse({
         ok: true,
         nowMs: registry.clock.now(),
         iso: registry.clock.iso(),
         ads,
         social,
+        citizens,
       });
     }
 

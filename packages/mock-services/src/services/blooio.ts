@@ -1,5 +1,6 @@
 import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { BlooioConversationState, BlooioLineState, BlooioMessageRecord, MockSessionState } from "../state.ts";
+import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 const BLOOIO_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 const MAX_UNANSWERED_STREAK = 3;
@@ -124,8 +125,12 @@ export async function triggerBlooioInbound(
   const trimmedUpper = input.text.trim().toUpperCase();
   if (trimmedUpper === "STOP" || trimmedUpper === "STOPALL" || trimmedUpper === "UNSUBSCRIBE") {
     conv.optedOut = true;
+    const cit = resolveCitizen(ctx.state, { phone: input.from });
+    if (cit) cit.state.stopped = true;
   } else if (trimmedUpper === "START" || trimmedUpper === "UNSTOP") {
     conv.optedOut = false;
+    const cit = resolveCitizen(ctx.state, { phone: input.from });
+    if (cit) cit.state.stopped = false;
   }
 
   const msgId = ctx.registry.nextId(ctx.state, "bl_in");
@@ -458,6 +463,20 @@ export async function handleBlooioRequest(
       };
     }
 
+    if (conv.optedOut) {
+      return {
+        service: "blooio",
+        response: jsonResponse(
+          { error: { code: "recipient_opted_out", message: "Recipient opted out via STOP; outbound sends are blocked" } },
+          403,
+          rateHeaders,
+        ),
+        requestSummary: { to },
+        responseSummary: { code: "recipient_opted_out" },
+        rateLimit: rateMeta,
+      };
+    }
+
     if (conv.unansweredOutbound >= MAX_UNANSWERED_STREAK) {
       return {
         service: "blooio",
@@ -523,6 +542,12 @@ export async function handleBlooioRequest(
       });
       for (const d of deliveries) webhookIds.push(d.deliveryId);
     }
+
+    onCitizenOutboundTouch(ctx, {
+      surface: "blooio",
+      lookup: { phone: to },
+      text,
+    });
 
     return {
       service: "blooio",

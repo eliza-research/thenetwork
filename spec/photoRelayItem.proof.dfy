@@ -8,11 +8,6 @@ lemma PhotoQuotient(a: int, d: int)
   ensures quotient_photoRelayItem(a, d) == a / d
   ensures remainder_photoRelayItem(a, 2) == a % 2
 {
-  assert MathAbs(a) == a;
-  assert MathAbs(d) == d;
-  assert MathAbs(2) == 2;
-  assert JSFloorDiv(a, d) == a / d;
-  assert JSFloorDiv(a, 2) == a / 2;
 }
 
 lemma PhotoSlotBit(m: int, d: int)

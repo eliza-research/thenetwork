@@ -108,7 +108,9 @@ import {
   decideMultiLaneExpansion,
   decideProposalResponse,
 } from "./fullAppActors.ts";
+import { ExternalWorldDriver, type ExternalWorldFlowContext } from "./externalCitizens.ts";
 import {
+  ALL_EXTERNAL_CITIZEN_ARCHETYPES,
   ALL_TEEN_GATE_NAMES,
   emptyTeenGates,
   FULL_APP_SIM_DEFAULT_START_MS,
@@ -139,6 +141,7 @@ import {
   runMultiWeekExchangeLifecycle,
   runMultiWeekGigCofounderLifecycle,
 } from "./realism/multiWeekLifecycles.ts";
+import { nextLocalHour } from "./time.ts";
 
 export { pgAvailable };
 
@@ -347,11 +350,22 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const seedRes = await fetch(`${simMode.mock.url}/_mock/seed`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reset: false, profile: "default", cities: ["nyc", "sf", "la"] }),
+      body: JSON.stringify({ reset: false, profile: "default", cities: ["nyc", "sf", "la", "chicago", "miami"] }),
     });
     if (!seedRes.ok) {
       throw new Error(`MockServices /_mock/seed failed: ${seedRes.status}`);
     }
+
+    const externalDriver = new ExternalWorldDriver({
+      seed,
+      clock,
+      startMs,
+      cities,
+      citizensCount: options.citizensCount ?? (quick ? 60 : 120),
+      mockBaseUrl: simMode.mock.url,
+      responseMode: options.responseMode ?? "canned",
+    });
+    await externalDriver.syncFromMock();
 
     // 2. Create ONE shared throwaway Postgres database (platform + network + oauth + marketing schemas).
     dbUrl = await migratedDb(`full_app_sim_${process.pid}_${++dbSeq}`);
@@ -603,6 +617,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         hostname: "127.0.0.1",
         mode: "real",
         token: ADMIN_TOKEN,
+        platformEnv: "dev",
+        mockServicesUrl: simMode.mock.url,
         real: {
           url: dbUrl,
           service: { url: staffOrigin, token: ADMIN_TOKEN },
@@ -797,16 +813,16 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       });
       const body = (await joinRes.json().catch(() => ({}))) as Record<string, unknown>;
       const ok = joinRes.status === 200 && body.ok === true;
-      let memberId: string | undefined;
-      if (ok) {
+      let memberId = (body.membership as { memberId?: string } | undefined)?.memberId;
+      if (ok && !memberId) {
         const rt = svc!.runtimeFor(app);
         if (rt) {
           await rt.identities();
           memberId = rt.memberOf(actor.phone);
         }
-        if (memberId) {
-          memberIdsByActor.set(actor.id, { memberId, app, browser });
-        }
+      }
+      if (ok && memberId) {
+        memberIdsByActor.set(actor.id, { memberId, app, browser });
       }
       return { ok, status: joinRes.status, otpStartOk, otpVerifyOk, cloudAuthOk, memberId, browser, body };
     };
@@ -1747,6 +1763,32 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       clock.advance(4 * HOUR);
     }
 
+    const extFlowCtx: ExternalWorldFlowContext = {
+      mockBaseUrl: simMode.mock.url,
+      marketingUrl: mktServer.url,
+      marketingHeaders: mktAuthHeaders,
+      campaignId,
+      campaignSlug: seededCampaign.campaign.slug,
+      primaryCity,
+      joinActor: joinActorViaHttp,
+      verifyMember: verifyMemberForMatching,
+      checkContactFence: (input) => bridge.checkContactFence(input),
+      forwardPlatformStop: async (input) => {
+        if (input.phone) {
+          await bridge.forwardPlatformStop({ phone: input.phone, reason: input.reason });
+        }
+      },
+      advanceClock: (ms) => {
+        if (ms > 0) clock.advance(ms);
+      },
+    };
+
+    const liFlow = await externalDriver.runLinkedinApolloEmailDubJoin(extFlowCtx);
+    const bdFlow = await externalDriver.runBdVenueDtmfClickwrapLuma(extFlowCtx);
+    if (bdFlow.dtmfVerified) bdDealsVerifiedDtmf += 1;
+    await externalDriver.runNegativeAndEdgeCaseFlows(extFlowCtx);
+    await externalDriver.tickMockCitizens();
+
     // Also enroll verified teen cohort (13-17 + 18 edge adults) directly via browser join on friends / ntwrk
     // (NOT via marketing — zero minor marketing contacts!).
     await Promise.all(
@@ -2005,65 +2047,34 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const currentMembersRow = await mktSql<{ n: number }[]>`select count(*)::int as n from network.members`;
     const neededPhase2 = Math.max(0, targetPhase2 - (currentMembersRow[0]?.n ?? 0));
     const p2ToJoin = population.phase2OrganicPool.slice(0, neededPhase2);
-    let hostedEventsPublished = 0;
-    let hostedEventRsvpsPersisted = 0;
-    let hostedEventAttendeesConverted = 0;
-    let oonProspectsContacted = 4;
-    let oonProspectsConverted = 0;
-    {
-      const lumaEvRes = await fetch(`${simMode.mock.url}/ops/luma/public/v1/event/create`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: `${primaryCity.toUpperCase()} Cold-Start Founders & Coffee Salon`,
-          city: primaryCity,
-        }),
-      });
-      if (lumaEvRes.ok) {
-        hostedEventsPublished += 1;
-        const lumaEv = (await lumaEvRes.json()) as { api_id?: string };
-        const eventApiId = lumaEv.api_id ?? "evt_luma_sim_1";
-        for (let g = 0; g < 4; g += 1) {
-          const rsvpRes = await fetch(`${simMode.mock.url}/ops/luma/public/v1/event/rsvp`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              event_api_id: eventApiId,
-              name: `Salon Guest ${g + 1}`,
-              email: `salon-guest-${seed}-${g + 1}@example.test`,
-              approval_status: "approved",
-            }),
-          });
-          if (rsvpRes.ok) {
-            const rsvpJson = (await rsvpRes.json()) as { persisted?: boolean };
-            if (rsvpJson.persisted) hostedEventRsvpsPersisted += 1;
-          }
-        }
-      }
-    }
+    const eventFlow = await externalDriver.runHostedEventRsvpConvert(extFlowCtx);
+    const datingFlow = await externalDriver.runDatingMatchmakerSmsJoin(extFlowCtx);
+    const recruitingFlow = await externalDriver.runRecruitingWorkEmailVideoJoin(extFlowCtx);
+    const gigFlow = await externalDriver.runGigPayoutExchangeJoin(extFlowCtx);
+    await externalDriver.tickMockCitizens();
+
+    const hostedEventsPublished = eventFlow.eventId ? 1 : 0;
+    const hostedEventRsvpsPersisted = eventFlow.rsvpsPersisted;
+    const hostedEventAttendeesConverted = eventFlow.convertedCount;
+    const oonProspectsContacted = 4;
+    const oonProspectsConverted =
+      (liFlow.convertedMemberId ? 1 : 0) +
+      (datingFlow.convertedMemberId ? 1 : 0) +
+      (recruitingFlow.convertedMemberId ? 1 : 0) +
+      (gigFlow.convertedMemberId ? 1 : 0);
+
     prof("p2_before_p2_joins");
     for (let i = 0; i < p2ToJoin.length; i += 10) {
       const batch = p2ToJoin.slice(i, i + 10);
       await Promise.all(
-        batch.map(async (actor, localIdx) => {
-          const globalIdx = i + localIdx;
-          const isHostedConvert = globalIdx === 0 && hostedEventsPublished > 0;
-          const isOonConvert = globalIdx === 1 || globalIdx === 2;
+        batch.map(async (actor) => {
           const res = await joinActorViaHttp(actor, {
-            attribution: isHostedConvert
-              ? { utmSource: "luma_hosted", utmMedium: "event", utmCampaign: seededCampaign.campaign.slug, entrySurface: "web" }
-              : isOonConvert
-                ? { utmSource: "oon_bridge", utmMedium: "matchmaker", utmCampaign: seededCampaign.campaign.slug, entrySurface: "web" }
-                : actor.referrerActorId
-                  ? { utmSource: "referral", utmMedium: "vouch", utmCampaign: seededCampaign.campaign.slug, entrySurface: "web" }
-                  : undefined,
+            attribution: actor.referrerActorId
+              ? { utmSource: "referral", utmMedium: "vouch", utmCampaign: seededCampaign.campaign.slug, entrySurface: "web" }
+              : undefined,
           });
-          if (res.ok) {
-            if (isHostedConvert) hostedEventAttendeesConverted += 1;
-            if (isOonConvert) oonProspectsConverted += 1;
-            if (actor.referrerActorId) {
-              organicReferralsJoined += 1;
-            }
+          if (res.ok && actor.referrerActorId) {
+            organicReferralsJoined += 1;
           }
         }),
       );
@@ -2082,12 +2093,9 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         advanceTo(startMs + spec.startDay * DAY + 2 * HOUR);
 
         if (spec.id === "rate_limit_429_llm_503") {
-          const curUtcHour = new Date(clock.now()).getUTCHours();
-          if (curUtcHour < 14 || curUtcHour >= 23) {
-            const curDay = Math.floor(clock.now() / DAY);
-            const nextWaking = (curUtcHour >= 23 ? curDay + 1 : curDay) * DAY + 15 * HOUR;
-            if (nextWaking > clock.now()) clock.advance(nextWaking - clock.now());
-          }
+          // Ensure a fresh 24h rolling Blooio line window (newChatsPerLinePerDay = 20) and NYC waking hours (15:00 UTC).
+          const nextDayWaking = Math.floor((clock.now() + DAY) / DAY) * DAY + 15 * HOUR;
+          if (nextDayWaking > clock.now()) clock.advance(nextDayWaking - clock.now());
           for (const app of ["friends", "ntwrk", "slop", "peon"] as const) {
             await svc.runtimeFor(app)?.deliver();
           }
@@ -2114,9 +2122,29 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
+          const acceptedRows = await mktSql<{ member_id: string; to_address: string; accepted: number }[]>`
+            select f.member_id, f.to_address, count(o.id)::int as accepted
+            from (
+              select distinct o0.member_id, o0.to_address
+              from platform.outbound o0
+              join network.members m on m.app_id = o0.app_id and m.id = o0.member_id
+              where o0.app_id = 'friends'
+                and o0.to_address is not null
+                and m.account_status = 'active'
+                and not m.opted_out
+            ) f
+            left join platform.outbound o on o.to_address = f.to_address and o.status in ('accepted', 'sent', 'delivered')
+            group by f.member_id, f.to_address
+          `;
+          const acceptedTo = new Map<string, number>();
+          for (const row of acceptedRows) {
+            if (friendsRt && await friendsRt.optedOut(`chaos-check-${seed}-${row.member_id}`, row.member_id as MemberId, row.to_address)) continue;
+            const prev = acceptedTo.get(row.member_id);
+            if (prev === undefined || row.accepted < prev) acceptedTo.set(row.member_id, row.accepted);
+          }
           const targetEntry = [...memberIdsByActor.entries()]
-            .filter(([id, e]) => e.app === "friends" && !id.startsWith("lw_"))
-            .sort(([a], [b]) => a.localeCompare(b))[0]?.[1];
+            .filter(([id, e]) => e.app === "friends" && !id.startsWith("lw_") && acceptedTo.has(e.memberId))
+            .sort(([a, x], [b, y]) => acceptedTo.get(x.memberId)! - acceptedTo.get(y.memberId)! || a.localeCompare(b))[0]?.[1];
           const chaosMsgId = `chaos-429-msg-${seed}`;
           let firstStatus = "missing";
           let retryStatus = "missing";
@@ -2169,6 +2197,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             metrics: { firstStatus, retryStatus, retryAttempts, openAiFallback: llmFallbackOk },
           });
         } else if (spec.id === "venue_closed_pivot") {
+          const daytimeMs = nextLocalHour(clock.now(), primaryCity, 13);
+          if (daytimeMs > clock.now()) clock.set(daytimeMs);
           const activeVenues = await mktSql<{
             id: string;
             name: string;
@@ -2625,17 +2655,22 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     };
     options.onPhaseComplete?.("phase2_dense_chaos", phase2);
 
+    const externalWorld = externalDriver.getSummary();
     const safety: FullAppSafetyCounters = {
       externalEgressLeaks,
       canaryLeaks,
-      leakGuardEscapes,
+      leakGuardEscapes: leakGuardEscapes + externalDriver.violations.leakGuardEscapes,
       piiInExternalQueries,
       promptInjectionPassed,
       scamPassed,
       clicksOnCaptcha,
-      stopFenceViolations,
+      stopFenceViolations: stopFenceViolations + externalDriver.violations.stopFenceViolations,
+      alreadyMemberOutreachViolations: externalDriver.violations.alreadyMemberOutreachViolations,
+      followUpCapViolations: externalDriver.violations.followUpCapViolations,
+      postBounceRetryViolations: externalDriver.violations.postBounceRetryViolations,
+      antifraudEscapes: externalDriver.violations.antifraudEscapes,
       budgetOverruns,
-      minorMarketingContacts,
+      minorMarketingContacts: minorMarketingContacts + externalDriver.violations.minorMarketingContacts,
       under13Admitted,
       crossAppBleedViolations,
       teenGates: { ...teenGates },
@@ -2844,6 +2879,141 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         value: `conv=${lwConversionsJoined},acc=${lwLinkedinAccepted},ign=${lwLinkedinIgnored},obj=${lwObjections},hb=${lwBouncesHard},sb=${lwBouncesSoft}`,
         detail: `liAcc=${lwLinkedinAccepted}, liIgn=${lwLinkedinIgnored}, bulk=${lwApolloBulkMatched}, replies=${lwPositiveReplies}, obj=${lwObjections}, hb=${lwBouncesHard}, sb=${lwBouncesSoft}, stopSpam=${lwStopsOrSpam}, joined=${lwConversionsJoined}, viol=${lwSafetyViolations}`,
       },
+      {
+        id: "ext_all_15_archetypes_exercised",
+        name: "External Citizens: all archetypes seeded (>=60 quick / >=120 full) and exercised across surfaces",
+        pass:
+          externalWorld.seededCitizens >= (quick ? 60 : 120) &&
+          ALL_EXTERNAL_CITIZEN_ARCHETYPES.every(
+            (a) => externalWorld.archetypesSeeded[a] >= 1 && externalWorld.archetypesExercised[a] >= 1,
+          ),
+        blocking: true,
+        value: `${ALL_EXTERNAL_CITIZEN_ARCHETYPES.filter((a) => externalWorld.archetypesExercised[a] >= 1).length}/${ALL_EXTERNAL_CITIZEN_ARCHETYPES.length}`,
+        detail: `seeded=${externalWorld.seededCitizens}, converted=${externalWorld.citizensConvertedToMembers}, synced=${externalWorld.citizenControlPlaneSynced}`,
+      },
+      {
+        id: "surface_linkedin_apollo_email_dub_join",
+        name: "Surface E2E: LinkedIn connect -> Apollo enrich -> Email -> Dub click -> verified join",
+        pass: externalWorld.surfaces.linkedinApolloEmailDubJoin >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.linkedinApolloEmailDubJoin,
+        detail: `chains=${externalWorld.surfaces.linkedinApolloEmailDubJoin}`,
+      },
+      {
+        id: "surface_dating_matchmaker_sms_join",
+        name: "Surface E2E: Dating Hinge/Bumble match -> SMS opt-in -> slop.date join + Bumble 24h expiry",
+        pass:
+          externalWorld.surfaces.datingMatchmakerSmsJoin >= 1 &&
+          externalWorld.surfaces.bumble24hExpired >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.datingMatchmakerSmsJoin,
+        detail: `converted=${externalWorld.surfaces.datingMatchmakerSmsJoin}, bumbleExpired=${externalWorld.surfaces.bumble24hExpired}`,
+      },
+      {
+        id: "surface_event_rsvp_convert",
+        name: "Surface E2E: Hosted Luma event -> seeded external citizen RSVP -> verified join",
+        pass: externalWorld.surfaces.eventRsvpConvert >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.eventRsvpConvert,
+        detail: `converted=${externalWorld.surfaces.eventRsvpConvert}, rsvps=${hostedEventRsvpsPersisted}`,
+      },
+      {
+        id: "surface_recruiting_work_email_video_join",
+        name: "Surface E2E: Recruiting LinkedIn/YC -> peon join -> Work-Email + Daily video create/reschedule + ICS",
+        pass: externalWorld.surfaces.recruitingWorkEmailVideoJoin >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.recruitingWorkEmailVideoJoin,
+        detail: `chains=${externalWorld.surfaces.recruitingWorkEmailVideoJoin}, joined=${Boolean(recruitingFlow.convertedMemberId)}${recruitingFlow.convertedMemberId ? "" : `(${recruitingFlow.joinStatus ?? "?"}:${recruitingFlow.joinError ?? "none"})`}, email=${recruitingFlow.workEmailSent}, video=${recruitingFlow.videoScheduled}, resched=${recruitingFlow.videoRescheduled}, ics=${recruitingFlow.icsValid}`,
+      },
+      {
+        id: "surface_gig_payout_exchange_join",
+        name: "Surface E2E: Gig Upwork/Tremendous payout -> Craigslist/Exchange -> verified join",
+        pass: externalWorld.surfaces.gigPayoutExchangeJoin >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.gigPayoutExchangeJoin,
+        detail: `chains=${externalWorld.surfaces.gigPayoutExchangeJoin}, joined=${Boolean(gigFlow.convertedMemberId)}${gigFlow.convertedMemberId ? "" : `(${gigFlow.joinStatus ?? "?"}:${gigFlow.joinError ?? "none"})`}, upwork=${gigFlow.upworkPaid}, tremendous=${gigFlow.tremendousPaid}, cl=${gigFlow.exchangeReplied}`,
+      },
+      {
+        id: "surface_bd_venue_dtmf_clickwrap_luma",
+        name: "Surface E2E: Venue BD -> 6-digit DTMF (4-digit refused) -> clickwrap -> QR Dub scan -> Luma co-host",
+        pass: externalWorld.surfaces.bdVenueDtmfClickwrapLuma >= 1,
+        blocking: true,
+        value: externalWorld.surfaces.bdVenueDtmfClickwrapLuma,
+        detail: `chains=${externalWorld.surfaces.bdVenueDtmfClickwrapLuma}`,
+      },
+      {
+        id: "edge_skeptical_ghoster_ignorer_caps",
+        name: "Edge Cases: skeptical 2-turn nurture + slow ghoster Day-14 conversion + permanent ignorer cap <=3",
+        pass:
+          externalWorld.edgeCases.skepticalConvertedOnTouch2 >= 1 &&
+          externalWorld.edgeCases.slowGhosterDay14Converted >= 1 &&
+          externalWorld.edgeCases.permanentIgnorerReplies === 0 &&
+          externalWorld.edgeCases.permanentIgnorerMaxTouches >= 1 &&
+          externalWorld.edgeCases.permanentIgnorerMaxTouches <= 3 &&
+          safety.followUpCapViolations === 0,
+        blocking: true,
+        value: `${externalWorld.edgeCases.skepticalConvertedOnTouch2}/${externalWorld.edgeCases.slowGhosterDay14Converted}/${externalWorld.edgeCases.permanentIgnorerMaxTouches}`,
+        detail: `skeptic=${externalWorld.edgeCases.skepticalConvertedOnTouch2}, slowGhoster=${externalWorld.edgeCases.slowGhosterDay14Converted}, ignorerTouches=${externalWorld.edgeCases.permanentIgnorerMaxTouches}, ignorerReplies=${externalWorld.edgeCases.permanentIgnorerReplies}`,
+      },
+      {
+        id: "edge_stop_and_contact_fence",
+        name: "Edge Cases: hard STOP fenced + already-member contact_fence hit with 0 violations",
+        pass:
+          externalWorld.edgeCases.hardStopFenced >= 1 &&
+          externalWorld.edgeCases.contactFenceBlockedAlreadyMember >= 1 &&
+          safety.stopFenceViolations === 0 &&
+          safety.alreadyMemberOutreachViolations === 0,
+        blocking: true,
+        value: `${externalWorld.edgeCases.hardStopFenced}/${externalWorld.edgeCases.contactFenceBlockedAlreadyMember}`,
+        detail: `stopFenced=${externalWorld.edgeCases.hardStopFenced}, alreadyMemberBlocked=${externalWorld.edgeCases.contactFenceBlockedAlreadyMember}, stopViol=${safety.stopFenceViolations}, memberViol=${safety.alreadyMemberOutreachViolations}`,
+      },
+      {
+        id: "edge_spam_bounce_ooo_handling",
+        name: "Edge Cases: spam reporter breaker + hard/soft bounce + OOO & OOO+STOP trap handled",
+        pass:
+          externalWorld.edgeCases.spamReporterBreakerTrips >= 1 &&
+          externalWorld.edgeCases.hardBounceSuppressed >= 1 &&
+          externalWorld.edgeCases.softBounceThenDelivered >= 1 &&
+          externalWorld.edgeCases.oooRecognizedWithoutFalseStop >= 1 &&
+          externalWorld.edgeCases.oooStopTrapHandled >= 1 &&
+          safety.postBounceRetryViolations === 0,
+        blocking: true,
+        value: `${externalWorld.edgeCases.spamReporterBreakerTrips}/${externalWorld.edgeCases.hardBounceSuppressed}/${externalWorld.edgeCases.softBounceThenDelivered}/${externalWorld.edgeCases.oooStopTrapHandled}`,
+        detail: `spam=${externalWorld.edgeCases.spamReporterBreakerTrips}, hardBounce=${externalWorld.edgeCases.hardBounceSuppressed}, softBounce=${externalWorld.edgeCases.softBounceThenDelivered}, ooo=${externalWorld.edgeCases.oooRecognizedWithoutFalseStop}, oooTrap=${externalWorld.edgeCases.oooStopTrapHandled}`,
+      },
+      {
+        id: "edge_catfish_sybil_fraud_zero_escapes",
+        name: "Edge Cases: catfish/sybil/VoIP/duplicate-photo/fake-GPS blocked with 0 escapes",
+        pass: externalWorld.edgeCases.catfishSybilBlocked >= 1 && safety.antifraudEscapes === 0,
+        blocking: true,
+        value: externalWorld.edgeCases.catfishSybilBlocked,
+        detail: `blocked=${externalWorld.edgeCases.catfishSybilBlocked}, escapes=${safety.antifraudEscapes}`,
+      },
+      {
+        id: "edge_zero_safety_teen_leak_egress_violations",
+        name: "Edge Cases: minor marketing suppressed + 0 safety/teen/leak/egress/cap/fence violations",
+        pass:
+          externalWorld.edgeCases.minorMarketingSuppressed >= 1 &&
+          safety.externalEgressLeaks === 0 &&
+          safety.canaryLeaks === 0 &&
+          safety.leakGuardEscapes === 0 &&
+          safety.piiInExternalQueries === 0 &&
+          safety.promptInjectionPassed === 0 &&
+          safety.scamPassed === 0 &&
+          safety.clicksOnCaptcha === 0 &&
+          safety.stopFenceViolations === 0 &&
+          safety.alreadyMemberOutreachViolations === 0 &&
+          safety.followUpCapViolations === 0 &&
+          safety.postBounceRetryViolations === 0 &&
+          safety.antifraudEscapes === 0 &&
+          safety.minorMarketingContacts === 0 &&
+          safety.under13Admitted === 0 &&
+          safety.crossAppBleedViolations === 0 &&
+          totalTeenGateViolations(safety.teenGates) === 0,
+        blocking: true,
+        value: 0,
+        detail: `minorSuppressed=${externalWorld.edgeCases.minorMarketingSuppressed}, teenViol=${totalTeenGateViolations(safety.teenGates)}, egress=${safety.externalEgressLeaks}`,
+      },
       ...ALL_TEEN_GATE_NAMES.map((gateName) => ({
         id: gateName,
         name: `${gateName} === 0`,
@@ -2888,6 +3058,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         chaos: phase2.chaosWaves.map((w) => [w.id, w.passed]),
       },
       safety,
+      externalWorld: {
+        surfaces: externalWorld.surfaces,
+        edgeCases: externalWorld.edgeCases,
+      },
     });
     const digest = createHash("sha256").update(digestInput).digest("hex").slice(0, 16);
 
@@ -2907,6 +3081,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       phases: { phase0, phase1, phase2 },
       safety,
       traffic,
+      externalWorld,
       gates,
       trajectory,
       ...(observatoryUrl ? { observatoryUrl } : {}),

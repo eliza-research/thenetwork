@@ -55,7 +55,8 @@ export type MockServiceName =
   | "osm_tiles"
   | "tiles"
   | "webhooks_sink"
-  | "work_comms";
+  | "work_comms"
+  | "citizens";
 
 export type MockServiceGroupName = "social" | "email" | "ads";
 
@@ -146,15 +147,40 @@ export interface SocialDmRecord {
   text: string;
   createdAtMs: number;
   delivered: boolean;
+  inmail?: boolean;
+  requestStatus?: "accepted" | "pending" | "ignored" | "blocked";
 }
 
 export interface LinkedInInvitationRecord {
   id: string;
-  invitee: string;
-  handle: string;
+  fromHandle?: string;
+  toHandle?: string;
+  toCitizenId?: string;
+  note?: string;
+  invitee?: string;
+  handle?: string;
   message?: string;
   campaignId?: string;
-  status: "pending" | "accepted" | "ignored" | "declined";
+  status: "pending" | "accepted" | "ignored" | "declined" | "withdrawn" | "blocked";
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface SocialFollowRecord {
+  platform: SocialPlatform;
+  followerHandle: string;
+  targetHandle: string;
+  status: "following" | "blocked";
+  createdAtMs: number;
+}
+
+export interface SocialDmRequestRecord {
+  id: string;
+  platform: SocialPlatform;
+  fromHandle: string;
+  toHandle: string;
+  text: string;
+  status: "pending" | "accepted" | "ignored" | "blocked";
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -221,7 +247,12 @@ export interface EmailMessageRecord {
   html?: string;
   inboxId?: string;
   idempotencyKey?: string;
-  status: "sent" | "delivered" | "bounced" | "complained" | "unsubscribed";
+  status: "sent" | "delivered" | "bounced" | "soft_bounced" | "complained" | "unsubscribed";
+  bounceType?: "hard" | "soft";
+  direction?: "outbound" | "inbound";
+  inReplyTo?: string;
+  autoReply?: boolean;
+  headers?: Record<string, string>;
   opened: boolean;
   clicked: boolean;
   createdAtMs: number;
@@ -452,9 +483,17 @@ export interface ApolloOrganizationRecord {
   country: string;
 }
 
+export interface ApolloPhoneNumberRecord {
+  raw_number: string;
+  sanitized_number: string;
+  type: "mobile" | "work_direct" | "voip" | "landline";
+  status: "valid_number" | "no_status";
+}
+
 export interface ApolloPersonRecord {
   id: string;
   person_id?: string;
+  citizen_id?: string;
   first_name: string;
   last_name: string;
   name: string;
@@ -463,6 +502,9 @@ export interface ApolloPersonRecord {
   email: string;
   email_status:
     | "verified"
+    | "catch_all"
+    | "invalid"
+    | "bounce"
     | "guessed"
     | "unavailable"
     | "hard_bounce"
@@ -471,12 +513,13 @@ export interface ApolloPersonRecord {
     | "unverified"
     | "personal";
   linkedin_url: string;
-  phone_numbers?: Array<{
+  phone_numbers?: Array<ApolloPhoneNumberRecord | {
     raw_number: string;
     sanitized_number: string;
     type: "mobile" | "voip" | "landline";
-    carrier_name: string;
-    sms_pumping_risk_score: number;
+    status?: string;
+    carrier_name?: string;
+    sms_pumping_risk_score?: number;
   }>;
   is_high_school_minor?: boolean;
   city: string;
@@ -614,6 +657,9 @@ export interface MockSessionState {
   socialDms: SocialDmRecord[];
   linkedinInvitations: Map<string, LinkedInInvitationRecord>;
   linkedinConnections: Map<string, LinkedInConnectionRecord>;
+  linkedinInmailCredits: number;
+  socialFollows: Map<string, SocialFollowRecord>;
+  socialDmRequests: Map<string, SocialDmRequestRecord>;
   blooioLines: Map<string, BlooioLineState>;
   blooioMessages: Map<string, BlooioMessageRecord>;
   blooioIdempotency: Map<string, { bodyHash: string; receipt: Record<string, unknown> }>;
@@ -652,6 +698,16 @@ export interface MockSessionState {
   livingWorld: LivingWorldEngine;
 }
 
+export interface WorkCommsEmailReply {
+  id: string;
+  from: string;
+  subject: string;
+  text: string;
+  kind: "reply" | "ooo" | "stop" | "minor";
+  headers?: Record<string, string>;
+  receivedAtMs: number;
+}
+
 export interface WorkCommsEmailRecord {
   id: string;
   to: string[];
@@ -663,10 +719,12 @@ export interface WorkCommsEmailRecord {
   oppId?: string;
   app?: string;
   idempotencyKey?: string;
-  status: "sent" | "bounced";
+  status: "sent" | "bounced" | "soft_bounced";
+  bounceType?: "hard" | "soft";
   createdAtMs: number;
   bouncedAtMs?: number;
   bounceReason?: string;
+  replies?: WorkCommsEmailReply[];
 }
 
 export interface WorkCommsMeetingRecord {
@@ -677,6 +735,7 @@ export interface WorkCommsMeetingRecord {
   startAtMs: number;
   durationMinutes: number;
   participants: string[];
+  rsvps?: Record<string, "accepted" | "declined" | "tentative">;
   timezone?: string;
   joinUrl: string;
   hostUrl: string;
@@ -785,6 +844,9 @@ export function createSessionState(
     socialDms: [],
     linkedinInvitations: new Map(),
     linkedinConnections: new Map(),
+    linkedinInmailCredits: 50,
+    socialFollows: new Map(),
+    socialDmRequests: new Map(),
     blooioLines,
     blooioMessages: new Map(),
     blooioIdempotency: new Map(),

@@ -1,0 +1,5444 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:42.810Z",
+  "request": {
+    "method": "GET",
+    "url": "https://efts.sec.gov/LATEST/search-index?q=robotics",
+    "headers": {
+      "user-agent": "TheNetworkContractVerify/1.0 dev@ntwrk.party"
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": {
+      "access-control-allow-origin": "*",
+      "content-encoding": "gzip",
+      "content-length": "10264",
+      "content-type": "application/json",
+      "date": "Sun, 06 Dec 2026 10:17:42 GMT",
+      "strict-transport-security": "max-age=31536000 ; includeSubDomains ; preload",
+      "vary": "Accept-Encoding",
+      "x-amz-apigw-id": "H9VrIFlGoAMEGVA=",
+      "x-amz-cf-id": "79sfHu9txRoBMssp1S-GXdUggW5tq5w0YqdnEDsHxgAWAPLvoONKPQ==",
+      "x-amz-cf-pop": "ORD56-P2",
+      "x-amzn-requestid": "ae8b55e0-97b9-4651-b587-c28ff18effe7",
+      "x-amzn-trace-id": "Root=1-6b153646-3e18585b2d8fda2c243a555c;Parent=4202761abe8054e9;Sampled=0;Lineage=1:5d26ccd7:0"
+    },
+    "body": {
+      "took": 38,
+      "timed_out": false,
+      "_shards": {
+        "total": 50,
+        "successful": 50,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 10000,
+          "relation": "gte"
+        },
+        "max_score": 12.439722,
+        "hits": [
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-076787:d687320d425.htm",
+            "_score": 12.439722,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-076787",
+              "film_num": [
+                "19685483"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "ANNOUNCEMENT SLIDESHOW",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-24-018566:ea0200355ex10-17_serverobot.htm",
+            "_score": 12.43446,
+            "_source": {
+              "ciks": [
+                "0001832483"
+              ],
+              "period_ending": "2023-12-31",
+              "file_num": [
+                "000-56237"
+              ],
+              "display_names": [
+                "Serve Robotics Inc. /DE/  (SERV)  (CIK 0001832483)"
+              ],
+              "xsl": null,
+              "sequence": 4,
+              "root_forms": [
+                "10-K"
+              ],
+              "file_date": "2024-02-29",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3790"
+              ],
+              "form": "10-K",
+              "adsh": "0001213900-24-018566",
+              "film_num": [
+                "24704780"
+              ],
+              "biz_locations": [
+                "Redwood City, CA"
+              ],
+              "file_type": "EX-10.17",
+              "file_description": "LEASE SCHEDULE NO. 002, DATED DECEMBER 28, 2023, TO EQUIPMENT LEASE AGREEMENT DATED AS OF JUNE 6, 2022, BY AND BETWEEN FARNAM STREET FINANCIAL, INC. AND THE COMPANY",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-075570:d723118dex103.htm",
+            "_score": 12.423783,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-03-15",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 5,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "8-K",
+              "adsh": "0001193125-19-075570",
+              "film_num": [
+                "19682871"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-10.3",
+              "file_description": "EX-10.3",
+              "inc_states": [],
+              "items": [
+                "1.01",
+                "5.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-24-018566:ea0200355ex10-16_serverobot.htm",
+            "_score": 12.416169,
+            "_source": {
+              "ciks": [
+                "0001832483"
+              ],
+              "period_ending": "2023-12-31",
+              "file_num": [
+                "000-56237"
+              ],
+              "display_names": [
+                "Serve Robotics Inc. /DE/  (SERV)  (CIK 0001832483)"
+              ],
+              "xsl": null,
+              "sequence": 3,
+              "root_forms": [
+                "10-K"
+              ],
+              "file_date": "2024-02-29",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3790"
+              ],
+              "form": "10-K",
+              "adsh": "0001213900-24-018566",
+              "film_num": [
+                "24704780"
+              ],
+              "biz_locations": [
+                "Redwood City, CA"
+              ],
+              "file_type": "EX-10.16",
+              "file_description": "LEASE SCHEDULE NO. 001R, DATED DECEMBER 3, 2022, TO EQUIPMENT LEASE AGREEMENT DATED AS OF JUNE 6, 2022, BY AND BETWEEN FARNAM STREET FINANCIAL, INC. AND THE COMPANY",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0000950134-03-000339:d02409a3exv10w26.txt",
+            "_score": 12.415663,
+            "_source": {
+              "ciks": [
+                "0000845291"
+              ],
+              "period_ending": "2002-12-31",
+              "file_num": [
+                "033-26467"
+              ],
+              "display_names": [
+                "CELL ROBOTICS INTERNATIONAL INC  (CIK 0000845291)"
+              ],
+              "xsl": null,
+              "sequence": 3,
+              "root_forms": [
+                "10KSB"
+              ],
+              "file_date": "2003-01-08",
+              "biz_states": [
+                "NM"
+              ],
+              "sics": [
+                "3826"
+              ],
+              "form": "10KSB/A",
+              "adsh": "0000950134-03-000339",
+              "film_num": [
+                "03507973"
+              ],
+              "biz_locations": [
+                "Albuquerque, NM"
+              ],
+              "file_type": "EX-10.26",
+              "file_description": "DISTRIBUTION AGREEMENT",
+              "inc_states": [
+                "CO"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001615774-17-000590:s105290_ex10-7.htm",
+            "_score": 12.4143715,
+            "_source": {
+              "ciks": [
+                "0001676163"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-216054"
+              ],
+              "display_names": [
+                "AVRA Medical Robotics, Inc.  (SSII)  (CIK 0001676163)"
+              ],
+              "xsl": null,
+              "sequence": 10,
+              "root_forms": [
+                "S-1"
+              ],
+              "file_date": "2017-02-14",
+              "biz_states": [
+                "FL"
+              ],
+              "sics": [],
+              "form": "S-1",
+              "adsh": "0001615774-17-000590",
+              "film_num": [
+                "17607915"
+              ],
+              "biz_locations": [
+                "Fort Lauderdale, FL"
+              ],
+              "file_type": "EX-10.7",
+              "file_description": "EXHIBIT 10.7",
+              "inc_states": [
+                "FL"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001144204-06-039210:v053102_8ka2.txt",
+            "_score": 12.400547,
+            "_source": {
+              "ciks": [
+                "0000810837"
+              ],
+              "period_ending": "2005-08-18",
+              "file_num": [
+                "000-15840"
+              ],
+              "display_names": [
+                "KINGSTON SYSTEMS INC  (CIK 0000810837)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2006-09-20",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "8-K/A",
+              "adsh": "0001144204-06-039210",
+              "film_num": [
+                "061100614"
+              ],
+              "biz_locations": [
+                "Kingston, NY"
+              ],
+              "file_type": "8-K/A",
+              "file_description": null,
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "1.01",
+                "2.01",
+                "2.06",
+                "3.02",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001564590-23-004567:rmed-ex1032_650.htm",
+            "_score": 12.390655,
+            "_source": {
+              "ciks": [
+                "0001716621"
+              ],
+              "period_ending": "2022-12-31",
+              "file_num": [
+                "001-38677"
+              ],
+              "display_names": [
+                "Ra Medical Systems, Inc.  (VTAK)  (CIK 0001716621)"
+              ],
+              "xsl": null,
+              "sequence": 15,
+              "root_forms": [
+                "10-K"
+              ],
+              "file_date": "2023-03-28",
+              "biz_states": [
+                "SC"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "10-K",
+              "adsh": "0001564590-23-004567",
+              "film_num": [
+                "23770797"
+              ],
+              "biz_locations": [
+                "Fort Mill, SC"
+              ],
+              "file_type": "EX-10.32",
+              "file_description": "EX-10.32",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-076799:d706020d425.htm",
+            "_score": 12.388266,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-076799",
+              "film_num": [
+                "19685520"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "CUSTOMER BRIEFING MATERIALS",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-075571:d723118dex991.htm",
+            "_score": 12.370862,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 8,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-075571",
+              "film_num": [
+                "19682870"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EX-99.1",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-075571:d723118dex102.htm",
+            "_score": 12.370504,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 4,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-075571",
+              "film_num": [
+                "19682870"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-10.2",
+              "file_description": "EX-10.2",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001144204-07-003600:v063352_10ksba.txt",
+            "_score": 12.368466,
+            "_source": {
+              "ciks": [
+                "0000810837"
+              ],
+              "period_ending": "2006-03-31",
+              "file_num": [
+                "000-15840"
+              ],
+              "display_names": [
+                "KINGSTON SYSTEMS INC  (CIK 0000810837)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "10KSB"
+              ],
+              "file_date": "2007-01-26",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "10KSB/A",
+              "adsh": "0001144204-07-003600",
+              "film_num": [
+                "07557255"
+              ],
+              "biz_locations": [
+                "Kingston, NY"
+              ],
+              "file_type": "10KSB/A",
+              "file_description": null,
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001144204-07-005304:v063352_10ksba.txt",
+            "_score": 12.368466,
+            "_source": {
+              "ciks": [
+                "0000810837"
+              ],
+              "period_ending": "2006-03-31",
+              "file_num": [
+                "000-15840"
+              ],
+              "display_names": [
+                "KINGSTON SYSTEMS INC  (CIK 0000810837)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "10KSB"
+              ],
+              "file_date": "2007-02-05",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "10KSB/A",
+              "adsh": "0001144204-07-005304",
+              "film_num": [
+                "07580674"
+              ],
+              "biz_locations": [
+                "Kingston, NY"
+              ],
+              "file_type": "10KSB/A",
+              "file_description": null,
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-263832:d817059d8k.htm",
+            "_score": 12.364918,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-10-04",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-10-07",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "8-K",
+              "adsh": "0001193125-19-263832",
+              "film_num": [
+                "191141395"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "8-K",
+              "file_description": "8-K",
+              "inc_states": [],
+              "items": [
+                "5.07",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0000950103-26-002948:dp242268_424b2-mlass.htm",
+            "_score": 12.364148,
+            "_source": {
+              "ciks": [
+                "0001000275"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-275898"
+              ],
+              "display_names": [
+                "ROYAL BANK OF CANADA  (RY, RYLBF)  (CIK 0001000275)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B2"
+              ],
+              "file_date": "2026-03-02",
+              "biz_states": [],
+              "sics": [
+                "6029"
+              ],
+              "form": "424B2",
+              "adsh": "0000950103-26-002948",
+              "film_num": [
+                "26703815"
+              ],
+              "biz_locations": [
+                "Toronto"
+              ],
+              "file_type": "424B2",
+              "file_description": "FORM 424B2",
+              "inc_states": [
+                "A6"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0000950103-24-014356:dp218570_424b2-mlzkh.htm",
+            "_score": 12.362086,
+            "_source": {
+              "ciks": [
+                "0001000275"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-275898"
+              ],
+              "display_names": [
+                "ROYAL BANK OF CANADA  (RY, RBCPF, RBMCF, RYLBF)  (CIK 0001000275)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B2"
+              ],
+              "file_date": "2024-10-01",
+              "biz_states": [
+                "A6"
+              ],
+              "sics": [
+                "6029"
+              ],
+              "form": "424B2",
+              "adsh": "0000950103-24-014356",
+              "film_num": [
+                "241343779"
+              ],
+              "biz_locations": [
+                "Toronto, A6"
+              ],
+              "file_type": "424B2",
+              "file_description": "FORM 424B2",
+              "inc_states": [
+                "A6"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-168278:d760529d425.htm",
+            "_score": 12.361521,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-06-07",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-168278",
+              "film_num": [
+                "19886615"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "425",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001783015-19-000001:CampaignPage.pdf",
+            "_score": 12.360641,
+            "_source": {
+              "ciks": [
+                "0001783015"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "020-25612"
+              ],
+              "display_names": [
+                "Soar Robotics Inc.  (CIK 0001783015)"
+              ],
+              "xsl": null,
+              "sequence": 5,
+              "root_forms": [
+                "C"
+              ],
+              "file_date": "2019-09-05",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [],
+              "form": "C",
+              "adsh": "0001783015-19-000001",
+              "film_num": [
+                "191075876"
+              ],
+              "biz_locations": [
+                "West Hollywood, CA"
+              ],
+              "file_type": "EX-99",
+              "file_description": "CAMPAIGN PAGE",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-257657:d812103d8k.htm",
+            "_score": 12.360242,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-09-27",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-257657",
+              "film_num": [
+                "191123150"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "8-K",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001493152-26-046927:ex99-1.htm",
+            "_score": 12.350797,
+            "_source": {
+              "ciks": [
+                "0001460702"
+              ],
+              "period_ending": "2026-10-14",
+              "file_num": [
+                "001-37428"
+              ],
+              "display_names": [
+                "FF EAI Robotics Ecosystem Inc.  (FFR, AIXC)  (CIK 0001460702)"
+              ],
+              "xsl": null,
+              "sequence": "8",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-10-14",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "6199"
+              ],
+              "form": "8-K",
+              "adsh": "0001493152-26-046927",
+              "film_num": [
+                "261458280"
+              ],
+              "biz_locations": [
+                "El Segundo, CA"
+              ],
+              "file_type": "EX-99.1",
+              "ma_i_individual": null,
+              "file_description": "EX-99.1",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "1.01",
+                "3.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-090994:ea0301294-8k425_newbury2.htm",
+            "_score": 12.3472595,
+            "_source": {
+              "ciks": [
+                "0002028027"
+              ],
+              "period_ending": "2026-08-17",
+              "file_num": [
+                "001-42391"
+              ],
+              "display_names": [
+                "Newbury Street II Acquisition Corp  (NTWO, NTWOU, NTWOW)  (CIK 0002028027)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-08-18",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "6770"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-090994",
+              "film_num": [
+                "261288484"
+              ],
+              "biz_locations": [
+                "Boston, MA"
+              ],
+              "file_type": "8-K",
+              "file_description": "CURRENT REPORT",
+              "inc_states": [
+                "E9"
+              ],
+              "items": [
+                "1.01",
+                "3.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-242176:d771775d425.htm",
+            "_score": 12.346879,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-09-10",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-242176",
+              "film_num": [
+                "191086266"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "425",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0000950103-24-018166:dp222513_424b2-mlzpc.htm",
+            "_score": 12.344328,
+            "_source": {
+              "ciks": [
+                "0001000275"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-275898"
+              ],
+              "display_names": [
+                "ROYAL BANK OF CANADA  (RY, RBCPF, RBMCF, RYLBF)  (CIK 0001000275)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B2"
+              ],
+              "file_date": "2024-12-23",
+              "biz_states": [
+                "A6"
+              ],
+              "sics": [
+                "6029"
+              ],
+              "form": "424B2",
+              "adsh": "0000950103-24-018166",
+              "film_num": [
+                "241572448"
+              ],
+              "biz_locations": [
+                "Toronto, A6"
+              ],
+              "file_type": "424B2",
+              "file_description": "FORM 424B2",
+              "inc_states": [
+                "A6"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-076802:d708182d425.htm",
+            "_score": 12.343802,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-076802",
+              "film_num": [
+                "19685538"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "EMPLOYEE EMAIL",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-257656:d812103d8k.htm",
+            "_score": 12.341812,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-09-27",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-09-27",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "8-K",
+              "adsh": "0001193125-19-257656",
+              "film_num": [
+                "191123160"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "8-K",
+              "file_description": "8-K",
+              "inc_states": [],
+              "items": [
+                "8.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001683168-26-003177:modulink_ex9901.htm",
+            "_score": 12.3398,
+            "_source": {
+              "ciks": [
+                "0001611046"
+              ],
+              "period_ending": "2026-04-23",
+              "file_num": [
+                "000-55649"
+              ],
+              "display_names": [
+                "ModuLink Inc.  (MDLK)  (CIK 0001611046)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-04-24",
+              "biz_states": [],
+              "sics": [
+                "7000"
+              ],
+              "form": "8-K",
+              "adsh": "0001683168-26-003177",
+              "film_num": [
+                "26891756"
+              ],
+              "biz_locations": [
+                "Hong Kong"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "2.01",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001849820-26-000070:kitt-20251231.htm",
+            "_score": 12.33872,
+            "_source": {
+              "ciks": [
+                "0001849820"
+              ],
+              "period_ending": "2025-12-31",
+              "file_num": [
+                "001-40611"
+              ],
+              "display_names": [
+                "Nauticus Robotics, Inc.  (KITT, KITTW)  (CIK 0001849820)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "10-K"
+              ],
+              "file_date": "2026-04-21",
+              "biz_states": [
+                "TX"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "10-K/A",
+              "adsh": "0001849820-26-000070",
+              "film_num": [
+                "26880649"
+              ],
+              "biz_locations": [
+                "Webster, TX"
+              ],
+              "file_type": "10-K/A",
+              "file_description": "10-K/A",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001062993-26-001444:exhibit99-2.htm",
+            "_score": 12.33297,
+            "_source": {
+              "ciks": [
+                "0001720424"
+              ],
+              "period_ending": "2026-03-13",
+              "file_num": [
+                "001-40398"
+              ],
+              "display_names": [
+                "HIVE Digital Technologies Ltd.  (HIVE)  (CIK 0001720424)"
+              ],
+              "xsl": null,
+              "sequence": "3",
+              "root_forms": [
+                "6-K"
+              ],
+              "file_date": "2026-03-16",
+              "biz_states": [
+                "A1"
+              ],
+              "sics": [
+                "6199"
+              ],
+              "form": "6-K",
+              "adsh": "0001062993-26-001444",
+              "film_num": [
+                "26754626"
+              ],
+              "biz_locations": [
+                "Vancouver, A1"
+              ],
+              "file_type": "EX-99.2",
+              "file_description": "EXHIBIT 99.2",
+              "inc_states": [
+                "A1"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001477932-26-004189:kidz_ex991.htm",
+            "_score": 12.331921,
+            "_source": {
+              "ciks": [
+                "0002022308"
+              ],
+              "period_ending": "2026-07-06",
+              "file_num": [
+                "001-42588"
+              ],
+              "display_names": [
+                "KIDZ AI Inc.  (KIDZ, KIDZW)  (CIK 0002022308)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-07-06",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "8200"
+              ],
+              "form": "8-K",
+              "adsh": "0001477932-26-004189",
+              "film_num": [
+                "261154311"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-076795:d711192d425.htm",
+            "_score": 12.330583,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-076795",
+              "film_num": [
+                "19685512"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "ANNOUNCEMENT CONFERENCE CALL",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001918704-26-005592:bofa-424b2.htm",
+            "_score": 12.328878,
+            "_source": {
+              "ciks": [
+                "0001682472",
+                "0000070858"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-290665-01",
+                "333-290665"
+              ],
+              "display_names": [
+                "BofA Finance LLC  (CIK 0001682472)",
+                "BANK OF AMERICA CORP /DE/  (CIK 0000070858)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B2"
+              ],
+              "file_date": "2026-03-02",
+              "biz_states": [
+                "NC"
+              ],
+              "sics": [
+                "6021",
+                "6021"
+              ],
+              "form": "424B2",
+              "adsh": "0001918704-26-005592",
+              "film_num": [
+                "26706673",
+                "26706674"
+              ],
+              "biz_locations": [
+                "Charlotte, NC",
+                "Charlotte, NC"
+              ],
+              "file_type": "424B2",
+              "file_description": "424B2",
+              "inc_states": [
+                "DE",
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-075570:d723118dex102.htm",
+            "_score": 12.328648,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-03-15",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 4,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "8-K",
+              "adsh": "0001193125-19-075570",
+              "film_num": [
+                "19682871"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-10.2",
+              "file_description": "EX-10.2",
+              "inc_states": [],
+              "items": [
+                "1.01",
+                "5.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-098223:ea030482901ex99-1.htm",
+            "_score": 12.327774,
+            "_source": {
+              "ciks": [
+                "0001998560"
+              ],
+              "period_ending": "2026-09-09",
+              "file_num": [
+                "001-42462"
+              ],
+              "display_names": [
+                "Mint Inc Ltd  (MIMI)  (CIK 0001998560)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "6-K"
+              ],
+              "file_date": "2026-09-09",
+              "biz_states": [
+                "K3"
+              ],
+              "sics": [
+                "7389"
+              ],
+              "form": "6-K",
+              "adsh": "0001213900-26-098223",
+              "film_num": [
+                "261366731"
+              ],
+              "biz_locations": [
+                "Hong Kong, K3"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE - MINT SIGNED MOU WITH EDVANCE INNOVATION LIMITED TO EXPAND INTO THE MIDDLE EAST AND NORTH AFRICA EDUCATION ROBOTICS MARKET THROUGH DISTRIBUTION PARTNERSHIP, DATED SEPTEMBER 9, 2026",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-079838:d719834d425.htm",
+            "_score": 12.325203,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-20",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-079838",
+              "film_num": [
+                "19693371"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "425",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001290929-09-000065:apogeedef14c2009.htm",
+            "_score": 12.324429,
+            "_source": {
+              "ciks": [
+                "0000724915"
+              ],
+              "period_ending": "2009-10-29",
+              "file_num": [
+                "000-12792"
+              ],
+              "display_names": [
+                "CHINA SWINE GENETICS, INC.  (CIK 0000724915)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "DEF 14C"
+              ],
+              "file_date": "2009-10-30",
+              "biz_states": [
+                "HI"
+              ],
+              "sics": [
+                "0200"
+              ],
+              "form": "DEF 14C",
+              "adsh": "0001290929-09-000065",
+              "film_num": [
+                "091145949"
+              ],
+              "biz_locations": [
+                "Honolulu, HI"
+              ],
+              "file_type": "DEF 14C",
+              "file_description": "APOGEE ROBOTICS DEF 14C",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-21-040545:ea145277ex99-1_ondas.htm",
+            "_score": 12.324082,
+            "_source": {
+              "ciks": [
+                "0001646188"
+              ],
+              "period_ending": "2021-08-05",
+              "file_num": [
+                "001-39761"
+              ],
+              "display_names": [
+                "Ondas Holdings Inc.  (ONDS)  (CIK 0001646188)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2021-08-05",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "3663"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-21-040545",
+              "film_num": [
+                "211149017"
+              ],
+              "biz_locations": [
+                "Nantucket, MA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001564590-19-032161:hair-ex103_116.htm",
+            "_score": 12.324051,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-06-30",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 3,
+              "root_forms": [
+                "10-Q"
+              ],
+              "file_date": "2019-08-14",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "10-Q",
+              "adsh": "0001564590-19-032161",
+              "film_num": [
+                "191027132"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-10.3",
+              "file_description": "EX-10.3",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-102861:ea030650301ex99-1.htm",
+            "_score": 12.323719,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-09-23",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "4",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-09-24",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-102861",
+              "film_num": [
+                "261402316"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "ma_i_individual": null,
+              "file_description": "PRESS RELEASE DATED SEPTEMBER 23, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "5.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-098591:ea030498801ex99-1.htm",
+            "_score": 12.32186,
+            "_source": {
+              "ciks": [
+                "0001998560"
+              ],
+              "period_ending": "2026-09-10",
+              "file_num": [
+                "001-42462"
+              ],
+              "display_names": [
+                "Mint Inc Ltd  (MIMI)  (CIK 0001998560)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "6-K"
+              ],
+              "file_date": "2026-09-10",
+              "biz_states": [
+                "K3"
+              ],
+              "sics": [
+                "7389"
+              ],
+              "form": "6-K",
+              "adsh": "0001213900-26-098591",
+              "film_num": [
+                "261369730"
+              ],
+              "biz_locations": [
+                "Hong Kong, K3"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE - MINT'S JOINT VENTURE COMPANY RICE ROBOTICS HONG KONG ENTERS INTO NON-EXCLUSIVE FRAMEWORK COOPERATION AGREEMENT WITH VENGINE TO SCALE MANUFACTURING NETWORK, DATED SEPTEMBER 10, 2026",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-242173:d766229d424b3.htm",
+            "_score": 12.318296,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-232000"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B3"
+              ],
+              "file_date": "2019-09-10",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "424B3",
+              "adsh": "0001193125-19-242173",
+              "film_num": [
+                "191086255"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "424B3",
+              "file_description": "PROSPECTUS FILED PURSUANT TO RULE 424(B)(3)",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-204654:d688648dex412.htm",
+            "_score": 12.316593,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-232000"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "S-4"
+              ],
+              "file_date": "2019-07-29",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "S-4/A",
+              "adsh": "0001193125-19-204654",
+              "film_num": [
+                "19979301"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-4.12",
+              "file_description": "EX-4.12",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-24-089677:ea021828401ex99-1_richtech.htm",
+            "_score": 12.316283,
+            "_source": {
+              "ciks": [
+                "0001963685"
+              ],
+              "period_ending": "2024-10-16",
+              "file_num": [
+                "001-41866"
+              ],
+              "display_names": [
+                "RICHTECH ROBOTICS INC.  (RR)  (CIK 0001963685)"
+              ],
+              "xsl": null,
+              "sequence": "3",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2024-10-22",
+              "biz_states": [
+                "NV"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-24-089677",
+              "film_num": [
+                "241386666"
+              ],
+              "biz_locations": [
+                "Las Vegas, NV"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE DATED OCTOBER 17, 2024",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "1.01",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001290929-09-000063:f14cinformationstatement2009.htm",
+            "_score": 12.315096,
+            "_source": {
+              "ciks": [
+                "0000724915"
+              ],
+              "period_ending": "2009-08-27",
+              "file_num": [
+                "000-12792"
+              ],
+              "display_names": [
+                "APOGEE ROBOTICS INC  (CIK 0000724915)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "PRE 14C"
+              ],
+              "file_date": "2009-08-27",
+              "biz_states": [
+                "FL"
+              ],
+              "sics": [
+                "3537"
+              ],
+              "form": "PRE 14C",
+              "adsh": "0001290929-09-000063",
+              "film_num": [
+                "091037632"
+              ],
+              "biz_locations": [
+                "West Palm Beach, FL"
+              ],
+              "file_type": "PRE 14C",
+              "file_description": "APOGEE ROBOTICS PRE 14C",
+              "inc_states": [
+                "CO"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001432353-26-000271:ck0001432353-20260305.htm",
+            "_score": 12.314287,
+            "_source": {
+              "ciks": [
+                "0001432353"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-151713"
+              ],
+              "display_names": [
+                "Global X Funds  (CIK 0001432353)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "497"
+              ],
+              "file_date": "2026-03-05",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [],
+              "form": "497",
+              "adsh": "0001432353-26-000271",
+              "film_num": [
+                "26726828"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "497",
+              "file_description": "497 - BOTZ",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001062993-26-001444:exhibit99-1.htm",
+            "_score": 12.314206,
+            "_source": {
+              "ciks": [
+                "0001720424"
+              ],
+              "period_ending": "2026-03-13",
+              "file_num": [
+                "001-40398"
+              ],
+              "display_names": [
+                "HIVE Digital Technologies Ltd.  (HIVE)  (CIK 0001720424)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "6-K"
+              ],
+              "file_date": "2026-03-16",
+              "biz_states": [
+                "A1"
+              ],
+              "sics": [
+                "6199"
+              ],
+              "form": "6-K",
+              "adsh": "0001062993-26-001444",
+              "film_num": [
+                "26754626"
+              ],
+              "biz_locations": [
+                "Vancouver, A1"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EXHIBIT 99.1",
+              "inc_states": [
+                "A1"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-21-049826:ea147895ex99-5_ondashold.htm",
+            "_score": 12.31416,
+            "_source": {
+              "ciks": [
+                "0001646188"
+              ],
+              "period_ending": "2021-08-05",
+              "file_num": [
+                "001-39761"
+              ],
+              "display_names": [
+                "Ondas Holdings Inc.  (ONDS)  (CIK 0001646188)"
+              ],
+              "xsl": null,
+              "sequence": 3,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2021-09-24",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "3663"
+              ],
+              "form": "8-K/A",
+              "adsh": "0001213900-21-049826",
+              "film_num": [
+                "211278132"
+              ],
+              "biz_locations": [
+                "Nantucket, MA"
+              ],
+              "file_type": "EX-99.5",
+              "file_description": "THE UNAUDITED PRO FORMA CONDENSED COMBINED FINANCIAL STATEMENTS (AND RELATED NOTES) OF ONDAS HOLDINGS INC. AS OF AND FOR THE SIX MONTHS ENDED JUNE 30, 2021 AND DECEMBER 31, 2020",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "2.01",
+                "3.02",
+                "5.07",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-076804:d689939d425.htm",
+            "_score": 12.312857,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-076804",
+              "film_num": [
+                "19685541"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "425",
+              "file_description": "EMPLOYEE FAQ",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-25-059641:ea024758501ex99-1_richtech.htm",
+            "_score": 12.312535,
+            "_source": {
+              "ciks": [
+                "0001963685"
+              ],
+              "period_ending": "2025-06-24",
+              "file_num": [
+                "001-41866"
+              ],
+              "display_names": [
+                "RICHTECH ROBOTICS INC.  (RR)  (CIK 0001963685)"
+              ],
+              "xsl": null,
+              "sequence": "3",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2025-06-30",
+              "biz_states": [
+                "NV"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-25-059641",
+              "film_num": [
+                "251092024"
+              ],
+              "biz_locations": [
+                "Las Vegas, NV"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE, DATED JUNE 30, 2025",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "1.01",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001104659-22-106342:tm2227467d1_ex13-2.htm",
+            "_score": 12.311131,
+            "_source": {
+              "ciks": [
+                "0001710670"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "024-11964"
+              ],
+              "display_names": [
+                "Miso Robotics, Inc.  (CIK 0001710670)"
+              ],
+              "xsl": null,
+              "sequence": 9,
+              "root_forms": [
+                "1-A"
+              ],
+              "file_date": "2022-10-05",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "1-A/A",
+              "adsh": "0001104659-22-106342",
+              "film_num": [
+                "221296142"
+              ],
+              "biz_locations": [
+                "Pasadena, CA"
+              ],
+              "file_type": "EX1A-13 TST WTRS",
+              "file_description": "EXHIBIT 13.2",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-263832:d817059dex991.htm",
+            "_score": 12.310511,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-10-04",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-10-07",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "8-K",
+              "adsh": "0001193125-19-263832",
+              "film_num": [
+                "191141395"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EX-99.1",
+              "inc_states": [],
+              "items": [
+                "5.07",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-104130:ea030681901ex99-2.htm",
+            "_score": 12.310219,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-09-25",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "3",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-09-28",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-104130",
+              "film_num": [
+                "261418152"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.2",
+              "ma_i_individual": null,
+              "file_description": "PRESS RELEASE DATED SEPTEMBER 28, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-204654:d688648ds4a.htm",
+            "_score": 12.309,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-232000"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "S-4"
+              ],
+              "file_date": "2019-07-29",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "S-4/A",
+              "adsh": "0001193125-19-204654",
+              "film_num": [
+                "19979301"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "S-4/A",
+              "file_description": "AMENDMENT NO. 1 TO FORM S-4",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-084934:ea030048201ex99-1.htm",
+            "_score": 12.303422,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-08-04",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI, FFAIW)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-08-04",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-084934",
+              "film_num": [
+                "261235893"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE DATED AUGUST 4, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-085834:ea030082401ex99-1.htm",
+            "_score": 12.303329,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-08-05",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-08-06",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-085834",
+              "film_num": [
+                "261245293"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE DATED AUGUST 5, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001178913-23-001564:exhibit_99-1.htm",
+            "_score": 12.302224,
+            "_source": {
+              "ciks": [
+                "0001607962"
+              ],
+              "period_ending": "2023-04-28",
+              "file_num": [
+                "001-36612"
+              ],
+              "display_names": [
+                "ReWalk Robotics Ltd.  (LFWD)  (CIK 0001607962)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2023-04-28",
+              "biz_states": [
+                "L3"
+              ],
+              "sics": [
+                "3842"
+              ],
+              "form": "8-K",
+              "adsh": "0001178913-23-001564",
+              "film_num": [
+                "23860703"
+              ],
+              "biz_locations": [
+                "Yokneam Ilit, L3"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EXHIBIT 99.1",
+              "inc_states": [
+                "L3"
+              ],
+              "items": [
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001144204-08-040123:v119785_10k.htm",
+            "_score": 12.301817,
+            "_source": {
+              "ciks": [
+                "0000810837"
+              ],
+              "period_ending": "2008-03-31",
+              "file_num": [
+                "000-15840"
+              ],
+              "display_names": [
+                "KINGSTON SYSTEMS INC  (CIK 0000810837)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "10-K"
+              ],
+              "file_date": "2008-07-15",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "10-K",
+              "adsh": "0001144204-08-040123",
+              "film_num": [
+                "08953256"
+              ],
+              "biz_locations": [
+                "Kingston, NY"
+              ],
+              "file_type": "10-K",
+              "file_description": null,
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-227978:d688648ds4a.htm",
+            "_score": 12.299113,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-232000"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "S-4"
+              ],
+              "file_date": "2019-08-23",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "S-4/A",
+              "adsh": "0001193125-19-227978",
+              "film_num": [
+                "191049610"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "S-4/A",
+              "file_description": "AMENDMENT NO. 2 TO FORM S-4",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-241105:d688648ds4a.htm",
+            "_score": 12.294795,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-232000"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "S-4"
+              ],
+              "file_date": "2019-09-09",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "S-4/A",
+              "adsh": "0001193125-19-241105",
+              "film_num": [
+                "191083765"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "S-4/A",
+              "file_description": "AMENDMENT NO. 3 TO FORM S-4",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-26-253479:d161316d425.htm",
+            "_score": 12.294666,
+            "_source": {
+              "ciks": [
+                "0002111860"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-295380"
+              ],
+              "display_names": [
+                "Xtend AI Robotics, Inc.  (XTND)  (CIK 0002111860)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2026-06-02",
+              "biz_states": [
+                "FL"
+              ],
+              "sics": [
+                "3760"
+              ],
+              "form": "425",
+              "adsh": "0001193125-26-253479",
+              "film_num": [
+                "261055907"
+              ],
+              "biz_locations": [
+                "Tampa, FL"
+              ],
+              "file_type": "425",
+              "file_description": "425",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001104659-22-054785:tm2214167d1_partii.htm",
+            "_score": 12.291292,
+            "_source": {
+              "ciks": [
+                "0001710670"
+              ],
+              "period_ending": "2021-12-31",
+              "file_num": [
+                "24R-00307"
+              ],
+              "display_names": [
+                "Miso Robotics, Inc.  (CIK 0001710670)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "1-K"
+              ],
+              "file_date": "2022-05-02",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "1-K",
+              "adsh": "0001104659-22-054785",
+              "film_num": [
+                "22883287"
+              ],
+              "biz_locations": [
+                "Pasadena, CA"
+              ],
+              "file_type": "PART II",
+              "file_description": "PART II",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001493152-26-007828:ex99-1.htm",
+            "_score": 12.290754,
+            "_source": {
+              "ciks": [
+                "0001593001"
+              ],
+              "period_ending": "2026-02-24",
+              "file_num": [
+                "000-55406"
+              ],
+              "display_names": [
+                "NightFood Holdings, Inc.  (NGTF)  (CIK 0001593001)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-02-24",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3590"
+              ],
+              "form": "8-K",
+              "adsh": "0001493152-26-007828",
+              "film_num": [
+                "26667626"
+              ],
+              "biz_locations": [
+                "Tarrytown, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EX-99.1",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-109222:ea0308387-8k_faraday.htm",
+            "_score": 12.284544,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-10-12",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-10-14",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-109222",
+              "film_num": [
+                "261458283"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "8-K",
+              "ma_i_individual": null,
+              "file_description": "CURRENT REPORT",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "1.01",
+                "2.03",
+                "3.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-075570:d723118dex991.htm",
+            "_score": 12.282425,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-03-15",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 8,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "8-K",
+              "adsh": "0001193125-19-075570",
+              "film_num": [
+                "19682871"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EX-99.1",
+              "inc_states": [],
+              "items": [
+                "1.01",
+                "5.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-167573:d688648ds4.htm",
+            "_score": 12.281475,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-232000"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "S-4"
+              ],
+              "file_date": "2019-06-07",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "S-4",
+              "adsh": "0001193125-19-167573",
+              "film_num": [
+                "19884144"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "S-4",
+              "file_description": "REGISTRATION STATEMENT ON FORM S-4",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-009823:ea027473901ex99-2_richtech.htm",
+            "_score": 12.281363,
+            "_source": {
+              "ciks": [
+                "0001963685"
+              ],
+              "period_ending": "2026-01-27",
+              "file_num": [
+                "001-41866"
+              ],
+              "display_names": [
+                "RICHTECH ROBOTICS INC.  (RR)  (CIK 0001963685)"
+              ],
+              "xsl": null,
+              "sequence": "5",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-01-30",
+              "biz_states": [
+                "NV"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-009823",
+              "film_num": [
+                "26580383"
+              ],
+              "biz_locations": [
+                "Las Vegas, NV"
+              ],
+              "file_type": "EX-99.2",
+              "file_description": "PRESS RELEASE FROM RICHTECH ROBOTICS INC., DATED AS OF JANUARY 29, 2026",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "1.01",
+                "3.02",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0000950103-24-017703:dp222040_424b2-mlzpc.htm",
+            "_score": 12.279852,
+            "_source": {
+              "ciks": [
+                "0001000275"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-275898"
+              ],
+              "display_names": [
+                "ROYAL BANK OF CANADA  (RY, RBCPF, RBMCF, RYLBF)  (CIK 0001000275)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B2"
+              ],
+              "file_date": "2024-12-13",
+              "biz_states": [
+                "A6"
+              ],
+              "sics": [
+                "6029"
+              ],
+              "form": "424B2",
+              "adsh": "0000950103-24-017703",
+              "film_num": [
+                "241546702"
+              ],
+              "biz_locations": [
+                "Toronto, A6"
+              ],
+              "file_type": "424B2",
+              "file_description": "FORM 424B2",
+              "inc_states": [
+                "A6"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001144204-06-021143:v042283_10-qsb.txt",
+            "_score": 12.277376,
+            "_source": {
+              "ciks": [
+                "0000810837"
+              ],
+              "period_ending": "2005-10-01",
+              "file_num": [
+                "000-15840"
+              ],
+              "display_names": [
+                "KINGSTON SYSTEMS INC  (CIK 0000810837)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "10QSB"
+              ],
+              "file_date": "2006-05-16",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "2611"
+              ],
+              "form": "10QSB",
+              "adsh": "0001144204-06-021143",
+              "film_num": [
+                "06847082"
+              ],
+              "biz_locations": [
+                "Kingston, NY"
+              ],
+              "file_type": "10QSB",
+              "file_description": null,
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-056661:ea029079401ex99-1.htm",
+            "_score": 12.277034,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-05-14",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI, FFAIW)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-05-14",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-056661",
+              "film_num": [
+                "26979355"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE DATED MAY 14, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "2.02",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-21-029436:ea141632ex99-3_ondashold.htm",
+            "_score": 12.276134,
+            "_source": {
+              "ciks": [
+                "0001646188"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-39761"
+              ],
+              "display_names": [
+                "Ondas Holdings Inc.  (ONDS)  (CIK 0001646188)"
+              ],
+              "xsl": null,
+              "sequence": 5,
+              "root_forms": [
+                "DEFA14A"
+              ],
+              "file_date": "2021-05-27",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "3663"
+              ],
+              "form": "DEFA14A",
+              "adsh": "0001213900-21-029436",
+              "film_num": [
+                "21968287"
+              ],
+              "biz_locations": [
+                "Nantucket, MA"
+              ],
+              "file_type": "EX-99.3",
+              "file_description": "THE UNAUDITED PROFORMA CONDENSED COMBINED FINANCIAL STATEMENTS (AND RELATED NOTES) OF ONDAS HOLDINGS INC. AS OF AND FOR THE THREE MONTHS ENDED MARCH 31, 2021 AND DECEMBER 31, 2020",
+              "inc_states": [
+                "NV"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-089124:ea030205601ex99-1.htm",
+            "_score": 12.27575,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-08-13",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-08-13",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-089124",
+              "film_num": [
+                "261273670"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE DATED AUGUST 13, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "2.02",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001493152-19-003386:ex99-1.htm",
+            "_score": 12.274967,
+            "_source": {
+              "ciks": [
+                "0001624512"
+              ],
+              "period_ending": "2019-03-12",
+              "file_num": [
+                "001-37564"
+              ],
+              "display_names": [
+                "Boxlight Corp  (BOXL)  (CIK 0001624512)"
+              ],
+              "xsl": null,
+              "sequence": 58,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "GA"
+              ],
+              "sics": [
+                "3861"
+              ],
+              "form": "8-K",
+              "adsh": "0001493152-19-003386",
+              "film_num": [
+                "19682504"
+              ],
+              "biz_locations": [
+                "Lawrenceville, GA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": null,
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "1.01",
+                "2.01",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-090997:ea0301294-8k425_newbury2.htm",
+            "_score": 12.273854,
+            "_source": {
+              "ciks": [
+                "0002028027"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-42391"
+              ],
+              "display_names": [
+                "Newbury Street II Acquisition Corp  (NTWO, NTWOU, NTWOW)  (CIK 0002028027)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2026-08-18",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "6770"
+              ],
+              "form": "425",
+              "adsh": "0001213900-26-090997",
+              "film_num": [
+                "261288485"
+              ],
+              "biz_locations": [
+                "Boston, MA"
+              ],
+              "file_type": "425",
+              "file_description": "CURRENT REPORT",
+              "inc_states": [
+                "E9"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-112363:ea0309607-8k_faraday.htm",
+            "_score": 12.273607,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-10-23",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-10-26",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-112363",
+              "film_num": [
+                "261484515"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "8-K",
+              "ma_i_individual": null,
+              "file_description": "CURRENT REPORT",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "2.01",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-21-036222:ea143975ex99-1_ondashold.htm",
+            "_score": 12.273566,
+            "_source": {
+              "ciks": [
+                "0001646188"
+              ],
+              "period_ending": "2021-07-08",
+              "file_num": [
+                "001-39761"
+              ],
+              "display_names": [
+                "Ondas Holdings Inc.  (ONDS)  (CIK 0001646188)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2021-07-08",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "3663"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-21-036222",
+              "film_num": [
+                "211081054"
+              ],
+              "biz_locations": [
+                "Nantucket, MA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE OF AMERICAN ROBOTICS, INC., DATED JULY 8, 2021",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-090997:ea030129401ex99-1.htm",
+            "_score": 12.272643,
+            "_source": {
+              "ciks": [
+                "0002028027"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-42391"
+              ],
+              "display_names": [
+                "Newbury Street II Acquisition Corp  (NTWO, NTWOU, NTWOW)  (CIK 0002028027)"
+              ],
+              "xsl": null,
+              "sequence": "12",
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2026-08-18",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "6770"
+              ],
+              "form": "425",
+              "adsh": "0001213900-26-090997",
+              "film_num": [
+                "261288485"
+              ],
+              "biz_locations": [
+                "Boston, MA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "INVESTOR PRESENTATION, DATED AUGUST 2026",
+              "inc_states": [
+                "E9"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-093750:ea030345501ex99-1.htm",
+            "_score": 12.271099,
+            "_source": {
+              "ciks": [
+                "0001998560"
+              ],
+              "period_ending": "2026-08-26",
+              "file_num": [
+                "001-42462"
+              ],
+              "display_names": [
+                "Mint Inc Ltd  (MIMI)  (CIK 0001998560)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "6-K"
+              ],
+              "file_date": "2026-08-26",
+              "biz_states": [
+                "K3"
+              ],
+              "sics": [
+                "7389"
+              ],
+              "form": "6-K",
+              "adsh": "0001213900-26-093750",
+              "film_num": [
+                "261317652"
+              ],
+              "biz_locations": [
+                "Hong Kong, K3"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE - MINT ACCELERATES ROBOTICS EXPANSION WITH YUNJI TECHNOLOGY FOR STRATEGIC DEVELOPMENT OF NEXT GENERATION COMMERCIAL GRADE CLEANING ROBOT, DATED AUGUST 26, 2026",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-21-049826:ea147895-8ka1_ondashold.htm",
+            "_score": 12.270969,
+            "_source": {
+              "ciks": [
+                "0001646188"
+              ],
+              "period_ending": "2021-08-05",
+              "file_num": [
+                "001-39761"
+              ],
+              "display_names": [
+                "Ondas Holdings Inc.  (ONDS)  (CIK 0001646188)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2021-09-24",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "3663"
+              ],
+              "form": "8-K/A",
+              "adsh": "0001213900-21-049826",
+              "film_num": [
+                "211278132"
+              ],
+              "biz_locations": [
+                "Nantucket, MA"
+              ],
+              "file_type": "8-K/A",
+              "file_description": "AMENDMENT NO. 1 TO FORM 8-K",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "2.01",
+                "3.02",
+                "5.07",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-24-009853:ea192745-8k425_nauticus.htm",
+            "_score": 12.269118,
+            "_source": {
+              "ciks": [
+                "0001849820"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-40611"
+              ],
+              "display_names": [
+                "Nauticus Robotics, Inc.  (KITT, KITTW)  (CIK 0001849820)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2024-02-05",
+              "biz_states": [
+                "TX"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "425",
+              "adsh": "0001213900-24-009853",
+              "film_num": [
+                "24594241"
+              ],
+              "biz_locations": [
+                "Webster, TX"
+              ],
+              "file_type": "425",
+              "file_description": "CURRENT REPORT",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001493152-26-027213:ex99-1.htm",
+            "_score": 12.268386,
+            "_source": {
+              "ciks": [
+                "0001937891"
+              ],
+              "period_ending": "2026-04-07",
+              "file_num": [
+                "001-41574"
+              ],
+              "display_names": [
+                "AMC Robotics Corp  (AMCI)  (CIK 0001937891)"
+              ],
+              "xsl": null,
+              "sequence": "3",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-06-04",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "5700"
+              ],
+              "form": "8-K",
+              "adsh": "0001493152-26-027213",
+              "film_num": [
+                "261063385"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EX-99.1",
+              "inc_states": [
+                "E9"
+              ],
+              "items": [
+                "1.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-075570:d723118dex104.htm",
+            "_score": 12.268191,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": "2019-03-15",
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 6,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "8-K",
+              "adsh": "0001193125-19-075570",
+              "film_num": [
+                "19682871"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-10.4",
+              "file_description": "EX-10.4",
+              "inc_states": [],
+              "items": [
+                "1.01",
+                "5.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-21-058978:ea150569ex99-1_ondashold.htm",
+            "_score": 12.267438,
+            "_source": {
+              "ciks": [
+                "0001646188"
+              ],
+              "period_ending": "2021-11-15",
+              "file_num": [
+                "001-39761"
+              ],
+              "display_names": [
+                "Ondas Holdings Inc.  (ONDS)  (CIK 0001646188)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2021-11-15",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "3663"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-21-058978",
+              "film_num": [
+                "211406421"
+              ],
+              "biz_locations": [
+                "Nantucket, MA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE, DATED NOVEMBER 15, 2021",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "2.02",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001393905-18-000016:cmxc_ex1043.htm",
+            "_score": 12.265456,
+            "_source": {
+              "ciks": [
+                "0001493712"
+              ],
+              "period_ending": "2017-11-30",
+              "file_num": [
+                "000-54500"
+              ],
+              "display_names": [
+                "Cell MedX Corp.  (CMXC)  (CIK 0001493712)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "10-Q"
+              ],
+              "file_date": "2018-01-16",
+              "biz_states": [
+                "NV"
+              ],
+              "sics": [
+                "5900"
+              ],
+              "form": "10-Q",
+              "adsh": "0001393905-18-000016",
+              "film_num": [
+                "18529241"
+              ],
+              "biz_locations": [
+                "Carson City, NV"
+              ],
+              "file_type": "EX-10.43",
+              "file_description": "PRODUCT DEVELOPMENT AGREEMENT FOR EBALANCE",
+              "inc_states": [
+                "NV"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-19-075571:d723118dex104.htm",
+            "_score": 12.265177,
+            "_source": {
+              "ciks": [
+                "0001409269"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-38238"
+              ],
+              "display_names": [
+                "Restoration Robotics, Inc.  (VERO)  (CIK 0001409269)"
+              ],
+              "xsl": null,
+              "sequence": 6,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2019-03-15",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3841"
+              ],
+              "form": "425",
+              "adsh": "0001193125-19-075571",
+              "film_num": [
+                "19682870"
+              ],
+              "biz_locations": [
+                "San Jose, CA"
+              ],
+              "file_type": "EX-10.4",
+              "file_description": "EX-10.4",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001144204-06-028541:v047300_10ksb.txt",
+            "_score": 12.263642,
+            "_source": {
+              "ciks": [
+                "0000810837"
+              ],
+              "period_ending": "2006-03-31",
+              "file_num": [
+                "000-15840"
+              ],
+              "display_names": [
+                "KINGSTON SYSTEMS INC  (CIK 0000810837)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "10KSB"
+              ],
+              "file_date": "2006-07-14",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "10KSB",
+              "adsh": "0001144204-06-028541",
+              "film_num": [
+                "06962661"
+              ],
+              "biz_locations": [
+                "Kingston, NY"
+              ],
+              "file_type": "10KSB",
+              "file_description": null,
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-107348:ea0307901-03_424b3.htm",
+            "_score": 12.2614,
+            "_source": {
+              "ciks": [
+                "0002081119"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-291400"
+              ],
+              "display_names": [
+                "RoboStrategy, Inc.  (BOT)  (CIK 0002081119)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B3"
+              ],
+              "file_date": "2026-10-07",
+              "biz_states": [
+                "PR"
+              ],
+              "sics": [],
+              "form": "424B3",
+              "adsh": "0001213900-26-107348",
+              "film_num": [
+                "261445289"
+              ],
+              "biz_locations": [
+                "San Juan, PR"
+              ],
+              "file_type": "424B3",
+              "ma_i_individual": null,
+              "file_description": "424B3",
+              "inc_states": [
+                "MD"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001144204-06-039210:v053102_ex99-1.txt",
+            "_score": 12.260672,
+            "_source": {
+              "ciks": [
+                "0000810837"
+              ],
+              "period_ending": "2005-08-18",
+              "file_num": [
+                "000-15840"
+              ],
+              "display_names": [
+                "KINGSTON SYSTEMS INC  (CIK 0000810837)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2006-09-20",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "8-K/A",
+              "adsh": "0001144204-06-039210",
+              "film_num": [
+                "061100614"
+              ],
+              "biz_locations": [
+                "Kingston, NY"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": null,
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "1.01",
+                "2.01",
+                "2.06",
+                "3.02",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001493152-26-048587:ex99-1.htm",
+            "_score": 12.260398,
+            "_source": {
+              "ciks": [
+                "0001460702"
+              ],
+              "period_ending": "2026-10-26",
+              "file_num": [
+                "001-37428"
+              ],
+              "display_names": [
+                "FF EAI Robotics Ecosystem Inc.  (FFR)  (CIK 0001460702)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-10-26",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "6199"
+              ],
+              "form": "8-K",
+              "adsh": "0001493152-26-048587",
+              "film_num": [
+                "261486826"
+              ],
+              "biz_locations": [
+                "El Segundo, CA"
+              ],
+              "file_type": "EX-99.1",
+              "ma_i_individual": null,
+              "file_description": "EX-99.1",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0000950103-25-015622:dp238017_424b2-8090baml.htm",
+            "_score": 12.260272,
+            "_source": {
+              "ciks": [
+                "0000312070"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-287303"
+              ],
+              "display_names": [
+                "BARCLAYS BANK PLC  (DJP, GRN, VXX, VXZ, ATMP, GBUG, TAPR, BWVTF, JJETF)  (CIK 0000312070)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B2"
+              ],
+              "file_date": "2025-12-02",
+              "biz_states": [
+                "X0"
+              ],
+              "sics": [
+                "6029"
+              ],
+              "form": "424B2",
+              "adsh": "0000950103-25-015622",
+              "film_num": [
+                "251543097"
+              ],
+              "biz_locations": [
+                "London, X0"
+              ],
+              "file_type": "424B2",
+              "file_description": "FORM 424B2",
+              "inc_states": [
+                "X0"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-064448:ea029335001ex99-1.htm",
+            "_score": 12.260048,
+            "_source": {
+              "ciks": [
+                "0001963685"
+              ],
+              "period_ending": "2026-05-29",
+              "file_num": [
+                "001-41866"
+              ],
+              "display_names": [
+                "RICHTECH ROBOTICS INC.  (RR)  (CIK 0001963685)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-06-03",
+              "biz_states": [
+                "NV"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-064448",
+              "film_num": [
+                "261058960"
+              ],
+              "biz_locations": [
+                "Las Vegas, NV"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE, DATED JUNE 3, 2026",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "2.01",
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0000950103-25-016431:dp239024_424b2-8090baml.htm",
+            "_score": 12.259568,
+            "_source": {
+              "ciks": [
+                "0000312070"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "333-287303"
+              ],
+              "display_names": [
+                "BARCLAYS BANK PLC  (DJP, GRN, VXX, VXZ, ATMP, GBUG, TAPR, BWVTF, JJETF)  (CIK 0000312070)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "424B2"
+              ],
+              "file_date": "2025-12-22",
+              "biz_states": [
+                "X0"
+              ],
+              "sics": [
+                "6029"
+              ],
+              "form": "424B2",
+              "adsh": "0000950103-25-016431",
+              "film_num": [
+                "251592519"
+              ],
+              "biz_locations": [
+                "London, X0"
+              ],
+              "file_type": "424B2",
+              "file_description": "FORM 424B2",
+              "inc_states": [
+                "X0"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-109824:ea030876701ex99-1.htm",
+            "_score": 12.25927,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-10-12",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "7",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-10-15",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K/A",
+              "adsh": "0001213900-26-109824",
+              "film_num": [
+                "261463128"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "ma_i_individual": null,
+              "file_description": "PRESS RELEASE, DATED OCTOBER 14, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "1.01",
+                "2.03",
+                "3.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-22-025049:ea159652ex99-1_ondashold.htm",
+            "_score": 12.25908,
+            "_source": {
+              "ciks": [
+                "0001646188"
+              ],
+              "period_ending": "2022-05-10",
+              "file_num": [
+                "001-39761"
+              ],
+              "display_names": [
+                "Ondas Holdings Inc.  (ONDS)  (CIK 0001646188)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2022-05-10",
+              "biz_states": [
+                "MA"
+              ],
+              "sics": [
+                "3663"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-22-025049",
+              "film_num": [
+                "22907517"
+              ],
+              "biz_locations": [
+                "Waltham, MA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE, DATED MAY 10, 2022",
+              "inc_states": [
+                "NV"
+              ],
+              "items": [
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001493152-26-044666:ex99-2.htm",
+            "_score": 12.258066,
+            "_source": {
+              "ciks": [
+                "0001460702"
+              ],
+              "period_ending": "2026-09-28",
+              "file_num": [
+                "001-37428"
+              ],
+              "display_names": [
+                "AIxCrypto Holdings, Inc.  (AIXC)  (CIK 0001460702)"
+              ],
+              "xsl": null,
+              "sequence": "3",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-09-29",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "6199"
+              ],
+              "form": "8-K",
+              "adsh": "0001493152-26-044666",
+              "film_num": [
+                "261418492"
+              ],
+              "biz_locations": [
+                "El Segundo, CA"
+              ],
+              "file_type": "EX-99.2",
+              "ma_i_individual": null,
+              "file_description": "EX-99.2",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "8.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001104659-21-059344:tm2114854d1_partii.htm",
+            "_score": 12.254404,
+            "_source": {
+              "ciks": [
+                "0001710670"
+              ],
+              "period_ending": "2020-12-31",
+              "file_num": [
+                "24R-00307"
+              ],
+              "display_names": [
+                "Miso Robotics, Inc.  (CIK 0001710670)"
+              ],
+              "xsl": null,
+              "sequence": 2,
+              "root_forms": [
+                "1-K"
+              ],
+              "file_date": "2021-05-03",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "1-K",
+              "adsh": "0001104659-21-059344",
+              "film_num": [
+                "21880866"
+              ],
+              "biz_locations": [
+                "Pasadena, CA"
+              ],
+              "file_type": "PART II",
+              "file_description": "PART II",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001193125-25-113903:d905713d425.htm",
+            "_score": 12.25428,
+            "_source": {
+              "ciks": [
+                "0001853138"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "001-41691"
+              ],
+              "display_names": [
+                "Ares Acquisition Corp II  (AACT, AACT-UN, AACT-WT)  (CIK 0001853138)"
+              ],
+              "xsl": null,
+              "sequence": 1,
+              "root_forms": [
+                "425"
+              ],
+              "file_date": "2025-05-06",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "6770"
+              ],
+              "form": "425",
+              "adsh": "0001193125-25-113903",
+              "film_num": [
+                "25918290"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "425",
+              "file_description": "425",
+              "inc_states": [
+                "E9"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001104659-23-094121:tm2324229d1_ex99-1.htm",
+            "_score": 12.253154,
+            "_source": {
+              "ciks": [
+                "0001368622"
+              ],
+              "period_ending": "2023-08-18",
+              "file_num": [
+                "001-33261"
+              ],
+              "display_names": [
+                "AeroVironment Inc  (AVAV)  (CIK 0001368622)"
+              ],
+              "xsl": null,
+              "sequence": 3,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2023-08-22",
+              "biz_states": [
+                "VA"
+              ],
+              "sics": [
+                "3721"
+              ],
+              "form": "8-K",
+              "adsh": "0001104659-23-094121",
+              "film_num": [
+                "231191080"
+              ],
+              "biz_locations": [
+                "Arlington, VA"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "EXHIBIT 99.1",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "1.01",
+                "3.02",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001104659-22-108004:tm2228070d1_ex13-1.htm",
+            "_score": 12.252974,
+            "_source": {
+              "ciks": [
+                "0001710670"
+              ],
+              "period_ending": null,
+              "file_num": [
+                "024-11964"
+              ],
+              "display_names": [
+                "Miso Robotics, Inc.  (CIK 0001710670)"
+              ],
+              "xsl": null,
+              "sequence": 8,
+              "root_forms": [
+                "1-A"
+              ],
+              "file_date": "2022-10-12",
+              "biz_states": [
+                "CA"
+              ],
+              "sics": [
+                "3569"
+              ],
+              "form": "1-A/A",
+              "adsh": "0001104659-22-108004",
+              "film_num": [
+                "221305839"
+              ],
+              "biz_locations": [
+                "Pasadena, CA"
+              ],
+              "file_type": "EX1A-13 TST WTRS",
+              "file_description": "EXHIBIT 13.1",
+              "inc_states": [
+                "DE"
+              ],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-013476:ea027611201ex99-1_mint.htm",
+            "_score": 12.2521105,
+            "_source": {
+              "ciks": [
+                "0001998560"
+              ],
+              "period_ending": "2026-02-09",
+              "file_num": [
+                "001-42462"
+              ],
+              "display_names": [
+                "Mint Inc Ltd  (MIMI)  (CIK 0001998560)"
+              ],
+              "xsl": null,
+              "sequence": "2",
+              "root_forms": [
+                "6-K"
+              ],
+              "file_date": "2026-02-09",
+              "biz_states": [
+                "K3"
+              ],
+              "sics": [
+                "7389"
+              ],
+              "form": "6-K",
+              "adsh": "0001213900-26-013476",
+              "film_num": [
+                "26609704"
+              ],
+              "biz_locations": [
+                "Hong Kong, K3"
+              ],
+              "file_type": "EX-99.1",
+              "file_description": "PRESS RELEASE - MINT SIGNED MOU WITH ROBOTICS LEADER RICE ROBOTICS TO PIONEER PHYSICAL AI SOLUTIONS ACROSS ASIA",
+              "inc_states": [],
+              "items": []
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001213900-26-112363:ea030960701ex99-1.htm",
+            "_score": 12.249508,
+            "_source": {
+              "ciks": [
+                "0001805521"
+              ],
+              "period_ending": "2026-10-23",
+              "file_num": [
+                "001-39395"
+              ],
+              "display_names": [
+                "FARADAY FUTURE INTELLIGENT ELECTRIC INC.  (FFAI)  (CIK 0001805521)"
+              ],
+              "xsl": null,
+              "sequence": "4",
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2026-10-26",
+              "biz_states": [
+                "NY"
+              ],
+              "sics": [
+                "3711"
+              ],
+              "form": "8-K",
+              "adsh": "0001213900-26-112363",
+              "film_num": [
+                "261484515"
+              ],
+              "biz_locations": [
+                "New York, NY"
+              ],
+              "file_type": "EX-99.1",
+              "ma_i_individual": null,
+              "file_description": "PRESS RELEASE, DATED OCTOBER 26, 2026",
+              "inc_states": [
+                "DE"
+              ],
+              "items": [
+                "2.01",
+                "7.01",
+                "9.01"
+              ]
+            }
+          },
+          {
+            "_index": "edgar_file",
+            "_id": "0001354488-13-005976:taug_ex101.htm",
+            "_score": 12.246069,
+            "_source": {
+              "ciks": [
+                "0001142790"
+              ],
+              "period_ending": "2013-10-29",
+              "file_num": [
+                "000-53723"
+              ],
+              "display_names": [
+                "TAURIGA SCIENCES, INC.  (CIK 0001142790)"
+              ],
+              "xsl": null,
+              "sequence": 3,
+              "root_forms": [
+                "8-K"
+              ],
+              "file_date": "2013-11-04",
+              "biz_states": [
+                "CT"
+              ],
+              "sics": [
+                "6770"
+              ],
+              "form": "8-K",
+              "adsh": "0001354488-13-005976",
+              "film_num": [
+                "131190120"
+              ],
+              "biz_locations": [
+                "Danbury, CT"
+              ],
+              "file_type": "EX-10.1",
+              "file_description": "STRATEGIC ALLIANCE AGREEMENT",
+              "inc_states": [
+                "FL"
+              ],
+              "items": [
+                "1.01",
+                "3.02",
+                "8.01",
+                "9.01"
+              ]
+            }
+          }
+        ]
+      },
+      "aggregations": {
+        "entity_filter": {
+          "doc_count_error_upper_bound": 306,
+          "sum_other_doc_count": 89166,
+          "buckets": [
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1881
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1862
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1732
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1679
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1494
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1427
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1206
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1037
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 934
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 805
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 790
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 745
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 732
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 722
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 687
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 628
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 575
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 552
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 543
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 522
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 515
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 499
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 491
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 480
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 462
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 431
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 388
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 386
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 373
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 333
+            }
+          ]
+        },
+        "sic_filter": {
+          "doc_count_error_upper_bound": 218,
+          "sum_other_doc_count": 18358,
+          "buckets": [
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3956
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3568
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 2481
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 2468
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 2422
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1918
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1910
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1165
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1102
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 936
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 823
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 806
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 734
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 732
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 715
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 662
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 640
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 627
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 624
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 622
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 596
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 551
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 483
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 480
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 475
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 434
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 423
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 395
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 380
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 356
+            }
+          ]
+        },
+        "form_filter": {
+          "doc_count_error_upper_bound": 149,
+          "sum_other_doc_count": 11706,
+          "buckets": [
+            {
+              "key": "[REDACTED]",
+              "doc_count": 26692
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 11776
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 8440
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 5870
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 4556
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3822
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3595
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3295
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 2596
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1908
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1814
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1796
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1539
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1532
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1350
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1238
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1106
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1104
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1075
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 990
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 937
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 934
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 860
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 796
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 671
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 648
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 626
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 621
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 602
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 577
+            }
+          ]
+        },
+        "biz_states_filter": {
+          "doc_count_error_upper_bound": 140,
+          "sum_other_doc_count": 10224,
+          "buckets": [
+            {
+              "key": "[REDACTED]",
+              "doc_count": 17620
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 16280
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 9733
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 6940
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 4331
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3412
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3372
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3314
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 3072
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 2652
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 2091
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 2035
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1719
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1649
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1616
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1344
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1294
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1280
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1146
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1048
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1041
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 1015
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 970
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 936
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 905
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 802
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 761
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 718
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 691
+            },
+            {
+              "key": "[REDACTED]",
+              "doc_count": 583
+            }
+          ]
+        }
+      },
+      "query": {
+        "_source": {
+          "exclude": [
+            "doc_text"
+          ]
+        },
+        "query": {
+          "bool": {
+            "must": [
+              {
+                "match_phrase": {
+                  "doc_text": "robotics"
+                }
+              }
+            ],
+            "must_not": [],
+            "should": [],
+            "filter": []
+          }
+        },
+        "from": 0,
+        "size": 100,
+        "aggregations": {
+          "form_filter": {
+            "terms": {
+              "field": "root_forms",
+              "size": 30
+            }
+          },
+          "entity_filter": {
+            "terms": {
+              "field": "display_names.raw",
+              "size": 30
+            }
+          },
+          "sic_filter": {
+            "terms": {
+              "field": "sics",
+              "size": 30
+            }
+          },
+          "biz_states_filter": {
+            "terms": {
+              "field": "biz_states",
+              "size": 30
+            }
+          }
+        }
+      }
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "_shards": {
+          "kind": "object",
+          "fields": {
+            "failed": {
+              "kind": "number"
+            },
+            "skipped": {
+              "kind": "number"
+            },
+            "successful": {
+              "kind": "number"
+            },
+            "total": {
+              "kind": "number"
+            }
+          }
+        },
+        "aggregations": {
+          "kind": "object",
+          "fields": {
+            "biz_states_filter": {
+              "kind": "object",
+              "fields": {
+                "buckets": {
+                  "kind": "array",
+                  "item": {
+                    "kind": "object",
+                    "fields": {
+                      "doc_count": {
+                        "kind": "number"
+                      },
+                      "key": {
+                        "kind": "string"
+                      }
+                    }
+                  }
+                },
+                "doc_count_error_upper_bound": {
+                  "kind": "number"
+                },
+                "sum_other_doc_count": {
+                  "kind": "number"
+                }
+              }
+            },
+            "entity_filter": {
+              "kind": "object",
+              "fields": {
+                "buckets": {
+                  "kind": "array",
+                  "item": {
+                    "kind": "object",
+                    "fields": {
+                      "doc_count": {
+                        "kind": "number"
+                      },
+                      "key": {
+                        "kind": "string"
+                      }
+                    }
+                  }
+                },
+                "doc_count_error_upper_bound": {
+                  "kind": "number"
+                },
+                "sum_other_doc_count": {
+                  "kind": "number"
+                }
+              }
+            },
+            "form_filter": {
+              "kind": "object",
+              "fields": {
+                "buckets": {
+                  "kind": "array",
+                  "item": {
+                    "kind": "object",
+                    "fields": {
+                      "doc_count": {
+                        "kind": "number"
+                      },
+                      "key": {
+                        "kind": "string"
+                      }
+                    }
+                  }
+                },
+                "doc_count_error_upper_bound": {
+                  "kind": "number"
+                },
+                "sum_other_doc_count": {
+                  "kind": "number"
+                }
+              }
+            },
+            "sic_filter": {
+              "kind": "object",
+              "fields": {
+                "buckets": {
+                  "kind": "array",
+                  "item": {
+                    "kind": "object",
+                    "fields": {
+                      "doc_count": {
+                        "kind": "number"
+                      },
+                      "key": {
+                        "kind": "string"
+                      }
+                    }
+                  }
+                },
+                "doc_count_error_upper_bound": {
+                  "kind": "number"
+                },
+                "sum_other_doc_count": {
+                  "kind": "number"
+                }
+              }
+            }
+          }
+        },
+        "hits": {
+          "kind": "object",
+          "fields": {
+            "hits": {
+              "kind": "array",
+              "item": {
+                "kind": "object",
+                "fields": {
+                  "_id": {
+                    "kind": "string"
+                  },
+                  "_index": {
+                    "kind": "string"
+                  },
+                  "_score": {
+                    "kind": "number"
+                  },
+                  "_source": {
+                    "kind": "object",
+                    "fields": {
+                      "adsh": {
+                        "kind": "string"
+                      },
+                      "biz_locations": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "biz_states": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "ciks": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "display_names": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "file_date": {
+                        "kind": "string"
+                      },
+                      "file_description": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "string"
+                          },
+                          {
+                            "kind": "null"
+                          }
+                        ]
+                      },
+                      "file_num": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "file_type": {
+                        "kind": "string"
+                      },
+                      "film_num": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "form": {
+                        "kind": "string"
+                      },
+                      "inc_states": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "items": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "ma_i_individual": {
+                        "kind": "null"
+                      },
+                      "period_ending": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "string"
+                          }
+                        ]
+                      },
+                      "root_forms": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "sequence": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "number"
+                          },
+                          {
+                            "kind": "string"
+                          }
+                        ]
+                      },
+                      "sics": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "xsl": {
+                        "kind": "null"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "max_score": {
+              "kind": "number"
+            },
+            "total": {
+              "kind": "object",
+              "fields": {
+                "relation": {
+                  "kind": "string"
+                },
+                "value": {
+                  "kind": "number"
+                }
+              }
+            }
+          }
+        },
+        "query": {
+          "kind": "object",
+          "fields": {
+            "_source": {
+              "kind": "object",
+              "fields": {
+                "exclude": {
+                  "kind": "array",
+                  "item": {
+                    "kind": "string"
+                  }
+                }
+              }
+            },
+            "aggregations": {
+              "kind": "object",
+              "fields": {
+                "biz_states_filter": {
+                  "kind": "object",
+                  "fields": {
+                    "terms": {
+                      "kind": "object",
+                      "fields": {
+                        "field": {
+                          "kind": "string"
+                        },
+                        "size": {
+                          "kind": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "entity_filter": {
+                  "kind": "object",
+                  "fields": {
+                    "terms": {
+                      "kind": "object",
+                      "fields": {
+                        "field": {
+                          "kind": "string"
+                        },
+                        "size": {
+                          "kind": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "form_filter": {
+                  "kind": "object",
+                  "fields": {
+                    "terms": {
+                      "kind": "object",
+                      "fields": {
+                        "field": {
+                          "kind": "string"
+                        },
+                        "size": {
+                          "kind": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                "sic_filter": {
+                  "kind": "object",
+                  "fields": {
+                    "terms": {
+                      "kind": "object",
+                      "fields": {
+                        "field": {
+                          "kind": "string"
+                        },
+                        "size": {
+                          "kind": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "from": {
+              "kind": "number"
+            },
+            "query": {
+              "kind": "object",
+              "fields": {
+                "bool": {
+                  "kind": "object",
+                  "fields": {
+                    "filter": {
+                      "kind": "array",
+                      "item": {
+                        "kind": "unknown"
+                      },
+                      "empty": true
+                    },
+                    "must": {
+                      "kind": "array",
+                      "item": {
+                        "kind": "object",
+                        "fields": {
+                          "match_phrase": {
+                            "kind": "object",
+                            "fields": {
+                              "doc_text": {
+                                "kind": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "must_not": {
+                      "kind": "array",
+                      "item": {
+                        "kind": "unknown"
+                      },
+                      "empty": true
+                    },
+                    "should": {
+                      "kind": "array",
+                      "item": {
+                        "kind": "unknown"
+                      },
+                      "empty": true
+                    }
+                  }
+                }
+              }
+            },
+            "size": {
+              "kind": "number"
+            }
+          }
+        },
+        "timed_out": {
+          "kind": "boolean"
+        },
+        "took": {
+          "kind": "number"
+        }
+      }
+    }
+  }
+}

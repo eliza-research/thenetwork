@@ -609,8 +609,16 @@ if (isDirectEntry) {
     args: cliArgs,
     options: {
       smoke: { type: "boolean", default: false },
-      seed: { type: "string", default: "1" },
+      seed: { type: "string", default: process.env.MOCK_SERVICES_SEED ?? "1" },
+      "mock-port": { type: "string", default: process.env.MOCK_SERVICES_PORT ?? "4999" },
+      "api-port": { type: "string", default: process.env.PLATFORM_API_PORT ?? "8790" },
+      "staff-port": { type: "string", default: process.env.NETWORK_SERVICE_PORT ?? "4848" },
+      "marketing-port": { type: "string", default: process.env.MARKETING_PORT ?? "4949" },
+      "observatory-port": { type: "string", default: process.env.OBSERVATORY_PORT ?? "4747" },
       "no-sites": { type: "boolean", default: false },
+      "no-marketing": { type: "boolean", default: false },
+      "no-observatory": { type: "boolean", default: false },
+      verbose: { type: "boolean", default: false },
       "tick-ms": { type: "string", default: "2000" },
       "time-scale": { type: "string", default: "60" },
       help: { type: "boolean", default: false },
@@ -619,13 +627,21 @@ if (isDirectEntry) {
   });
 
   if (values.help) {
-    console.log(`Usage: pnpm run emulate:dev [options]
-  --smoke           Boot full stack, run 1 live LivingWorldEngine tick, verify 0 egress, shut down
-  --seed N          Deterministic Living World seed (default: 1)
-  --no-sites        Skip spawning the four local site servers
-  --tick-ms N       Realtime Living World tick interval in ms (default: 2000)
-  --time-scale N    Simulated-ms per real-ms scale factor (default: 60)
-  --help            Show this help text`);
+    console.log(`Usage: pnpm run emulate:dev [options]  (alias: pnpm run dev:emulate)
+  --smoke               Boot full stack, run 1 live LivingWorldEngine tick, verify 0 egress, shut down
+  --seed N              Deterministic world seed (default: 1)
+  --mock-port N         Shared MockServicesServer port (default: 4999)
+  --api-port N          Platform public API / MCP port (default: 8790)
+  --staff-port N        Network Service staff API port (default: 4848)
+  --marketing-port N    Marketing Engine port (default: 4949)
+  --observatory-port N  Observatory port (default: 4747)
+  --no-sites            Skip spawning the four local site servers
+  --no-marketing        Skip the Marketing Engine (interactive mode)
+  --no-observatory      Skip the Observatory (interactive mode)
+  --verbose             Log every HTTP request (interactive mode)
+  --tick-ms N           Realtime Living World tick interval in ms (default: 2000)
+  --time-scale N        Simulated-ms per real-ms scale factor (default: 60)
+  --help                Show this help text`);
     process.exit(0);
   }
 
@@ -633,24 +649,55 @@ if (isDirectEntry) {
   const tickMs = Number.parseInt(values["tick-ms"] ?? "2000", 10) || 2000;
   const timeScale = Number.parseInt(values["time-scale"] ?? "60", 10) || 60;
 
-  const { handle, smokeResult } = await startEmulateDev({
-    smoke: Boolean(values.smoke),
-    seed,
-    noSites: Boolean(values["no-sites"]),
-    tickMs,
-    timeScale,
-  });
-
   if (values.smoke) {
+    const { smokeResult } = await startEmulateDev({
+      smoke: true,
+      seed,
+      noSites: Boolean(values["no-sites"]),
+      tickMs,
+      timeScale,
+    });
     console.log(JSON.stringify(smokeResult, null, 2));
     process.exit(smokeResult?.ok ? 0 : 1);
   }
+
+  const { bootEmulateStack } = await import("./lib/emulate-stack.ts");
+  const stack = await bootEmulateStack({
+    ephemeral: false,
+    seed,
+    mockPort: Number(values["mock-port"] ?? 4999),
+    apiPort: Number(values["api-port"] ?? 8790),
+    staffPort: Number(values["staff-port"] ?? 4848),
+    marketingPort: Number(values["marketing-port"] ?? 4949),
+    observatoryPort: Number(values["observatory-port"] ?? 4747),
+    withSites: !values["no-sites"],
+    withMarketing: !values["no-marketing"],
+    withObservatory: !values["no-observatory"],
+    verbose: Boolean(values.verbose),
+  });
+
+  const siteLines = Object.values(stack.sites).map(
+    (s) => `  ${s.domain.padEnd(13)} ${s.origin}   MCP: ${s.origin}/mcp`,
+  );
+  console.log(
+    [
+      "",
+      "dev:emulate is up (zero external egress, zero live API keys)",
+      `  mock services ${stack.mockUrl}  (citizens: /__control/citizens, living-world: /_mock/world/status, health: /_mock/health)`,
+      `  platform API  ${stack.apiUrl}  (/api/*, /webhooks/*, /mcp, /oauth/*, /healthz)`,
+      `  staff API     ${stack.staffUrl}  (Authorization: Bearer ${stack.tokens.admin})`,
+      ...(stack.marketingUrl ? [`  marketing     ${stack.marketingUrl}/#token=${encodeURIComponent(stack.tokens.marketing)}`] : []),
+      ...(stack.observatoryOpenUrl ? [`  observatory   ${stack.observatoryOpenUrl}`] : []),
+      ...siteLines,
+      "",
+    ].join("\n"),
+  );
 
   let shuttingDown = false;
   const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    await handle.stop();
+    await stack.stop();
     process.exit(0);
   };
   process.on("SIGINT", () => void shutdown());

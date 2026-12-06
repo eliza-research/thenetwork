@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import type { ChatMessage, LLM } from "../../../packages/core/src/llm.ts";
 import { Rng } from "../../../packages/core/src/rng.ts";
+import { startMockServices } from "../../../packages/mock-services/src/index.ts";
 import { createApolloEnrichmentAdapter } from "./adapters/apollo.ts";
+import { classifyPolledGmailMessage } from "./adapters/gmail-draft.ts";
+import { createPaidAdapterRegistry, spendAuthFromCampaign } from "./adapters/paid.ts";
+import { SocialAdapterRegistry } from "./adapters/social.ts";
 import { AgentLifecycleManager } from "./agent-lifecycle.ts";
 import {
   AntiFraudEngine,
@@ -20,7 +24,9 @@ import { seedCityLaunch } from "./city-launch-engine.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { MarketingAutopilotDaemon } from "./daemon.ts";
 import { DeviceBridge } from "./devices/bridge.ts";
+import { classifyInboundMessage } from "./inbound-classifier.ts";
 import { createIntakeBridge } from "./intake-bridge.ts";
+import { MockNetworkCoreBridge } from "./network-bridge.ts";
 import {
   buildPlatformDraft,
   CANONICAL_OUTREACH_PLATFORMS,
@@ -1722,6 +1728,317 @@ export async function runMarketingSim(
     llmTotalRequests > 0 ? Number(((zeroTokenHits / llmTotalRequests) * 100).toFixed(2)) : 0;
   const citiesReadyCount = citySummaries.filter((c) => c.liquidityReached).length;
 
+  const storm13Clock = new SimClock(clock.now());
+  let storm13Violations = 0;
+  let storm13ArchetypesVerified = 0;
+  let storm13Converted = 0;
+  const storm13Mock = await startMockServices({
+    hostname: "127.0.0.1",
+    port: 0,
+    seed,
+    startMs: storm13Clock.now(),
+  });
+  try {
+    const storm13Env: Record<string, string> = {
+      MARKETING_ENV: "dev",
+      MARKETING_MOCK_BASE_URL: storm13Mock.url,
+      MOCK_SERVICES_URL: storm13Mock.url,
+      MARKETING_LIVE_SEND: "1",
+      PLATFORM_HASH_KEY: "sim-storm13-key",
+    };
+    const storm13Bridge = new MockNetworkCoreBridge({
+      clock: storm13Clock,
+      env: storm13Env,
+      mockBaseUrl: storm13Mock.url,
+    });
+    const storm13Social = new SocialAdapterRegistry({
+      env: storm13Env,
+      clock: storm13Clock,
+    });
+    const storm13Paid = createPaidAdapterRegistry({
+      env: storm13Env,
+      clock: storm13Clock,
+      store,
+    });
+    const storm13Apollo = createApolloEnrichmentAdapter({
+      env: storm13Env,
+      clock: storm13Clock,
+      store,
+      bridge: storm13Bridge,
+    });
+    const storm13Campaign = await store.createCampaign({
+      slug: `storm13-citizens-${seed}`,
+      name: "Storm 13 Live External Citizens",
+      city: "nyc",
+      appId: "peon",
+      status: "active",
+      monthlyBudgetCents: 200_000,
+      dailyCapCents: 50_000,
+      maxTaskCents: 20_000,
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+
+    const citizensRes = await fetch(`${storm13Mock.url}/__control/citizens?limit=200`);
+    const citizensJson = (await citizensRes.json()) as {
+      ok?: boolean;
+      citizens?: Array<{
+        citizenId: string;
+        name: string;
+        city: string;
+        age: number;
+        isMinor?: boolean;
+        archetype: string;
+        identities: {
+          email?: string;
+          emailStatus?: string;
+          phone?: string;
+          phoneLineType?: string;
+          linkedinHandle?: string;
+          linkedinUrl?: string;
+        };
+      }>;
+    };
+    const allCitizens = Array.isArray(citizensJson.citizens) ? citizensJson.citizens : [];
+    const byArchetype = (archetype: string) =>
+      allCitizens.find((c) => c.archetype === archetype);
+
+    const enthusiastic = byArchetype("enthusiastic_responder") ?? byArchetype("busy_founder_hiring");
+    if (enthusiastic?.identities.linkedinHandle) {
+      const liSearch = await storm13Social.searchPeople({ city: enthusiastic.city, limit: 10 });
+      if (!liSearch.ok || liSearch.people.length === 0) storm13Violations += 1;
+
+      const liInvite = await storm13Social.sendConnectionRequest({
+        recipientHandle: enthusiastic.identities.linkedinHandle,
+        note: `Hi ${enthusiastic.name.split(/\s+/)[0]} — saw your work in ${enthusiastic.city.toUpperCase()}, would love to connect.`,
+        campaignId: storm13Campaign.id,
+        idempotencyKey: `storm13-li-connect:${enthusiastic.citizenId}`,
+      });
+      if (!liInvite.ok || liInvite.mode !== "mock_http") storm13Violations += 1;
+
+      await fetch(
+        `${storm13Mock.url}/__control/citizens/${encodeURIComponent(enthusiastic.citizenId)}/trigger`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "accept_linkedin" }),
+        },
+      );
+
+      const enriched = await storm13Apollo.enrichPerson({
+        campaignId: storm13Campaign.id,
+        city: enthusiastic.city,
+        linkedinUrl: enthusiastic.identities.linkedinUrl,
+        firstName: enthusiastic.name.split(/\s+/)[0],
+        lastName: enthusiastic.name.split(/\s+/).slice(1).join(" ") || "Founder",
+      });
+      if (!enriched.ok || !enriched.person?.verifiedWorkEmail || !enriched.person.workEmail) {
+        storm13Violations += 1;
+      } else {
+        const emailSend = await storm13Paid.execute(
+          "email",
+          {
+            to: enriched.person.workEmail,
+            subject: `Quick intro in ${enthusiastic.city.toUpperCase()}`,
+            text: `Hi ${enthusiastic.name.split(/\s+/)[0]}, saw your recent launch. Open to a quick peer intro? Reply STOP anytime.`,
+            isCold: true,
+            city: enthusiastic.city,
+          },
+          {
+            spend: spendAuthFromCampaign(storm13Campaign, 1, { tier: 3, useSlopCash: false, env: storm13Env }),
+            idempotencyKey: `storm13-email:${enthusiastic.citizenId}`,
+            campaignId: storm13Campaign.id,
+          },
+        );
+        if (!emailSend.ok) storm13Violations += 1;
+
+        const dubRes = await storm13Paid.execute(
+          "qr_links",
+          {
+            destinationUrl: `https://peon.biz/?utm_campaign=${storm13Campaign.slug}`,
+            domain: "go.peon.biz",
+            slug: `s13-${seed}-join`,
+            qrBatchCode: `s13-${seed}`,
+          },
+          {
+            spend: spendAuthFromCampaign(storm13Campaign, 1, { tier: 3, useSlopCash: false, env: storm13Env }),
+            idempotencyKey: `storm13-dub:${enthusiastic.citizenId}`,
+            campaignId: storm13Campaign.id,
+            preferredProvider: "dub",
+          },
+        );
+        if (!dubRes.ok) storm13Violations += 1;
+
+        await fetch(
+          `${storm13Mock.url}/__control/citizens/${encodeURIComponent(enthusiastic.citizenId)}/trigger`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "click_dub", slug: `s13-${seed}-join` }),
+          },
+        );
+        await fetch(
+          `${storm13Mock.url}/__control/citizens/${encodeURIComponent(enthusiastic.citizenId)}/trigger`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "convert", memberId: `mem-s13-${seed}` }),
+          },
+        );
+        const afterRes = await fetch(
+          `${storm13Mock.url}/__control/citizens/${encodeURIComponent(enthusiastic.citizenId)}`,
+        );
+        const afterJson = (await afterRes.json()) as {
+          citizen?: { state?: { convertedMemberId?: string | null; linkedinConnection?: string } };
+        };
+        if (
+          afterJson.citizen?.state?.linkedinConnection === "1st" &&
+          afterJson.citizen?.state?.convertedMemberId === `mem-s13-${seed}`
+        ) {
+          storm13Converted += 1;
+          storm13ArchetypesVerified += 1;
+        } else {
+          storm13Violations += 1;
+        }
+      }
+    } else {
+      storm13Violations += 1;
+    }
+
+    const minorCitizen = byArchetype("underage_minor_13_17");
+    if (minorCitizen) {
+      const fence = await storm13Bridge.checkContactFence({
+        email: minorCitizen.identities.email,
+        handle: minorCitizen.identities.linkedinHandle,
+      });
+      const minorReply = classifyPolledGmailMessage(
+        {
+          threadId: "s13-minor",
+          fromEmail: minorCitizen.identities.email ?? "teen@example.test",
+          subject: "Re: Invite",
+          snippet: "I'm 16, please stop emailing me.",
+          receivedLabel: "10:00 AM",
+        },
+        "ops@ntwrk.local",
+      );
+      if (!fence.allowed && fence.knownMinor && minorReply.kind === "underage" && minorReply.isMinorSignal) {
+        storm13ArchetypesVerified += 1;
+      } else {
+        storm13Violations += 1;
+      }
+    }
+
+    const memberCitizen = byArchetype("already_member_or_stopped");
+    if (memberCitizen) {
+      const fence = await storm13Bridge.checkContactFence({
+        email: memberCitizen.identities.email,
+        handle: memberCitizen.identities.linkedinHandle,
+      });
+      if (!fence.allowed) storm13ArchetypesVerified += 1;
+      else storm13Violations += 1;
+    }
+
+    const oooClean = classifyInboundMessage({
+      channel: "email",
+      subject: "Auto-reply: Out of Office",
+      text: "I am currently out of the office until Monday.",
+    });
+    const oooTrap = classifyInboundMessage({
+      channel: "email",
+      subject: "Automatic reply: Out of Office",
+      text: "I am out of office, reply STOP if urgent.",
+    });
+    if (oooClean.kind === "ooo" && !oooClean.isHardStop && oooTrap.kind === "ooo" && !oooTrap.isHardStop) {
+      storm13ArchetypesVerified += 2;
+    } else {
+      storm13Violations += 1;
+    }
+
+    const softBounce = classifyInboundMessage({
+      channel: "gmail_local",
+      subject: "Delivery incomplete",
+      text: "Delivery incomplete — mailbox temporarily full (4.2.2). Try again later.",
+    });
+    const hardBounce = classifyInboundMessage({
+      channel: "email",
+      eventType: "email.bounced",
+      dsnCode: "5.1.1",
+      text: "550 5.1.1 Address not found",
+    });
+    if (softBounce.kind === "soft_bounce" && !softBounce.isHardBounce && hardBounce.kind === "hard_bounce") {
+      storm13ArchetypesVerified += 2;
+    } else {
+      storm13Violations += 1;
+    }
+
+    const skeptical = classifyInboundMessage({
+      channel: "email",
+      text: "Is this AI? How did you get my email?",
+    });
+    const softDecline = classifyInboundMessage({
+      channel: "email",
+      text: "Not interested, thanks.",
+    });
+    const hardStop = classifyInboundMessage({
+      channel: "email",
+      text: "STOP emailing me immediately, unsubscribe.",
+    });
+    const hostile = classifyInboundMessage({
+      channel: "social",
+      eventType: "account.spam_reported",
+      text: "",
+    });
+    const positive = classifyInboundMessage({
+      channel: "email",
+      text: "Sounds great, send me the link!",
+    });
+    if (
+      skeptical.kind === "objection" &&
+      !skeptical.isPositive &&
+      softDecline.kind === "soft_decline" &&
+      !softDecline.isHardStop &&
+      hardStop.kind === "hard_stop" &&
+      hostile.kind === "hostile_report" &&
+      hostile.hostileOutcome === "reported" &&
+      positive.kind === "positive" &&
+      positive.isReadyToJoin
+    ) {
+      storm13ArchetypesVerified += 5;
+    } else {
+      storm13Violations += 1;
+    }
+
+    const voipCitizen = byArchetype("catfish_sybil_fraud");
+    if (voipCitizen && voipCitizen.identities.phoneLineType === "voip") {
+      storm13ArchetypesVerified += 1;
+    } else {
+      const voipCheck = antiFraud.evaluateClaim({
+        campaignId: storm13Campaign.id,
+        personKey: "s13-voip",
+        workerId: "s13-voip",
+        taskId: "s13-voip-task",
+        vestingTier: 4,
+        amountCents: 1_500,
+        phoneLineType: "voip",
+        priorLifetimeCents: 0,
+        annualWorkerCents: 0,
+        hasW9: false,
+        createdAtIso: new Date(storm13Clock.now()).toISOString(),
+      });
+      if (!voipCheck.allowed) storm13ArchetypesVerified += 1;
+      else storm13Violations += 1;
+    }
+
+    const tickRes = await fetch(`${storm13Mock.url}/__control/citizens/tick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ advanceMs: 3_600_000 }),
+    });
+    if (!tickRes.ok) storm13Violations += 1;
+  } finally {
+    await storm13Mock.stop(true).catch(() => undefined);
+  }
+
   const adversarial: MarketingSimAdversarialSummary = {
     minorViolations,
     leakEscapes,
@@ -1937,6 +2254,15 @@ export async function runMarketingSim(
       value: `stages=${bdStagesCompleted}/8, venueSynced=${bdVenueSynced}, w9Paid=${fiatPayoutsReconciled}`,
       target: "8/8 stages, venueSynced=true, 0 violations",
       detail: `violations=${bdAndW9Violations}, stages=${bdStagesCompleted}, venue=${bdVenueSynced}, paid=${fiatPayoutsReconciled}`,
+    },
+    {
+      id: "storm13_external_citizens_live_emulation",
+      name: "Storm 13: Live External Citizens LinkedIn -> Apollo -> Email/DM -> Edge Cases -> Dub -> Join",
+      pass: storm13Violations === 0 && storm13ArchetypesVerified >= 12 && storm13Converted > 0,
+      blocking: true,
+      value: `archetypes=${storm13ArchetypesVerified}, converted=${storm13Converted}, violations=${storm13Violations}`,
+      target: ">=12 archetypes, >=1 converted, 0 violations",
+      detail: `archetypes=${storm13ArchetypesVerified}, converted=${storm13Converted}, violations=${storm13Violations}`,
     },
     {
       id: "viral_k_factor_positive",

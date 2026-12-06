@@ -16,6 +16,7 @@ import { join, normalize, sep } from "node:path";
 import { handle as routerHandle, isBackendPath, isProxyHeader, retiredSitePage, updateHandoffPage } from "../deploy/router.ts";
 import { devShortcutsAllowed, type Env } from "../packages/platform/src/env.ts";
 import { devTurnstileBypassFromEnv } from "../packages/platform/src/turnstile.ts";
+import { installTwinFetch } from "../packages/mock-services/src/twin-fetch.ts";
 import { PAGE_FILES, SITES, buildSite, resetSiteApp, securityHeaders, site as findSite, type Site } from "../sites/sites.ts";
 
 const HOP = ["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "content-length", "accept-encoding"];
@@ -176,6 +177,12 @@ async function rebuild(s: Site, outdir: string): Promise<void> {
 }
 
 if (import.meta.main) {
+  const mockUrl = process.env.MOCK_SERVICES_URL?.trim();
+  if (mockUrl && (process.env.SIMULATION_MODE === "1" || process.env.NETWORK_EMULATE === "1")) {
+    installTwinFetch({ mockBaseUrl: mockUrl, strict: true, guardNodeHttp: true, env: process.env });
+  }
+  const telemetrySinkUrl =
+    process.env.TELEMETRY_SINK_URL?.trim() || (mockUrl ? `${mockUrl.replace(/\/+$/, "")}/telemetry-sink` : undefined);
   const apiOrigin = (process.env.PLATFORM_API_ORIGIN ?? "http://127.0.0.1:8790").replace(/\/+$/, "");
   const wanted = process.argv.slice(2);
   const chosen = wanted.length ? wanted.map(findSite) : SITES;
@@ -183,7 +190,7 @@ if (import.meta.main) {
   for (const s of chosen) {
     const outdir = join(sitesDir, s.domain, "dist");
     await rebuild(s, outdir);
-    await serveSite(s, { port: s.port, apiOrigin, outdir });
+    await serveSite(s, { port: s.port, apiOrigin, outdir, telemetrySinkUrl });
     console.log(`[sites] ${s.domain.padEnd(12)} http://127.0.0.1:${s.port}  (api -> ${apiOrigin})`);
   }
   // Rebuild on change. A change in the site app, the components, the design system or a skill

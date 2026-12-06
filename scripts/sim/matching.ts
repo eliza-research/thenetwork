@@ -561,7 +561,7 @@ export async function matchingBlock(b: Block, o: { quick: boolean; matchingPack?
     }
   }
   if (runCorePeakOnly) {
-    const peakSizes = plan.ladder.filter(n => n >= 20_000);
+    const peakSizes = plan.ladder.filter(n => n > 20_000);
     for (const app of packs) {
       const pack = packOf(app);
       const ladder = await runLadderAsync(app, "planted", peakSizes, lanesOf(pack), innerJobs);

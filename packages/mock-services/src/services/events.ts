@@ -310,10 +310,17 @@ export async function handleEventsRequest(
       registeredAtMs: nowMs,
     };
     ev.guests.push(guest);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "events", "rsvp.created", {
+      type: "rsvp.created",
+      site: "meetup",
+      eventId: ev.id,
+      guest,
+    });
     return {
       service: "events",
       response: jsonResponse({ ok: true, rsvp: guest }, 201),
       requestSummary: { site: "meetup", op: "rsvp", eventId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -440,6 +447,16 @@ export async function handleEventsRequest(
     }
     const updated: SeedEventGuest = { ...ev.guests[idx]!, status };
     ev.guests[idx] = updated;
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "luma", "guest.updated", {
+      type: "guest.updated",
+      data: {
+        api_id: updated.id,
+        event_api_id: eventId,
+        approval_status: updated.status,
+        email: updated.email,
+        name: updated.fullName,
+      },
+    });
     return {
       service: "luma",
       response: jsonResponse({
@@ -450,6 +467,7 @@ export async function handleEventsRequest(
         guest: updated,
       }),
       requestSummary: { site: "luma", op: "guests.update-status", guestId, status },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
@@ -524,6 +542,46 @@ export async function handleEventsRequest(
       responseSummary: { count: events.length },
     };
   }
+  if (ebOrgMatch && method === "POST") {
+    const orgId = decodeURIComponent(ebOrgMatch[1]!);
+    const body = await parseJsonBody(req);
+    const evInput =
+      body.event && typeof body.event === "object" && !Array.isArray(body.event)
+        ? (body.event as Record<string, unknown>)
+        : body;
+    const nameObj =
+      evInput.name && typeof evInput.name === "object" && !Array.isArray(evInput.name)
+        ? (evInput.name as Record<string, unknown>)
+        : undefined;
+    const title = (nameObj ? strField(nameObj, "html") || strField(nameObj, "text") : "") || strField(evInput, "name") || strField(body, "title", "Eventbrite Gathering");
+    const city = normalizeCity(strField(evInput, "city") || strField(body, "city", "nyc")) || "nyc";
+    const id = ctx.registry.nextId(ctx.state, "evt_eb");
+    const created: SeedEvent = {
+      id,
+      site: "eventbrite",
+      city,
+      title,
+      description: strField(evInput, "description") || strField(body, "description", "Hosted community event."),
+      venueName: strField(body, "venueName", "Neighborhood Hall"),
+      venueAddress: strField(body, "venueAddress", cityDisplayName(city)),
+      neighborhood: strField(body, "neighborhood", "Downtown"),
+      startsAtMs: nowMs + 48 * 3_600_000,
+      endsAtMs: nowMs + 50 * 3_600_000,
+      priceCents: numField(body, "priceCents", 0),
+      audienceCeiling: "adult_18",
+      vettedAllAges: false,
+      orgId,
+      url: `${ctx.baseUrl}/web/events/eventbrite/e/${id}`,
+      tags: ["eventbrite", "created"],
+      guests: [],
+    };
+    l2.events.set(id, created);
+    return {
+      service: "events",
+      response: jsonResponse({ id, name: { text: created.title, html: created.title }, organization_id: orgId, url: created.url, event: created }, 201),
+      requestSummary: { site: "eventbrite", op: "create_event", orgId },
+    };
+  }
 
   const ebOrderMatch = /^\/events\/eventbrite\/v3\/events\/([^/]+)\/orders\/?$/.exec(path);
   if (ebOrderMatch && method === "POST") {
@@ -545,14 +603,21 @@ export async function handleEventsRequest(
       registeredAtMs: nowMs,
     };
     ev.guests.push(guest);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "events", "order.placed", {
+      type: "order.placed",
+      site: "eventbrite",
+      eventId: ev.id,
+      orderId: guest.id,
+      guest,
+    });
     return {
       service: "events",
       response: jsonResponse({ ok: true, order: { id: guest.id, event_id: ev.id, status: "placed" } }, 201),
       requestSummary: { site: "eventbrite", op: "order", eventId },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 
-  // ── 4. Partiful API (/events/partiful/v1/*) ─────────────────────────────
   if (path === "/events/partiful/v1/events" && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const events = [...l2.events.values()]
@@ -563,6 +628,35 @@ export async function handleEventsRequest(
       response: jsonResponse({ events, total: events.length }),
       requestSummary: { site: "partiful", op: "list", city },
       responseSummary: { count: events.length },
+    };
+  }
+  if (path === "/events/partiful/v1/events" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const city = normalizeCity(strField(body, "city", "nyc")) || "nyc";
+    const id = ctx.registry.nextId(ctx.state, "evt_pf");
+    const created: SeedEvent = {
+      id,
+      site: "partiful",
+      city,
+      title: strField(body, "title") || strField(body, "name", "Partiful Hangout"),
+      description: strField(body, "description", "Hosted social hangout."),
+      venueName: strField(body, "venueName", "Neighborhood Spot"),
+      venueAddress: strField(body, "venueAddress", cityDisplayName(city)),
+      neighborhood: strField(body, "neighborhood", "Downtown"),
+      startsAtMs: nowMs + 48 * 3_600_000,
+      endsAtMs: nowMs + 51 * 3_600_000,
+      priceCents: 0,
+      audienceCeiling: "adult_18",
+      vettedAllAges: false,
+      url: `${ctx.baseUrl}/web/events/partiful/e/${id}`,
+      tags: ["partiful", "created"],
+      guests: [],
+    };
+    l2.events.set(id, created);
+    return {
+      service: "events",
+      response: jsonResponse({ ok: true, id, event: created }, 201),
+      requestSummary: { site: "partiful", op: "create", id },
     };
   }
 
@@ -601,10 +695,19 @@ export async function handleEventsRequest(
       registeredAtMs: nowMs,
     };
     ev.guests.push(guest);
+    const responseStatus = strField(body, "status", "going");
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "events", "rsvp.created", {
+      type: "rsvp.created",
+      site: "partiful",
+      eventId: ev.id,
+      response: responseStatus,
+      guest,
+    });
     return {
       service: "events",
-      response: jsonResponse({ ok: true, rsvp: guest, response: strField(body, "status", "going") }, 201),
+      response: jsonResponse({ ok: true, rsvp: guest, response: responseStatus }, 201),
       requestSummary: { site: "partiful", op: "rsvp", id },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
     };
   }
 

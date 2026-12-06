@@ -8,8 +8,8 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
 import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, Rng, seedVenuesForCity,
+  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity,
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
 } from "@thenetwork/core";
@@ -80,6 +80,7 @@ export interface GameOptions {
   tickMs?: number;
   responseMode?: ResponseMode;
   populationScale?: number;
+  mockServicesUrl?: string | false;
 }
 
 const ZERO: ScoreComponents = {
@@ -142,7 +143,7 @@ export class GameSource implements DataSource {
   private strikeIds = new Set<string>();
   private proposalSeq = 0;
   private pendingReset = false;
-  private opts: Required<Omit<GameOptions, "dataDir" | "scenario" | "populationScale">> & { dataDir: string; scenario: string | null; populationScale?: number };
+  private opts: Required<Omit<GameOptions, "dataDir" | "scenario" | "populationScale" | "mockServicesUrl">> & { dataDir: string; scenario: string | null; populationScale?: number; mockServicesUrl?: string | false };
   private freeDays: number;
   readonly app: AppId;
   /** Sim hour of the last judge run (the scorer runs at most once per sim hour). */
@@ -172,6 +173,8 @@ export class GameSource implements DataSource {
   private chaosRules = new Map<string, UnifiedChaosRule>();
   private mockServer?: MockServicesServer;
   private mockStarting?: Promise<MockServicesServer>;
+  private externalMockUrl?: string;
+  private ownsMockServer = false;
   private unified?: UnifiedSimCoordinator;
   private unifiedFunnelEvents: FunnelEvent[] = [];
   private unifiedOutreach: OutreachTelemetryRecord[] = [];
@@ -190,7 +193,15 @@ export class GameSource implements DataSource {
       dataDir: opts.dataDir ?? DATA_DIR, sparksPerDay: opts.sparksPerDay ?? 6, pushMs: opts.pushMs ?? 250, tickMs: opts.tickMs ?? 100,
       network: opts.network ?? "consent", city: opts.city ?? "nyc", scenario: opts.scenario ?? null, judge: opts.judge ?? "stand-in",
       timeAware: opts.timeAware ?? false, responseMode: opts.responseMode ?? "canned", populationScale: opts.populationScale,
+      mockServicesUrl: opts.mockServicesUrl,
     };
+    const configuredMock = opts.mockServicesUrl === false
+      ? ""
+      : (opts.mockServicesUrl ?? (isDevLoopbackAllowed(process.env) ? (process.env.MOCK_SERVICES_URL ?? process.env.MARKETING_MOCK_BASE_URL ?? "") : ""));
+    const resolved = configuredMock
+      ? resolveDevLoopbackUrl(configuredMock, "", { ...process.env, PLATFORM_ENV: process.env.PLATFORM_ENV ?? "dev" })
+      : "";
+    this.externalMockUrl = resolved ? resolved.replace(/\/+$/, "") : undefined;
     this.freeDays = opts.days ?? 60;
   }
 
@@ -270,11 +281,10 @@ export class GameSource implements DataSource {
       }
     }
 
-    const mock = await this.ensureMockServer();
+    const mockBase = await this.resolveMockBaseUrl();
     const persona = cast?.joinText ? new ScriptedJoinAgent(this.start, cast.joinText) : new PolicyPersonaAgent(this.start, o.timeAware ? { timeAware: true } : undefined);
     const llmBudget = new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 });
     const useMockLlm = process.env.OBSERVATORY_LIVE_LLM !== "1";
-    const mockBase = mock.url.replace(/\/+$/, "");
     const mockLlmEnv = useMockLlm
       ? {
           PLATFORM_ENV: "dev",
@@ -439,6 +449,7 @@ export class GameSource implements DataSource {
     this.mockStarting ??= startMockServices({ port: 0, hostname: "127.0.0.1", seed: this.opts.seed, startMs: this.start })
       .then(handle => {
         this.mockServer = handle;
+        this.ownsMockServer = true;
         this.mockStarting = undefined;
         return handle;
       })
@@ -449,15 +460,21 @@ export class GameSource implements DataSource {
     return this.mockStarting;
   }
 
-  private async initUnifiedScenario(scenarioId: UnifiedScenarioId) {
+  private async resolveMockBaseUrl(): Promise<string> {
+    if (this.externalMockUrl) return this.externalMockUrl;
     const mock = await this.ensureMockServer();
+    return mock.url.replace(/\/+$/, "");
+  }
+
+  private async initUnifiedScenario(scenarioId: UnifiedScenarioId) {
+    const mockUrl = await this.resolveMockBaseUrl();
     const scale = this.opts.populationScale ?? (scenarioId === "high_volume_stress" ? 0.04 : 0.15);
     this.unified = new UnifiedSimCoordinator({
       scenario: scenarioId,
       seed: this.opts.seed,
       app: this.app,
       startMs: this.start,
-      mockBaseUrl: mock.url,
+      mockBaseUrl: mockUrl,
       responseMode: this.responseEngine.mode,
       llmBudget: this.responseEngine.getBudget(),
       populationScale: scale,
@@ -546,8 +563,11 @@ export class GameSource implements DataSource {
     await this.trajectoryWriter?.shutdown().catch(() => {});
     this.trajectoryWriter = undefined;
     if (this.mockStarting) await this.mockStarting.catch(() => {});
-    await this.mockServer?.stop(true).catch(() => {});
+    if (this.ownsMockServer) {
+      await this.mockServer?.stop(true).catch(() => {});
+    }
     this.mockServer = undefined;
+    this.ownsMockServer = false;
     this.unified = undefined;
   }
 
@@ -836,7 +856,7 @@ export class GameSource implements DataSource {
         responseStats: unifiedSnap?.responseStats ?? this.responseEngine.getStats(),
         ...(unifiedSnap ? { scorecard: unifiedSnap.scorecard, backpressure: unifiedSnap.backpressure, httpSummary: unifiedSnap.httpSummary } : {}),
         activeChaos: unifiedSnap ? unifiedSnap.activeChaos : [...this.chaosRules.values()].filter(r => r.enabled),
-        ...(this.mockServer ? { mockBaseUrl: this.mockServer.url } : {}),
+        ...(this.externalMockUrl ?? this.mockServer?.url ? { mockBaseUrl: this.externalMockUrl ?? this.mockServer!.url } : {}),
         teenStop: this.teenStop,
       },
     };
@@ -1451,8 +1471,7 @@ export class GameSource implements DataSource {
   }
 
   async mockBaseUrl(): Promise<string | null> {
-    const mock = await this.ensureMockServer();
-    return mock.url;
+    return await this.resolveMockBaseUrl();
   }
 
   async clearMockChaosCache(): Promise<void> {
@@ -1461,12 +1480,12 @@ export class GameSource implements DataSource {
   }
 
   async mockTraffic(filter: { service?: string; status?: number; limit?: number } = {}): Promise<MockTrafficResponse> {
-    const mock = await this.ensureMockServer();
+    const mockUrl = await this.resolveMockBaseUrl();
     const params = new URLSearchParams();
     if (filter.service) params.set("service", filter.service);
     if (filter.status !== undefined) params.set("status", String(filter.status));
     if (filter.limit !== undefined) params.set("limit", String(Math.min(500, Math.max(1, filter.limit))));
-    const res = await fetch(`${mock.url}/_mock/traffic${params.size ? `?${params.toString()}` : ""}`, {
+    const res = await fetch(`${mockUrl}/_mock/traffic${params.size ? `?${params.toString()}` : ""}`, {
       signal: AbortSignal.timeout(5_000),
     });
     const data = (await res.json().catch(() => ({}))) as {
@@ -1518,13 +1537,13 @@ export class GameSource implements DataSource {
       byService: upstreamStats?.byService && typeof upstreamStats.byService === "object" ? upstreamStats.byService : byService,
       byStatus: upstreamStats?.byStatus && typeof upstreamStats.byStatus === "object" ? upstreamStats.byStatus : byStatus,
     };
-    return { entries, stats, baseUrl: mock.url };
+    return { entries, stats, baseUrl: mockUrl };
   }
 
   async mockChaos(): Promise<UnifiedChaosRule[]> {
-    const mock = await this.ensureMockServer();
+    const mockUrl = await this.resolveMockBaseUrl();
     try {
-      const res = await fetch(`${mock.url}/_mock/chaos`, { signal: AbortSignal.timeout(5_000) });
+      const res = await fetch(`${mockUrl}/_mock/chaos`, { signal: AbortSignal.timeout(5_000) });
       const data = (await res.json().catch(() => ({}))) as { rules?: UnifiedChaosRule[] };
       if (Array.isArray(data.rules)) {
         this.chaosRules.clear();
@@ -1541,8 +1560,8 @@ export class GameSource implements DataSource {
   async addMockChaos(rule: UnifiedChaosRule): Promise<UnifiedChaosRule[]> {
     const normalized: UnifiedChaosRule = { ...rule, enabled: rule.enabled !== false };
     this.chaosRules.set(normalized.id, normalized);
-    const mock = await this.ensureMockServer();
-    await fetch(`${mock.url}/_mock/chaos`, {
+    const mockUrl = await this.resolveMockBaseUrl();
+    await fetch(`${mockUrl}/_mock/chaos`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(normalized),
@@ -1555,8 +1574,9 @@ export class GameSource implements DataSource {
   async deleteMockChaos(id?: string): Promise<UnifiedChaosRule[]> {
     if (id) this.chaosRules.delete(id);
     else this.chaosRules.clear();
-    if (this.mockServer) {
-      const target = id ? `${this.mockServer.url}/_mock/chaos/${encodeURIComponent(id)}` : `${this.mockServer.url}/_mock/chaos`;
+    const mockUrl = this.externalMockUrl ?? this.mockServer?.url;
+    if (mockUrl) {
+      const target = id ? `${mockUrl}/_mock/chaos/${encodeURIComponent(id)}` : `${mockUrl}/_mock/chaos`;
       await fetch(target, { method: "DELETE", signal: AbortSignal.timeout(5_000) }).catch(() => {});
     }
     if (this.unified) await this.unified.dispatchCommand({ type: "clear_chaos", ...(id ? { id } : {}) });
