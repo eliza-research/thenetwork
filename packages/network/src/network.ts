@@ -923,11 +923,12 @@ const ACK_ONLY = /^(?:ok(?:ay)?|(?=(k+))\1|thx|thanks?(?: you)?|ty|cool|great|ni
 const BOOKING_CANCEL = /^(?:please )?(?:cancel|call off) (?:my|the|this|our) (?:meeting|date|plan|booking)(?: on (\d{4}-\d{2}-\d{2}) at ((?:[01]\d|2[0-3]):[0-5]\d))?(?: please)?[.!]?$/i;
 const EXACT_ATTENDANCE_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t be able to) (?:make it to|attend) (?:my|the|this|our) (?:meeting|date|plan|booking) on (\d{4}-\d{2}-\d{2}) at ((?:[01]\d|2[0-3]):[0-5]\d)(?: anymore)?(?:, sorry)?[.!]?$/i;
 const STANDALONE_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:(?:need|have) to (?:cancel|call it off)|(?:can'?t|cannot|won'?t be able to) (?:make it|come)(?: anymore)?|have to bail)(?:, sorry)?[.!]?$/i;
+const STANDALONE_DROPOUT = /^(?:sorry[, ]+)?(?:(?:i )?(?:(?:need|have) to drop out|(?:i'?m|i am) dropping out)|(?:please )?(?:drop|remove|take) me (?:out|off))(?: of (?:(?:the|this|that) (?:group|meetup|meeting|plan)|it|this|that))?(?:, sorry)?[.!]?$/i;
 const ATTENDANCE_DAY_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:cancel|(?:need|have) to (?:cancel|call it off)|have to bail|(?:can'?t|cannot|won'?t be able to) (?:make it|make|come|attend)(?: to [^.?!;,]{1,80} on)?)\s+(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: anymore)?(?:, sorry)?[.!]?$/i;
 const DAY_TIME_CANCEL = /^(?:please )?(?:sorry[, ]+)?(?:i )?(?:cancel|call off)(?: (?:my|the|this|our))?(?: (?:meeting|date|plan|booking))?(?: on)?\s+(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: (?:meeting|date|plan|booking))?(?: at)?(?: (\d{1,2})(?::(\d{2}))?\s*(am|pm)| (\d{1,2}):(\d{2}))?(?: please)?[.!]?$/i;
 const ATTENDANCE_DAY_TIME_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t be able to) (?:make it|make|come|attend)\s+(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: at)?(?: (\d{1,2})(?::(\d{2}))?\s*(am|pm)| (\d{1,2}):(\d{2}))(?: anymore)?(?:, sorry)?[.!]?$/i;
 const QUALIFIED_ATTENDANCE = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t|will not)\b[^.;!?]*\b(?:if|unless|assuming|in case)\b/i;
-const KEEP_BOOKING = /^(?:please )?(?:(?:i|we) (?:don'?t|do not) need to|(?:there(?: is|'s) )?no need to|(?:don'?t|do not)) (?:cancel|call off|call it off)\b[^.;!?]*(?:[.!]*)$/i;
+const KEEP_BOOKING = /^(?:please )?(?:(?:i|we) (?:don'?t|do not) need to|(?:there(?: is|'s) )?no need to|(?:don'?t|do not)) (?:cancel|call off|call it off)\b[^.;!?]*(?:[.!]*)$|^(?:please )?(?:(?:i|we) (?:don'?t|do not) want to (?:drop out|drop me out)|(?:i'?m|i am) not dropping out|(?:don'?t|do not) drop me out)\b[^.;!?]*(?:[.!]*)$/i;
 type BookingCancellation = { localStart?: string; altLocalStart?: string; day?: string; time?: string; altTime?: string; needsExactStart?: boolean };
 
 function parseCancelClock(match: RegExpExecArray): BookingCancellation {
@@ -956,7 +957,7 @@ export function explicitBookingCancellation(text: string): BookingCancellation |
   if (dayTime) return parseCancelClock(dayTime);
   const namedDay = ATTENDANCE_DAY_CANCEL.exec(command);
   if (namedDay) return /\bto .+ on\s+/i.test(command) ? { needsExactStart: true, day: namedDay[1]!.toLowerCase() } : { day: namedDay[1]!.toLowerCase() };
-  return STANDALONE_CANCEL.test(command) ? {} : undefined;
+  return STANDALONE_CANCEL.test(command) || STANDALONE_DROPOUT.test(command) ? {} : undefined;
 }
 
 /** The local civil date named by the member at receipt. A bare weekday is its next occurrence. */
