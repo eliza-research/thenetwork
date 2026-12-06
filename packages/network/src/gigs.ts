@@ -120,8 +120,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
 ];
 
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
-const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b|new\\s+gig\\b|gig\\s+post(?:ing)?\\s*:|(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)\\b|hiring\\s+(?:a\\s+)?freelance\\b))`, "i");
-const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
+const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create|open|list|publish|advertise|put\\s+up|add)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create|open|list|publish|advertise|put\\s+up|add)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b|new\\s+gig\\b|gig\\s+post(?:ing)?\\s*:|(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)\\b|hiring\\s+(?:a\\s+)?freelance\\b))`, "i");
+const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:(?:close|take\\s+down|remove|cancel|delete|shut\\s+down|end|stop|archive|pause)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b|(?:take|shut)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b\\s+down\\b)(?=\\s*,?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
 
 export interface NaturalGigIntent {
   readonly side: "seeking" | "offering";
@@ -174,7 +174,7 @@ export function isGigCommand(body: string): boolean {
 export function gigCloseTarget(body: string): string | undefined {
   const t = body.replace(/[‘’]/g, "'");
   const hit = CLOSE_GIG.exec(t);
-  return hit ? hit[1]!.trim() : undefined;
+  return hit ? (hit[1] ?? hit[2] ?? "").trim() : undefined;
 }
 
 const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks"]);

@@ -50,19 +50,19 @@ describe("gig close command", () => {
   });
 
   test("only a direct close text is a gig close command", () => {
-    for (const direct of ["close my mover gig", "close my mover gig please", "please close my mover gig", "take down the bartender gig.", "please take down the bartender gig.", "cancel my gig, thanks", "can you please close my mover gig", "could you please close my mover gig", "can you close my mover gig", "please, close my mover gig", "would you please close my mover gig", "would you close my mover gig", "I want to close my mover gig", "I'd like to close my mover gig", "I need to close my mover gig", "we want to close my mover gig", "delete my mover gig", "please delete my mover gig", "can you please delete my mover gig", "I want to delete my mover gig"]) {
+    for (const direct of ["close my mover gig", "close my mover gig please", "please close my mover gig", "take down the bartender gig.", "please take down the bartender gig.", "cancel my gig, thanks", "can you please close my mover gig", "could you please close my mover gig", "can you close my mover gig", "please, close my mover gig", "would you please close my mover gig", "would you close my mover gig", "I want to close my mover gig", "I'd like to close my mover gig", "I need to close my mover gig", "we want to close my mover gig", "delete my mover gig", "please delete my mover gig", "can you please delete my mover gig", "I want to delete my mover gig", "shut down my mover gig", "end my mover gig", "stop my mover gig", "archive my mover gig", "pause my mover gig", "take my mover gig down", "shut my mover gig down", "please shut down my mover gig", "I want to end my mover gig", "could you please pause my mover gig", "take my gig down, thanks", "shut down my gig please", "end my gig, thanks"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
-    for (const indirect of ["close my mover gig please don't", "close my mover gig if nobody replies", "close my mover gig tomorrow", "close my mover gig, don't close it yet", "please close my gig tomorrow", "please close my gig, don't close it yet", "close my mover gig?", "please close my mover gig?", "please close my mover gig please?", "can you please close my gig tomorrow", "could you please close my gig, don't close it yet", "can you please close my mover gig?", "could you please close my mover gig?", "would you close my mover gig?", "would you like to close my mover gig", "would you mind closing my mover gig", "would you close my mover gig tomorrow", "can you post a new gig on weekends?", "can you looking for a mover", "I want to close my mover gig tomorrow", "I want to close my mover gig?", "I want to close my mover gig, don't close it yet", "I don't want to close my mover gig", "how do I close my mover gig", "I want to need a mover", "delete my mover gig tomorrow", "delete my mover gig?", "delete my mover gig, don't delete it yet", "I don't want to delete my mover gig", "how do I delete my mover gig"]) {
+    for (const indirect of ["close my mover gig please don't", "close my mover gig if nobody replies", "close my mover gig tomorrow", "close my mover gig, don't close it yet", "please close my gig tomorrow", "please close my gig, don't close it yet", "close my mover gig?", "please close my mover gig?", "please close my mover gig please?", "can you please close my gig tomorrow", "could you please close my gig, don't close it yet", "can you please close my mover gig?", "could you please close my mover gig?", "would you close my mover gig?", "would you like to close my mover gig", "would you mind closing my mover gig", "would you close my mover gig tomorrow", "can you post a new gig on weekends?", "can you looking for a mover", "I want to close my mover gig tomorrow", "I want to close my mover gig?", "I want to close my mover gig, don't close it yet", "I don't want to close my mover gig", "how do I close my mover gig", "I want to need a mover", "delete my mover gig tomorrow", "delete my mover gig?", "delete my mover gig, don't delete it yet", "I don't want to delete my mover gig", "how do I delete my mover gig", "shut down my mover gig tomorrow", "end my mover gig?", "stop my mover gig tomorrow", "I don't want to end my mover gig", "how do I shut down my mover gig", "take my mover gig down tomorrow", "shut my mover gig down?", "I want to end my mover gig tomorrow", "pause my mover gig?", "archive my gig tomorrow"]) {
       expect(isGigCommand(indirect), indirect).toBe(false);
     }
   });
 
   test("a first-person want-to text is a gig post command", async () => {
-    for (const direct of ["I want to post a new gig", "I'd like to post a new gig", "I need to post a new gig", "we want to post a new gig", "we'd like to post a new gig", "I want to post a gig for a photographer", "I would like to post a new gig", "I want to create a new gig", "I'd like to create a new gig", "I need to create a new gig"]) {
+    for (const direct of ["I want to post a new gig", "I'd like to post a new gig", "I need to post a new gig", "we want to post a new gig", "we'd like to post a new gig", "I want to post a gig for a photographer", "I would like to post a new gig", "I want to create a new gig", "I'd like to create a new gig", "I need to create a new gig", "I want to open a new gig", "I'd like to list a new gig", "I need to publish a new gig", "we want to advertise a new gig", "I want to put up a new gig", "I want to add a new gig", "I would like to open a new gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
-    for (const indirect of ["how do I post a new gig", "I want to post a new gig?", "I want to create a new gig?"]) {
+    for (const indirect of ["how do I post a new gig", "I want to post a new gig?", "I want to create a new gig?", "how do I open a new gig", "I want to open a new gig?", "I don't want to open a new gig", "I opened a gig last week", "open my gig"]) {
       expect(isGigCommand(indirect), indirect).toBe(false);
     }
     const { w, last } = world();
@@ -72,16 +72,16 @@ describe("gig close command", () => {
   });
 
   test("a leading please still reads a gig post command and closes an open gig", async () => {
-    for (const direct of ["please post a new gig", "please post a gig", "post a new gig", "could you please post a new gig", "can you please post a new gig", "could you post a new gig", "please, post a new gig", "would you please post a new gig", "would you post a new gig", "create a new gig", "could you please create a new gig", "please create a new gig"]) {
+    for (const direct of ["please post a new gig", "please post a gig", "post a new gig", "could you please post a new gig", "can you please post a new gig", "could you post a new gig", "please, post a new gig", "would you please post a new gig", "would you post a new gig", "create a new gig", "could you please create a new gig", "please create a new gig", "open a new gig", "open a gig for a mover", "list a new gig", "publish a gig", "advertise a gig", "put up a new gig", "add a new gig", "please open a new gig", "please list a gig", "please publish a gig", "could you please open a new gig", "would you please list a new gig", "open a new gig tomorrow"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
-    for (const startText of ["please post a new gig", "could you please post a new gig", "would you please post a new gig"]) {
+    for (const startText of ["please post a new gig", "could you please post a new gig", "would you please post a new gig", "open a new gig"]) {
       const { w: wPost, last: lastPost } = world();
       await wPost.onboard("mgr");
       await wPost.say("mgr", startText);
       expect(lastPost(), startText).toMatch(/share the gig title\/task/);
     }
-    for (const closeText of ["please close my mover gig", "can you please close my mover gig", "would you please close my mover gig"]) {
+    for (const closeText of ["please close my mover gig", "can you please close my mover gig", "would you please close my mover gig", "shut down my mover gig"]) {
       const { w, gigs, last } = world();
       await w.onboard("mgr");
       await w.say("mgr", "need a mover in Brooklyn $50/hr");

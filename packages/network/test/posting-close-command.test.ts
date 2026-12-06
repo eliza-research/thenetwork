@@ -25,13 +25,18 @@ describe("posting close command", () => {
       "Cancel my data analyst post",
       "delete my data analyst post please",
       "please delete my data analyst post",
+      "Shut down my data analyst post",
+      "end my data analyst post",
+      "take my data analyst post down",
+      "shut my data analyst post down",
+      "pause my data analyst post please",
     ]) {
       const step = readPostingText(text, ctx);
       expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
       expect(step?.ready, text).toBe(true);
       expect(step?.draft, text).toMatchObject({ close: true, id: "job-1" });
     }
-    for (const question of ["delete my data analyst post?", "cancel my data analyst post?", "please close my data analyst post?"]) {
+    for (const question of ["delete my data analyst post?", "cancel my data analyst post?", "please close my data analyst post?", "shut down my data analyst post?", "end my data analyst post?"]) {
       expect(readPostingText(question, ctx), question).toBeUndefined();
     }
   });
