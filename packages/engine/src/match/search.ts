@@ -107,6 +107,23 @@ export function searchWindowMetrics(block: CandidateBlock, profile: MatchProfile
   return { window: spanSize(window), ranges, shortest: ranges === 0 ? 0 : shortest };
 }
 
+const touchedStampCache = new WeakMap<CandidateBlock, { stamp: Uint32Array; gen: number }>();
+
+function nextTouchedStamp(block: CandidateBlock): { stamp: Uint32Array; gen: number } {
+  let entry = touchedStampCache.get(block);
+  if (!entry || entry.stamp.length < block.profiles.length) {
+    entry = { stamp: new Uint32Array(block.profiles.length), gen: 1 };
+    touchedStampCache.set(block, entry);
+    return entry;
+  }
+  entry.gen = (entry.gen + 1) >>> 0;
+  if (entry.gen === 0) {
+    entry.stamp.fill(0);
+    entry.gen = 1;
+  }
+  return entry;
+}
+
 export function searchCandidates(w: World, index: CandidateIndex, profile: MatchProfile, memo?: PairMemo): SearchResult {
   const limits = laneLimits(profile.lane), { rules } = limits;
   let search = step(initial, { type: "beginSearch", limit: limits.searchLimit, budget: limits.searchBudget });
@@ -121,6 +138,7 @@ export function searchCandidates(w: World, index: CandidateIndex, profile: Match
   const traitCosts = vectors.traits?.costs ?? [];
   const hasTraits = traitCosts.length > 0;
   const hasPackValue = vectors.packValue !== undefined;
+  const packBoundFn = vectors.packBound;
   const weights = laneWeights(profile.lane);
 
   const walk = tagRanges(block, profile, window).sort((x, y) => x.size - y.size);
@@ -157,28 +175,33 @@ export function searchCandidates(w: World, index: CandidateIndex, profile: Match
   };
 
   const packBound = (a: MatchProfile, b: MatchProfile): number | undefined =>
-    !hasPackValue ? undefined : vectors.packBound ? wholeNumber(vectors.packBound(w, a, b), "pack bound") : pairValueScale;
+    !hasPackValue ? undefined : packBoundFn ? wholeNumber(packBoundFn(w, a, b), "pack bound") : pairValueScale;
   const counters = noCounters();
   const refuse = (reason: string): void => { counters.refusals[reason] = (counters.refusals[reason] ?? 0) + 1; };
   const known = memo?.begin(profile);
   const pending = new CandidateHeap();
-  const touched = new Set<number>();
+  const { stamp: touchedStamp, gen: touchedGen } = nextTouchedStamp(block);
+  const blockProfiles = block.profiles;
+  const searchBudget = limits.searchBudget;
   let untouched = untouchedBound();
   let touches = 0, walked = 0, walkSpent = false;
   const visit = (spans: readonly Span[], positionAt: (i: number) => number): boolean => {
-    for (const { start, end } of spans) for (let i = start; i < end; i++) {
-      if (!searchMayTouch(touches, limits.searchBudget)) return false;
-      touches++;
-      const position = positionAt(i);
-      if (touched.has(position)) continue;
-      touched.add(position);
-      const other = block.profiles[position];
-      if (other.memberId === profile.memberId) continue;
-      if (!masksAdmit(profile, other)) { refuse("mask_refused"); continue; }
-      counters.bounds++;
-      const packAB = packBound(profile, other), packBA = packBound(other, profile);
-      const bound = pairArithmetic(profile, other, traitCosts, packAB, packBA);
-      if (bound >= 0) pending.push({ other, bound, packAB, packBA });
+    for (let s = 0; s < spans.length; s++) {
+      const { start, end } = spans[s]!;
+      for (let i = start; i < end; i++) {
+        if (!searchMayTouch(touches, searchBudget)) return false;
+        touches++;
+        const position = positionAt(i);
+        if (touchedStamp[position] === touchedGen) continue;
+        touchedStamp[position] = touchedGen;
+        const other = blockProfiles[position]!;
+        if (other.memberId === profile.memberId) continue;
+        if (!masksAdmit(profile, other)) { refuse("mask_refused"); continue; }
+        counters.bounds++;
+        const packAB = packBound(profile, other), packBA = packBound(other, profile);
+        const bound = pairArithmetic(profile, other, traitCosts, packAB, packBA);
+        if (bound >= 0) pending.push({ other, bound, packAB, packBA });
+      }
     }
     return true;
   };
@@ -245,22 +268,27 @@ class CandidateHeap {
     let at = items.push(item) - 1;
     while (at > 0) {
       const parent = (at - 1) >> 1;
-      if (!ranksAbove(items[at], items[parent])) break;
-      [items[at], items[parent]] = [items[parent], items[at]];
+      const cur = items[at]!, par = items[parent]!;
+      if (!ranksAbove(cur, par)) break;
+      items[at] = par;
+      items[parent] = cur;
       at = parent;
     }
   }
   pop(): void {
     const items = this.items, last = items.pop();
-    if (last === undefined || items.length === 0) return;
+    const len = items.length;
+    if (last === undefined || len === 0) return;
     items[0] = last;
     for (let at = 0; ;) {
-      const left = 2 * at + 1, right = left + 1;
+      const left = (at << 1) + 1, right = left + 1;
       let best = at;
-      if (left < items.length && ranksAbove(items[left], items[best])) best = left;
-      if (right < items.length && ranksAbove(items[right], items[best])) best = right;
+      if (left < len && ranksAbove(items[left]!, items[best]!)) best = left;
+      if (right < len && ranksAbove(items[right]!, items[best]!)) best = right;
       if (best === at) return;
-      [items[at], items[best]] = [items[best], items[at]];
+      const tmp = items[at]!;
+      items[at] = items[best]!;
+      items[best] = tmp;
       at = best;
     }
   }
@@ -269,6 +297,11 @@ class CandidateHeap {
 export class PairMemo {
   private readonly waiting = new Map<MatchProfile, Map<MatchProfile, number | string>>();
   private readonly searched = new Set<MatchProfile>();
+  private readonly willSearch?: ReadonlySet<MatchProfile>;
+
+  constructor(willSearch?: ReadonlySet<MatchProfile>) {
+    this.willSearch = willSearch;
+  }
 
   begin(profile: MatchProfile): ReadonlyMap<MatchProfile, number | string> | undefined {
     this.searched.add(profile);
@@ -279,6 +312,7 @@ export class PairMemo {
 
   keep(a: MatchProfile, b: MatchProfile, checked: PairCheck): void {
     if (this.searched.has(b)) return;
+    if (this.willSearch && !this.willSearch.has(b)) return;
     let known = this.waiting.get(b);
     if (!known) { known = new Map(); this.waiting.set(b, known); }
     known.set(a, checked.refusal ?? checked.value);

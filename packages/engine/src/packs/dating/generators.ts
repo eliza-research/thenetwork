@@ -63,11 +63,9 @@ export function dateTags(p: SlopProfile): EntityTags {
 
 const ZIP_CELLS: readonly Cell[] = [...new Map(ZIPS.flatMap(z => { const c = cellOfZip(z.zip); return c ? [[c.id, c] as const] : []; })).values()];
 interface SegmentMemo { readonly cells: Map<string, readonly string[]>; readonly partners: Map<string, readonly string[]> }
-const segmentMemo = new WeakMap<World, SegmentMemo>();
-function segmentMemoOf(w: World): SegmentMemo {
-  let memo = segmentMemo.get(w);
-  if (!memo) { memo = { cells: new Map(), partners: new Map() }; segmentMemo.set(w, memo); }
-  return memo;
+const SHARED_SEGMENT_MEMO: SegmentMemo = { cells: new Map(), partners: new Map() };
+function segmentMemoOf(_w: World): SegmentMemo {
+  return SHARED_SEGMENT_MEMO;
 }
 
 function reachableCells(memo: SegmentMemo, cell: Cell, limit: number, margin: number): readonly string[] {

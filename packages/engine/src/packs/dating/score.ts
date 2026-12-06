@@ -287,16 +287,74 @@ export function datePackSeekerOf(p: SlopProfile, o: SlopPackOptions): DatePackSe
 
 export const DATE_TYPE_WEIGHT = 0.1;
 
+const SLOT_BITS: Readonly<Record<string, number>> = {
+  mon_eve: 1 << 0,
+  tue_eve: 1 << 1,
+  wed_eve: 1 << 2,
+  thu_eve: 1 << 3,
+  fri_eve: 1 << 4,
+  sat_day: 1 << 5,
+  sat_eve: 1 << 6,
+  sun_day: 1 << 7,
+  sun_eve: 1 << 8,
+};
+
+const freeMaskMemo = new WeakMap<SlopProfile, number>();
+function freeMaskOf(p: SlopProfile): number {
+  let mask = freeMaskMemo.get(p);
+  if (mask === undefined) {
+    mask = 0;
+    const free = p.free;
+    for (let i = 0; i < free.length; i++) {
+      mask |= SLOT_BITS[free[i]!] ?? 0;
+    }
+    freeMaskMemo.set(p, mask);
+  }
+  return mask;
+}
+
+function sharedSortedStrings(a: readonly string[], b: readonly string[]): number {
+  const al = a.length, bl = b.length;
+  if (al === 0 || bl === 0) return 0;
+  let i = 0, j = 0, count = 0;
+  while (i < al && j < bl) {
+    const x = a[i]!, y = b[j]!;
+    if (x === y) { count++; i++; j++; }
+    else if (x < y) i++;
+    else j++;
+  }
+  return count;
+}
+
+function sharedInterestsCount(a: SlopProfile, b: SlopProfile): number {
+  const ai = a.interests, bi = b.interests;
+  const al = ai.length, bl = bi.length;
+  if (al === 0 || bl === 0) return 0;
+  if (al <= 12 && bl <= 12) return sharedSortedStrings(ai, bi);
+  let count = 0;
+  for (let i = 0; i < al; i++) if (bi.includes(ai[i]!)) count++;
+  return count;
+}
+
 export function datePackCheapOf(a: SlopProfile, b: SlopProfile, o: SlopPackOptions): DatePackCheap {
   return cheapOf(a, b, ratedBodyType(b, o));
 }
 const expPermille = (x: number) => (x === 0 ? datePackScale : Math.round(datePackScale * Math.exp(x)));
 function cheapOf(a: SlopProfile, b: SlopProfile, t: string | undefined): DatePackCheap {
+  let bodyFit: DatePackCheap["bodyFit"] = "DateBodyUnrated";
+  if (t && a.wantsBody.length > 0) {
+    bodyFit = a.wantsBody.includes(t) ? "DateBodyWanted" : "DateBodyNotWanted";
+  }
+  let slots: DatePackCheap["slots"] = "DateSlotsUnknown";
+  if (b.free.length > 0) {
+    const ma = freeMaskOf(a), mb = freeMaskOf(b);
+    slots = (ma & mb) !== 0 ? "DateSlotsShared" : "DateSlotsApart";
+  }
   return {
-    sharedInterests: a.interests.filter(x => b.interests.includes(x)).length,
+    sharedInterests: sharedInterestsCount(a, b),
     typeFit: expPermille(DATE_TYPE_WEIGHT * typeMatch(a, b)),
-    bodyFit: !t || !a.wantsBody.length ? "DateBodyUnrated" : a.wantsBody.includes(t) ? "DateBodyWanted" : "DateBodyNotWanted",
-    slots: !b.free.length ? "DateSlotsUnknown" : a.free.some(s => b.free.includes(s)) ? "DateSlotsShared" : "DateSlotsApart",
+    bodyFit,
+    slots,
   };
 }
 
