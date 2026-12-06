@@ -67,7 +67,13 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Buy marijuana").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Buy edibles").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Buy THC carts").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying weed in NYC").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying cannabis $40").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying marijuana").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying edibles").reasons).toContain("controlled_substances");
+    expect(checkExchangeContraband("Buying THC carts").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Buy THC-free gummies").ok).toBe(true);
+    expect(checkExchangeContraband("Buying THC-free gummies").ok).toBe(true);
     expect(checkExchangeContraband("Weed killer for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Weed eater for sale $80").ok).toBe(true);
     expect(checkExchangeContraband("THC-free gummies for sale $12").ok).toBe(true);
@@ -81,7 +87,12 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Buy insulin").reasons).toContain("prescription_medical");
     expect(checkExchangeContraband("Buy antibiotics").reasons).toContain("prescription_medical");
     expect(checkExchangeContraband("Buy prescription meds").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying ozempic").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying insulin").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying antibiotics").reasons).toContain("prescription_medical");
+    expect(checkExchangeContraband("Buying prescription meds").reasons).toContain("prescription_medical");
     expect(checkExchangeContraband("Buy insulin pump").ok).toBe(true);
+    expect(checkExchangeContraband("Buying an insulin pump").ok).toBe(true);
     expect(checkExchangeContraband("Buy Ozempic cookbook").ok).toBe(true);
     expect(checkExchangeContraband("Insulin pump for sale $150").ok).toBe(true);
     expect(checkExchangeContraband("Ozempic cookbook for sale $20").ok).toBe(true);
@@ -108,6 +119,8 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Fake ids for sale $50").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("Forged passports for sale $200").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("Fake licence for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake driver license for sale $50").reasons).toContain("stolen_or_counterfeit");
+    expect(checkExchangeContraband("Fake driver licence for sale $50").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("Forged licences for sale $50").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("Fake driver's license for sale $50").reasons).toContain("stolen_or_counterfeit");
     expect(checkExchangeContraband("Passport holder for sale $15").ok).toBe(true);
