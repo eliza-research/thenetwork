@@ -178,6 +178,10 @@
 {"text": "don't text me before 8 a.m.", "label": "not_stop", "lang": "en"}
 {"text": "Please stop receiving these messages after 10 p.m.", "label": "not_stop", "lang": "en"}
 {"text": "stop sending me texts after 9 p.m. thanks", "label": "not_stop", "lang": "en"}
+{"text": "stop receiving texts tonight thx", "label": "not_stop", "lang": "en"}
+{"text": "tonight stop receiving texts plz", "label": "not_stop", "lang": "en"}
+{"text": "stop receiving texts after 11 thx", "label": "not_stop", "lang": "en"}
+{"text": "stop receiving texts before 7 ty", "label": "not_stop", "lang": "en"}
 {"text": "don't text me after 10 p.m. STOP", "label": "stop", "lang": "en"}
 {"text": "don't text me after 10 p.m., stop.", "label": "stop", "lang": "en"}
 {"text": "I'll be there at 7 p.m. Stop texting me", "label": "stop", "lang": "en"}
