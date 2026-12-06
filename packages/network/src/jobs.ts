@@ -145,7 +145,7 @@ function filledPosting(t: string): RegExpExecArray | undefined {
 const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
 
 function isBareHiringPost(t: string): boolean {
-  if (!BARE_HIRING.test(t) || /\?\s*$/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
+  if (!BARE_HIRING.test(t) || /\?\s*$/.test(t.trim()) || /^[^.!?\n]*\?/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
   const d = parsePosting(t);
   if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
   const titleAt = t.toLowerCase().indexOf(d.title);
