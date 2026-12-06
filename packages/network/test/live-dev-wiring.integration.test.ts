@@ -256,6 +256,42 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
       "edge-c->edge-a:avoid",
     ]);
 
+    const counterpartAbsent: NetworkState = {
+      ...state,
+      avoid: [],
+      opps: [{
+        id: "opp-absent",
+        stage: "done",
+        participants: ["edge-a", "edge-b"],
+        post: { "edge-a": { came: true, again: false, otherNoShow: true, named: [], missing: [] } },
+      }] as unknown as NetworkState["opps"],
+      feedback: [
+        { id: "fb-absent", from: "edge-a", about: "edge-b", opportunityId: "opp-absent", at: now - 500, sentiment: "negative", wouldMeetAgain: false },
+      ],
+      interactions: [
+        { id: "opp-absent:fb:edge-a", kind: "intro", category: "social", participants: ["edge-a", "edge-b"], at: now - 500, outcome: "completed" },
+      ],
+    };
+    expect(learnedEdges(counterpartAbsent).map(e => `${e.from_id}->${e.to_id}:${e.type}`).sort()).toEqual([
+      "edge-a->edge-b:avoid",
+    ]);
+
+    const groupUnnamedAbsent: NetworkState = {
+      ...state,
+      avoid: [],
+      opps: [{
+        id: "opp-group-absent",
+        stage: "done",
+        participants: ["edge-a", "edge-b", "edge-c"],
+        post: { "edge-a": { came: true, again: false, otherNoShow: true, named: [], missing: [] } },
+      }] as unknown as NetworkState["opps"],
+      feedback: [],
+      interactions: [
+        { id: "opp-group-absent:fb:edge-a", kind: "group", category: "social", participants: ["edge-a", "edge-b", "edge-c"], at: now - 500, outcome: "completed" },
+      ],
+    };
+    expect(learnedEdges(groupUnnamedAbsent).filter(e => e.type === "met")).toEqual([]);
+
     const store = new PgStore(sql, "ntwrk:nyc");
     await store.save(state);
 
