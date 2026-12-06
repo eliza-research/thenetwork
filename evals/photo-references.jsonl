@@ -103,6 +103,19 @@
 {"ctx": "H", "text": "call photo 2 my gym", "expect": {"kind": "name_refused", "reason": "format"}}
 {"ctx": "H", "text": "call her tonight", "expect": {"kind": "none"}}
 {"ctx": "H", "text": "don't send me any more photos", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "no more pictures", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "don't send me any more pictures", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "stop sending me pictures", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "no pictures from matches", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "i don't want any more pictures", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "no more images", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "no more pix", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "stop sending me selfies", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "don't send me any more selfies", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "i don't want any more images", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "no pix from matches", "expect": {"kind": "no_more_photos"}}
+{"ctx": "H", "text": "no more shots", "expect": {"kind": "none"}}
+{"ctx": "H", "text": "i don't want any more shots", "expect": {"kind": "none"}}
 {"ctx": "D1", "text": "the hot one", "expect": {"kind": "draft", "pick": "NotByLooks", "numbers": [1, 2, 3, 4, 5, 6]}}
 {"ctx": "D2", "text": "yes please send it to Jordan", "expect": {"kind": "send", "pick": "ProposePhotos", "numbers": [1], "thread": "T2"}}
 {"ctx": "D2", "text": "yes, for Jordan", "expect": {"kind": "send", "pick": "ProposePhotos", "numbers": [1], "thread": "T2"}}
