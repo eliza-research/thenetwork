@@ -139,6 +139,13 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
   expect(parseLateArrivalReport("running late, thanks so much")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’m late, thank you so much")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("running 10 mins late, thanks a lot")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("running 10 mins late thx")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("running late, thx")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I’m running late, thx")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("running 10 mins late ty")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("running late, ty!")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("running 10 mins late, thx so much")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("I’m running late, tyler")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("I’m running late, very thanks")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("I’ll be 1 and a half hours late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I’m running 2 and a half hours late")).toEqual({ isLate: true, etaMinutes: 90 });
@@ -233,6 +240,41 @@ test("late reports with a trailing apology reach the booked group", async () => 
     "if I’m late, sorry, start without me",
   ]) {
     await report(world, `signed:a:trailing-sorry-ignored:${ignored.length}`, ignored);
+  }
+  expect(lateNotices(world, mark)).toHaveLength(0);
+});
+
+test("late reports with a trailing thx or ty reach the booked group", async () => {
+  for (const body of [
+    "I’m late, thx",
+    "I’m running late, thx",
+    "running late, thx",
+    "I’ll be late, ty",
+    "I’m running late, thx!",
+    "running late, ty",
+    "I’m late, ty",
+    "running 10 mins late thx",
+  ]) {
+    const { world, oppId, meetingAt } = await booked();
+    const mark = world.mark();
+    world.clock.set(meetingAt - HOUR);
+    await report(world, "unsigned:a:trailing-thx-ty", body);
+    expect(lateNotices(world, mark), body).toHaveLength(0);
+    await expect(report(world, "signed:a:trailing-thx-ty", body)).resolves.toBe("handled");
+    const notices = lateNotices(world, mark);
+    expect(notices.map(notice => notice.to).sort(), body).toEqual(["b", "c"]);
+    expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
+  }
+
+  const { world, meetingAt } = await booked();
+  const mark = world.mark();
+  world.clock.set(meetingAt - HOUR);
+  for (const ignored of [
+    "I’m not late, thx",
+    "tell them I’m late, thx",
+    "if I’m late, ty, start without me",
+  ]) {
+    await report(world, `signed:a:trailing-thx-ty-ignored:${ignored.length}`, ignored);
   }
   expect(lateNotices(world, mark)).toHaveLength(0);
 });
