@@ -1,5 +1,21 @@
 // Generated from tools/vibestack/vibestack/machine.ts via Vibestack and VibeLang. Run pnpm run spec:sync.
 const proofs = new WeakMap();
+function cloneProven(state) {
+    if (Array.isArray(state))
+        return [...state];
+    if (state instanceof Map)
+        return new Map(state);
+    if (state instanceof Set)
+        return new Set(state);
+    if (state instanceof Date)
+        return new Date(state.getTime());
+    if (ArrayBuffer.isView(state))
+        return structuredClone(state);
+    const proto = Object.getPrototypeOf(state);
+    if (proto === Object.prototype || proto === null)
+        return { ...state };
+    return Object.assign(Object.create(proto), state);
+}
 /**
  * For generated code alone: records that `event` led `spec` to `state`, and returns the state as that proof. The state
  * is not changed or copied, unless another event already led to the same object, as a transition that returns its
@@ -9,7 +25,7 @@ const proofs = new WeakMap();
 export function prove(spec, state, event) {
     if (typeof state !== "object" || state === null)
         return state;
-    const proven = !proofs.has(state) ? state : Array.isArray(state) ? [...state] : { ...state };
+    const proven = !proofs.has(state) ? state : cloneProven(state);
     proofs.set(proven, { spec, event });
     return proven;
 }

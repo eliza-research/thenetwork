@@ -34,43 +34,43 @@ export type Event =
 /** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
 export const initial: SoloConciergeJourney = { catalog: "NoPublishedEvents", adultAnswer: ({ tag: "NoAnswer" } as CollectedAnswer), youngerAnswer: ({ tag: "NoAnswer" } as CollectedAnswer), lastReplay: "NoReplay", requests: 0, opportunities: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: SoloConciergeJourney): boolean {
   return alwaysSoloDoesNotRecruit(current) && alwaysTheYoungerMemberOnlyReceivesAllAges(current);
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function eligibleListings(catalog: PublishedCatalog, who: Audience): PublicListing[] {
   return catalog === "NoPublishedEvents" ? ([] as PublicListing[]) : (who === "YoungerMember" ? (["NatureWalk"] as PublicListing[]) : (catalog === "FullCatalog" ? (["NatureWalk", "ArtTour", "HistoryTour"] as PublicListing[]) : (["NatureWalk", "HistoryTour"] as PublicListing[])));
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function hasAnswer(a: CollectedAnswer): boolean {
   return a.tag === "NoAnswer" ? false : true;
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function answerListsAre(a: CollectedAnswer, listings: PublicListing[]): boolean {
   return a.tag === "Answered" ? equal_soloConciergeJourney(a.listings, listings) : false;
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function answerFor(s: SoloConciergeJourney, who: Audience): CollectedAnswer {
   return who === "AdultMember" ? s.adultAnswer : s.youngerAnswer;
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function canPublishCatalog(s: SoloConciergeJourney, catalog: PublishedCatalog): boolean {
   return true;
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function publishCatalog(s: SoloConciergeJourney, catalog: PublishedCatalog): ConciergeStep {
   //@ ensures (inv(s) && canPublishCatalog(s, catalog)) ==> alwaysSoloDoesNotRecruit(\result.state)
@@ -78,13 +78,13 @@ export function publishCatalog(s: SoloConciergeJourney, catalog: PublishedCatalo
   return { state: ({ ...s, catalog: catalog } as SoloConciergeJourney), out: ([] as ConciergeEffect[]) };
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function canAskForIdeas(s: SoloConciergeJourney, who: Audience): boolean {
   return true;
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function askForIdeas(s: SoloConciergeJourney, who: Audience): ConciergeStep {
   //@ ensures (inv(s) && canAskForIdeas(s, who)) ==> alwaysSoloDoesNotRecruit(\result.state)
@@ -94,43 +94,43 @@ export function askForIdeas(s: SoloConciergeJourney, who: Audience): ConciergeSt
   return { state: who === "AdultMember" ? ({ ...s, adultAnswer: local_1 } as SoloConciergeJourney) : ({ ...s, youngerAnswer: local_1 } as SoloConciergeJourney), out: ([local_0.length === 0 ? ({ tag: "NoFittingEvent" } as ConciergeEffect) : ({ tag: "Recommendations", listings: local_0 } as ConciergeEffect)] as ConciergeEffect[]) };
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function alwaysSoloDoesNotRecruit(s: SoloConciergeJourney): boolean {
   return s.requests === 0 && s.opportunities === 0;
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function alwaysTheYoungerMemberOnlyReceivesAllAges(s: SoloConciergeJourney): boolean {
   return !hasAnswer(s.youngerAnswer) || answerListsAre(s.youngerAnswer, ([] as PublicListing[])) || answerListsAre(s.youngerAnswer, (["NatureWalk"] as PublicListing[]));
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function sometimesRecommendsThreeEventsToTheAdult(s: SoloConciergeJourney): boolean {
   return answerListsAre(s.adultAnswer, (["NatureWalk", "ArtTour", "HistoryTour"] as PublicListing[]));
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function sometimesRecommendsAnAllAgesEvent(s: SoloConciergeJourney): boolean {
   return answerListsAre(s.youngerAnswer, (["NatureWalk"] as PublicListing[]));
 }
 
-/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / Rank public events and collect the result for the requesting member (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function sometimesReportsNoFittingEvents(s: SoloConciergeJourney): boolean {
   return answerListsAre(s.adultAnswer, ([] as PublicListing[]));
 }
 
-/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function canRetryIdeas(s: SoloConciergeJourney, who: Audience): boolean {
   return hasAnswer(answerFor(s, who));
 }
 
-/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function retryIdeas(s: SoloConciergeJourney, who: Audience): ConciergeStep {
   //@ ensures (inv(s) && canRetryIdeas(s, who)) ==> alwaysSoloDoesNotRecruit(\result.state)
@@ -141,19 +141,19 @@ export function retryIdeas(s: SoloConciergeJourney, who: Audience): ConciergeSte
   return { state: ({ ...s, lastReplay: local_4 } as SoloConciergeJourney), out: ([({ tag: "ReplayObserved", result: local_4 } as ConciergeEffect)] as ConciergeEffect[]) };
 }
 
-/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function sometimesReplaysACurrentAnswer(s: SoloConciergeJourney): boolean {
   return s.lastReplay === "ReplayedAnswer";
 }
 
-/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) */
+/** Story: Get current public ideas without involving other members / An exact retry must still have the same answer (spec/soloConciergeJourney.md) @throws {never} */
 //@ pure
 export function sometimesRefusesAStaleAnswer(s: SoloConciergeJourney): boolean {
   return s.lastReplay === "RefusedStaleAnswer";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SoloConciergeJourney, event: Event): boolean {
   if (event.type === "publishCatalog") return canPublishCatalog(current, event.catalog);
@@ -162,7 +162,7 @@ export function enabled(current: SoloConciergeJourney, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. @throws {never} */
 //@ pure
 export function step(current: SoloConciergeJourney, event: Event): ConciergeStep {
   //@ requires inv(current)
@@ -176,7 +176,7 @@ export function step(current: SoloConciergeJourney, event: Event): ConciergeStep
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -195,9 +195,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): SoloConciergeJourney | undefined {
@@ -217,7 +217,7 @@ export function initialHolds(): SoloConciergeJourney {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_soloConciergeJourney(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

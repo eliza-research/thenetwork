@@ -21,6 +21,7 @@ watchPatterns = [
   "tools/vibestack/vibestack/design/generate.ts",
   "tools/vibestack/vibestack/design/project.ts",
   "tools/vibestack/vibestack/design/tokens.ts",
+  "tools/vibestack/vibestack/memory.ts",
   "tools/vibestack/vibestack/run.ts",
   "tsconfig.json",
 ]

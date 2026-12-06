@@ -31,38 +31,38 @@ export const typedJoinEntry: Enrollment = { ...initial, phase: "AwaitingConsent"
 /** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
 export const completeJoinConsent: JoinConsentEvidence = { smsAccepted: true, wordingSupplied: true, wordingAccepted: true, versionSupplied: true, versionAccepted: true };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: Enrollment): boolean {
   return alwaysSuccessUsesEligibleProfile(current) && alwaysExistingMembershipStaysExisting(current) && alwaysReferralOnlyOnNewMembership(current);
 }
 
-/** Story: Find the app's public signup entry / Public signup uses the app's supported surface (spec/siteEnrollment.md) */
+/** Story: Find the app's public signup entry / Public signup uses the app's supported surface (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function publicSignupUsesBrowser(app: string): boolean {
   return app === "peon";
 }
 
-/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function signupAccountViewMatches(markerSupplied: boolean, markerMatches: boolean): boolean {
   return !markerSupplied || markerMatches;
 }
 
-/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawRejectStaleSignupAccountView(markerSupplied: boolean, markerMatches: boolean): boolean {
   //@ ensures \result === true
   return !(markerSupplied && !markerMatches) || !signupAccountViewMatches(markerSupplied, markerMatches);
 }
 
-/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canCheckAccountView(joining: Enrollment): boolean {
   return joining.phase === "AwaitingAccountView";
 }
 
-/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A submitted account marker must match the authenticated account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function checkAccountView(joining: Enrollment, viewMatches: boolean): Enrollment {
   //@ ensures (inv(joining) && canCheckAccountView(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -71,13 +71,13 @@ export function checkAccountView(joining: Enrollment, viewMatches: boolean): Enr
   return { ...joining, viewChecked: viewMatches, phase: viewMatches ? "AwaitingProfile" : "AccountChanged" };
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canDecodeProfile(joining: Enrollment): boolean {
   return joining.phase === "AwaitingProfile" && joining.viewChecked;
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function decodeProfile(joining: Enrollment, decoded: boolean): Enrollment {
   //@ ensures (inv(joining) && canDecodeProfile(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -86,39 +86,39 @@ export function decodeProfile(joining: Enrollment, decoded: boolean): Enrollment
   return { ...joining, validProfile: decoded, phase: decoded ? "AwaitingConsent" : "InvalidProfile" };
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function joinConsentEvidenceAllowed(evidence: JoinConsentEvidence): boolean {
   return evidence.smsAccepted && (evidence.wordingSupplied || evidence.versionSupplied) && (!evidence.wordingSupplied || evidence.wordingAccepted) && (!evidence.versionSupplied || evidence.versionAccepted);
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawEverySuppliedJoinConsentFieldMustAgree(evidence: JoinConsentEvidence): boolean {
   //@ ensures \result === true
   return !((evidence.wordingSupplied && !evidence.wordingAccepted) || (evidence.versionSupplied && !evidence.versionAccepted)) || !joinConsentEvidenceAllowed(evidence);
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function joinAgeFieldsValid(hasBirthDate: boolean, hasAge: boolean): boolean {
   return (hasBirthDate || hasAge) && !(hasBirthDate && hasAge);
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawBothOrNeitherAgeFieldIsMalformed(hasBirthDate: boolean, hasAge: boolean): boolean {
   //@ ensures \result === true
   return !(hasBirthDate === hasAge) || !joinAgeFieldsValid(hasBirthDate, hasAge);
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canConfirmConsent(joining: Enrollment): boolean {
   return joining.phase === "AwaitingConsent" && joining.validProfile && joining.viewChecked;
 }
 
-/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function confirmConsent(joining: Enrollment, consentMatches: boolean): Enrollment {
   //@ ensures (inv(joining) && canConfirmConsent(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -127,13 +127,13 @@ export function confirmConsent(joining: Enrollment, consentMatches: boolean): En
   return { ...joining, currentConsent: consentMatches, phase: consentMatches ? "AwaitingEligibility" : "ConsentMismatch" };
 }
 
-/** Story: Save my approved profile in the app I asked for / A hold or ban prevents enrollment (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A hold or ban prevents enrollment (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canCheckEligibility(joining: Enrollment): boolean {
   return joining.phase === "AwaitingEligibility" && joining.viewChecked && joining.validProfile && joining.currentConsent;
 }
 
-/** Story: Save my approved profile in the app I asked for / A hold or ban prevents enrollment (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A hold or ban prevents enrollment (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function checkEligibility(joining: Enrollment, eligible: boolean): Enrollment {
   //@ ensures (inv(joining) && canCheckEligibility(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -142,13 +142,13 @@ export function checkEligibility(joining: Enrollment, eligible: boolean): Enroll
   return { ...joining, currentEligibility: eligible, phase: eligible ? "AwaitingMembership" : "NeedsReview" };
 }
 
-/** Story: Save my approved profile in the app I asked for / The current membership determines whether a join needs an invite (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The current membership determines whether a join needs an invite (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canCheckMembership(joining: Enrollment): boolean {
   return joining.phase === "AwaitingMembership" && joining.currentEligibility && joining.viewChecked && joining.validProfile && joining.currentConsent;
 }
 
-/** Story: Save my approved profile in the app I asked for / The current membership determines whether a join needs an invite (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The current membership determines whether a join needs an invite (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function checkMembership(joining: Enrollment, membershipFacts: MembershipFacts): Enrollment {
   //@ ensures (inv(joining) && canCheckMembership(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -160,13 +160,13 @@ export function checkMembership(joining: Enrollment, membershipFacts: Membership
   return { ...joining, rejoin: membershipFacts.existingMember, invited: membershipFacts.hasInvite, referred: local_0, invalidReferral: local_1, phase: local_2 ? "NeedsInvite" : "AwaitingAge" };
 }
 
-/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canCheckJoinAge(joining: Enrollment): boolean {
   return joining.phase === "AwaitingAge" && joining.currentEligibility && joining.viewChecked && joining.validProfile && joining.currentConsent;
 }
 
-/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function checkJoinAge(joining: Enrollment, ageEligible: boolean, memberMissing: boolean): Enrollment {
   //@ ensures (inv(joining) && canCheckJoinAge(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -175,13 +175,13 @@ export function checkJoinAge(joining: Enrollment, ageEligible: boolean, memberMi
   return { ...joining, ageAllowed: ageEligible, phase: !ageEligible ? "BelowJoinAge" : (joining.rejoin ? (memberMissing ? "AwaitingRepair" : "ReturnExisting") : (joining.invalidReferral ? "InvalidInvitation" : "AwaitingPersistence")) };
 }
 
-/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canFinishRepair(joining: Enrollment): boolean {
   return joining.phase === "AwaitingRepair" && joining.rejoin && joining.ageAllowed && joining.currentEligibility && joining.viewChecked && joining.validProfile && joining.currentConsent;
 }
 
-/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The effective age controls the result of a new or repeated join (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function finishRepair(joining: Enrollment, hookSucceeded: boolean): Enrollment {
   //@ ensures (inv(joining) && canFinishRepair(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -190,19 +190,19 @@ export function finishRepair(joining: Enrollment, hookSucceeded: boolean): Enrol
   return { ...joining, phase: hookSucceeded ? "ReturnExisting" : "JoinHookFailed" };
 }
 
-/** Story: Save my approved profile in the app I asked for / A decline below the join age ends the number's unbound access (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A decline below the join age ends the number's unbound access (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function declineEndsUnboundAccess(effectiveAge: number): boolean {
   return memberAge_confirmedUnderage(effectiveAge);
 }
 
-/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function canFinishJoin(joining: Enrollment): boolean {
   return joining.phase === "AwaitingPersistence" && !joining.rejoin && !joining.invalidReferral && joining.ageAllowed && joining.currentEligibility && joining.viewChecked && joining.validProfile && joining.currentConsent;
 }
 
-/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function finishJoin(joining: Enrollment, hookSucceeded: boolean): Enrollment {
   //@ ensures (inv(joining) && canFinishJoin(joining)) ==> alwaysSuccessUsesEligibleProfile(\result)
@@ -211,125 +211,125 @@ export function finishJoin(joining: Enrollment, hookSucceeded: boolean): Enrollm
   return { ...joining, phase: hookSucceeded ? "Created" : "JoinHookFailed" };
 }
 
-/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function joinFailureForgetsMembership(referred: boolean): boolean {
   return !referred;
 }
 
-/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function forgetEndsAppAccess(joinFailed: boolean): boolean {
   return !joinFailed;
 }
 
-/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success for a new membership follows the join hook (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawFailedOrdinaryJoinForgetsOnlyTheMember(joining: Enrollment): boolean {
   //@ ensures \result === true
   return !(canFinishJoin(joining) && !joining.referred) || (finishJoin(joining, false).phase === "JoinHookFailed" && joinFailureForgetsMembership(joining.referred) && !forgetEndsAppAccess(true));
 }
 
-/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function profileJoinAge(typedAge: number, profileAge: number, profileStatesAge: boolean): number {
   return profileStatesAge && profileAge < typedAge ? profileAge : typedAge;
 }
 
-/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function profileAgeCounts(statedExplicitly: boolean, declinedForAge: boolean, ageMatchable: boolean): boolean {
   return statedExplicitly || declinedForAge || !ageMatchable;
 }
 
-/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawProfileMinorAgeAlwaysCounts(statedExplicitly: boolean, declinedForAge: boolean): boolean {
   //@ ensures \result === true
   return profileAgeCounts(statedExplicitly, declinedForAge, false);
 }
 
-/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / The approved profile reaches onboarding and its stated age counts (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawProfileAgeNeverRaisesJoinAge(typedAge: number, profileAge: number, profileStatesAge: boolean): boolean {
   //@ ensures \result === true
   return profileJoinAge(typedAge, profileAge, profileStatesAge) <= typedAge && (!profileStatesAge || profileJoinAge(typedAge, profileAge, profileStatesAge) <= profileAge);
 }
 
-/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function alwaysSuccessUsesEligibleProfile(joining: Enrollment): boolean {
   return !(joining.phase === "Created" || joining.phase === "ReturnExisting") || (joining.viewChecked && joining.validProfile && joining.currentConsent && joining.currentEligibility && joining.ageAllowed);
 }
 
-/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function alwaysExistingMembershipStaysExisting(joining: Enrollment): boolean {
   return (!(joining.phase === "ReturnExisting") || joining.rejoin) && (!(joining.phase === "Created") || !joining.rejoin);
 }
 
-/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function alwaysReferralOnlyOnNewMembership(joining: Enrollment): boolean {
   return !joining.referred || !joining.rejoin;
 }
 
-/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / Success requires an eligible profile with current consent (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawTypedEntryUsesSameConsentGate(consentMatches: boolean): boolean {
   //@ ensures \result === true
   return canConfirmConsent(typedJoinEntry) && confirmConsent(typedJoinEntry, consentMatches).phase === "AwaitingEligibility" === consentMatches;
 }
 
-/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesEnrolled(joining: Enrollment): boolean {
   return joining.phase === "Created";
 }
 
-/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesExisting(joining: Enrollment): boolean {
   return joining.phase === "ReturnExisting";
 }
 
-/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesAccountChanged(joining: Enrollment): boolean {
   return joining.phase === "AccountChanged";
 }
 
-/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesNeedsInvite(joining: Enrollment): boolean {
   return joining.phase === "NeedsInvite";
 }
 
-/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesInvalidInvitation(joining: Enrollment): boolean {
   return joining.phase === "InvalidInvitation";
 }
 
-/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesBelowJoinAge(joining: Enrollment): boolean {
   return joining.phase === "BelowJoinAge";
 }
 
-/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) */
+/** Story: Save my approved profile in the app I asked for / A request can enroll, reuse its membership or stop at a refusal (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function sometimesRepairsMember(joining: Enrollment): boolean {
   return joining.phase === "AwaitingRepair";
 }
 
-/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function mergeAgeReadings(hasEarlier: boolean, earlier: memberAge_BirthReadings, added: memberAge_BirthReadings): memberAge_BirthReadings {
   return !hasEarlier ? added : ({ lower: memberAge_laterBirthKey(earlier.lower, added.lower), upper: earlier.upper <= added.upper ? earlier.upper : added.upper, youngest: memberAge_laterBirthKey(earlier.youngest, added.youngest) } as memberAge_BirthReadings);
 }
 
-/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawMergeKeepsEveryYoungestReading(earlier: memberAge_BirthReadings, added: memberAge_BirthReadings): boolean {
   //@ ensures \result === true
@@ -337,7 +337,7 @@ export function lawMergeKeepsEveryYoungestReading(earlier: memberAge_BirthReadin
   return local_3.youngest >= earlier.youngest && local_3.youngest >= added.youngest;
 }
 
-/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawMergeNarrowsTheRange(earlier: memberAge_BirthReadings, added: memberAge_BirthReadings): boolean {
   //@ ensures \result === true
@@ -345,7 +345,7 @@ export function lawMergeNarrowsTheRange(earlier: memberAge_BirthReadings, added:
   return local_4.lower >= earlier.lower && local_4.lower >= added.lower && local_4.upper <= earlier.upper && local_4.upper <= added.upper;
 }
 
-/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawMergeKeepsAConflict(earlier: memberAge_BirthReadings, added: memberAge_BirthReadings): boolean {
   //@ ensures \result === true
@@ -353,7 +353,7 @@ export function lawMergeKeepsAConflict(earlier: memberAge_BirthReadings, added: 
   return !(earlier.lower >= earlier.upper || added.lower >= added.upper) || local_5.lower >= local_5.upper;
 }
 
-/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / Readings of two records merge without a new date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawMergeWithNoRecordKeepsTheRecord(earlier: memberAge_BirthReadings, added: memberAge_BirthReadings): boolean {
   //@ ensures \result === true
@@ -361,93 +361,93 @@ export function lawMergeWithNoRecordKeepsTheRecord(earlier: memberAge_BirthReadi
   return local_6.lower === added.lower && local_6.upper === added.upper && local_6.youngest === added.youngest;
 }
 
-/** Story: Keep the age readings of a person and a phone / A verified browser join can keep a private teen birth reading (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / A verified browser join can keep a private teen birth reading (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function browserEnrollmentKeepsPrivateBirth(membershipAccepted: boolean, bindingCurrent: boolean, age: number): boolean {
   return memberAge_verifiedBrowserBirthMayBeKept(membershipAccepted && bindingCurrent, age);
 }
 
-/** Story: Keep the age readings of a person and a phone / A verified browser join can keep a private teen birth reading (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / A verified browser join can keep a private teen birth reading (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawBrowserEnrollmentBirthNeedsCurrentAcceptedOwner(membershipAccepted: boolean, bindingCurrent: boolean, age: number): boolean {
   //@ ensures \result === true
   return !browserEnrollmentKeepsPrivateBirth(membershipAccepted, bindingCurrent, age) || (membershipAccepted && bindingCurrent);
 }
 
-/** Story: Keep the age readings of a person and a phone / A birth date below the join age is kept only as a typed age (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / A birth date below the join age is kept only as a typed age (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function exactReadingKept(statesBirthDate: boolean, hasPerson: boolean, ageWithBirthDate: number): boolean {
   return statesBirthDate && hasPerson && memberAge_joinableAge(ageWithBirthDate);
 }
 
-/** Story: Keep the age readings of a person and a phone / A birth date below the join age is kept only as a typed age (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / A birth date below the join age is kept only as a typed age (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawUnderageBirthDateIsNeverKept(statesBirthDate: boolean, hasPerson: boolean, ageWithBirthDate: number): boolean {
   //@ ensures \result === true
   return !(!memberAge_joinableAge(ageWithBirthDate)) || !exactReadingKept(statesBirthDate, hasPerson, ageWithBirthDate);
 }
 
-/** Story: Keep the age readings of a person and a phone / A birth date below the join age is kept only as a typed age (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / A birth date below the join age is kept only as a typed age (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawBirthDateWithoutAPersonIsOnlyTyped(statesBirthDate: boolean, ageWithBirthDate: number): boolean {
   //@ ensures \result === true
   return !exactReadingKept(statesBirthDate, false, ageWithBirthDate);
 }
 
-/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function floorStatedAge(statedAge: number, mergedAge: number): number {
   return memberAge_ageInRange(mergedAge) ? memberAge_lowerAge(statedAge, mergedAge) : statedAge;
 }
 
-/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function floorAgeAfterReading(statedAge: number, mergedAge: number, privateSignup: boolean, typed: boolean): number {
   return privateSignup && typed ? statedAge : floorStatedAge(statedAge, mergedAge);
 }
 
-/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawPrivateBrowserAgeNeverBecomesATypedFloor(statedAge: number, mergedAge: number): boolean {
   //@ ensures \result === true
   return floorAgeAfterReading(statedAge, mergedAge, true, true) === statedAge;
 }
 
-/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawFloorNeverRaisesTheStatedAge(statedAge: number, mergedAge: number): boolean {
   //@ ensures \result === true
   return floorStatedAge(statedAge, mergedAge) <= statedAge;
 }
 
-/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The phone floor keeps the lowest age that a statement gives (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawFloorFollowsALowerMergedAge(statedAge: number, mergedAge: number): boolean {
   //@ ensures \result === true
   return !(memberAge_ageInRange(mergedAge) && mergedAge < statedAge) || floorStatedAge(statedAge, mergedAge) === mergedAge;
 }
 
-/** Story: Keep the age readings of a person and a phone / The review of a teen item learns whether the first age reading was a birth date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The review of a teen item learns whether the first age reading was a birth date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function firstReadingExact(hasStored: boolean, storedExact: boolean, hadReading: boolean, statesUsableBirthDate: boolean): boolean {
   return hasStored ? storedExact : !hadReading && statesUsableBirthDate;
 }
 
-/** Story: Keep the age readings of a person and a phone / The review of a teen item learns whether the first age reading was a birth date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The review of a teen item learns whether the first age reading was a birth date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawAnEarlierReadingIsNeverFirstExact(hadReading: boolean, statesUsableBirthDate: boolean): boolean {
   //@ ensures \result === true
   return !hadReading || !firstReadingExact(false, false, hadReading, statesUsableBirthDate);
 }
 
-/** Story: Keep the age readings of a person and a phone / The review of a teen item learns whether the first age reading was a birth date (spec/siteEnrollment.md) */
+/** Story: Keep the age readings of a person and a phone / The review of a teen item learns whether the first age reading was a birth date (spec/siteEnrollment.md) @throws {never} */
 //@ pure
 export function lawTheStoredAnswerNeverChanges(storedExact: boolean, hadReading: boolean, statesUsableBirthDate: boolean): boolean {
   //@ ensures \result === true
   return firstReadingExact(true, storedExact, hadReading, statesUsableBirthDate) === storedExact;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: Enrollment, event: Event): boolean {
   if (event.type === "checkAccountView") return canCheckAccountView(current);
@@ -461,7 +461,7 @@ export function enabled(current: Enrollment, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: Enrollment, event: Event): Enrollment {
   //@ requires inv(current)
@@ -480,7 +480,7 @@ export function step(current: Enrollment, event: Event): Enrollment {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -505,9 +505,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): Enrollment | undefined {

@@ -630,6 +630,10 @@ export async function handleOpsRequest(
       challenge_ts: new Date(nowMs).toISOString(),
       hostname,
       "error-codes": [],
+      metadata: {
+        result_with_testing_key:
+          secret.startsWith("1x0000") || secret.startsWith("2x0000") || secret.startsWith("3x0000"),
+      },
     };
     return {
       service: "turnstile",

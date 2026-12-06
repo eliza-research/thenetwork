@@ -34,75 +34,75 @@ export const eligibleRecipient: SeedRecipientFacts = { exactApp: true, verifiedR
 /** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
 export const approvedRedemption: SeedRedemptionFacts = { liveBinding: true, freshJoin: true, eligibleEnrollment: true, currentConsent: true };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: SeedInvitation): boolean {
   return alwaysOnlyIssuedSeedInvitationKeepsVouch(current) && alwaysIssuedSeedInvitationHasTimestamp(current);
 }
 
-/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationCitySupported(city: string): boolean {
   return city === "nyc" || city === "sf";
 }
 
-/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationBatchSizeAllowed(entryCount: number): boolean {
   return entryCount >= 1 && entryCount <= seedInvitationBatchLimit;
 }
 
-/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationVouchSizeAllowed(bytes: number): boolean {
   return bytes >= 1 && bytes <= seedInvitationVouchByteLimit;
 }
 
-/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationExpiresAt(issuedAt: number): number {
   return exact_seedInvitation(issuedAt + memberInvitation_memberInviteWindowMs);
 }
 
-/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationBatchAuthorized(batch: SeedBatchFacts): boolean {
   return batch.appAdmin && batch.stableActor && batch.validCity && batch.validRecipients && batch.uniqueRecipients && seedInvitationBatchSizeAllowed(batch.entryCount) && seedInvitationVouchSizeAllowed(batch.shortestVouchBytes) && seedInvitationVouchSizeAllowed(batch.longestVouchBytes) && batch.shortestVouchBytes <= batch.longestVouchBytes;
 }
 
-/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawSeedInvitationIssueNeedsOperator(batch: SeedBatchFacts): boolean {
   //@ ensures \result === true
   return !seedInvitationBatchAuthorized(batch) || (batch.appAdmin && batch.stableActor);
 }
 
-/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / Only an authorized app admin can issue an attributable batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawSeedInvitationBatchStaysInSizeLimits(batch: SeedBatchFacts): boolean {
   //@ ensures \result === true
   return !seedInvitationBatchAuthorized(batch) || (seedInvitationBatchSizeAllowed(batch.entryCount) && batch.shortestVouchBytes >= 1 && batch.shortestVouchBytes <= batch.longestVouchBytes && batch.longestVouchBytes <= seedInvitationVouchByteLimit);
 }
 
-/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationBatchReplayLive(issuedAt: number, expiresAt: number, now: number): boolean {
   return issuedAt >= 0 && issuedAt <= now && now < expiresAt;
 }
 
-/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationBatchDecision(batch: SeedBatchFacts): SeedBatchDecision {
   return !seedInvitationBatchAuthorized(batch) ? "RejectSeedBatch" : (batch.batchNew ? "IssueSeedBatch" : (batch.sameBatch && batch.batchLive ? "ReplaySeedBatch" : "RejectSeedBatch"));
 }
 
-/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function canIssueSeedInvitation(invite: SeedInvitation, batch: SeedBatchFacts, issuedAt: number): boolean {
   return invite.phase === "SeedUnissued" && issuedAt >= 0 && seedInvitationBatchDecision(batch) === "IssueSeedBatch";
 }
 
-/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function issueSeedInvitation(invite: SeedInvitation, batch: SeedBatchFacts, issuedAt: number): SeedInvitation {
   //@ ensures (inv(invite) && canIssueSeedInvitation(invite, batch, issuedAt)) ==> alwaysOnlyIssuedSeedInvitationKeepsVouch(\result)
@@ -112,45 +112,45 @@ export function issueSeedInvitation(invite: SeedInvitation, batch: SeedBatchFact
   return canIssueSeedInvitation(invite, batch, issuedAt) ? ({ phase: "SeedIssued", issuedAt: issuedAt, vouchRetained: true } as SeedInvitation) : invite;
 }
 
-/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawExistingSeedInvitationBatchCannotIssue(batch: SeedBatchFacts): boolean {
   //@ ensures \result === true
   return !(!batch.batchNew) || seedInvitationBatchDecision(batch) !== "IssueSeedBatch";
 }
 
-/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawSeedInvitationBatchReplayRequiresExactBatch(batch: SeedBatchFacts): boolean {
   //@ ensures \result === true
   return !(seedInvitationBatchDecision(batch) === "ReplaySeedBatch") || (!batch.batchNew && batch.sameBatch && batch.batchLive && seedInvitationBatchAuthorized(batch));
 }
 
-/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) */
+/** Story: Create the first cohort's invitations / A retry can return only the original live batch (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function sometimesSeedInvitationIssued(invite: SeedInvitation): boolean {
   return invite.phase === "SeedIssued";
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationRecipientCurrent(recipient: SeedRecipientFacts): boolean {
   return recipient.exactApp && recipient.verifiedRecipient && recipient.recipientAllowed && recipient.unredeemed && recipient.issuedAt >= 0 && memberInvitation_memberInviteWithinWindow(exact_seedInvitation(recipient.now - recipient.issuedAt));
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationMayRedeem(redemption: SeedRedemptionFacts): boolean {
   return redemption.liveBinding && redemption.freshJoin && redemption.eligibleEnrollment && redemption.currentConsent;
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function canRedeemSeedInvitation(invite: SeedInvitation, recipient: SeedRecipientFacts, redemption: SeedRedemptionFacts): boolean {
   return invite.phase === "SeedIssued" && invite.issuedAt === recipient.issuedAt && seedInvitationRecipientCurrent(recipient) && seedInvitationMayRedeem(redemption);
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function redeemSeedInvitation(invite: SeedInvitation, recipient: SeedRecipientFacts, redemption: SeedRedemptionFacts): SeedInvitation {
   //@ ensures (inv(invite) && canRedeemSeedInvitation(invite, recipient, redemption)) ==> alwaysOnlyIssuedSeedInvitationKeepsVouch(\result)
@@ -160,46 +160,46 @@ export function redeemSeedInvitation(invite: SeedInvitation, recipient: SeedReci
   return canRedeemSeedInvitation(invite, recipient, redemption) ? ({ ...invite, phase: "SeedRedeemed", vouchRetained: false } as SeedInvitation) : invite;
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawSeedInvitationRequiresVerifiedAppRecipient(recipient: SeedRecipientFacts): boolean {
   //@ ensures \result === true
   return !seedInvitationRecipientCurrent(recipient) || (recipient.exactApp && recipient.verifiedRecipient && recipient.recipientAllowed && recipient.unredeemed);
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawSeedInvitationCannotResolveAfterExpiry(recipient: SeedRecipientFacts): boolean {
   //@ ensures \result === true
   return !(recipient.now >= seedInvitationExpiresAt(recipient.issuedAt)) || !seedInvitationRecipientCurrent(recipient);
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawSeedInvitationRedemptionRequiresNewEligibleJoin(redemption: SeedRedemptionFacts): boolean {
   //@ ensures \result === true
   return !seedInvitationMayRedeem(redemption) || (redemption.freshJoin && redemption.eligibleEnrollment && redemption.currentConsent);
 }
 
-/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Only the verified recipient can spend a current invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function sometimesSeedInvitationRedeemed(invite: SeedInvitation): boolean {
   return invite.phase === "SeedRedeemed";
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function seedInvitationMayDecline(exactRecipient: boolean, open: boolean): boolean {
   return exactRecipient && open;
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function canCloseSeedInvitation(invite: SeedInvitation, now: number, exactDecline: boolean): boolean {
   return invite.phase === "SeedIssued" && (seedInvitationMayDecline(exactDecline, seedInvitationBatchReplayLive(invite.issuedAt, seedInvitationExpiresAt(invite.issuedAt), now)) || now >= seedInvitationExpiresAt(invite.issuedAt));
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function closeSeedInvitation(invite: SeedInvitation, now: number, exactDecline: boolean): SeedInvitation {
   //@ ensures (inv(invite) && canCloseSeedInvitation(invite, now, exactDecline)) ==> alwaysOnlyIssuedSeedInvitationKeepsVouch(\result)
@@ -209,7 +209,7 @@ export function closeSeedInvitation(invite: SeedInvitation, now: number, exactDe
   return canCloseSeedInvitation(invite, now, exactDecline) ? ({ ...invite, phase: "SeedClosed", vouchRetained: false } as SeedInvitation) : invite;
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function lawSeedInvitationDeclineOrExpiryClearsVouch(issuedAt: number, now: number, exactDecline: boolean): boolean {
   //@ ensures \result === true
@@ -217,37 +217,37 @@ export function lawSeedInvitationDeclineOrExpiryClearsVouch(issuedAt: number, no
   return !canCloseSeedInvitation(local_0, now, exactDecline) || !closeSeedInvitation(local_0, now, exactDecline).vouchRetained;
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function alwaysOnlyIssuedSeedInvitationKeepsVouch(invite: SeedInvitation): boolean {
   return invite.vouchRetained === (invite.phase === "SeedIssued");
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function alwaysIssuedSeedInvitationHasTimestamp(invite: SeedInvitation): boolean {
   return !(invite.phase !== "SeedUnissued") || invite.issuedAt >= 0;
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function stepTerminalSeedInvitationDoesNotChange(before: SeedInvitation, after: SeedInvitation): boolean {
   return !(before.phase === "SeedRedeemed" || before.phase === "SeedClosed") || equal_seedInvitation(after, before);
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function stepExistingSeedInvitationKeepsIssueTime(before: SeedInvitation, after: SeedInvitation): boolean {
   return !(before.phase !== "SeedUnissued") || after.issuedAt === before.issuedAt;
 }
 
-/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) */
+/** Story: Decide whether to join the cohort / Decline and expiry close the invitation (spec/seedInvitation.md) @throws {never} */
 //@ pure
 export function sometimesSeedInvitationClosed(invite: SeedInvitation): boolean {
   return invite.phase === "SeedClosed";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: SeedInvitation, event: Event): boolean {
   if (event.type === "issueSeedInvitation") return canIssueSeedInvitation(current, event.batch, event.issuedAt);
@@ -256,7 +256,7 @@ export function enabled(current: SeedInvitation, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: SeedInvitation, event: Event): SeedInvitation {
   //@ requires inv(current)
@@ -270,7 +270,7 @@ export function step(current: SeedInvitation, event: Event): SeedInvitation {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -292,9 +292,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): SeedInvitation | undefined {
@@ -316,10 +316,10 @@ export function initialHolds(): SeedInvitation {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_seedInvitation(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_seedInvitation(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

@@ -19,88 +19,88 @@ export type Event =
 /** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) */
 export const initial: BackendHealth = ({ tag: "CheckingAdmission" } as BackendHealth);
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: BackendHealth): boolean {
   return true;
 }
 
-/** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function reportsStatus(s: BackendHealth, status: HealthStatus): boolean {
   return s.tag === "Reported" ? s.status === status : false;
 }
 
-/** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function canCheckAdmission(s: BackendHealth): boolean {
   return s.tag === "CheckingAdmission" ? true : false;
 }
 
-/** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Admit the check before reading the database (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function checkAdmission(s: BackendHealth, serving: boolean): BackendHealth {
   //@ ensures (inv(s) && canCheckAdmission(s)) ==> stepReportIsFinal(s, \result)
   return serving ? ({ tag: "CheckingDatabase" } as BackendHealth) : ({ tag: "Reported", status: "Draining" } as BackendHealth);
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function canCheckDatabase(s: BackendHealth): boolean {
   return s.tag === "CheckingDatabase" ? true : false;
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function checkDatabase(s: BackendHealth, reachable: boolean): BackendHealth {
   //@ ensures (inv(s) && canCheckDatabase(s)) ==> stepReportIsFinal(s, \result)
   return reachable ? ({ tag: "CheckingTicks" } as BackendHealth) : ({ tag: "Reported", status: "DatabaseDown" } as BackendHealth);
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function canCheckTicks(s: BackendHealth): boolean {
   return s.tag === "CheckingTicks" ? true : false;
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function checkTicks(s: BackendHealth, late: boolean): BackendHealth {
   //@ ensures (inv(s) && canCheckTicks(s)) ==> stepReportIsFinal(s, \result)
   return ({ tag: "Reported", status: late ? "TickLate" : "Ready" } as BackendHealth);
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function stepReportIsFinal(before: BackendHealth, after: BackendHealth): boolean {
   return before.tag === "Reported" ? equal_backendHealth(after, before) : true;
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function sometimesReportsReady(s: BackendHealth): boolean {
   return reportsStatus(s, "Ready");
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function sometimesReportsDraining(s: BackendHealth): boolean {
   return reportsStatus(s, "Draining");
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function sometimesReportsDatabaseDown(s: BackendHealth): boolean {
   return reportsStatus(s, "DatabaseDown");
 }
 
-/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) */
+/** Story: Tell operators when a backend cannot serve / Read tick lateness only after a successful database ping (spec/backendHealth.md) @throws {never} */
 //@ pure
 export function sometimesReportsLateTick(s: BackendHealth): boolean {
   return reportsStatus(s, "TickLate");
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: BackendHealth, event: Event): boolean {
   if (event.type === "checkAdmission") return canCheckAdmission(current);
@@ -109,7 +109,7 @@ export function enabled(current: BackendHealth, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: BackendHealth, event: Event): BackendHealth {
   //@ requires inv(current)
@@ -123,7 +123,7 @@ export function step(current: BackendHealth, event: Event): BackendHealth {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -142,9 +142,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): BackendHealth | undefined {
@@ -163,7 +163,7 @@ export function initialHolds(): BackendHealth {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_backendHealth(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

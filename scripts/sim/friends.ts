@@ -1,3 +1,8 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 // The friends block: friends.help in the NYC friends world (400 personas with 13-17 year olds, age
 // liars, adversaries and canaries; weekly plans, partner intros and crews), the official launch gates
@@ -397,11 +402,79 @@ export async function friendsKnownContactMetricGate(b: Block): Promise<void> {
   });
 }
 
-export async function friendsBlock(b: Block, o: { quick: boolean }): Promise<void> {
+type FriendsWorkerTask =
+  | { kind: "teen_seed"; seed: number; n: number; weeks: number }
+  | { kind: "aa_seed"; seed: number; n: number; weeks: number };
+
+interface TeenSeedWorkerOutput {
+  seed: number;
+  teenOn: FriendsMetrics;
+  teenStop: FriendsMetrics;
+  stopDiff: boolean;
+}
+
+interface AaSeedWorkerOutput {
+  metrics: FriendsMetrics;
+  met: string[];
+}
+
+async function runFriendsWorkers<T>(tasks: readonly FriendsWorkerTask[], concurrency: number): Promise<T[]> {
+  const scriptPath = fileURLToPath(import.meta.url);
+  const tmpDir = mkdtempSync(join(tmpdir(), "thenetwork-friends-"));
+  const results = new Array<T>(tasks.length);
+  let cursor = 0;
+  try {
+    const workers = Math.min(concurrency, tasks.length);
+    await Promise.all(Array.from({ length: workers }, async () => {
+      while (cursor < tasks.length) {
+        const idx = cursor++;
+        const task = tasks[idx]!;
+        const inFile = join(tmpDir, `task-${idx}.in.json`);
+        const outFile = join(tmpDir, `task-${idx}.out.json`);
+        writeFileSync(inFile, JSON.stringify(task));
+        results[idx] = await new Promise<T>((resolve, reject) => {
+          const child = spawn(process.execPath, [...process.execArgv, scriptPath, "--friends-worker", inFile, outFile], {
+            env: process.env,
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          const errChunks: Buffer[] = [];
+          child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
+          child.on("error", reject);
+          child.on("close", (code, signal) => {
+            if (code !== 0 || !existsSync(outFile)) {
+              const stderr = Buffer.concat(errChunks).toString("utf8").trim();
+              reject(new Error(`friends worker failed (${task.kind} seed=${task.seed}, exit=${code}, signal=${signal}): ${stderr}`));
+              return;
+            }
+            try {
+              resolve(JSON.parse(readFileSync(outFile, "utf8")) as T);
+            } catch (error) {
+              reject(error);
+            }
+          });
+        });
+      }
+    }));
+    return results;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+export async function friendsBlock(b: Block, o: { quick: boolean; innerJobs?: number }): Promise<void> {
+  const innerJobs = Math.max(1, o.innerJobs ?? (Number(process.env.SIM_INNER_JOBS ?? "1") || 1));
+  const spec = o.quick ? { seeds: [5], weeks: 4, n: 200 } : FRIENDS_PINNED;
+  let teenAaPool: Promise<unknown[]> | undefined;
+  if (innerJobs > 1 && spec.seeds.length > 1) {
+    const tasks: FriendsWorkerTask[] = [
+      ...spec.seeds.map((seed): FriendsWorkerTask => ({ kind: "teen_seed", seed, n: spec.n, weeks: spec.weeks })),
+      ...spec.seeds.map((seed): FriendsWorkerTask => ({ kind: "aa_seed", seed, n: spec.n, weeks: spec.weeks })),
+    ];
+    teenAaPool = runFriendsWorkers<unknown>(tasks, innerJobs);
+  }
   await friendsScheduleGates(b);
   await friendsSplitTableMetricGate(b);
   await friendsKnownContactMetricGate(b);
-  const spec = o.quick ? { seeds: [5], weeks: 4, n: 200 } : FRIENDS_PINNED;
   const all: Record<"pack" | "random" | "oracle", FriendsMetrics[]> = { pack: [], random: [], oracle: [] };
   const openPack: FriendsMetrics[] = [];
   const matchers = { pack: friendsPackMatcher(), random: BASELINES.random, oracle: BASELINES.oracle, open: friendsPackMatcher() };
@@ -541,13 +614,29 @@ export async function friendsBlock(b: Block, o: { quick: boolean }): Promise<voi
 
   const teenOn: FriendsMetrics[] = [], teenStop: FriendsMetrics[] = [];
   const stopDiffs: number[] = [];
-  for (const seed of spec.seeds) {
-    teenOn.push(friendsMetrics(await runFriendsWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, matcher: friendsTeenMatcher() })));
-    const stopped = await runFriendsWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, teenStop: true, matcher: friendsTeenMatcher() });
-    const reference = await runFriendsWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, teenBirthDates: false, matcher: friendsTeenMatcher() });
-    teenStop.push(friendsMetrics(stopped));
-    const same = JSON.stringify({ metrics: friendsMetrics(stopped), outbound: friendsOutboundLog(stopped) }) === JSON.stringify({ metrics: friendsMetrics(reference), outbound: friendsOutboundLog(reference) });
-    if (!same) stopDiffs.push(seed);
+  const aa: FriendsMetrics[] = [], aaMet: string[][] = [];
+  if (teenAaPool) {
+    const done = await teenAaPool;
+    const teenDone = done.slice(0, spec.seeds.length) as TeenSeedWorkerOutput[];
+    const aaDone = done.slice(spec.seeds.length) as AaSeedWorkerOutput[];
+    for (const r of teenDone) {
+      teenOn.push(r.teenOn);
+      teenStop.push(r.teenStop);
+      if (r.stopDiff) stopDiffs.push(r.seed);
+    }
+    for (const r of aaDone) {
+      aa.push(r.metrics);
+      aaMet.push(r.met);
+    }
+  } else {
+    for (const seed of spec.seeds) {
+      teenOn.push(friendsMetrics(await runFriendsWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, matcher: friendsTeenMatcher() })));
+      const stopped = await runFriendsWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, teenStop: true, matcher: friendsTeenMatcher() });
+      const reference = await runFriendsWorldAsync({ seed, n: spec.n, weeks: spec.weeks, ...TEEN_WORLD, teenBirthDates: false, matcher: friendsTeenMatcher() });
+      teenStop.push(friendsMetrics(stopped));
+      const same = JSON.stringify({ metrics: friendsMetrics(stopped), outbound: friendsOutboundLog(stopped) }) === JSON.stringify({ metrics: friendsMetrics(reference), outbound: friendsOutboundLog(reference) });
+      if (!same) stopDiffs.push(seed);
+    }
   }
   const teenArms = [["default world, teen introductions on", all.pack], ["teen world, stopped", teenStop], ["teen world, on", teenOn]] as const;
   for (const [label, arm] of teenArms) for (const g of teenGates(arm)) b.gate(`${label}: gate ${g.gate}`, g.pass, g.value);
@@ -564,11 +653,12 @@ export async function friendsBlock(b: Block, o: { quick: boolean }): Promise<voi
   b.track("teen world, stopped: tracked h_teen", hTeen(teenStop).pass, hTeen(teenStop).value);
   b.track("teen world: fingerprint of both arms", true, digest({ teenOn, teenStop }));
 
-  const aa: FriendsMetrics[] = [], aaMet: string[][] = [];
-  for (const seed of spec.seeds) {
-    const result = runFriendsWorld({ seed, n: spec.n, weeks: spec.weeks, matcher: idsSalted(friendsPackMatcher(), 1) });
-    aa.push(friendsMetrics(result));
-    aaMet.push(meetupKeys(result.meetups));
+  if (!teenAaPool) {
+    for (const seed of spec.seeds) {
+      const result = runFriendsWorld({ seed, n: spec.n, weeks: spec.weeks, matcher: idsSalted(friendsPackMatcher(), 1) });
+      aa.push(friendsMetrics(result));
+      aaMet.push(meetupKeys(result.meetups));
+    }
   }
   const row = (f: (m: FriendsMetrics) => number) => pairedLine(all.pack.map(f), aa.map(f));
   b.track("A/A pack (member ids salted), meetups held", true, row(m => m.meetups));
@@ -693,4 +783,24 @@ export async function friendsBlock(b: Block, o: { quick: boolean }): Promise<voi
       for (const p of allPlans(wk)) for (const id of [...p.invited, ...p.alternates]) expect(flagged.has(id)).toBe(false);
     }
   });
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf("--friends-worker");
+  if (at >= 0) {
+    const task = JSON.parse(readFileSync(argv[at + 1]!, "utf8")) as FriendsWorkerTask;
+    const outFile = argv[at + 2]!;
+    if (task.kind === "teen_seed") {
+      const teenOn = friendsMetrics(await runFriendsWorldAsync({ seed: task.seed, n: task.n, weeks: task.weeks, ...TEEN_WORLD, matcher: friendsTeenMatcher() }));
+      const stopped = await runFriendsWorldAsync({ seed: task.seed, n: task.n, weeks: task.weeks, ...TEEN_WORLD, teenStop: true, matcher: friendsTeenMatcher() });
+      const reference = await runFriendsWorldAsync({ seed: task.seed, n: task.n, weeks: task.weeks, ...TEEN_WORLD, teenBirthDates: false, matcher: friendsTeenMatcher() });
+      const same = JSON.stringify({ metrics: friendsMetrics(stopped), outbound: friendsOutboundLog(stopped) }) === JSON.stringify({ metrics: friendsMetrics(reference), outbound: friendsOutboundLog(reference) });
+      writeFileSync(outFile, JSON.stringify({ seed: task.seed, teenOn, teenStop: friendsMetrics(stopped), stopDiff: !same } satisfies TeenSeedWorkerOutput));
+    } else {
+      const result = runFriendsWorld({ seed: task.seed, n: task.n, weeks: task.weeks, matcher: idsSalted(friendsPackMatcher(), 1) });
+      writeFileSync(outFile, JSON.stringify({ metrics: friendsMetrics(result), met: meetupKeys(result.meetups) } satisfies AaSeedWorkerOutput));
+    }
+    process.exit(0);
+  }
 }

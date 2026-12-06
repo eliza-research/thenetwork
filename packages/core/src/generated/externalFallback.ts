@@ -18,65 +18,65 @@ export const externalDailyMemberCap: number = 3;
 /** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) */
 export const externalWeeklyMemberCap: number = 10;
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function externalFallbackTriggered(inNetworkCount: number, minSufficient: number, waitHours: number, thresholdHours: number): boolean {
   return inNetworkCount >= 0 && minSufficient > 0 && inNetworkCount < minSufficient && waitHours >= thresholdHours;
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function externalFallbackBudgetAllowed(sentToday: number, sentThisWeek: number, optedOut: boolean): boolean {
   return !optedOut && sentToday >= 0 && sentToday < externalDailyMemberCap && sentThisWeek >= 0 && sentThisWeek < externalWeeklyMemberCap;
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Fallback triggers only on sparse in-network supply after the wait threshold and respects member budgets (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function lawFallbackRespectsBudget(sentToday: number, sentThisWeek: number, optedOut: boolean): boolean {
   //@ ensures \result === true
   return !externalFallbackBudgetAllowed(sentToday, sentThisWeek, optedOut) || (!optedOut && sentToday < externalDailyMemberCap && sentThisWeek < externalWeeklyMemberCap);
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function externalRecAllowedForAge(kind: ExternalRecKind, audience: AudienceCeiling, vettedAllAges: boolean, age: number): boolean {
   return !memberAge_joinableAge(age) ? false : (age < memberAge_adultAge ? kind === "ExtPublicMunicipalEvent" && audience === "AudienceAllAges" && vettedAllAges : (audience === "AudienceAdult21" ? age >= 21 : true));
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function externalRecAllowedInApp(app: string, kind: ExternalRecKind): boolean {
   return app === "peon" ? kind === "ExtJobOrGig" : (app === "slop" ? kind === "ExtDatingSingles" : (app === "friends" ? kind === "ExtPublicMunicipalEvent" || kind === "ExtPublicEvent" : (app === "ntwrk" ? kind !== "ExtDatingSingles" : false)));
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function externalQuerySafe(hasMemberName: boolean, hasPhone: boolean, hasEmail: boolean, hasNeighborhood: boolean, hasPrivateFacet: boolean, hasEmployerExclusion: boolean): boolean {
   return !hasMemberName && !hasPhone && !hasEmail && !hasNeighborhood && !hasPrivateFacet && !hasEmployerExclusion;
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function lawMinorNeverReceivesClassifiedsJobsOrDating(audience: AudienceCeiling, vettedAllAges: boolean, age: number): boolean {
   //@ ensures \result === true
   return !(age < memberAge_adultAge) || (!externalRecAllowedForAge("ExtClassifiedExchange", audience, vettedAllAges, age) && !externalRecAllowedForAge("ExtJobOrGig", audience, vettedAllAges, age) && !externalRecAllowedForAge("ExtDatingSingles", audience, vettedAllAges, age));
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function lawMinorOnlyReceivesVettedAllAgesPublicRecs(kind: ExternalRecKind, audience: AudienceCeiling, vettedAllAges: boolean, age: number): boolean {
   //@ ensures \result === true
   return !(age < memberAge_adultAge && externalRecAllowedForAge(kind, audience, vettedAllAges, age)) || (kind === "ExtPublicMunicipalEvent" && audience === "AudienceAllAges" && vettedAllAges);
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function lawExternalQueryHasZeroPii(hasMemberName: boolean, hasPhone: boolean, hasEmail: boolean, hasNeighborhood: boolean, hasPrivateFacet: boolean, hasEmployerExclusion: boolean): boolean {
   //@ ensures \result === true
   return !(hasMemberName || hasPhone || hasEmail || hasNeighborhood || hasPrivateFacet || hasEmployerExclusion) || !externalQuerySafe(hasMemberName, hasPhone, hasEmail, hasNeighborhood, hasPrivateFacet, hasEmployerExclusion);
 }
 
-/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) */
+/** Story: Keep cold-start members engaged without leaking privacy or exposing minors / Minors receive only vetted all-ages public municipal recommendations, and Peon never reads dating items (spec/externalFallback.md) @throws {never} */
 //@ pure
 export function lawPeonNeverReadsDatingExternalRec(kind: ExternalRecKind): boolean {
   //@ ensures \result === true

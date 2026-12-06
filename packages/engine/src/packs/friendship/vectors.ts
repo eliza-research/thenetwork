@@ -89,24 +89,25 @@ const toleranceClass = (tolerance: number): number => {
 const classBound = (k: number): number => TOLERANCE_CLASSES[k] ?? Infinity;
 const homeSegment = (home: Neighborhood, k: number, gender: StatedGender): string => `${home.id}|${k}|${gender}`;
 const FRIEND_GENDERS: readonly StatedGender[] = ["GenderWoman", "GenderMan", "GenderNonbinary", "GenderUnstated"];
-const reachableByRun = new WeakMap<World, Map<string, EntitySegment>>();
+const reachableSegmentCache = new Map<string, EntitySegment>();
+const SEGMENT_CACHE_LIMIT = 8192;
 
-function friendsSegment(w: World, city: City, home: Neighborhood, tolerance: number, friend: FriendStatement): EntitySegment {
-  let reachable = reachableByRun.get(w);
-  if (!reachable) { reachable = new Map(); reachableByRun.set(w, reachable); }
-  const key = `${city}|${home.id}|${tolerance}|${friend.friendGender}|${friend.friendOpenness}`;
-  const known = reachable.get(key);
+function friendsSegment(_w: World, city: City, home: Neighborhood, tolerance: number, friend: FriendStatement): EntitySegment {
+  const neighborhoods = cityNeighborhoods(city);
+  const key = `${city}|${neighborhoods.length}|${home.id}|${tolerance}|${friend.friendGender}|${friend.friendOpenness}`;
+  const known = reachableSegmentCache.get(key);
   if (known) return known;
   const genders = FRIEND_GENDERS.filter(g => friendAdmits(friend, { friendGender: g, friendOpenness: friendOpennessUnanswered }));
   const partners = new Set<string>();
-  for (const other of cityNeighborhoods(city)) {
+  for (const other of neighborhoods) {
     const minutes = transitMinutesInCity(city, home, other);
     for (let k = 0; k <= TOLERANCE_CLASSES.length; k++) {
       if (withinTransitTolerance(minutes, tolerance, classBound(k))) for (const g of genders) partners.add(homeSegment(other, k, g));
     }
   }
   const segment = { own: homeSegment(home, toleranceClass(tolerance), friend.friendGender), partners: [...partners].sort() };
-  reachable.set(key, segment);
+  if (reachableSegmentCache.size >= SEGMENT_CACHE_LIMIT) reachableSegmentCache.clear();
+  reachableSegmentCache.set(key, segment);
   return segment;
 }
 

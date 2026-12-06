@@ -19,19 +19,19 @@ export type Event =
 /** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
 export const initial: RatingAttempt = { phase: "CheckingSubject" };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: RatingAttempt): boolean {
   return true;
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function canScreenSubject(a: RatingAttempt): boolean {
   return a.phase === "CheckingSubject";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function screenSubject(a: RatingAttempt, eligible: boolean): RatingAttempt {
   //@ ensures (inv(a) && canScreenSubject(a)) ==> stepWritingRequiresReturnedScoreCheck(a, "screenSubject", \result)
@@ -39,13 +39,13 @@ export function screenSubject(a: RatingAttempt, eligible: boolean): RatingAttemp
   return { phase: eligible ? "ReadingPhotos" : "RatingEnded" };
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function canSupplyPhotos(a: RatingAttempt): boolean {
   return a.phase === "ReadingPhotos";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function supplyPhotos(a: RatingAttempt, hasPhotos: boolean): RatingAttempt {
   //@ ensures (inv(a) && canSupplyPhotos(a)) ==> stepWritingRequiresReturnedScoreCheck(a, "supplyPhotos", \result)
@@ -53,13 +53,13 @@ export function supplyPhotos(a: RatingAttempt, hasPhotos: boolean): RatingAttemp
   return { phase: hasPhotos ? "AwaitingScore" : "RatingEnded" };
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function canReceiveScore(a: RatingAttempt): boolean {
   return a.phase === "AwaitingScore";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function receiveScore(a: RatingAttempt, hasScore: boolean): RatingAttempt {
   //@ ensures (inv(a) && canReceiveScore(a)) ==> stepWritingRequiresReturnedScoreCheck(a, "receiveScore", \result)
@@ -67,26 +67,26 @@ export function receiveScore(a: RatingAttempt, hasScore: boolean): RatingAttempt
   return { phase: hasScore ? "CheckingReturnedScore" : "RatingEnded" };
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function ratingPhotoSelectionCurrent(selected: string[], latest: string[]): boolean {
   return selected.length > 0 && equal_photoRating(selected, latest);
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Only an eligible member with available photo bytes reaches the rater (spec/photoRating.md) @throws {never} */
 //@ pure
 export function lawDifferentPhotoSelectionEndsAttempt(selected: string[], latest: string[]): boolean {
   //@ ensures \result === true
   return !(!equal_photoRating(selected, latest)) || !ratingPhotoSelectionCurrent(selected, latest);
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) @throws {never} */
 //@ pure
 export function canCheckReturnedScore(a: RatingAttempt): boolean {
   return a.phase === "CheckingReturnedScore";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) @throws {never} */
 //@ pure
 export function checkReturnedScore(a: RatingAttempt, eligible: boolean): RatingAttempt {
   //@ ensures (inv(a) && canCheckReturnedScore(a)) ==> stepWritingRequiresReturnedScoreCheck(a, "checkReturnedScore", \result)
@@ -94,13 +94,13 @@ export function checkReturnedScore(a: RatingAttempt, eligible: boolean): RatingA
   return { phase: eligible ? "WritingScore" : "RatingEnded" };
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) @throws {never} */
 //@ pure
 export function canRecordScoreWrite(a: RatingAttempt): boolean {
   return a.phase === "WritingScore";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) @throws {never} */
 //@ pure
 export function recordScoreWrite(a: RatingAttempt, committed: boolean): RatingAttempt {
   //@ ensures (inv(a) && canRecordScoreWrite(a)) ==> stepWritingRequiresReturnedScoreCheck(a, "recordScoreWrite", \result)
@@ -108,19 +108,19 @@ export function recordScoreWrite(a: RatingAttempt, committed: boolean): RatingAt
   return { phase: committed ? "CheckingWrittenScore" : "RatingEnded" };
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Write only after the returned score passes a fresh authority check (spec/photoRating.md) @throws {never} */
 //@ pure
 export function stepWritingRequiresReturnedScoreCheck(before: RatingAttempt, via: string, after: RatingAttempt): boolean {
   return !(after.phase === "WritingScore") || (before.phase === "CheckingReturnedScore" && via === "checkReturnedScore");
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) @throws {never} */
 //@ pure
 export function canCheckWrittenScore(a: RatingAttempt): boolean {
   return a.phase === "CheckingWrittenScore";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) @throws {never} */
 //@ pure
 export function checkWrittenScore(a: RatingAttempt, eligible: boolean): RatingAttempt {
   //@ ensures (inv(a) && canCheckWrittenScore(a)) ==> stepWritingRequiresReturnedScoreCheck(a, "checkWrittenScore", \result)
@@ -128,13 +128,13 @@ export function checkWrittenScore(a: RatingAttempt, eligible: boolean): RatingAt
   return { phase: eligible ? "RatingKept" : "RemovingScore" };
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) @throws {never} */
 //@ pure
 export function canRecordScoreRemoval(a: RatingAttempt): boolean {
   return a.phase === "RemovingScore";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) @throws {never} */
 //@ pure
 export function recordScoreRemoval(a: RatingAttempt): RatingAttempt {
   //@ ensures (inv(a) && canRecordScoreRemoval(a)) ==> stepWritingRequiresReturnedScoreCheck(a, "recordScoreRemoval", \result)
@@ -142,25 +142,25 @@ export function recordScoreRemoval(a: RatingAttempt): RatingAttempt {
   return { phase: "RatingEnded" };
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) @throws {never} */
 //@ pure
 export function stepOnlyTheWriteCheckCanKeepScore(before: RatingAttempt, via: string, after: RatingAttempt): boolean {
   return !(after.phase === "RatingKept") || (before.phase === "CheckingWrittenScore" && via === "checkWrittenScore");
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) @throws {never} */
 //@ pure
 export function sometimesRetainsScore(a: RatingAttempt): boolean {
   return a.phase === "RatingKept";
 }
 
-/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) */
+/** Story: Keep a private rating only while its photos and authority are current / Keep or remove the private rating after the write (spec/photoRating.md) @throws {never} */
 //@ pure
 export function sometimesNeedsRemoval(a: RatingAttempt): boolean {
   return a.phase === "RemovingScore";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: RatingAttempt, event: Event): boolean {
   if (event.type === "screenSubject") return canScreenSubject(current);
@@ -173,7 +173,7 @@ export function enabled(current: RatingAttempt, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: RatingAttempt, event: Event): RatingAttempt {
   //@ requires inv(current)
@@ -191,7 +191,7 @@ export function step(current: RatingAttempt, event: Event): RatingAttempt {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -214,9 +214,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): RatingAttempt | undefined {
@@ -235,7 +235,7 @@ export function initialHolds(): RatingAttempt {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_photoRating(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

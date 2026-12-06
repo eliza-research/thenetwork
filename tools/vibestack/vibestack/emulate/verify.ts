@@ -1,495 +1,38 @@
-import { saveJsonAtomic } from "./server.ts";
+import { createHash } from "node:crypto";
+import {
+  assertNoSecrets,
+  findSecrets,
+  isResponseShapeLike,
+  isSecretHeaderName,
+  isSecretKeyName,
+  isShapeNodeLike,
+  REDACTED,
+  redactHeaders,
+  redactPayload,
+  redactStringSecrets,
+  redactUrl,
+  SecretLeakError,
+  type SecretMatch,
+} from "../redact.ts";
+import { saveJsonAtomic, tryParseJsonHeuristic } from "./server.ts";
 
 // ---------------------------------------------------------------------------
-// 1. Strict secret redaction & refusal
+// 1. Strict secret redaction & refusal (re-exported from canonical ../redact.ts)
 // ---------------------------------------------------------------------------
 
-/** Canonical placeholder replacing redacted secrets. */
-export const REDACTED = "[REDACTED]";
-
-const RELATIVE_URL_SENTINEL_ORIGIN = "http://vibestack-relative.invalid";
-
-const SECRET_HEADER_EXACT = new Set([
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "set-cookie",
-  "x-api-key",
-  "api-key",
-  "x-auth-token",
-  "x-access-token",
-  "x-refresh-token",
-  "x-csrf-token",
-  "x-xsrf-token",
-  "x-secret-key",
-  "x-webhook-secret",
-  "x-signature",
-  "stripe-signature",
-  "x-slack-signature",
-  "x-hub-signature",
-  "x-hub-signature-256",
-  "x-goog-api-key",
-  "anthropic-api-key",
-  "openai-api-key",
-  "x-cartesia-api-key",
-]);
-
-const SECRET_HEADER_FRAGMENT = /(?:secret|token|key|password|passwd|credential|auth|cookie|signature)/i;
-
-const SECRET_QUERY_EXACT = new Set([
-  "key",
-  "api_key",
-  "apikey",
-  "token",
-  "access_token",
-  "refresh_token",
-  "id_token",
-  "client_secret",
-  "secret",
-  "password",
-  "passwd",
-  "auth",
-  "signature",
-  "sig",
-  "x-amz-signature",
-  "x-amz-credential",
-  "x-amz-security-token",
-  "code",
-]);
-
-const SAFE_TELEMETRY_KEYS = new Set([
-  "prompt_tokens",
-  "completion_tokens",
-  "total_tokens",
-  "input_tokens",
-  "output_tokens",
-  "cached_tokens",
-  "reasoning_tokens",
-  "max_tokens",
-  "max_completion_tokens",
-  "token_count",
-  "tokens",
-  "token_usage",
-  "author",
-  "authors",
-  "keyboard",
-  "key_count",
-  "primary_key",
-  "sort_key",
-]);
-
-const URL_LIKE_KEY = /(?:^|[_-])(?:url|uri|href|location|redirect|endpoint|callback|link|next)(?:$|[_-])/i;
-
-interface SecretPattern {
-  readonly name: string;
-  readonly regex: RegExp;
-}
-
-const SECRET_VALUE_PATTERNS: readonly SecretPattern[] = [
-  { name: "jwt", regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
-  { name: "sk-key", regex: /\bsk[-_](?:live|test|proj|ant|svcacct)?[-_A-Za-z0-9]{8,}\b/g },
-  { name: "webhook-or-restricted-key", regex: /\b(?:whsec|rk_live|rk_test)_[A-Za-z0-9]{10,}\b/g },
-  { name: "github-token", regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b/g },
-  { name: "github-pat", regex: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g },
-  { name: "slack-token", regex: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g },
-  { name: "google-api-key", regex: /\bAIza[0-9A-Za-z_-]{20,}\b/g },
-  { name: "aws-access-key", regex: /\bAKIA[0-9A-Z]{16}\b/g },
-  { name: "private-key-pem", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g },
-  { name: "bearer-token", regex: /\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi },
-  { name: "basic-auth", regex: /\bBasic\s+[A-Za-z0-9+/=]{6,}/gi },
-  { name: "url-userinfo", regex: /\b(?:https?|wss?):\/\/[^\s/@"'`<>]+:[^\s/@"'`<>]+@[^\s"'`<>]+/gi },
-];
-
-const INLINE_ABSOLUTE_URL_RE = /\b(?:https?|wss?):\/\/[^\s"'`<>()]+/gi;
-
-/** Detected unredacted secret finding produced by {@link findSecrets}. */
-export interface SecretMatch {
-  readonly path: string;
-  readonly reason: string;
-}
-
-/** Error raised by {@link assertNoSecrets} whenever an unredacted secret is detected. */
-export class SecretLeakError extends Error {
-  readonly matches: readonly SecretMatch[];
-
-  constructor(matches: readonly SecretMatch[], context?: string) {
-    const summary = matches.map((m) => `${m.path} (${m.reason})`).join(", ");
-    super(`Refusing to emit unredacted secret${context ? ` in ${context}` : ""}: ${summary}`);
-    this.name = "SecretLeakError";
-    this.matches = matches;
-  }
-}
-
-function splitIdentifierWords(key: string): string[] {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-}
-
-/** Determine whether a JSON/object key name denotes a sensitive credential field (singular or plural). */
-export function isSecretKeyName(key: string): boolean {
-  const lower = key.toLowerCase();
-  if (SAFE_TELEMETRY_KEYS.has(lower)) return false;
-  const words = splitIdentifierWords(key);
-  if (words.length === 0) return false;
-  const normalized = words.join("_");
-  if (SAFE_TELEMETRY_KEYS.has(normalized)) return false;
-  for (const word of words) {
-    if (
-      word === "secret" ||
-      word === "secrets" ||
-      word === "password" ||
-      word === "passwords" ||
-      word === "passwd" ||
-      word === "passwds" ||
-      word === "credential" ||
-      word === "credentials" ||
-      word === "cookie" ||
-      word === "cookies" ||
-      word === "authorization" ||
-      word === "bearer" ||
-      word === "jwt" ||
-      word === "jwts" ||
-      word === "apikey" ||
-      word === "apikeys" ||
-      word === "privatekey" ||
-      word === "privatekeys"
-    ) {
-      return true;
-    }
-  }
-  const last = words.at(-1);
-  if (
-    last === "key" ||
-    last === "keys" ||
-    last === "token" ||
-    last === "tokens" ||
-    last === "auth" ||
-    last === "signature" ||
-    last === "signatures"
-  ) {
-    return true;
-  }
-  if (words[0] === "auth" || words[0] === "oauth") {
-    return true;
-  }
-  return false;
-}
-
-/** Determine whether an HTTP header name is sensitive and must be redacted. */
-export function isSecretHeaderName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return SECRET_HEADER_EXACT.has(lower) || SECRET_HEADER_FRAGMENT.test(lower);
-}
-
-function isSecretParamName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return SECRET_QUERY_EXACT.has(lower) || isSecretKeyName(name);
-}
-
-function redactParamString(raw: string): string {
-  if (!raw) return raw;
-  if (!raw.includes("=")) return redactPatternMatches(raw);
-  const next = new URLSearchParams();
-  for (const [k, v] of new URLSearchParams(raw)) {
-    if (isSecretParamName(k)) {
-      next.append(k, v === "" ? "" : REDACTED);
-    } else {
-      next.append(k, redactPatternMatches(v));
-    }
-  }
-  return next.toString();
-}
-
-function redactPatternMatches(text: string): string {
-  let out = text;
-  for (const pattern of SECRET_VALUE_PATTERNS) {
-    pattern.regex.lastIndex = 0;
-    out = out.replace(pattern.regex, REDACTED);
-  }
-  return out;
-}
-
-function isRelativeUrlString(value: string): boolean {
-  return value.startsWith("/") && (value.includes("?") || value.includes("#"));
-}
-
-/** Redact userinfo, secret query parameters, secret `#fragment` parameters, and inline secret patterns from absolute or relative URLs. */
-export function redactUrl(rawUrl: string): string {
-  const isAbsolute = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawUrl);
-  const isRelative = !isAbsolute && (rawUrl.startsWith("/") || rawUrl.startsWith("?") || rawUrl.startsWith("#"));
-  if (!isAbsolute && !isRelative) {
-    return redactPatternMatches(rawUrl);
-  }
-  try {
-    const parsed = isAbsolute ? new URL(rawUrl) : new URL(rawUrl, RELATIVE_URL_SENTINEL_ORIGIN);
-    if (parsed.username) parsed.username = REDACTED;
-    if (parsed.password) parsed.password = REDACTED;
-    if (parsed.search) {
-      const nextParams = new URLSearchParams();
-      for (const [key, value] of parsed.searchParams) {
-        if (isSecretParamName(key)) {
-          nextParams.append(key, value === "" ? "" : REDACTED);
-        } else {
-          nextParams.append(key, redactPatternMatches(value));
-        }
-      }
-      const serialized = nextParams.toString();
-      parsed.search = serialized ? `?${serialized}` : "";
-    }
-    if (parsed.hash && parsed.hash.length > 1) {
-      const frag = parsed.hash.slice(1);
-      parsed.hash = `#${redactParamString(frag)}`;
-    }
-    parsed.pathname = redactPatternMatches(parsed.pathname);
-    const full = parsed.toString();
-    if (!isAbsolute && full.startsWith(RELATIVE_URL_SENTINEL_ORIGIN)) {
-      const stripped = full.slice(RELATIVE_URL_SENTINEL_ORIGIN.length);
-      if (rawUrl.startsWith("?") || rawUrl.startsWith("#")) {
-        return stripped.replace(/^\//, "");
-      }
-      return stripped;
-    }
-    return full;
-  } catch {
-    return redactPatternMatches(rawUrl);
-  }
-}
-
-/** Scrub any inline URLs (userinfo/query/fragment secrets) and known token/key patterns in an arbitrary string. */
-export function redactStringSecrets(text: string): string {
-  if (!text || text === REDACTED) return text;
-  if (isRelativeUrlString(text)) {
-    return redactUrl(text);
-  }
-  INLINE_ABSOLUTE_URL_RE.lastIndex = 0;
-  const withUrlsRedacted = text.replace(INLINE_ABSOLUTE_URL_RE, (matchedUrl) => redactUrl(matchedUrl));
-  return redactPatternMatches(withUrlsRedacted);
-}
-
-function matchStringSecretPatterns(text: string): string[] {
-  const reasons: string[] = [];
-  for (const pattern of SECRET_VALUE_PATTERNS) {
-    pattern.regex.lastIndex = 0;
-    if (pattern.regex.test(text)) reasons.push(pattern.name);
-  }
-  return reasons;
-}
-
-function isRedactedToken(value: string): boolean {
-  if (value === REDACTED || value === "") return true;
-  try {
-    return decodeURIComponent(value) === REDACTED;
-  } catch {
-    return false;
-  }
-}
-
-function scanUrlSecrets(rawUrl: string, currentPath: string, out: SecretMatch[]): void {
-  const isAbsolute = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawUrl);
-  const isRelative = !isAbsolute && (rawUrl.startsWith("/") || rawUrl.startsWith("?") || rawUrl.startsWith("#"));
-  if (!isAbsolute && !isRelative) return;
-  try {
-    const parsed = isAbsolute ? new URL(rawUrl) : new URL(rawUrl, RELATIVE_URL_SENTINEL_ORIGIN);
-    if ((parsed.username && !isRedactedToken(parsed.username)) || (parsed.password && !isRedactedToken(parsed.password))) {
-      out.push({ path: currentPath, reason: "unredacted-url-userinfo" });
-    }
-    for (const [paramKey, paramVal] of parsed.searchParams) {
-      if (isRedactedToken(paramVal)) continue;
-      if (isSecretParamName(paramKey)) {
-        out.push({ path: `${currentPath}?${paramKey}`, reason: `unredacted-secret-query:${paramKey}` });
-      } else {
-        for (const reason of matchStringSecretPatterns(paramVal)) {
-          out.push({ path: `${currentPath}?${paramKey}`, reason });
-        }
-      }
-    }
-    if (parsed.hash && parsed.hash.length > 1) {
-      const frag = parsed.hash.slice(1);
-      if (frag.includes("=")) {
-        for (const [fragKey, fragVal] of new URLSearchParams(frag)) {
-          if (isRedactedToken(fragVal)) continue;
-          if (isSecretParamName(fragKey)) {
-            out.push({ path: `${currentPath}#${fragKey}`, reason: `unredacted-secret-fragment:${fragKey}` });
-          } else {
-            for (const reason of matchStringSecretPatterns(fragVal)) {
-              out.push({ path: `${currentPath}#${fragKey}`, reason });
-            }
-          }
-        }
-      }
-    }
-  } catch {
-    // Non-URL strings are scanned by value patterns
-  }
-}
-
-/** Redact sensitive HTTP headers (auth, cookies, API keys, signatures), URL headers (`location`), and inline secret tokens. */
-export function redactHeaders(
-  headers: Readonly<Record<string, string | readonly string[] | undefined>>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [rawKey, rawValue] of Object.entries(headers)) {
-    if (rawValue === undefined) continue;
-    const key = rawKey.toLowerCase();
-    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
-    const joined = typeof rawValue === "string" ? rawValue : rawValue.join(", ");
-    if (isSecretHeaderName(key)) {
-      out[key] = joined === "" ? "" : REDACTED;
-    } else if (key === "location" || key === "referer" || key === "referrer" || URL_LIKE_KEY.test(key)) {
-      out[key] = redactUrl(joined);
-    } else {
-      out[key] = redactStringSecrets(joined);
-    }
-  }
-  return out;
-}
-
-function redactValueInner(
-  value: unknown,
-  seen: WeakSet<object>,
-  inheritedSecretKey?: string,
-  currentKey?: string,
-): unknown {
-  if (typeof value === "string") {
-    if (inheritedSecretKey !== undefined) {
-      return value.length === 0 ? "" : REDACTED;
-    }
-    if (currentKey && URL_LIKE_KEY.test(currentKey)) {
-      return redactUrl(value);
-    }
-    return redactStringSecrets(value);
-  }
-  if (value === null || typeof value !== "object") return value;
-  if (seen.has(value)) return "[Circular]";
-  seen.add(value);
-
-  if (Array.isArray(value)) {
-    return value.map((item) => redactValueInner(item, seen, inheritedSecretKey, currentKey));
-  }
-
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
-    const secretKey = isSecretKeyName(key) ? key : inheritedSecretKey;
-    if (secretKey !== undefined) {
-      if (typeof entry === "string") {
-        out[key] = entry.length === 0 ? "" : REDACTED;
-      } else if (entry !== null && typeof entry === "object") {
-        out[key] = redactValueInner(entry, seen, secretKey, key);
-      } else {
-        out[key] = entry;
-      }
-    } else {
-      out[key] = redactValueInner(entry, seen, undefined, key);
-    }
-  }
-  return out;
-}
-
-/** Deep-clone and strictly redact any secret keys, secret arrays/objects, URLs, or secret token patterns in a JSON payload. */
-export function redactPayload<T>(value: T): T {
-  return redactValueInner(value, new WeakSet<object>()) as T;
-}
-
-function scanHeaderValue(headerName: string, headerVal: unknown, childPath: string, out: SecretMatch[]): void {
-  if (Array.isArray(headerVal)) {
-    for (let i = 0; i < headerVal.length; i += 1) {
-      scanHeaderValue(headerName, headerVal[i], `${childPath}[${i}]`, out);
-    }
-    return;
-  }
-  if (typeof headerVal !== "string" || isRedactedToken(headerVal)) return;
-  if (isSecretHeaderName(headerName)) {
-    out.push({ path: childPath, reason: `unredacted-secret-header:${headerName}` });
-    return;
-  }
-  if (headerName === "location" || headerName === "referer" || headerName === "referrer" || URL_LIKE_KEY.test(headerName)) {
-    scanUrlSecrets(headerVal, childPath, out);
-  } else {
-    INLINE_ABSOLUTE_URL_RE.lastIndex = 0;
-    for (const m of headerVal.matchAll(INLINE_ABSOLUTE_URL_RE)) {
-      scanUrlSecrets(m[0]!, childPath, out);
-    }
-  }
-  for (const reason of matchStringSecretPatterns(headerVal)) {
-    out.push({ path: childPath, reason });
-  }
-}
-
-function scanSecretsInner(
-  value: unknown,
-  currentPath: string,
-  out: SecretMatch[],
-  seen: WeakSet<object>,
-  inheritedSecretKey?: string,
-  currentKey?: string,
-): void {
-  if (typeof value === "string") {
-    if (isRedactedToken(value)) return;
-    const patterns = matchStringSecretPatterns(value);
-    for (const reason of patterns) {
-      out.push({ path: currentPath, reason });
-    }
-    if (currentKey && URL_LIKE_KEY.test(currentKey)) {
-      scanUrlSecrets(value, currentPath, out);
-    } else if (isRelativeUrlString(value)) {
-      scanUrlSecrets(value, currentPath, out);
-    } else {
-      INLINE_ABSOLUTE_URL_RE.lastIndex = 0;
-      for (const m of value.matchAll(INLINE_ABSOLUTE_URL_RE)) {
-        scanUrlSecrets(m[0]!, currentPath, out);
-      }
-    }
-    if (patterns.length === 0 && inheritedSecretKey !== undefined) {
-      out.push({ path: currentPath, reason: `unredacted-secret-field:${inheritedSecretKey}` });
-    }
-    return;
-  }
-  if (value === null || typeof value !== "object") return;
-  if (seen.has(value)) return;
-  seen.add(value);
-
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) {
-      scanSecretsInner(value[i], `${currentPath}[${i}]`, out, seen, inheritedSecretKey, currentKey);
-    }
-    return;
-  }
-
-  // Validated ShapeNode / ResponseShape descriptors hold only structural type tags, never raw secret values.
-  if (isShapeNode(value) || isResponseShape(value)) return;
-
-  const rec = value as Record<string, unknown>;
-  for (const [key, entry] of Object.entries(rec)) {
-    const childPath = currentPath ? `${currentPath}.${key}` : key;
-    if (key === "headers" && entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
-      for (const [headerName, headerVal] of Object.entries(entry as Record<string, unknown>)) {
-        scanHeaderValue(headerName.toLowerCase(), headerVal, `${childPath}.${headerName}`, out);
-      }
-      continue;
-    }
-    const nextSecretKey = isSecretKeyName(key) ? key : inheritedSecretKey;
-    scanSecretsInner(entry, childPath, out, seen, nextSecretKey, key);
-  }
-}
-
-/** Find all unredacted secrets in a string, header map, URL, or nested JSON structure. */
-export function findSecrets(value: unknown, rootPath = "$"): readonly SecretMatch[] {
-  const matches: SecretMatch[] = [];
-  scanSecretsInner(value, rootPath, matches, new WeakSet<object>());
-  return matches;
-}
-
-/** Assert that a value contains zero unredacted secrets; throws {@link SecretLeakError} otherwise. */
-export function assertNoSecrets(value: unknown, context?: string): void {
-  const matches = findSecrets(value);
-  if (matches.length > 0) {
-    throw new SecretLeakError(matches, context);
-  }
-}
+export {
+  assertNoSecrets,
+  findSecrets,
+  isSecretHeaderName,
+  isSecretKeyName,
+  REDACTED,
+  redactHeaders,
+  redactPayload,
+  redactStringSecrets,
+  redactUrl,
+  SecretLeakError,
+  type SecretMatch,
+};
 
 // ---------------------------------------------------------------------------
 // 2. Canonicalized shape extraction & diffing
@@ -497,8 +40,6 @@ export function assertNoSecrets(value: unknown, context?: string): void {
 
 /** Volatile value class normalized away during shape comparison. */
 export type VolatileKind = "uuid" | "iso-date" | "unix-timestamp" | "request-id" | "nonce" | "signature";
-
-const VALID_VOLATILE_KINDS = new Set<string>(["uuid", "iso-date", "unix-timestamp", "request-id", "nonce", "signature"]);
 
 /** Canonical structural JSON type representation. */
 export type ShapeNode =
@@ -542,8 +83,7 @@ export interface ShapeDiffIssue {
     | "missing-key"
     | "extra-key"
     | "type-mismatch"
-    | "nullability-mismatch"
-    | "array-item-mismatch";
+    | "nullability-mismatch";
   readonly expected: string;
   readonly actual: string;
   readonly message: string;
@@ -711,63 +251,12 @@ export function normalizeContentType(contentType: string): string {
   return contentType.split(";")[0]!.trim().toLowerCase();
 }
 
-function hasOnlyKeys(rec: Record<string, unknown>, allowed: readonly string[]): boolean {
-  const keys = Object.keys(rec);
-  return keys.every((k) => allowed.includes(k));
-}
-
 function isShapeNode(value: unknown): value is ShapeNode {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const rec = value as Record<string, unknown>;
-  const kind = rec.kind;
-  if (typeof kind !== "string") return false;
-
-  switch (kind) {
-    case "null":
-    case "boolean":
-    case "unknown":
-      return hasOnlyKeys(rec, ["kind"]);
-    case "number":
-      return (
-        hasOnlyKeys(rec, ["kind", "volatile"]) &&
-        (rec.volatile === undefined || rec.volatile === "unix-timestamp")
-      );
-    case "string":
-      return (
-        hasOnlyKeys(rec, ["kind", "volatile"]) &&
-        (rec.volatile === undefined || (typeof rec.volatile === "string" && VALID_VOLATILE_KINDS.has(rec.volatile)))
-      );
-    case "array":
-      return (
-        hasOnlyKeys(rec, ["kind", "item", "empty"]) &&
-        isShapeNode(rec.item) &&
-        (rec.empty === undefined || typeof rec.empty === "boolean")
-      );
-    case "object": {
-      if (!hasOnlyKeys(rec, ["kind", "fields"])) return false;
-      if (typeof rec.fields !== "object" || rec.fields === null || Array.isArray(rec.fields)) return false;
-      return Object.values(rec.fields as Record<string, unknown>).every((v) => isShapeNode(v));
-    }
-    case "union":
-      return (
-        hasOnlyKeys(rec, ["kind", "variants"]) &&
-        Array.isArray(rec.variants) &&
-        rec.variants.every((v) => isShapeNode(v))
-      );
-    default:
-      return false;
-  }
+  return isShapeNodeLike(value);
 }
 
 function isResponseShape(value: unknown): value is ResponseShape {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const rec = value as Record<string, unknown>;
-  return (
-    hasOnlyKeys(rec, ["status", "contentType", "body"]) &&
-    typeof rec.status === "number" &&
-    typeof rec.contentType === "string" &&
-    isShapeNode(rec.body)
-  );
+  return isResponseShapeLike(value);
 }
 
 function describeShape(node: ShapeNode): string {
@@ -805,6 +294,10 @@ function stripIgnoredFromNode(node: ShapeNode, ignore: ReadonlySet<string>, stri
     return { kind: "union", variants: node.variants.map((v) => stripIgnoredFromNode(v, ignore, stripVolatileKeys)) };
   }
   return node;
+}
+
+function isNullableShape(node: ShapeNode): boolean {
+  return node.kind === "null" || (node.kind === "union" && node.variants.some((v) => v.kind === "null"));
 }
 
 function diffNodes(
@@ -863,17 +356,7 @@ function diffNodes(
   }
 
   if (expected.kind === "array" && actual.kind === "array") {
-    if (expected.empty) return;
-    if (actual.empty) {
-      issues.push({
-        path,
-        kind: "type-mismatch",
-        expected: describeShape(expected),
-        actual: describeShape(actual),
-        message: `${path}: expected non-empty ${describeShape(expected)}, got ${describeShape(actual)}`,
-      });
-      return;
-    }
+    if (expected.empty || actual.empty) return;
     const itemIssues: ShapeDiffIssue[] = [];
     diffNodes(expected.item, actual.item, `${path}[]`, itemIssues, allowExtraKeys);
     for (const issue of itemIssues) {
@@ -885,17 +368,19 @@ function diffNodes(
   if (expected.kind === "object" && actual.kind === "object") {
     for (const key of Object.keys(expected.fields).sort()) {
       const childPath = `${path}.${key}`;
+      const expectedField = expected.fields[key]!;
       if (!Object.hasOwn(actual.fields, key)) {
+        if (isNullableShape(expectedField)) continue;
         issues.push({
           path: childPath,
           kind: "missing-key",
-          expected: describeShape(expected.fields[key]!),
+          expected: describeShape(expectedField),
           actual: "<missing>",
-          message: `${childPath}: missing required key (expected ${describeShape(expected.fields[key]!)})`,
+          message: `${childPath}: missing required key (expected ${describeShape(expectedField)})`,
         });
         continue;
       }
-      diffNodes(expected.fields[key]!, actual.fields[key]!, childPath, issues, allowExtraKeys);
+      diffNodes(expectedField, actual.fields[key]!, childPath, issues, allowExtraKeys);
     }
     if (!allowExtraKeys) {
       for (const key of Object.keys(actual.fields).sort()) {
@@ -970,6 +455,21 @@ export function diffShapes(
 // 3. Opt-in real-API HTTP capture & emulator parity verification
 // ---------------------------------------------------------------------------
 
+/** Structured binary body summary emitted when capturing binary media types (`image/*`, `audio/*`, `video/*`, etc.). */
+export interface BinaryBodyCapture {
+  readonly kind: "binary";
+  readonly contentType: string;
+  readonly byteLength: number;
+  readonly sha256: string;
+}
+
+/** Single parsed Server-Sent Event frame emitted when capturing `text/event-stream` responses. */
+export interface ParsedSseFrame {
+  readonly id?: string;
+  readonly event?: string;
+  readonly data: unknown;
+}
+
 /** Options for {@link captureExchange}. */
 export interface CaptureExchangeOptions {
   readonly method?: string;
@@ -978,6 +478,9 @@ export interface CaptureExchangeOptions {
   readonly body?: unknown;
   readonly extractOptions?: ExtractShapeOptions;
   readonly fetchImpl?: typeof fetch;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+  readonly maxBodyBytes?: number;
 }
 
 /** Redacted HTTP request/response contract artifact produced by {@link captureExchange}. */
@@ -999,6 +502,89 @@ export interface CapturedExchange {
   readonly shape: ResponseShape;
 }
 
+/** Validate a parsed JSON value conforms to {@link CapturedExchange} before parity verification. */
+export function validateCapturedExchange(raw: unknown, source = "capture"): CapturedExchange {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(`Invalid capture file (${source}): expected JSON object`);
+  }
+  const rec = raw as Record<string, unknown>;
+  if (rec.version !== 1) {
+    throw new Error(`Invalid capture file (${source}): unsupported version ${String(rec.version)}`);
+  }
+  const req = rec.request;
+  if (typeof req !== "object" || req === null || Array.isArray(req)) {
+    throw new Error(`Invalid capture file (${source}): missing request object`);
+  }
+  const reqRec = req as Record<string, unknown>;
+  if (typeof reqRec.method !== "string" || !reqRec.method.trim()) {
+    throw new Error(`Invalid capture file (${source}): request.method must be a non-empty string`);
+  }
+  if (typeof reqRec.url !== "string" || !reqRec.url.trim()) {
+    throw new Error(`Invalid capture file (${source}): request.url must be a non-empty string`);
+  }
+  if (!isResponseShape(rec.shape)) {
+    throw new Error(`Invalid capture file (${source}): missing or malformed response shape`);
+  }
+  return raw as CapturedExchange;
+}
+
+function isBinaryMediaType(media: string): boolean {
+  return (
+    (media.startsWith("image/") && media !== "image/svg+xml") ||
+    media.startsWith("audio/") ||
+    media.startsWith("video/") ||
+    media === "application/octet-stream" ||
+    media === "application/pdf"
+  );
+}
+
+const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
+const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+function parseSseDataValue(rawData: string): unknown {
+  if (rawData === "[DONE]") return "[DONE]";
+  if (rawData.trim() === "") return "";
+  return tryParseJsonHeuristic(rawData, { primitives: true });
+}
+
+/** Parse a `text/event-stream` wire body into structured frames with JSON-decoded `data` payloads. */
+export function parseSseStream(text: string): readonly ParsedSseFrame[] {
+  const frames: ParsedSseFrame[] = [];
+  let currentId: string | undefined;
+  let currentEvent: string | undefined;
+  let dataLines: string[] = [];
+
+  const flush = (): void => {
+    if (dataLines.length === 0 && currentEvent === undefined && currentId === undefined) return;
+    const rawData = dataLines.join("\n");
+    frames.push({
+      ...(currentId !== undefined ? { id: currentId } : {}),
+      ...(currentEvent !== undefined ? { event: currentEvent } : {}),
+      data: parseSseDataValue(rawData),
+    });
+    currentId = undefined;
+    currentEvent = undefined;
+    dataLines = [];
+  };
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    if (rawLine === "") {
+      flush();
+      continue;
+    }
+    if (rawLine.startsWith(":")) continue;
+    const colon = rawLine.indexOf(":");
+    const field = colon === -1 ? rawLine : rawLine.slice(0, colon);
+    let value = colon === -1 ? "" : rawLine.slice(colon + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "data") dataLines.push(value);
+    else if (field === "event") currentEvent = value;
+    else if (field === "id") currentId = value;
+  }
+  flush();
+  return frames;
+}
+
 function serializeRequestBody(body: unknown, headers: Record<string, string>): string | undefined {
   if (body === undefined || body === null) return undefined;
   if (typeof body === "string") return body;
@@ -1007,19 +593,65 @@ function serializeRequestBody(body: unknown, headers: Record<string, string>): s
   return JSON.stringify(body);
 }
 
-async function parseFetchBody(res: Response): Promise<{ readonly contentType: string; readonly body: unknown }> {
-  const contentType = res.headers.get("content-type") ?? "";
-  const media = normalizeContentType(contentType);
-  const text = await res.text();
-  if (text.trim() === "") return { contentType, body: null };
-  if (media.includes("json") || text.trimStart().startsWith("{") || text.trimStart().startsWith("[")) {
-    try {
-      return { contentType, body: JSON.parse(text) as unknown };
-    } catch {
-      return { contentType, body: text };
+async function readBoundedBytes(res: Response, maxBodyBytes: number): Promise<Buffer> {
+  const declaredHeader = res.headers.get("content-length");
+  if (declaredHeader !== null && declaredHeader.trim() !== "") {
+    const declared = Number(declaredHeader);
+    if (Number.isFinite(declared) && declared > maxBodyBytes) {
+      void res.body?.cancel().catch(() => undefined);
+      throw new Error(`Response body exceeds maximum size (${maxBodyBytes} bytes)`);
     }
   }
-  return { contentType, body: text };
+  if (!res.body) {
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.byteLength > maxBodyBytes) {
+      throw new Error(`Response body exceeds maximum size (${maxBodyBytes} bytes)`);
+    }
+    return bytes;
+  }
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBodyBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(`Response body exceeds maximum size (${maxBodyBytes} bytes)`);
+      }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function parseFetchBody(
+  res: Response,
+  maxBodyBytes = DEFAULT_MAX_RESPONSE_BYTES,
+): Promise<{ readonly contentType: string; readonly body: unknown }> {
+  const contentType = res.headers.get("content-type") ?? "";
+  const media = normalizeContentType(contentType);
+  const bytes = await readBoundedBytes(res, maxBodyBytes);
+  if (isBinaryMediaType(media)) {
+    const summary: BinaryBodyCapture = {
+      kind: "binary",
+      contentType: media,
+      byteLength: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+    return { contentType, body: summary };
+  }
+  const text = bytes.toString("utf8");
+  if (media === "text/event-stream") {
+    return { contentType, body: parseSseStream(text) };
+  }
+  if (text.trim() === "") return { contentType, body: null };
+  return { contentType, body: tryParseJsonHeuristic(text, { forceJson: media.includes("json") }) };
 }
 
 function headersToRecord(headers: Headers): Record<string, string> {
@@ -1036,20 +668,25 @@ export async function captureExchange(options: CaptureExchangeOptions): Promise<
   const outboundHeaders: Record<string, string> = { ...(options.headers ?? {}) };
   const wireBody = method === "GET" || method === "HEAD" ? undefined : serializeRequestBody(options.body, outboundHeaders);
   const doFetch = options.fetchImpl ?? globalThis.fetch;
+  const signal = options.signal ?? AbortSignal.timeout(options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
 
   const res = await doFetch(options.url, {
     method,
     headers: outboundHeaders,
     body: wireBody,
+    signal,
   });
 
-  const { contentType, body: rawResponseBody } = await parseFetchBody(res);
-  const redactedResponseBody = redactPayload(rawResponseBody);
+  const { contentType, body: rawResponseBody } = await parseFetchBody(
+    res,
+    options.maxBodyBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
+  );
   const shape: ResponseShape = {
     status: res.status,
     contentType: normalizeContentType(contentType),
-    body: extractShape(redactedResponseBody, options.extractOptions),
+    body: extractShape(rawResponseBody, options.extractOptions),
   };
+  const redactedResponseBody = redactPayload(rawResponseBody);
 
   const exchange: CapturedExchange = {
     version: 1,
@@ -1089,6 +726,9 @@ export interface VerifyEmulatorParityOptions {
   readonly body?: unknown;
   readonly diffOptions?: DiffShapesOptions;
   readonly fetchImpl?: typeof fetch;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+  readonly maxBodyBytes?: number;
 }
 
 /** Result of comparing a local emulator response against a captured real-API exchange. */
@@ -1114,14 +754,19 @@ export async function verifyEmulatorParity(
   const payload = options.body !== undefined ? options.body : options.realCapture.request.body;
   const wireBody = method === "GET" || method === "HEAD" ? undefined : serializeRequestBody(payload, outboundHeaders);
   const doFetch = options.fetchImpl ?? globalThis.fetch;
+  const signal = options.signal ?? AbortSignal.timeout(options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
 
   const res = await doFetch(emulatorUrl, {
     method,
     headers: outboundHeaders,
     body: wireBody,
+    signal,
   });
 
-  const { contentType, body: parsedBody } = await parseFetchBody(res);
+  const { contentType, body: parsedBody } = await parseFetchBody(
+    res,
+    options.maxBodyBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
+  );
   const actualShape: ResponseShape = {
     status: res.status,
     contentType: normalizeContentType(contentType),

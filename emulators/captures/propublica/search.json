@@ -1,0 +1,558 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:43.063Z",
+  "request": {
+    "method": "GET",
+    "url": "https://projects.propublica.org/nonprofits/api/v2/search.json?q=community",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "headers": {
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "cache-control": "public, max-age=86400",
+      "cf-cache-status": "HIT",
+      "cf-ray": "a65a8adc4e4b7298-EWR",
+      "content-encoding": "gzip",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Sun, 06 Dec 2026 10:17:43 GMT",
+      "etag": "W/\"5bcfdf99365d9ea56315daeb6ebd85f4\"",
+      "expires": "Mon, 07 Dec 2026 10:17:43 GMT",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "server": "cloudflare",
+      "set-cookie": "[REDACTED]",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "vary": "Accept, Accept-Encoding, Content-Type, X-Requested-With",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "SAMEORIGIN",
+      "x-permitted-cross-domain-policies": "none",
+      "x-request-id": "99917b59-0c80-4b7b-b20f-50c142835170",
+      "x-runtime": "0.169657",
+      "x-xss-protection": "0"
+    },
+    "body": {
+      "total_results": 10000,
+      "organizations": [
+        {
+          "ein": 991628675,
+          "strein": "99-1628675",
+          "name": "Community Commodity Computer Coaching",
+          "sub_name": "Community Commodity Computer Coaching",
+          "city": "Polk City",
+          "state": "IA",
+          "ntee_code": "B90",
+          "raw_ntee_code": "B90",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 38.943874
+        },
+        {
+          "ein": 382384012,
+          "strein": "38-2384012",
+          "name": "Birmingham Community House Newcomers Club Birmingham Communit",
+          "sub_name": "Birmingham Community House Newcomers Club Birmingham Communit",
+          "city": "Birmingham",
+          "state": "MI",
+          "ntee_code": null,
+          "raw_ntee_code": null,
+          "subseccd": 4,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 32.083847
+        },
+        {
+          "ein": 136201465,
+          "strein": "13-6201465",
+          "name": "Wco Westchester Community Organization Inter-church Communit",
+          "sub_name": "Wco Westchester Community Organization Inter-church Communit",
+          "city": "Yonkers",
+          "state": "NY",
+          "ntee_code": "S20",
+          "raw_ntee_code": "S20",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 32.083847
+        },
+        {
+          "ein": 834042001,
+          "strein": "83-4042001",
+          "name": "Community Supporting Community",
+          "sub_name": "Community Supporting Community",
+          "city": "Danville",
+          "state": "NH",
+          "ntee_code": "F32",
+          "raw_ntee_code": "F32",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 31.562445
+        },
+        {
+          "ein": 883509128,
+          "strein": "88-3509128",
+          "name": "Community To Community",
+          "sub_name": "Community To Community",
+          "city": "Austin",
+          "state": "TX",
+          "ntee_code": "P30",
+          "raw_ntee_code": "P30",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 31.562445
+        },
+        {
+          "ein": 931985313,
+          "strein": "93-1985313",
+          "name": "Community Creates Community",
+          "sub_name": "Community Creates Community",
+          "city": "La Plata",
+          "state": "MD",
+          "ntee_code": "P80",
+          "raw_ntee_code": "P80",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 31.562445
+        },
+        {
+          "ein": 393417155,
+          "strein": "39-3417155",
+          "name": "Community To Community",
+          "sub_name": "Community To Community",
+          "city": "Virginia Bch",
+          "state": "VA",
+          "ntee_code": "P20",
+          "raw_ntee_code": "P20",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 31.562445
+        },
+        {
+          "ein": 861765319,
+          "strein": "86-1765319",
+          "name": "Community",
+          "sub_name": "Community",
+          "city": "Washington",
+          "state": "DC",
+          "ntee_code": null,
+          "raw_ntee_code": null,
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 30.446602
+        },
+        {
+          "ein": 822646998,
+          "strein": "82-2646998",
+          "name": "Community",
+          "sub_name": "Community",
+          "city": "Weeki Wachee",
+          "state": "FL",
+          "ntee_code": "P50",
+          "raw_ntee_code": "P50",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 30.446602
+        },
+        {
+          "ein": 363967577,
+          "strein": "36-3967577",
+          "name": "Community",
+          "sub_name": "Community",
+          "city": "Chicago",
+          "state": "IL",
+          "ntee_code": "X99Z",
+          "raw_ntee_code": "X99Z",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 30.446602
+        },
+        {
+          "ein": 460364860,
+          "strein": "46-0364860",
+          "name": "Community",
+          "sub_name": "Community",
+          "city": "Hill City",
+          "state": "SD",
+          "ntee_code": null,
+          "raw_ntee_code": null,
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 30.446602
+        },
+        {
+          "ein": 393794537,
+          "strein": "39-3794537",
+          "name": "Community",
+          "sub_name": "Community",
+          "city": "Lorton",
+          "state": "VA",
+          "ntee_code": "G84",
+          "raw_ntee_code": "G84",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 30.446602
+        },
+        {
+          "ein": 480853385,
+          "strein": "48-0853385",
+          "name": "Community",
+          "sub_name": "Community",
+          "city": "Shawnee Msn",
+          "state": "KS",
+          "ntee_code": null,
+          "raw_ntee_code": null,
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 30.446602
+        },
+        {
+          "ein": 382837636,
+          "strein": "38-2837636",
+          "name": "Community Service Community Development",
+          "sub_name": "Community Service Community Development",
+          "city": "Detroit",
+          "state": "MI",
+          "ntee_code": null,
+          "raw_ntee_code": null,
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 29.570076
+        },
+        {
+          "ein": 465431719,
+          "strein": "46-5431719",
+          "name": "Community Care Community Does",
+          "sub_name": "Community Care Community Does",
+          "city": "Bethesda",
+          "state": "MD",
+          "ntee_code": "P99",
+          "raw_ntee_code": "P99",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 29.570076
+        },
+        {
+          "ein": 824863385,
+          "strein": "82-4863385",
+          "name": "Community Navigators Community Builders",
+          "sub_name": "Community Navigators Community Builders",
+          "city": "Garner",
+          "state": "NC",
+          "ntee_code": "O50",
+          "raw_ntee_code": "O50",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 29.570076
+        },
+        {
+          "ein": 880825175,
+          "strein": "88-0825175",
+          "name": "Community Building Community Inc",
+          "sub_name": "Community Building Community Inc",
+          "city": "Greensboro",
+          "state": "NC",
+          "ntee_code": "P01",
+          "raw_ntee_code": "P01",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 29.570076
+        },
+        {
+          "ein": 814471555,
+          "strein": "81-4471555",
+          "name": "Community Helping The Community",
+          "sub_name": "Community Helping The Community Chc",
+          "city": "Bainbridge",
+          "state": "GA",
+          "ntee_code": "P20",
+          "raw_ntee_code": "P20",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 29.014145
+        },
+        {
+          "ein": 264030614,
+          "strein": "26-4030614",
+          "name": "Community Ministries",
+          "sub_name": "Community Ministries Community Kitchen & Community Close",
+          "city": "Paducah",
+          "state": "KY",
+          "ntee_code": "X90",
+          "raw_ntee_code": "X90",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 28.200375
+        },
+        {
+          "ein": 463260832,
+          "strein": "46-3260832",
+          "name": "Buffalo Community Outreach",
+          "sub_name": "Buffalo Community Outreach Buffalo Commmunity Outreach",
+          "city": "Buffalo",
+          "state": "WY",
+          "ntee_code": "L81",
+          "raw_ntee_code": "L81",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 28.004244
+        },
+        {
+          "ein": 871638756,
+          "strein": "87-1638756",
+          "name": "Community Wellness Community Development Corporation",
+          "sub_name": "Community Wellness Community Development Corporation Community Wellness Cdc",
+          "city": "Memphis",
+          "state": "TN",
+          "ntee_code": "E70",
+          "raw_ntee_code": "E70",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 27.939655
+        },
+        {
+          "ein": 10534548,
+          "strein": "01-0534548",
+          "name": "Community Care",
+          "sub_name": "Community Care Community Care",
+          "city": "Bangor",
+          "state": "ME",
+          "ntee_code": "P32",
+          "raw_ntee_code": "P32",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 27.854652
+        },
+        {
+          "ein": 393307556,
+          "strein": "39-3307556",
+          "name": "Community Connection",
+          "sub_name": "Community Connection Community Closet",
+          "city": "Hankinson",
+          "state": "ND",
+          "ntee_code": "P29",
+          "raw_ntee_code": "P29",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 27.854652
+        },
+        {
+          "ein": 471165966,
+          "strein": "47-1165966",
+          "name": "Community Health",
+          "sub_name": "Community Health Community Salud",
+          "city": "Denver",
+          "state": "CO",
+          "ntee_code": "E21",
+          "raw_ntee_code": "E21",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 27.854652
+        },
+        {
+          "ein": 844781808,
+          "strein": "84-4781808",
+          "name": "Community Life",
+          "sub_name": "Community Life Community Life",
+          "city": "Williamston",
+          "state": "NC",
+          "ntee_code": "X20",
+          "raw_ntee_code": "X20",
+          "subseccd": 3,
+          "has_subseccd": true,
+          "have_filings": null,
+          "have_extracts": null,
+          "have_pdfs": null,
+          "score": 27.854652
+        }
+      ],
+      "num_pages": 400,
+      "cur_page": 0,
+      "page_offset": 0,
+      "per_page": 25,
+      "search_query": "community",
+      "selected_state": null,
+      "selected_ntee": null,
+      "selected_code": null,
+      "data_source": "ProPublica Nonprofit Explorer API: https://projects.propublica.org/nonprofits/api/\nIRS Exempt Organizations Business Master File Extract (EO BMF): https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf\nIRS Annual Extract of Tax-Exempt Organization Financial Data: https://www.irs.gov/uac/soi-tax-stats-annual-extract-of-tax-exempt-organization-financial-data",
+      "api_version": 2
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "api_version": {
+          "kind": "number"
+        },
+        "cur_page": {
+          "kind": "number"
+        },
+        "data_source": {
+          "kind": "string"
+        },
+        "num_pages": {
+          "kind": "number"
+        },
+        "organizations": {
+          "kind": "array",
+          "item": {
+            "kind": "object",
+            "fields": {
+              "city": {
+                "kind": "string"
+              },
+              "ein": {
+                "kind": "number"
+              },
+              "has_subseccd": {
+                "kind": "boolean"
+              },
+              "have_extracts": {
+                "kind": "null"
+              },
+              "have_filings": {
+                "kind": "null"
+              },
+              "have_pdfs": {
+                "kind": "null"
+              },
+              "name": {
+                "kind": "string"
+              },
+              "ntee_code": {
+                "kind": "union",
+                "variants": [
+                  {
+                    "kind": "string"
+                  },
+                  {
+                    "kind": "null"
+                  }
+                ]
+              },
+              "raw_ntee_code": {
+                "kind": "union",
+                "variants": [
+                  {
+                    "kind": "string"
+                  },
+                  {
+                    "kind": "null"
+                  }
+                ]
+              },
+              "score": {
+                "kind": "number"
+              },
+              "state": {
+                "kind": "string"
+              },
+              "strein": {
+                "kind": "string"
+              },
+              "sub_name": {
+                "kind": "string"
+              },
+              "subseccd": {
+                "kind": "number"
+              }
+            }
+          }
+        },
+        "page_offset": {
+          "kind": "number"
+        },
+        "per_page": {
+          "kind": "number"
+        },
+        "search_query": {
+          "kind": "string"
+        },
+        "selected_code": {
+          "kind": "null"
+        },
+        "selected_ntee": {
+          "kind": "null"
+        },
+        "selected_state": {
+          "kind": "null"
+        },
+        "total_results": {
+          "kind": "number"
+        }
+      }
+    }
+  }
+}

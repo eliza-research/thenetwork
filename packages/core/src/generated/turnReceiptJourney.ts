@@ -22,67 +22,67 @@ export type Event =
 /** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
 export const initial: ReceiptJourney = { receipt: ({ tag: "NoReceipt" } as ReceiptObservation), replyStatus: "collected" };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ReceiptJourney): boolean {
   return alwaysReplyStatusMatchesReceipt(current);
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function delivery(report: DeliveryReport): string {
   return report === "UnknownReport" ? "unknown" : (report === "RejectedReport" ? "rejected" : "accepted");
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function hasReceipt(r: ReceiptObservation): boolean {
   return r.tag === "NoReceipt" ? false : true;
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function receiptIs(r: ReceiptObservation, report: DeliveryReport): boolean {
   return r.tag === "SavedReceipt" ? r.report === report : false;
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function replyStatusFor(receipt: ReceiptObservation): string {
   return receipt.tag === "NoReceipt" ? "collected" : turnReceipt_receiptMessageStatus(delivery(receipt.report));
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function alwaysReplyStatusMatchesReceipt(s: ReceiptJourney): boolean {
   return s.replyStatus === replyStatusFor(s.receipt);
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function sometimesStoresAnUnknownReceipt(s: ReceiptJourney): boolean {
   return receiptIs(s.receipt, "UnknownReport");
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function sometimesStoresAnAcceptedReceipt(s: ReceiptJourney): boolean {
   return receiptIs(s.receipt, "AcceptedReport");
 }
 
-/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / A receipt and its reply status change together (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function sometimesStoresARejectedReceipt(s: ReceiptJourney): boolean {
   return receiptIs(s.receipt, "RejectedReport");
 }
 
-/** Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function canReportDelivery(s: ReceiptJourney, report: DeliveryReport): boolean {
   return true;
 }
 
-/** Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function reportDelivery(s: ReceiptJourney, report: DeliveryReport): ReceiptJourneyStep {
   //@ ensures (inv(s) && canReportDelivery(s, report)) ==> alwaysReplyStatusMatchesReceipt(\result.state)
@@ -92,20 +92,20 @@ export function reportDelivery(s: ReceiptJourney, report: DeliveryReport): Recei
   return turnReceipt_canCheckScope(local_1) ? ({ state: ({ receipt: local_0, replyStatus: replyStatusFor(local_0) } as ReceiptJourney), out: (["ReportStored"] as ReceiptJourneyResult[]) } as ReceiptJourneyStep) : ({ state: s, out: ([local_1.phase === "Replayed" ? "ReportReplayed" : "ReportConflict"] as ReceiptJourneyResult[]) } as ReceiptJourneyStep);
 }
 
-/** Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged (spec/turnReceiptJourney.md) */
+/** Story: Keep a single delivery result for a collected reply / An exact replay leaves both records unchanged (spec/turnReceiptJourney.md) @throws {never} */
 //@ pure
 export function stepAStoredFinalReportStays(before: ReceiptJourney, after: ReceiptJourney): boolean {
   return !(hasReceipt(before.receipt) && !receiptIs(before.receipt, "UnknownReport")) || equal_turnReceiptJourney(after, before);
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ReceiptJourney, event: Event): boolean {
   if (event.type === "reportDelivery") return canReportDelivery(current, event.report);
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. @throws {never} */
 //@ pure
 export function step(current: ReceiptJourney, event: Event): ReceiptJourneyStep {
   //@ requires inv(current)
@@ -117,7 +117,7 @@ export function step(current: ReceiptJourney, event: Event): ReceiptJourneyStep 
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -134,9 +134,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ReceiptJourney | undefined {
@@ -156,7 +156,7 @@ export function initialHolds(): ReceiptJourney {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_turnReceiptJourney(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

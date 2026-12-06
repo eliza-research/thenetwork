@@ -15,6 +15,11 @@ const cases = [
   { texts: ["Pause matching", "Resume matching"], invited: true },
   { texts: ["Quiet hours 10 pm to 8 am"], invited: true },
   { texts: ["hey, I'm around this week"], invited: true },
+  { texts: ["I'm visiting SF May 10-14"], invited: true },
+  { texts: ["what do you know about me"], invited: true },
+  { texts: ["what's happening this weekend"], invited: true },
+  { texts: ["show my contribution history"], invited: true },
+  { texts: ["send me a calendar invite"], invited: true },
   { texts: [], invited: false },
 ];
 

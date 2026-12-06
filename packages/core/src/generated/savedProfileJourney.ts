@@ -24,19 +24,19 @@ export const initial: ProfileMemberships = { inSlop: true, inFriends: true };
 /** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) */
 export const savedProfileReplyLimit: number = 1600;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ProfileMemberships): boolean {
   return true;
 }
 
-/** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function canReadProfile(s: ProfileMemberships, app: ProfileApp, kind: ProfileReadKind): boolean {
   return true;
 }
 
-/** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function readProfile(s: ProfileMemberships, app: ProfileApp, kind: ProfileReadKind): ProfileTurn {
   //@ ensures (inv(s) && canReadProfile(s, app, kind)) ==> stepReadingKeepsMemberships(s, "readProfile", \result.state)
@@ -44,56 +44,56 @@ export function readProfile(s: ProfileMemberships, app: ProfileApp, kind: Profil
   return { state: s, out: kind === "ReadOwn" && local_0 ? ([app === "Slop" ? "SlopProfile" : "FriendsProfile"] as ProfileShown[]) : ([] as ProfileShown[]) };
 }
 
-/** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / A read returns only this member's current profile for the requested app (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function stepReadingKeepsMemberships(before: ProfileMemberships, via: string, after: ProfileMemberships): boolean {
   return !(via === "readProfile") || equal_savedProfileJourney(after, before);
 }
 
-/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function canLeaveProfileApp(s: ProfileMemberships, app: ProfileApp): boolean {
   return true;
 }
 
-/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function leaveProfileApp(s: ProfileMemberships, app: ProfileApp): ProfileTurn {
   //@ ensures (inv(s) && canLeaveProfileApp(s, app)) ==> stepReadingKeepsMemberships(s, "leaveProfileApp", \result.state)
   return { state: app === "Slop" ? ({ ...s, inSlop: false } as ProfileMemberships) : ({ ...s, inFriends: false } as ProfileMemberships), out: ([] as ProfileShown[]) };
 }
 
-/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function sometimesKeepsOnlySlop(s: ProfileMemberships): boolean {
   return s.inSlop && !s.inFriends;
 }
 
-/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function sometimesKeepsOnlyFriends(s: ProfileMemberships): boolean {
   return s.inFriends && !s.inSlop;
 }
 
-/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / An app leave removes that app's profile from later reads (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function sometimesLeavesBothApps(s: ProfileMemberships): boolean {
   return !s.inFriends && !s.inSlop;
 }
 
-/** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function savedProfileLocation(hasNeighborhood: boolean, homeCity: string): LocationLabel {
   return hasNeighborhood ? "NeighborhoodLabel" : (homeCity === "sf" ? "BayAreaLabel" : (homeCity === "nyc" ? "NewYorkLabel" : "NoLocationLabel"));
 }
 
-/** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) */
+/** Story: See only my saved profile for the app I use / A displayed profile uses the saved location and the signed-turn size limit (spec/savedProfileJourney.md) @throws {never} */
 //@ pure
 export function savedProfileFitsReply(units: number): boolean {
   return units <= savedProfileReplyLimit;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ProfileMemberships, event: Event): boolean {
   if (event.type === "readProfile") return canReadProfile(current, event.app, event.kind);
@@ -101,7 +101,7 @@ export function enabled(current: ProfileMemberships, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. @throws {never} */
 //@ pure
 export function step(current: ProfileMemberships, event: Event): ProfileTurn {
   //@ requires inv(current)
@@ -114,7 +114,7 @@ export function step(current: ProfileMemberships, event: Event): ProfileTurn {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -132,9 +132,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ProfileMemberships | undefined {
@@ -153,7 +153,7 @@ export function initialHolds(): ProfileMemberships {
   return initial;
 }
 
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_savedProfileJourney(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;

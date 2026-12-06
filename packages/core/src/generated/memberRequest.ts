@@ -28,254 +28,254 @@ export const requesterConfirmCooldownMs: number = 259200000;
 /** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
 export const scheduledRequestLifetimeMs: number = 604800000;
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: MemberRequestFlow): boolean {
   return true;
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A direct request can interrupt the initial interview (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A direct request can interrupt the initial interview (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function learnDuringRequestIntake(interviewPending: boolean, initialOnboarding: boolean, directRequest: boolean): boolean {
   return interviewPending && initialOnboarding && !directRequest;
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A direct request can interrupt the initial interview (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A direct request can interrupt the initial interview (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function lawDirectRequestPassesInterview(interviewPending: boolean, initialOnboarding: boolean): boolean {
   //@ ensures \result === true
   return !learnDuringRequestIntake(interviewPending, initialOnboarding, true);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function sameStandingRequest(sameMember: boolean, people: boolean, sameWant: boolean, withdrawn: boolean, closed: boolean, status: string): boolean {
   return sameMember && people && sameWant && !withdrawn && !closed && status !== "booked" && status !== "fulfilled";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function requestInReuseWindow(probing: boolean, age: number, interval: number): boolean {
   return probing || age < interval;
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canCheckRequestAdmission(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestStarting";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function checkRequestAdmission(flow: MemberRequestFlow, repeat: boolean, categoryAllowed: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canCheckRequestAdmission(flow)) ==> stepRequestReviewFollowsSearch(flow, "checkRequestAdmission", \result)
   return { phase: repeat ? "RequestRepeated" : (categoryAllowed ? "RequestAdmitted" : "RequestOutOfScope") };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canRouteRepeatedRequest(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestRepeated";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function routeRepeatedRequest(flow: MemberRequestFlow, quiet: boolean, probing: boolean, matching: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canRouteRepeatedRequest(flow)) ==> stepRequestReviewFollowsSearch(flow, "routeRepeatedRequest", \result)
   return { phase: quiet ? "RequestQuietRepeat" : (probing ? "RequestAlreadyProbing" : (!matching ? "RequestMatchingPaused" : "CheckingImmediateRetry")) };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canRouteNewRequest(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestAdmitted";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function routeNewRequest(flow: MemberRequestFlow, matching: boolean, eligible: boolean, busy: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canRouteNewRequest(flow)) ==> stepRequestReviewFollowsSearch(flow, "routeNewRequest", \result)
   return { phase: !matching ? "RequestMatchingPaused" : (!eligible ? "RequestOnHold" : (busy ? "RequestMemberBusy" : "RequestSearching")) };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function memberRequestWithdrawable(sameMember: boolean, people: boolean, desireMatches: boolean, withdrawn: boolean, status: string): boolean {
   return sameMember && people && desireMatches && !withdrawn && (status === "none" || status === "probing");
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function withdrawnRequestKeepsOpportunity(stage: string): boolean {
   return stage === "review" || stage === "probing";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function requesterHearsOpportunityClose(withdrawn: boolean, requesterUnavailable: boolean, requesterSaidNo: boolean): boolean {
   return !withdrawn && !requesterUnavailable && !requesterSaidNo;
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function lawWithdrawnRequestHearsNoClose(requesterUnavailable: boolean, requesterSaidNo: boolean): boolean {
   //@ ensures \result === true
   return !requesterHearsOpportunityClose(true, requesterUnavailable, requesterSaidNo);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function lawEndedOpportunityIsNotKept(stage: string): boolean {
   //@ ensures \result === true
   return !(stage === "scheduled" || stage === "closed") || !withdrawnRequestKeepsOpportunity(stage);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canApplyRequestWithdrawal(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestStarting";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function applyRequestWithdrawal(flow: MemberRequestFlow, matched: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canApplyRequestWithdrawal(flow)) ==> stepRequestReviewFollowsSearch(flow, "applyRequestWithdrawal", \result)
   return { phase: matched ? "RequestWithdrawn" : "RequestKept" };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function waitingMemberRequest(status: string, closed: boolean): boolean {
   return status === "none" && !closed;
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function requesterConfirmationAllowsRetry(asked: boolean, elapsed: number): boolean {
   return !(asked && elapsed < requesterConfirmCooldownMs);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function immediateRequestRetryReady(attempted: boolean, attemptAge: number, asked: boolean, confirmAge: number): boolean {
   return (!attempted || attemptAge > immediateRetryMs) && requesterConfirmationAllowsRetry(asked, confirmAge);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function immediateRequestSearchAllowed(waiting: boolean, eligible: boolean, busy: boolean, attempted: boolean, attemptAge: number, asked: boolean, confirmAge: number): boolean {
   return waiting && eligible && !busy && immediateRequestRetryReady(attempted, attemptAge, asked, confirmAge);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function lawImmediateRetryNeedsEligibleWaitingMember(waiting: boolean, eligible: boolean, busy: boolean, attempted: boolean, attemptAge: number, asked: boolean, confirmAge: number): boolean {
   //@ ensures \result === true
   return !immediateRequestSearchAllowed(waiting, eligible, busy, attempted, attemptAge, asked, confirmAge) || (waiting && eligible && !busy);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function scheduledRequestRetryReady(people: boolean, waiting: boolean, age: number, attempted: boolean, attemptAge: number, asked: boolean, confirmAge: number): boolean {
   return people && waiting && !(age > scheduledRequestLifetimeMs) && !(attempted && attemptAge < scheduledRetryMs) && requesterConfirmationAllowsRetry(asked, confirmAge);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canRouteImmediateRequestRetry(flow: MemberRequestFlow): boolean {
   return flow.phase === "CheckingImmediateRetry";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function routeImmediateRequestRetry(flow: MemberRequestFlow, ready: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canRouteImmediateRequestRetry(flow)) ==> stepRequestReviewFollowsSearch(flow, "routeImmediateRequestRetry", \result)
   return { phase: ready ? "RequestSearching" : "RequestDeferred" };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canConsiderScheduledRequestRetry(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestStarting";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function considerScheduledRequestRetry(flow: MemberRequestFlow, due: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canConsiderScheduledRequestRetry(flow)) ==> stepRequestReviewFollowsSearch(flow, "considerScheduledRequestRetry", \result)
   return { phase: due ? "CheckingScheduledMember" : "RequestDeferred" };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canRouteScheduledRequestRetry(flow: MemberRequestFlow): boolean {
   return flow.phase === "CheckingScheduledMember";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function routeScheduledRequestRetry(flow: MemberRequestFlow, eligible: boolean, busy: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canRouteScheduledRequestRetry(flow)) ==> stepRequestReviewFollowsSearch(flow, "routeScheduledRequestRetry", \result)
   return { phase: eligible && !busy ? "RequestSearching" : "RequestDeferred" };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function requestDesireWithdrawn(closedIntent: boolean, activeIntent: boolean): boolean {
   return closedIntent && !activeIntent;
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function primeMemberRequest(withdrawnIntent: boolean, strongFit: boolean, selective: boolean): boolean {
   return !withdrawnIntent && (strongFit || !selective);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function canReadRequestCandidates(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestSearching";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function readRequestCandidates(flow: MemberRequestFlow, anyCandidate: boolean): MemberRequestFlow {
   //@ ensures (inv(flow) && canReadRequestCandidates(flow)) ==> stepRequestReviewFollowsSearch(flow, "readRequestCandidates", \result)
   return { phase: anyCandidate ? "RequestAwaitingReview" : "RequestWithoutCandidate" };
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function lawWithdrawalPreventsRequestPriming(strongFit: boolean, selective: boolean): boolean {
   //@ ensures \result === true
   return !primeMemberRequest(true, strongFit, selective);
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function stepRequestReviewFollowsSearch(before: MemberRequestFlow, via: string, after: MemberRequestFlow): boolean {
   return !(after.phase === "RequestAwaitingReview") || (before.phase === "RequestSearching" && via === "readRequestCandidates");
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function sometimesReviewsMemberRequest(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestAwaitingReview";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function sometimesFindsNoRequestCandidate(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestWithoutCandidate";
 }
 
-/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) */
+/** Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate (spec/memberRequest.md) @throws {never} */
 //@ pure
 export function sometimesWithdrawsMemberRequest(flow: MemberRequestFlow): boolean {
   return flow.phase === "RequestWithdrawn";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: MemberRequestFlow, event: Event): boolean {
   if (event.type === "checkRequestAdmission") return canCheckRequestAdmission(current);
@@ -289,7 +289,7 @@ export function enabled(current: MemberRequestFlow, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: MemberRequestFlow, event: Event): MemberRequestFlow {
   //@ requires inv(current)
@@ -308,7 +308,7 @@ export function step(current: MemberRequestFlow, event: Event): MemberRequestFlo
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -332,9 +332,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): MemberRequestFlow | undefined {

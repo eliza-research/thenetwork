@@ -23,25 +23,25 @@ export type Event =
 /** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
 export const initial: TravelPresenceJourney = { activeFriends: true, activeSlop: true, reachedEnd: false, trip: "NoTrip", hasSaveToRetry: false, visibleForMatching: false, slopTripCount: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: TravelPresenceJourney): boolean {
   return alwaysOnlyFriendsOwnsTheTrip(current) && alwaysMatchingUsesTheLiveTrip(current);
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function stayIn(city: TravelCity): SavedTrip {
   return city === "SanFrancisco" ? "SanFranciscoTrip" : "LosAngelesTrip";
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function canDeclareTrip(s: TravelPresenceJourney, city: TravelCity, hasDates: boolean): boolean {
   return true;
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function declareTrip(s: TravelPresenceJourney, city: TravelCity, hasDates: boolean): TravelStep {
   //@ ensures (inv(s) && canDeclareTrip(s, city, hasDates)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
@@ -51,31 +51,31 @@ export function declareTrip(s: TravelPresenceJourney, city: TravelCity, hasDates
   return local_1 === "TravelSave" ? ({ state: ({ ...s, trip: local_0, hasSaveToRetry: true, visibleForMatching: true } as TravelPresenceJourney), out: (["TripSaved"] as TravelEffect[]) } as TravelStep) : ({ state: s, out: ([local_1 === "TravelAlreadySaved" ? "TripAlreadySaved" : (local_1 === "TravelNeedsDates" ? "DatesNeeded" : (local_1 === "TravelDateConflict" ? "DatesConflict" : "NoTravelReply"))] as TravelEffect[]) } as TravelStep);
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function alwaysOnlyFriendsOwnsTheTrip(s: TravelPresenceJourney): boolean {
   return s.activeSlop && s.slopTripCount === 0 && (!(s.trip !== "NoTrip") || s.activeFriends);
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function sometimesSavesSanFrancisco(s: TravelPresenceJourney): boolean {
   return s.trip === "SanFranciscoTrip";
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function sometimesSavesLosAngeles(s: TravelPresenceJourney): boolean {
   return s.trip === "LosAngelesTrip";
 }
 
-/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function canReachTripEnd(s: TravelPresenceJourney): boolean {
   return true;
 }
 
-/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function reachTripEnd(s: TravelPresenceJourney): TravelStep {
   //@ ensures (inv(s) && canReachTripEnd(s)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
@@ -83,13 +83,13 @@ export function reachTripEnd(s: TravelPresenceJourney): TravelStep {
   return { state: ({ ...s, reachedEnd: true, visibleForMatching: false } as TravelPresenceJourney), out: ([] as TravelEffect[]) };
 }
 
-/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function canRetryTripSave(s: TravelPresenceJourney): boolean {
   return s.hasSaveToRetry;
 }
 
-/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function retryTripSave(s: TravelPresenceJourney): TravelStep {
   //@ ensures (inv(s) && canRetryTripSave(s)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
@@ -97,25 +97,25 @@ export function retryTripSave(s: TravelPresenceJourney): TravelStep {
   return { state: s, out: ([s.activeFriends ? "SaveReplayed" : "ReplayRefused"] as TravelEffect[]) };
 }
 
-/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function alwaysMatchingUsesTheLiveTrip(s: TravelPresenceJourney): boolean {
   return s.visibleForMatching === (s.trip !== "NoTrip" && !s.reachedEnd);
 }
 
-/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function sometimesTheSavedTripExpires(s: TravelPresenceJourney): boolean {
   return s.trip !== "NoTrip" && s.reachedEnd;
 }
 
-/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function canLeaveTravelApp(s: TravelPresenceJourney): boolean {
   return true;
 }
 
-/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function leaveTravelApp(s: TravelPresenceJourney): TravelStep {
   //@ ensures (inv(s) && canLeaveTravelApp(s)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
@@ -123,13 +123,13 @@ export function leaveTravelApp(s: TravelPresenceJourney): TravelStep {
   return { state: ({ ...s, activeFriends: false, trip: "NoTrip", visibleForMatching: false } as TravelPresenceJourney), out: ([] as TravelEffect[]) };
 }
 
-/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function sometimesLeavesAfterSaving(s: TravelPresenceJourney): boolean {
   return s.hasSaveToRetry && !s.activeFriends;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: TravelPresenceJourney, event: Event): boolean {
   if (event.type === "declareTrip") return canDeclareTrip(current, event.city, event.hasDates);
@@ -139,7 +139,7 @@ export function enabled(current: TravelPresenceJourney, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. @throws {never} */
 //@ pure
 export function step(current: TravelPresenceJourney, event: Event): TravelStep {
   //@ requires inv(current)
@@ -154,7 +154,7 @@ export function step(current: TravelPresenceJourney, event: Event): TravelStep {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -174,9 +174,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): TravelPresenceJourney | undefined {

@@ -1,0 +1,1567 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:43.288Z",
+  "request": {
+    "method": "GET",
+    "url": "https://clinicaltrials.gov/api/v2/studies?query.term=sleep&pageSize=2",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": {
+      "alt-svc": "clear",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Sun, 06 Dec 2026 10:17:43 GMT",
+      "etag": "\"0/0.34.1/mx8tbkaw\"",
+      "server": "istio-envoy",
+      "set-cookie": "[REDACTED]",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "via": "1.1 google",
+      "x-envoy-upstream-service-time": "11",
+      "x-frame-options": "SAMEORIGIN",
+      "x-ua-compatible": "IE=Edge",
+      "x-xss-protection": "1; mode=block"
+    },
+    "body": {
+      "studies": [
+        {
+          "protocolSection": {
+            "identificationModule": {
+              "nctId": "NCT06139861",
+              "orgStudyIdInfo": {
+                "id": "CHLA-25-00351"
+              },
+              "secondaryIdInfos": [
+                {
+                  "id": "R01MH129558-01A1",
+                  "type": "NIH",
+                  "link": "https://reporter.nih.gov/quickSearch/R01MH129558-01A1"
+                }
+              ],
+              "organization": {
+                "fullName": "Children's Hospital Los Angeles",
+                "class": "OTHER"
+              },
+              "briefTitle": "Better Sleep Study",
+              "officialTitle": "A Confirmatory Efficacy Trial of Engaging a Novel Sleep/Circadian Rhythm Target as Treatment for Depression in Adolescents"
+            },
+            "statusModule": {
+              "statusVerifiedDate": "2026-05",
+              "overallStatus": "RECRUITING",
+              "expandedAccessInfo": {
+                "hasExpandedAccess": false
+              },
+              "startDateStruct": {
+                "date": "2024-03-15",
+                "type": "ACTUAL"
+              },
+              "primaryCompletionDateStruct": {
+                "date": "2028-08-01",
+                "type": "ESTIMATED"
+              },
+              "completionDateStruct": {
+                "date": "2028-08-01",
+                "type": "ESTIMATED"
+              },
+              "studyFirstSubmitDate": "2023-11-14",
+              "studyFirstSubmitQcDate": "2023-11-14",
+              "studyFirstPostDateStruct": {
+                "date": "2023-11-18",
+                "type": "ACTUAL"
+              },
+              "lastUpdateSubmitDate": "2026-05-07",
+              "lastUpdatePostDateStruct": {
+                "date": "2026-05-11",
+                "type": "ACTUAL"
+              }
+            },
+            "sponsorCollaboratorsModule": {
+              "responsibleParty": {
+                "type": "PRINCIPAL_INVESTIGATOR",
+                "investigatorFullName": "Lauren Asarnow",
+                "investigatorTitle": "Medical Staff/USC Faculty CWR Neurology",
+                "investigatorAffiliation": "Children's Hospital Los Angeles"
+              },
+              "leadSponsor": {
+                "name": "Children's Hospital Los Angeles",
+                "class": "OTHER"
+              },
+              "collaborators": [
+                {
+                  "name": "Stanford University",
+                  "class": "OTHER"
+                },
+                {
+                  "name": "National Institute of Mental Health (NIMH)",
+                  "class": "NIH"
+                }
+              ]
+            },
+            "oversightModule": {
+              "oversightHasDmc": true,
+              "isFdaRegulatedDrug": false,
+              "isFdaRegulatedDevice": false
+            },
+            "descriptionModule": {
+              "briefSummary": "The overall aim of this proposal is a confirmatory efficacy trial sufficiently powered and designed to test the hypothesis that improving the relationship between biological circadian timing and waketime, a novel modifiable target, improves depression outcomes in a subgroup of adolescents with depression and a misaligned relationship between biological circadian timing and waketime utilizing a cognitive-behavioral sleep intervention."
+            },
+            "conditionsModule": {
+              "conditions": [
+                "Depression in Adolescence",
+                "Delayed Sleep Phase"
+              ],
+              "keywords": [
+                "Depression",
+                "Adolescents",
+                "Sleep",
+                "Intervention"
+              ]
+            },
+            "designModule": {
+              "studyType": "INTERVENTIONAL",
+              "phases": [
+                "NA"
+              ],
+              "designInfo": {
+                "allocation": "RANDOMIZED",
+                "interventionModel": "PARALLEL",
+                "primaryPurpose": "TREATMENT",
+                "maskingInfo": {
+                  "masking": "TRIPLE",
+                  "whoMasked": [
+                    "PARTICIPANT",
+                    "CARE_PROVIDER",
+                    "OUTCOMES_ASSESSOR"
+                  ]
+                }
+              },
+              "enrollmentInfo": {
+                "count": 200,
+                "type": "ESTIMATED"
+              }
+            },
+            "armsInterventionsModule": {
+              "armGroups": [
+                {
+                  "label": "TranS-C",
+                  "type": "EXPERIMENTAL",
+                  "interventionNames": [
+                    "Behavioral: TranS-C"
+                  ]
+                },
+                {
+                  "label": "Psychoeducation",
+                  "type": "ACTIVE_COMPARATOR",
+                  "interventionNames": [
+                    "Behavioral: Psychoeducation"
+                  ]
+                }
+              ],
+              "interventions": [
+                {
+                  "type": "BEHAVIORAL",
+                  "name": "TranS-C",
+                  "description": "Transdiagnostic Sleep and Circadian Intervention (TranS-C) is an evidence based cognitive-behavioral sleep therapy.",
+                  "armGroupLabels": [
+                    "TranS-C"
+                  ]
+                },
+                {
+                  "type": "BEHAVIORAL",
+                  "name": "Psychoeducation",
+                  "description": "The overarching principle is to provide information about how sleep, stress, diet, health, exercise, accidents and mood are inter-related and have reciprocal effects.",
+                  "armGroupLabels": [
+                    "Psychoeducation"
+                  ]
+                }
+              ]
+            },
+            "outcomesModule": {
+              "primaryOutcomes": [
+                {
+                  "measure": "Change in phase angle difference (PAD) between DLMO and waketime (PADDLMO WAKETIME )",
+                  "description": "Validated biological and behavioral assessment; range between 0 and 11 hours, with shorter numbers indicating worse alignment between circadian biology and behavior",
+                  "timeFrame": "baseline to end of treatment (0 and 2 months)"
+                },
+                {
+                  "measure": "Change in Children's Depression Rating Scale (CDRS-R)",
+                  "description": "Validated clinician administered depression symptom severity scale; range between 17 and 133, with higher numbers indicative of greater depression severity",
+                  "timeFrame": "baseline to end of treatment (anticipated average exposure 2 months), months 8 and 14"
+                }
+              ]
+            },
+            "eligibilityModule": {
+              "eligibilityCriteria": "Inclusion Criteria:\n\nExclusion Criteria:\n\n* mental health/behavioral symptoms that would preclude productive engagement in study assessments or intervention (e.g., active psychosis; Bipolar Disorder; drug dependence\n* severe or unstable medical or psychiatric condition such that treatment has changed within the last month or is expected to change during the course of the study or that would preclude ability to adhere to study procedures (e.g. terminal end-stage cancer)\n* current use of medications or herbs with known effects on sleep\n* plan to undergo or have had medication change in the last 8 weeks",
+              "healthyVolunteers": false,
+              "sex": "ALL",
+              "minimumAge": "12 Years",
+              "maximumAge": "18 Years",
+              "stdAges": [
+                "CHILD",
+                "ADULT"
+              ]
+            },
+            "contactsLocationsModule": {
+              "centralContacts": [
+                {
+                  "name": "Lauren Asarnow, PhD",
+                  "role": "CONTACT",
+                  "phone": "323-361-2471",
+                  "email": "lasarnow@chla.usc.edu"
+                }
+              ],
+              "overallOfficials": [
+                {
+                  "name": "Lauren M Asarnow, PhD",
+                  "affiliation": "Children's Hospital Los Angeles",
+                  "role": "PRINCIPAL_INVESTIGATOR"
+                }
+              ],
+              "locations": [
+                {
+                  "facility": "Children's Hospital Los Angeles",
+                  "status": "RECRUITING",
+                  "city": "Los Angeles",
+                  "state": "California",
+                  "zip": "90027",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Lauren Asarnow, PhD",
+                      "role": "CONTACT",
+                      "phone": "323-361-2471",
+                      "email": "lasarnow@chla.usc.edu"
+                    },
+                    {
+                      "name": "Lauren Asarnow, PhD",
+                      "role": "PRINCIPAL_INVESTIGATOR"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 34.05223,
+                    "lon": -118.24368
+                  }
+                }
+              ]
+            },
+            "ipdSharingStatementModule": {
+              "ipdSharing": "NO"
+            }
+          },
+          "derivedSection": {
+            "miscInfoModule": {
+              "versionHolder": "2026-12-04"
+            },
+            "conditionBrowseModule": {
+              "meshes": [
+                {
+                  "id": "D003863",
+                  "term": "Depression"
+                }
+              ],
+              "ancestors": [
+                {
+                  "id": "D001526",
+                  "term": "Behavioral Symptoms"
+                },
+                {
+                  "id": "D001519",
+                  "term": "Behavior"
+                }
+              ]
+            }
+          },
+          "hasResults": false
+        },
+        {
+          "protocolSection": {
+            "identificationModule": {
+              "nctId": "NCT05491161",
+              "orgStudyIdInfo": {
+                "id": "M241"
+              },
+              "organization": {
+                "fullName": "University of Copenhagen",
+                "class": "OTHER"
+              },
+              "briefTitle": "The Motility Mother-Child Cohort",
+              "officialTitle": "The Motility Mother-Child Cohort - Gut Microbes, Diet and Bowel Habits in Early Life",
+              "acronym": "MOTILITY"
+            },
+            "statusModule": {
+              "statusVerifiedDate": "2023-12",
+              "overallStatus": "ACTIVE_NOT_RECRUITING",
+              "expandedAccessInfo": {
+                "hasExpandedAccess": false
+              },
+              "startDateStruct": {
+                "date": "2022-08-22",
+                "type": "ACTUAL"
+              },
+              "primaryCompletionDateStruct": {
+                "date": "2025-01-01",
+                "type": "ESTIMATED"
+              },
+              "completionDateStruct": {
+                "date": "2027-07-01",
+                "type": "ESTIMATED"
+              },
+              "studyFirstSubmitDate": "2022-08-03",
+              "studyFirstSubmitQcDate": "2022-08-04",
+              "studyFirstPostDateStruct": {
+                "date": "2022-08-08",
+                "type": "ACTUAL"
+              },
+              "lastUpdateSubmitDate": "2023-12-04",
+              "lastUpdatePostDateStruct": {
+                "date": "2023-12-05",
+                "type": "ACTUAL"
+              }
+            },
+            "sponsorCollaboratorsModule": {
+              "responsibleParty": {
+                "type": "PRINCIPAL_INVESTIGATOR",
+                "investigatorFullName": "Henrik Munch Roager",
+                "investigatorTitle": "Associate Professor",
+                "investigatorAffiliation": "University of Copenhagen"
+              },
+              "leadSponsor": {
+                "name": "University of Copenhagen",
+                "class": "OTHER"
+              },
+              "collaborators": [
+                {
+                  "name": "University College Cork",
+                  "class": "OTHER"
+                },
+                {
+                  "name": "Technical University of Munich",
+                  "class": "OTHER"
+                },
+                {
+                  "name": "Quadram Institute Bioscience",
+                  "class": "OTHER"
+                },
+                {
+                  "name": "University of Aarhus",
+                  "class": "OTHER"
+                },
+                {
+                  "name": "Technical University of Denmark",
+                  "class": "OTHER"
+                }
+              ]
+            },
+            "oversightModule": {
+              "oversightHasDmc": false,
+              "isFdaRegulatedDrug": false,
+              "isFdaRegulatedDevice": false
+            },
+            "descriptionModule": {
+              "briefSummary": "The overall aim of the project is to investigate how bowel habits and nutrition in early life relate to the infant gut microbiome and metabolome from birth to 1 year of age. By unravelling links between these factors in early life, we might be able to identify new putative mechanisms by which diet via microbiota-dependent pathways affects intestinal motility in early life. Furtermore, it will be explored how the development of the gut microbiome associates with the child´s development.",
+              "detailedDescription": "A cohort including 125 mother/infant pairs will be established with the purpose of following the infants' progression in diet, bowel habits, gut and oral microbiome, gut and oral metabolome, physiological and mental development from birth to 12 months of age. This will be possible by longitudinal collection and analysis of biological samples and data from birth until 1 year of age.\n\nThe primary hypotheses to be tested are that early dietary patterns (composition, complexity, quality, and timing) and bowel habits (stool frequency, consistency, and transit time) are associated with the development of the infant gut microbial composition and metabolism.\n\nThe secondary hypotheses to be tested are that the development of the infant gut microbial composition and metabolism associate with growth (body weight, length, body mass index, head circumference, body composition), development of the immune system as reflected in the gut (fecal cytokines, immunoglobulins, lipopolysaccharide, antigens) as well as the systemic circulation (blood cytokines, immune cells), host metabolism (blood metabolome, appetite hormones, urine metabolome), and physical development (sleep, motor development, mental development).\n\nThe tertiary hypotheses to be tested are that the establishment and development of the infant gut microbiome is associated with external environmental factors (household, siblings, maternal diet, maternal fecal microbiome, maternal physical activity, birth conditions, and perinatal factors), and internal factors (infant oral cavity, tooth development, use of pacifier)."
+            },
+            "conditionsModule": {
+              "conditions": [
+                "Diet, Healthy",
+                "Infant Development"
+              ],
+              "keywords": [
+                "Microbiome",
+                "Metabolomics",
+                "Nutrition",
+                "Bowel habits"
+              ]
+            },
+            "designModule": {
+              "studyType": "OBSERVATIONAL",
+              "patientRegistry": false,
+              "designInfo": {
+                "observationalModel": "COHORT",
+                "timePerspective": "PROSPECTIVE"
+              },
+              "enrollmentInfo": {
+                "count": 250,
+                "type": "ESTIMATED"
+              }
+            },
+            "armsInterventionsModule": {
+              "interventions": [
+                {
+                  "type": "OTHER",
+                  "name": "Longitudinal study",
+                  "description": "Longitudinal study following infant development from birth to 1 year of age"
+                }
+              ]
+            },
+            "outcomesModule": {
+              "primaryOutcomes": [
+                {
+                  "measure": "Infant gut microbiome composition",
+                  "description": "Changes in gut microbiome measured by DNA/RNA sequencing of longitudinal faecal samples from infants",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                }
+              ],
+              "secondaryOutcomes": [
+                {
+                  "measure": "Infant gut metabolome",
+                  "description": "Faecal metabolome as assessed by untargeted metabolomics",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant bowel habits",
+                  "description": "Changes in bowel habits as measured by stool frequency, stool consistency and stool colour from birth through to 12 months of age",
+                  "timeFrame": "Bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant intestinal transit time",
+                  "description": "Intestinal transit time estimated by sweet-corn transit time through the gastrointestinal tract",
+                  "timeFrame": "9 and 12 months"
+                },
+                {
+                  "measure": "Infant dietary patterns",
+                  "description": "Changes in dietary patterns recorded using food frequency questionnaires",
+                  "timeFrame": "Bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant nutrient intake",
+                  "description": "Assessment of dietary intake by 3-days 24-hour recall",
+                  "timeFrame": "6, 9 and 12 months"
+                },
+                {
+                  "measure": "Total faecal bacteria",
+                  "description": "Changes in total faecal bacteria as measured by quantitative PCR and flow cytometry",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant body weight",
+                  "description": "Changes in body weight from birth measured in gram (g) or kilogram (kg)",
+                  "timeFrame": "0, 1, 3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant body length",
+                  "description": "Changes in body length measured in centimeters (cm)",
+                  "timeFrame": "0, 1, 3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant growth",
+                  "description": "Infant weight and length will be aggregated to determine infant growth status",
+                  "timeFrame": "0, 1, 3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant head circumference",
+                  "description": "Changes in head circumference measured in centimeters (cm)",
+                  "timeFrame": "0, 1, 3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant fat stores",
+                  "description": "Changes in skin folds (triceps \\& subscapularis) measured with a skinfold caliper",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant body composition",
+                  "description": "Changes in body composition as measured by bioimpedance",
+                  "timeFrame": "9 and 12 months"
+                },
+                {
+                  "measure": "Infant urine metabolome",
+                  "description": "Changes in urine metabolome as assessed by untargeted metabolomics",
+                  "timeFrame": "2 days, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, and 12 months"
+                }
+              ],
+              "otherOutcomes": [
+                {
+                  "measure": "Infant faecal short-chain fatty acids",
+                  "description": "Changes in short-chain fatty acid production as measured by targeted metabolomics",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant blood metabolome",
+                  "description": "Changes in blood metabolome as assessed by untargeted metabolomics",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Maternal breast milk metabolome",
+                  "description": "Changes in breast milk metabolome as assessed by untargeted metabolomics",
+                  "timeFrame": "1, 2, 3, 4, 5, and 6 months postpartum"
+                },
+                {
+                  "measure": "Maternal breast milk human milk oligosaccharides",
+                  "description": "Changes in breast milk human milk oligosaccharides (HMOs) measured by metabolomics",
+                  "timeFrame": "1, 2, 3, 4, 5, and 6 months postpartum"
+                },
+                {
+                  "measure": "Infant blood appetite hormones",
+                  "description": "Concentrations of appetite hormones in blood",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant faecal proteome",
+                  "description": "Changes in food- and microbiota-related antigens",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant faecal pH",
+                  "description": "Changes in faecal pH",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant faecal oligosaccharide residues",
+                  "description": "Changes in faecal oligosaccharide residues",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant faecal cytokines",
+                  "description": "Changes in faecal cytokines",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant faecal immunoglobulins",
+                  "description": "Changes in faecal immunoglobulins",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant faecal lipopolysaccharides",
+                  "description": "Changes in faecal lipopolysaccharides (LPS)",
+                  "timeFrame": "Faecal samples collected bi-weekly from birth until 12 months"
+                },
+                {
+                  "measure": "Infant blood immune cell profiles",
+                  "description": "Blood immune cell profiling",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant blood cytokine profiles",
+                  "description": "Blood cytokine profiling",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant gastrointestinal symptoms",
+                  "description": "Gastrointestinal symptoms and related symptoms (fever, bloating, vomiting, diarrhea, constipation, irritability (crying time)) from birth through to 12 months of age",
+                  "timeFrame": "Occurrence from birth until 12 months"
+                },
+                {
+                  "measure": "Infant general health status",
+                  "description": "General health status of the infant in relation to occurrence of any illness and health care visits for sickness, use of antibiotics and medication.",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Maternal nutrient intake",
+                  "description": "Assessment of dietary intake by 3-days 24-hours recall",
+                  "timeFrame": "Gestational week 35-37, 3 months and 9 months postpartum"
+                },
+                {
+                  "measure": "Infant oral microbiome",
+                  "description": "Changes in saliva microbiome measured by DNA/RNA sequencing of saliva samples from infants",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant oral metabolome",
+                  "description": "Changes in saliva metabolome measured by untargeted metabolomics",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant tooth development",
+                  "description": "Infant tooth development during the first year of life",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant sleep patterns",
+                  "description": "Infant sleep patterns during the first year of life based on the Brief Infant Sleep Questionnaire (BISQ)",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Infant motor development",
+                  "description": "Infant motor development as assessed by World Health Organization (WHO) assessment of motor milestones",
+                  "timeFrame": "3, 6, 9, and 12 months"
+                },
+                {
+                  "measure": "Mental well-being of infants",
+                  "description": "Infant mental health as assessed by the Copenhagen Infant Mental Health Screening (CIMHS) at 9 and 12 months of age",
+                  "timeFrame": "9 and 12 months"
+                }
+              ]
+            },
+            "eligibilityModule": {
+              "eligibilityCriteria": "Mothers Inclusion Criteria:\n\n* Age: 18-40 years of age at inclusion\n* Speaking Danish (since all written and oral information will be in Danish)\n* Willing to store their child's biological samples in a small closed container in their own freezer at home\n\nMothers Exclusion Criteria:\n\n* Gestational age more than 34 weeks at time of recruitment\n* Diagnosed with gestational diabetes during this current pregnancy\n* Diagnosed with preeclampsia during this current pregnancy\n* Diagnosed with any severe or chronic diseases\\*\n* Expecting triplets or higher order of multiple pregnancy\n* Concurrent participation in another study\n* Not capable of following the examinations according to the investigator´s instructions\n\nInfants Inclusion Criteria:\n\n\\- Gestational age at birth: 36 weeks or later\n\nInfants Exclusion Criteria:\n\n\\- Severe chronic illness",
+              "healthyVolunteers": true,
+              "sex": "ALL",
+              "minimumAge": "18 Years",
+              "maximumAge": "40 Years",
+              "stdAges": [
+                "ADULT"
+              ],
+              "studyPopulation": "Healthy population",
+              "samplingMethod": "PROBABILITY_SAMPLE"
+            },
+            "contactsLocationsModule": {
+              "locations": [
+                {
+                  "facility": "University of Copenhagen, Department of Nutrition, Exercise and Sports",
+                  "city": "Copenhagen",
+                  "zip": "1958",
+                  "country": "Denmark",
+                  "geoPoint": {
+                    "lat": 55.67594,
+                    "lon": 12.56553
+                  }
+                }
+              ]
+            },
+            "referencesModule": {
+              "references": [
+                {
+                  "pmid": "40533209",
+                  "type": "DERIVED",
+                  "citation": "Stolberg-Mathieu G, Mikkelsen LS, Gottlieb AD, Molgaard C, Roager HM. The MOTILITY Mother-Child Cohort: a Danish prospective longitudinal cohort study of the infant gut microbiome, nutrition and bowel habits - a study protocol. BMJ Open. 2025 Jun 18;15(6):e094965. doi: 10.1136/bmjopen-2024-094965."
+                }
+              ]
+            }
+          },
+          "derivedSection": {
+            "miscInfoModule": {
+              "versionHolder": "2026-12-04"
+            },
+            "interventionBrowseModule": {
+              "meshes": [
+                {
+                  "id": "D008137",
+                  "term": "Longitudinal Studies"
+                }
+              ],
+              "ancestors": [
+                {
+                  "id": "D015331",
+                  "term": "Cohort Studies"
+                },
+                {
+                  "id": "D016021",
+                  "term": "Epidemiologic Studies"
+                },
+                {
+                  "id": "D016020",
+                  "term": "Epidemiologic Study Characteristics"
+                },
+                {
+                  "id": "D004812",
+                  "term": "Epidemiologic Methods"
+                },
+                {
+                  "id": "D008919",
+                  "term": "Investigative Techniques"
+                },
+                {
+                  "id": "D017531",
+                  "term": "Health Care Evaluation Mechanisms"
+                },
+                {
+                  "id": "D011787",
+                  "term": "Quality of Health Care"
+                },
+                {
+                  "id": "D017530",
+                  "term": "Health Care Quality, Access, and Evaluation"
+                },
+                {
+                  "id": "D011634",
+                  "term": "Public Health"
+                },
+                {
+                  "id": "D004778",
+                  "term": "Environment and Public Health"
+                }
+              ]
+            }
+          },
+          "hasResults": false
+        }
+      ],
+      "nextPageToken": "[REDACTED]"
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "nextPageToken": {
+          "kind": "string"
+        },
+        "studies": {
+          "kind": "array",
+          "item": {
+            "kind": "object",
+            "fields": {
+              "derivedSection": {
+                "kind": "object",
+                "fields": {
+                  "conditionBrowseModule": {
+                    "kind": "union",
+                    "variants": [
+                      {
+                        "kind": "object",
+                        "fields": {
+                          "ancestors": {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "id": {
+                                  "kind": "string"
+                                },
+                                "term": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          },
+                          "meshes": {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "id": {
+                                  "kind": "string"
+                                },
+                                "term": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "kind": "null"
+                      }
+                    ]
+                  },
+                  "interventionBrowseModule": {
+                    "kind": "union",
+                    "variants": [
+                      {
+                        "kind": "null"
+                      },
+                      {
+                        "kind": "object",
+                        "fields": {
+                          "ancestors": {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "id": {
+                                  "kind": "string"
+                                },
+                                "term": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          },
+                          "meshes": {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "id": {
+                                  "kind": "string"
+                                },
+                                "term": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "miscInfoModule": {
+                    "kind": "object",
+                    "fields": {
+                      "versionHolder": {
+                        "kind": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "hasResults": {
+                "kind": "boolean"
+              },
+              "protocolSection": {
+                "kind": "object",
+                "fields": {
+                  "armsInterventionsModule": {
+                    "kind": "object",
+                    "fields": {
+                      "armGroups": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "interventionNames": {
+                                  "kind": "array",
+                                  "item": {
+                                    "kind": "string"
+                                  }
+                                },
+                                "label": {
+                                  "kind": "string"
+                                },
+                                "type": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "kind": "null"
+                          }
+                        ]
+                      },
+                      "interventions": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "object",
+                          "fields": {
+                            "armGroupLabels": {
+                              "kind": "union",
+                              "variants": [
+                                {
+                                  "kind": "array",
+                                  "item": {
+                                    "kind": "string"
+                                  }
+                                },
+                                {
+                                  "kind": "null"
+                                }
+                              ]
+                            },
+                            "description": {
+                              "kind": "string"
+                            },
+                            "name": {
+                              "kind": "string"
+                            },
+                            "type": {
+                              "kind": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "conditionsModule": {
+                    "kind": "object",
+                    "fields": {
+                      "conditions": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "keywords": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      }
+                    }
+                  },
+                  "contactsLocationsModule": {
+                    "kind": "object",
+                    "fields": {
+                      "centralContacts": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "email": {
+                                  "kind": "string"
+                                },
+                                "name": {
+                                  "kind": "string"
+                                },
+                                "phone": {
+                                  "kind": "string"
+                                },
+                                "role": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "kind": "null"
+                          }
+                        ]
+                      },
+                      "locations": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "object",
+                          "fields": {
+                            "city": {
+                              "kind": "string"
+                            },
+                            "contacts": {
+                              "kind": "union",
+                              "variants": [
+                                {
+                                  "kind": "array",
+                                  "item": {
+                                    "kind": "object",
+                                    "fields": {
+                                      "email": {
+                                        "kind": "union",
+                                        "variants": [
+                                          {
+                                            "kind": "string"
+                                          },
+                                          {
+                                            "kind": "null"
+                                          }
+                                        ]
+                                      },
+                                      "name": {
+                                        "kind": "string"
+                                      },
+                                      "phone": {
+                                        "kind": "union",
+                                        "variants": [
+                                          {
+                                            "kind": "string"
+                                          },
+                                          {
+                                            "kind": "null"
+                                          }
+                                        ]
+                                      },
+                                      "role": {
+                                        "kind": "string"
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "kind": "null"
+                                }
+                              ]
+                            },
+                            "country": {
+                              "kind": "string"
+                            },
+                            "facility": {
+                              "kind": "string"
+                            },
+                            "geoPoint": {
+                              "kind": "object",
+                              "fields": {
+                                "lat": {
+                                  "kind": "number"
+                                },
+                                "lon": {
+                                  "kind": "number"
+                                }
+                              }
+                            },
+                            "state": {
+                              "kind": "union",
+                              "variants": [
+                                {
+                                  "kind": "string"
+                                },
+                                {
+                                  "kind": "null"
+                                }
+                              ]
+                            },
+                            "status": {
+                              "kind": "union",
+                              "variants": [
+                                {
+                                  "kind": "string"
+                                },
+                                {
+                                  "kind": "null"
+                                }
+                              ]
+                            },
+                            "zip": {
+                              "kind": "string"
+                            }
+                          }
+                        }
+                      },
+                      "overallOfficials": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "affiliation": {
+                                  "kind": "string"
+                                },
+                                "name": {
+                                  "kind": "string"
+                                },
+                                "role": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "kind": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "descriptionModule": {
+                    "kind": "object",
+                    "fields": {
+                      "briefSummary": {
+                        "kind": "string"
+                      },
+                      "detailedDescription": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "string"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "designModule": {
+                    "kind": "object",
+                    "fields": {
+                      "designInfo": {
+                        "kind": "object",
+                        "fields": {
+                          "allocation": {
+                            "kind": "union",
+                            "variants": [
+                              {
+                                "kind": "string"
+                              },
+                              {
+                                "kind": "null"
+                              }
+                            ]
+                          },
+                          "interventionModel": {
+                            "kind": "union",
+                            "variants": [
+                              {
+                                "kind": "string"
+                              },
+                              {
+                                "kind": "null"
+                              }
+                            ]
+                          },
+                          "maskingInfo": {
+                            "kind": "union",
+                            "variants": [
+                              {
+                                "kind": "object",
+                                "fields": {
+                                  "masking": {
+                                    "kind": "string"
+                                  },
+                                  "whoMasked": {
+                                    "kind": "array",
+                                    "item": {
+                                      "kind": "string"
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "null"
+                              }
+                            ]
+                          },
+                          "observationalModel": {
+                            "kind": "union",
+                            "variants": [
+                              {
+                                "kind": "null"
+                              },
+                              {
+                                "kind": "string"
+                              }
+                            ]
+                          },
+                          "primaryPurpose": {
+                            "kind": "union",
+                            "variants": [
+                              {
+                                "kind": "string"
+                              },
+                              {
+                                "kind": "null"
+                              }
+                            ]
+                          },
+                          "timePerspective": {
+                            "kind": "union",
+                            "variants": [
+                              {
+                                "kind": "null"
+                              },
+                              {
+                                "kind": "string"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "enrollmentInfo": {
+                        "kind": "object",
+                        "fields": {
+                          "count": {
+                            "kind": "number"
+                          },
+                          "type": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "patientRegistry": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "boolean"
+                          }
+                        ]
+                      },
+                      "phases": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "array",
+                            "item": {
+                              "kind": "string"
+                            }
+                          },
+                          {
+                            "kind": "null"
+                          }
+                        ]
+                      },
+                      "studyType": {
+                        "kind": "string"
+                      }
+                    }
+                  },
+                  "eligibilityModule": {
+                    "kind": "object",
+                    "fields": {
+                      "eligibilityCriteria": {
+                        "kind": "string"
+                      },
+                      "healthyVolunteers": {
+                        "kind": "boolean"
+                      },
+                      "maximumAge": {
+                        "kind": "string"
+                      },
+                      "minimumAge": {
+                        "kind": "string"
+                      },
+                      "samplingMethod": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "string"
+                          }
+                        ]
+                      },
+                      "sex": {
+                        "kind": "string"
+                      },
+                      "stdAges": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "studyPopulation": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "string"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "identificationModule": {
+                    "kind": "object",
+                    "fields": {
+                      "acronym": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "string"
+                          }
+                        ]
+                      },
+                      "briefTitle": {
+                        "kind": "string"
+                      },
+                      "nctId": {
+                        "kind": "string"
+                      },
+                      "officialTitle": {
+                        "kind": "string"
+                      },
+                      "orgStudyIdInfo": {
+                        "kind": "object",
+                        "fields": {
+                          "id": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "organization": {
+                        "kind": "object",
+                        "fields": {
+                          "class": {
+                            "kind": "string"
+                          },
+                          "fullName": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "secondaryIdInfos": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "id": {
+                                  "kind": "string"
+                                },
+                                "link": {
+                                  "kind": "string"
+                                },
+                                "type": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "kind": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "ipdSharingStatementModule": {
+                    "kind": "union",
+                    "variants": [
+                      {
+                        "kind": "object",
+                        "fields": {
+                          "ipdSharing": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      {
+                        "kind": "null"
+                      }
+                    ]
+                  },
+                  "outcomesModule": {
+                    "kind": "object",
+                    "fields": {
+                      "otherOutcomes": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "description": {
+                                  "kind": "string"
+                                },
+                                "measure": {
+                                  "kind": "string"
+                                },
+                                "timeFrame": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "primaryOutcomes": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "object",
+                          "fields": {
+                            "description": {
+                              "kind": "string"
+                            },
+                            "measure": {
+                              "kind": "string"
+                            },
+                            "timeFrame": {
+                              "kind": "string"
+                            }
+                          }
+                        }
+                      },
+                      "secondaryOutcomes": {
+                        "kind": "union",
+                        "variants": [
+                          {
+                            "kind": "null"
+                          },
+                          {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "description": {
+                                  "kind": "string"
+                                },
+                                "measure": {
+                                  "kind": "string"
+                                },
+                                "timeFrame": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "oversightModule": {
+                    "kind": "object",
+                    "fields": {
+                      "isFdaRegulatedDevice": {
+                        "kind": "boolean"
+                      },
+                      "isFdaRegulatedDrug": {
+                        "kind": "boolean"
+                      },
+                      "oversightHasDmc": {
+                        "kind": "boolean"
+                      }
+                    }
+                  },
+                  "referencesModule": {
+                    "kind": "union",
+                    "variants": [
+                      {
+                        "kind": "null"
+                      },
+                      {
+                        "kind": "object",
+                        "fields": {
+                          "references": {
+                            "kind": "array",
+                            "item": {
+                              "kind": "object",
+                              "fields": {
+                                "citation": {
+                                  "kind": "string"
+                                },
+                                "pmid": {
+                                  "kind": "string"
+                                },
+                                "type": {
+                                  "kind": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "sponsorCollaboratorsModule": {
+                    "kind": "object",
+                    "fields": {
+                      "collaborators": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "object",
+                          "fields": {
+                            "class": {
+                              "kind": "string"
+                            },
+                            "name": {
+                              "kind": "string"
+                            }
+                          }
+                        }
+                      },
+                      "leadSponsor": {
+                        "kind": "object",
+                        "fields": {
+                          "class": {
+                            "kind": "string"
+                          },
+                          "name": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "responsibleParty": {
+                        "kind": "object",
+                        "fields": {
+                          "investigatorAffiliation": {
+                            "kind": "string"
+                          },
+                          "investigatorFullName": {
+                            "kind": "string"
+                          },
+                          "investigatorTitle": {
+                            "kind": "string"
+                          },
+                          "type": {
+                            "kind": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "statusModule": {
+                    "kind": "object",
+                    "fields": {
+                      "completionDateStruct": {
+                        "kind": "object",
+                        "fields": {
+                          "date": {
+                            "kind": "string"
+                          },
+                          "type": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "expandedAccessInfo": {
+                        "kind": "object",
+                        "fields": {
+                          "hasExpandedAccess": {
+                            "kind": "boolean"
+                          }
+                        }
+                      },
+                      "lastUpdatePostDateStruct": {
+                        "kind": "object",
+                        "fields": {
+                          "date": {
+                            "kind": "string"
+                          },
+                          "type": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "lastUpdateSubmitDate": {
+                        "kind": "string"
+                      },
+                      "overallStatus": {
+                        "kind": "string"
+                      },
+                      "primaryCompletionDateStruct": {
+                        "kind": "object",
+                        "fields": {
+                          "date": {
+                            "kind": "string"
+                          },
+                          "type": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "startDateStruct": {
+                        "kind": "object",
+                        "fields": {
+                          "date": {
+                            "kind": "string"
+                          },
+                          "type": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "statusVerifiedDate": {
+                        "kind": "string"
+                      },
+                      "studyFirstPostDateStruct": {
+                        "kind": "object",
+                        "fields": {
+                          "date": {
+                            "kind": "string"
+                          },
+                          "type": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      "studyFirstSubmitDate": {
+                        "kind": "string"
+                      },
+                      "studyFirstSubmitQcDate": {
+                        "kind": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

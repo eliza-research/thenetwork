@@ -3,130 +3,130 @@
 //@ backend dafny
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
 export const initial = { phase: "ReadingTurn" };
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current) {
     return true;
 }
-/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function canCheckTurn(receipt) {
     return receipt.phase === "ReadingTurn";
 }
-/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function checkTurn(receipt, handled) {
     //@ ensures (inv(receipt) && canCheckTurn(receipt)) ==> stepReceiptNeedsAdmission(receipt, "checkTurn", \result)
     return { phase: handled ? "CheckingAuthority" : "TurnUnavailable" };
 }
-/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function canCheckAuthority(receipt) {
     return receipt.phase === "CheckingAuthority";
 }
-/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function checkAuthority(receipt, validAuthority) {
     //@ ensures (inv(receipt) && canCheckAuthority(receipt)) ==> stepReceiptNeedsAdmission(receipt, "checkAuthority", \result)
     return { phase: validAuthority ? "CheckingPrevious" : "AuthorityInvalid" };
 }
-/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function canReadPrevious(receipt) {
     return receipt.phase === "CheckingPrevious";
 }
-/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function readPrevious(receipt, identical, alreadyStored, previouslyUnknown, finalDelivery) {
     //@ ensures (inv(receipt) && canReadPrevious(receipt)) ==> stepReceiptNeedsAdmission(receipt, "readPrevious", \result)
     return identical ? { phase: "Replayed" } : (alreadyStored && !(previouslyUnknown && finalDelivery) ? { phase: "Conflict" } : { phase: "CheckingScope" });
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function canCheckScope(receipt) {
     return receipt.phase === "CheckingScope";
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function checkScope(receipt, collectedReplies, orderedIdsMatch, providerIds, history) {
     //@ ensures (inv(receipt) && canCheckScope(receipt)) ==> stepReceiptNeedsAdmission(receipt, "checkScope", \result)
     return !orderedIdsMatch || (!collectedReplies && (providerIds || history)) ? { phase: "ScopeInvalid" } : { phase: collectedReplies ? "CheckingDelivery" : "AwaitingEmptyWrite" };
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function canCheckDelivery(receipt) {
     return receipt.phase === "CheckingDelivery";
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function checkDelivery(receipt, accepted, providerIds, history, accountFree) {
     //@ ensures (inv(receipt) && canCheckDelivery(receipt)) ==> stepReceiptNeedsAdmission(receipt, "checkDelivery", \result)
     return (accepted ? providerIds && (history || accountFree) : !history) ? { phase: "AwaitingReplyWrite" } : { phase: "DeliveryInvalid" };
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function receiptReplyIdsMatch(loadedIds, submittedIds) {
     return equal_turnReceipt(loadedIds, submittedIds);
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function noHistoryAllowed(accountFree, replyKind, reason, memberAbsent, knownApp) {
     return accountFree && (replyKind === "compliance" || (replyKind === "reply" && reason === "onboarding_asked" && memberAbsent && knownApp));
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function lawReceiptRequiresExactOrder(firstId, secondId) {
     //@ ensures \result === true
     return !(firstId !== secondId) || !receiptReplyIdsMatch([firstId, secondId], [secondId, firstId]);
 }
-/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / A receipt names exactly the replies the turn collected (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function lawAccountBoundReceiptNeedsHistory(replyKind, reason, memberAbsent, knownApp) {
     //@ ensures \result === true
     return !noHistoryAllowed(false, replyKind, reason, memberAbsent, knownApp);
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function canRecordReceipt(receipt) {
     return receipt.phase === "AwaitingEmptyWrite" || receipt.phase === "AwaitingReplyWrite";
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function recordReceipt(receipt) {
     //@ ensures (inv(receipt) && canRecordReceipt(receipt)) ==> stepReceiptNeedsAdmission(receipt, "recordReceipt", \result)
     return { phase: "Stored" };
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function receiptAccepted(delivery) {
     return delivery === "accepted";
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function receiptFinal(delivery) {
     return receiptAccepted(delivery) || delivery === "rejected";
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function receiptMessageStatus(delivery) {
     return receiptAccepted(delivery) ? "sent" : (delivery === "unknown" ? "send_unknown" : "refused_gateway");
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function stepReceiptNeedsAdmission(before, via, after) {
     return !(after.phase === "Stored") || (via === "recordReceipt" && canRecordReceipt(before));
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function sometimesCanStoreReceipt(receipt) {
     return receipt.phase === "Stored";
 }
-/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) */
+/** Story: Record the gateway's delivery result once / Update the turn and the reply history together (spec/turnReceipt.md) @throws {never} */
 //@ pure
 export function sometimesCanReplayReceipt(receipt) {
     return receipt.phase === "Replayed";
 }
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current, event) {
     if (event.type === "checkTurn")
@@ -143,7 +143,7 @@ export function enabled(current, event) {
         return canRecordReceipt(current);
     return false;
 }
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current, event) {
     //@ requires inv(current)
@@ -165,7 +165,7 @@ export function step(current, event) {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x) {
@@ -255,9 +255,9 @@ export function parseEvent(x) {
 }
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x) {
@@ -278,7 +278,7 @@ export function initialHolds() {
     //@ ensures inv(\result)
     return initial;
 }
-/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). */
+/** Equality by structure, as Quint and the proof compare records, lists, maps and variants (none holds a set). @throws {never} */
 export function equal_turnReceipt(a, b) {
     if (a === b)
         return true;

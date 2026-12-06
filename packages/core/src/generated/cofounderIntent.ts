@@ -28,103 +28,103 @@ export const cofounderIntentDetails: string = "cofounder:member-confirmed";
 /** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
 export const unstatedCofounderFacts: CofounderFacts = { role: "RoleUnstated", roleImportance: "DoNotMind", commitment: "CommitmentUnstated", commitmentImportance: "DoNotMind", idea: "IdeaUnstated", ideaImportance: "DoNotMind", stage: "StageUnstated", stageImportance: "DoNotMind", risk: "RiskUnstated", riskImportance: "DoNotMind", remoteOk: false };
 
-/** Story: Keep looking for a cofounder / Save only the current member's own affirmative goal (spec/cofounderIntent.md) */
+/** Story: Keep looking for a cofounder / Save only the current member's own affirmative goal (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function canSaveCofounderIntent(app: string, signedDirect: boolean, affirmative: boolean, currentAdultMember: boolean): boolean {
   return matchLane_laneOffered(app, "Cofounder") && signedDirect && affirmative && currentAdultMember;
 }
 
-/** Story: Keep looking for a cofounder / Save only the current member's own affirmative goal (spec/cofounderIntent.md) */
+/** Story: Keep looking for a cofounder / Save only the current member's own affirmative goal (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function lawUnsignedTurnCannotSetCofounderIntent(app: string, affirmative: boolean, currentAdultMember: boolean): boolean {
   //@ ensures \result === true
   return !canSaveCofounderIntent(app, false, affirmative, currentAdultMember);
 }
 
-/** Story: Keep looking for a cofounder / Save only the current member's own affirmative goal (spec/cofounderIntent.md) */
+/** Story: Keep looking for a cofounder / Save only the current member's own affirmative goal (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function lawCofounderIntentNeedsOwnAffirmation(app: string, signedDirect: boolean, currentAdultMember: boolean): boolean {
   //@ ensures \result === true
   return !canSaveCofounderIntent(app, signedDirect, false, currentAdultMember);
 }
 
-/** Story: Keep looking for a cofounder / A repeated statement preserves a live or paused goal (spec/cofounderIntent.md) */
+/** Story: Keep looking for a cofounder / A repeated statement preserves a live or paused goal (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderIntentBlocksNew(phase: standingIntent_StandingIntentPhase): boolean {
   return phase === "IntentLive" || phase === "IntentPaused";
 }
 
-/** Story: Keep looking for a cofounder / A repeated statement preserves a live or paused goal (spec/cofounderIntent.md) */
+/** Story: Keep looking for a cofounder / A repeated statement preserves a live or paused goal (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function lawClosedCofounderIntentCanBeReplaced(phase: standingIntent_StandingIntentPhase): boolean {
   //@ ensures \result === true
   return phase !== "IntentClosed" || !cofounderIntentBlocksNew(phase);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderRoleWanted(mine: CofounderRole, theirs: CofounderRole): boolean {
   return theirs === "RoleUnstated" ? false : (mine === "BothRoles" || mine === "RoleUnstated" || theirs === "BothRoles" ? true : mine !== theirs);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderCommitmentWanted(mine: CofounderCommitment, theirs: CofounderCommitment): boolean {
   return theirs !== "CommitmentUnstated" && (mine === "CommitmentUnstated" || theirs === mine);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderIdeaWanted(mine: CofounderIdea, theirs: CofounderIdea): boolean {
   return theirs === "IdeaUnstated" ? false : (mine === "HasIdea" ? theirs !== "HasIdea" : (mine === "OpenToIdea" ? theirs !== "OpenToIdea" : true));
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderStageWanted(mine: CofounderStage, theirs: CofounderStage): boolean {
   return theirs !== "StageUnstated" && (mine === "StageUnstated" || theirs === mine);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderRiskWanted(mine: CofounderRisk, theirs: CofounderRisk): boolean {
   return theirs === "RiskUnstated" ? false : (mine === "BootstrappedRisk" ? theirs !== "VentureScaleRisk" : (mine === "VentureScaleRisk" ? theirs !== "BootstrappedRisk" : true));
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderMustsMet(m: CofounderFacts, other: CofounderFacts): boolean {
   return (m.roleImportance !== "MustHave" || cofounderRoleWanted(m.role, other.role)) && (m.commitmentImportance !== "MustHave" || cofounderCommitmentWanted(m.commitment, other.commitment)) && (m.ideaImportance !== "MustHave" || cofounderIdeaWanted(m.idea, other.idea)) && (m.stageImportance !== "MustHave" || cofounderStageWanted(m.stage, other.stage)) && (m.riskImportance !== "MustHave" || cofounderRiskWanted(m.risk, other.risk));
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function cofounderFactsFit(left: CofounderFacts, right: CofounderFacts): boolean {
   return cofounderMustsMet(left, right) && cofounderMustsMet(right, left);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function lawCofounderFitIsSymmetric(left: CofounderFacts, right: CofounderFacts): boolean {
   //@ ensures \result === true
   return cofounderFactsFit(left, right) === cofounderFactsFit(right, left);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function lawSameRoleFailsARoleMustHave(left: CofounderFacts, right: CofounderFacts): boolean {
   //@ ensures \result === true
   return !(left.roleImportance === "MustHave" && left.role === right.role && left.role !== "BothRoles") || !cofounderFactsFit(left, right);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function lawUnstatedNeverMeetsAMustHave(left: CofounderFacts, right: CofounderFacts): boolean {
   //@ ensures \result === true
   return !((left.roleImportance === "MustHave" && right.role === "RoleUnstated") || (left.commitmentImportance === "MustHave" && right.commitment === "CommitmentUnstated") || (left.ideaImportance === "MustHave" && right.idea === "IdeaUnstated") || (left.stageImportance === "MustHave" && right.stage === "StageUnstated") || (left.riskImportance === "MustHave" && right.risk === "RiskUnstated")) || !cofounderFactsFit(left, right);
 }
 
-/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) */
+/** Story: Meet a cofounder as an equal / A stated must-have is a hard rule for both cofounders (spec/cofounderIntent.md) @throws {never} */
 //@ pure
 export function lawPreferencesNeverRefuse(left: CofounderFacts, right: CofounderFacts): boolean {
   //@ ensures \result === true

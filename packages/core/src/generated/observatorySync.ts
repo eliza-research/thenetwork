@@ -19,19 +19,19 @@ export type Event =
 /** Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads (spec/observatorySync.md) */
 export const initial: ObservatorySync = { appName: "ntwrk", viewMode: "game", generation: 0, phase: "Unsynced", version: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: ObservatorySync): boolean {
   return true;
 }
 
-/** Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function canChangeView(s: ObservatorySync, appName: string, viewMode: string): boolean {
   return appName !== s.appName || viewMode !== s.viewMode;
 }
 
-/** Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Changing the view invalidates the old snapshot and pending reads (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function changeView(s: ObservatorySync, appName: string, viewMode: string): ObservatorySync {
   //@ ensures (inv(s) && canChangeView(s, appName, viewMode)) ==> stepReadGenerationNeverFalls(s, \result)
@@ -39,7 +39,7 @@ export function changeView(s: ObservatorySync, appName: string, viewMode: string
   return { appName: appName, viewMode: viewMode, generation: exact_observatorySync(s.generation + 1), phase: "Unsynced", version: 0 };
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function startLoad(s: ObservatorySync): ObservatorySync {
   //@ ensures (inv(s)) ==> stepReadGenerationNeverFalls(s, \result)
@@ -47,19 +47,19 @@ export function startLoad(s: ObservatorySync): ObservatorySync {
   return { ...s, generation: exact_observatorySync(s.generation + 1), phase: "Loading" };
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function ownsLoad(s: ObservatorySync, generation: number): boolean {
   return s.phase === "Loading" && s.generation === generation;
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function canPublishSnapshot(s: ObservatorySync, generation: number, appName: string, viewMode: string): boolean {
   return ownsLoad(s, generation) && s.appName === appName && s.viewMode === viewMode;
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function publishSnapshot(s: ObservatorySync, generation: number, appName: string, viewMode: string, version: number): ObservatorySync {
   //@ ensures (inv(s) && canPublishSnapshot(s, generation, appName, viewMode)) ==> stepReadGenerationNeverFalls(s, \result)
@@ -67,13 +67,13 @@ export function publishSnapshot(s: ObservatorySync, generation: number, appName:
   return { ...s, phase: "Live", version: version };
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function canFailLoad(s: ObservatorySync, generation: number): boolean {
   return ownsLoad(s, generation);
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function failLoad(s: ObservatorySync, generation: number): ObservatorySync {
   //@ ensures (inv(s) && canFailLoad(s, generation)) ==> stepReadGenerationNeverFalls(s, \result)
@@ -81,31 +81,31 @@ export function failLoad(s: ObservatorySync, generation: number): ObservatorySyn
   return { ...s, phase: "Unsynced" };
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function stepReadGenerationNeverFalls(before: ObservatorySync, after: ObservatorySync): boolean {
   return after.generation >= before.generation;
 }
 
-/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) */
+/** Story: See the selected app and mode / Only the current load can publish or fail a snapshot (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function sometimesSnapshotIsLive(s: ObservatorySync): boolean {
   return s.phase === "Live";
 }
 
-/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) */
+/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function deltaAction(s: ObservatorySync, version: number, resetSignal: boolean): DeltaAction {
   return resetSignal ? "ReloadSnapshot" : (s.phase === "Loading" ? "BufferDelta" : (s.phase === "Unsynced" ? "ReloadSnapshot" : (version < s.version ? "DropDelta" : (version === s.version ? "RefreshMetadata" : (version > exact_observatorySync(s.version + 1) ? "ReloadSnapshot" : "ApplyData")))));
 }
 
-/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) */
+/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function canAcceptDelta(s: ObservatorySync, version: number): boolean {
   return deltaAction(s, version, false) === "ApplyData";
 }
 
-/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) */
+/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function acceptDelta(s: ObservatorySync, version: number): ObservatorySync {
   //@ ensures (inv(s) && canAcceptDelta(s, version)) ==> stepReadGenerationNeverFalls(s, \result)
@@ -113,19 +113,19 @@ export function acceptDelta(s: ObservatorySync, version: number): ObservatorySyn
   return { ...s, version: version };
 }
 
-/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) */
+/** Story: Follow live updates without replaying changes / Only the next data version can change the view (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function stepDeltasAdvanceOneVersion(before: ObservatorySync, via: string, after: ObservatorySync): boolean {
   return !(via === "acceptDelta") || (before.phase === "Live" && after.version === exact_observatorySync(before.version + 1));
 }
 
-/** Story: Follow live updates without replaying changes / The activity feed adds each new sequence once (spec/observatorySync.md) */
+/** Story: Follow live updates without replaying changes / The activity feed adds each new sequence once (spec/observatorySync.md) @throws {never} */
 //@ pure
 export function acceptsFeedItem(hasTail: boolean, tailSeq: number, itemSeq: number): boolean {
   return !hasTail || itemSeq > tailSeq;
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: ObservatorySync, event: Event): boolean {
   if (event.type === "changeView") return canChangeView(current, event.appName, event.viewMode);
@@ -136,7 +136,7 @@ export function enabled(current: ObservatorySync, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: ObservatorySync, event: Event): ObservatorySync {
   //@ requires inv(current)
@@ -152,7 +152,7 @@ export function step(current: ObservatorySync, event: Event): ObservatorySync {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -173,9 +173,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): ObservatorySync | undefined {
@@ -197,5 +197,5 @@ export function initialHolds(): ObservatorySync {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_observatorySync(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

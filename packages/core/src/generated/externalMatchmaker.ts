@@ -57,13 +57,13 @@ export const prospectConsentBanned: number = 6;
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
 export const prospectExpirySuppressionDays: number = 30;
 
-/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
+/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function routeMatchmakerPersona(req: RouteMatchmakerPersonaInput): number {
   return req.existingLockPersona === matchmakerPersonaFemale ? matchmakerPersonaFemale : (req.existingLockPersona >= matchmakerPersonaMale ? matchmakerPersonaMale : (req.appCode === matchmakerAppSlop ? (req.targetProspectGender === genderMan ? (req.memberGender === genderMan ? matchmakerPersonaMale : matchmakerPersonaFemale) : (req.targetProspectGender === genderWoman ? (req.memberGender === genderWoman ? matchmakerPersonaFemale : matchmakerPersonaMale) : (req.memberGender === genderWoman ? matchmakerPersonaFemale : (req.memberGender === genderMan ? matchmakerPersonaMale : (req.tieBreakBit === 0 ? matchmakerPersonaFemale : matchmakerPersonaMale))))) : (req.tieBreakBit === 0 ? matchmakerPersonaFemale : matchmakerPersonaMale)));
 }
 
-/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
+/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawPersonaLockNeverSwitches(appCode: number, memberGender: number, targetProspectGender: number, existingLockPersona: number): boolean {
   //@ ensures \result === true
@@ -71,13 +71,13 @@ export function lawPersonaLockNeverSwitches(appCode: number, memberGender: numbe
   return (local_0 === matchmakerPersonaFemale || local_0 === matchmakerPersonaMale) && (!(existingLockPersona === matchmakerPersonaFemale) || local_0 === matchmakerPersonaFemale) && (!(existingLockPersona === matchmakerPersonaMale) || local_0 === matchmakerPersonaMale);
 }
 
-/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply (spec/externalMatchmaker.md) */
+/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function shouldTriggerExternalSourcing(req: ExternalSourcingTriggerInput): boolean {
   return (req.eligibleLocalPairs <= 0 || req.topScoreScaled < req.strongThresholdScaled) && req.memberAge >= 18 && req.memberAge <= 120 && req.memberOptedInRomance && !req.memberPaused && !req.memberOptedOut && req.memberTrustOk && req.memberStageReady && req.memberExternalScoutOptIn && req.activeSourcingTickets === 0;
 }
 
-/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply (spec/externalMatchmaker.md) */
+/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawDenseLocalSupplySkipsExternalSourcing(eligibleLocalPairs: number, topScoreScaled: number): boolean {
   //@ ensures \result === true
@@ -85,7 +85,7 @@ export function lawDenseLocalSupplySkipsExternalSourcing(eligibleLocalPairs: num
   return !(eligibleLocalPairs > 0 && topScoreScaled >= 500) || !local_1;
 }
 
-/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply (spec/externalMatchmaker.md) */
+/** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Trigger external sourcing only for eligible adults with sparse local supply (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawMinorOrBusyMemberNeverTriggersSourcing(memberAge: number, activeSourcingTickets: number, memberExternalScoutOptIn: boolean): boolean {
   //@ ensures \result === true
@@ -93,13 +93,13 @@ export function lawMinorOrBusyMemberNeverTriggersSourcing(memberAge: number, act
   return !local_2 || (memberAge >= 18 && memberAge <= 120 && activeSourcingTickets === 0 && memberExternalScoutOptIn);
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function effectivePersonaOutboundCap(personaStatus: number, dailyOutboundCap: number): number {
   return dailyOutboundCap <= 0 ? 0 : (personaStatus === personaStatusActive ? dailyOutboundCap : (personaStatus === personaStatusDegraded ? (quotient_externalMatchmaker(dailyOutboundCap, 2) > 0 ? quotient_externalMatchmaker(dailyOutboundCap, 2) : 1) : 0));
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function canContactExternalProspect(req: ContactExternalProspectInput): boolean {
   const local_3 = req.consentState === prospectConsentNone ? 14 : (req.consentState === prospectConsentFutureOptin ? 60 : 30);
@@ -107,7 +107,7 @@ export function canContactExternalProspect(req: ContactExternalProspectInput): b
   return req.statedAge >= 18 && req.statedAge <= 120 && req.reviewApproved && req.personaDisclosed && !req.containsUrlOrBrandSpam && req.passedLeakAndClefGuard && !req.optedOut && !req.declined && !req.suppressed && (!req.isSmsHandoff || req.hasLoggedOffAppConsent) && (req.personaStatus === personaStatusActive || req.personaStatus === personaStatusDegraded) && local_4 > 0 && req.dailyOutboundCount >= 0 && req.dailyOutboundCount < local_4 && !req.evasionAttempt && !req.memberHeld && !req.prospectHeld && !req.memberBanned && !req.prospectBanned && req.personaMatchesLock && req.consentState >= prospectConsentNone && req.consentState <= prospectConsentSmsLogistics && req.cacheAgeDays >= 0 && req.cacheAgeDays <= local_3;
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawDegradedPersonaHalvesCapAndSuspendedHalts(personaStatus: number, dailyOutboundCap: number): boolean {
   //@ ensures \result === true
@@ -115,7 +115,7 @@ export function lawDegradedPersonaHalvesCapAndSuspendedHalts(personaStatus: numb
   return (!(personaStatus === personaStatusSuspended) || local_5 === 0) && (!(personaStatus !== personaStatusActive && personaStatus !== personaStatusDegraded) || local_5 === 0) && (!(dailyOutboundCap <= 0) || local_5 === 0) && (!(personaStatus === personaStatusActive && dailyOutboundCap > 0) || local_5 === dailyOutboundCap) && (!(personaStatus === personaStatusDegraded && dailyOutboundCap >= 2) || (local_5 > 0 && local_5 === quotient_externalMatchmaker(dailyOutboundCap, 2))) && (!(personaStatus === personaStatusDegraded && dailyOutboundCap === 1) || local_5 === 1);
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawMinorOrUnreviewedNeverExternallyContacted(statedAge: number, reviewApproved: boolean, personaDisclosed: boolean): boolean {
   //@ ensures \result === true
@@ -123,7 +123,7 @@ export function lawMinorOrUnreviewedNeverExternallyContacted(statedAge: number, 
   return !local_6 || (statedAge >= 18 && statedAge <= 120 && reviewApproved && personaDisclosed);
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawSuspendedOrSpamOrColdSmsNeverContacted(personaStatus: number, containsUrlOrBrandSpam: boolean, isSmsHandoff: boolean, hasLoggedOffAppConsent: boolean): boolean {
   //@ ensures \result === true
@@ -131,7 +131,7 @@ export function lawSuspendedOrSpamOrColdSmsNeverContacted(personaStatus: number,
   return !local_7 || ((personaStatus === personaStatusActive || personaStatus === personaStatusDegraded) && !containsUrlOrBrandSpam && (!isSmsHandoff || hasLoggedOffAppConsent));
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Gate every external contact on adult age, recorded review, transparency, consent, kill-switch health, and TTL (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawContactEnforcesTtlAndNoEvasionOrBans(consentState: number, cacheAgeDays: number, evasionAttempt: boolean, prospectBanned: boolean): boolean {
   //@ ensures \result === true
@@ -139,13 +139,13 @@ export function lawContactEnforcesTtlAndNoEvasionOrBans(consentState: number, ca
   return (!local_8 || (!evasionAttempt && !prospectBanned && consentState >= 0 && consentState <= 3)) && (!(local_8 && consentState === prospectConsentNone) || (cacheAgeDays >= 0 && cacheAgeDays <= 14)) && (!(local_8 && consentState === prospectConsentFutureOptin) || (cacheAgeDays >= 0 && cacheAgeDays <= 60)) && (!(local_8 && consentState !== prospectConsentNone && consentState !== prospectConsentFutureOptin) || (cacheAgeDays >= 0 && cacheAgeDays <= 30));
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function canReconsiderExternalProspect(req: ReconsiderExternalProspectInput): boolean {
   return req.consentState === prospectConsentFutureOptin && req.cacheAgeDays >= 0 && req.cacheAgeDays <= 60 && req.daysSinceLastContact >= 30 && req.recontactCount >= 0 && req.recontactCount < 2 && req.statedAge >= 18 && req.statedAge <= 120 && !req.optedOut && !req.banned && !req.redFlagged && req.personaMatchesLock && req.reviewApproved;
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Reconsider a cached prospect only with explicit future opt-in, 30-day cooldown, and review approval (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawNoColdReuseWithoutFutureOptInAndCooldown(consentState: number, daysSinceLastContact: number, recontactCount: number): boolean {
   //@ ensures \result === true
@@ -153,19 +153,19 @@ export function lawNoColdReuseWithoutFutureOptInAndCooldown(consentState: number
   return !local_9 || (consentState === prospectConsentFutureOptin && daysSinceLastContact >= 30 && recontactCount >= 0 && recontactCount < 2);
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function prospectCacheTtlDays(consentState: number): number {
   return consentState === prospectConsentNone ? 14 : (consentState === prospectConsentFutureOptin ? 60 : 30);
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function prospectRetentionDecision(req: ProspectRetentionInput): string {
   return req.stopped || req.declined || req.blocked || req.deletionRequested || req.underageDetected || req.redFlagged || req.expired || req.cacheAgeDays < 0 || req.maxTtlDays <= 0 || req.maxTtlDays > 60 || req.cacheAgeDays >= req.maxTtlDays ? "purge_with_suppression" : "keep";
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawStopUnderageOrExpiredPurgesWithSuppression(stopped: boolean, underageDetected: boolean, retentionAgeDays: number, maxTtlDays: number): boolean {
   //@ ensures \result === true
@@ -173,13 +173,13 @@ export function lawStopUnderageOrExpiredPurgesWithSuppression(stopped: boolean, 
   return (!(stopped || underageDetected || retentionAgeDays < 0 || maxTtlDays <= 0 || maxTtlDays > 60 || retentionAgeDays >= maxTtlDays) || local_10 === "purge_with_suppression") && (!(local_10 === "keep") || (!stopped && !underageDetected && retentionAgeDays >= 0 && maxTtlDays > 0 && maxTtlDays <= 60 && retentionAgeDays < maxTtlDays));
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function canInviteExternalProspectToNetwork(req: InviteExternalProspectInput): boolean {
   return req.meetupCompleted && req.memberAttended && req.prospectAttended && !req.safetyOrRedFlag && !req.catfishOrAgeMismatch && (req.memberQualityPositive || req.memberVouchedForOthers) && req.statedAge >= 18 && req.statedAge <= 120 && !req.optedOut && !req.banned && !req.alreadyMember && req.inviteAttempts === 0 && req.safeFollowupWindow;
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawNetworkInviteRequiresPositiveAttendedMeetup(meetupCompleted: boolean, prospectAttended: boolean, memberQualityPositive: boolean, memberVouchedForOthers: boolean): boolean {
   //@ ensures \result === true
@@ -187,7 +187,7 @@ export function lawNetworkInviteRequiresPositiveAttendedMeetup(meetupCompleted: 
   return !local_11 || (meetupCompleted && prospectAttended && (memberQualityPositive || memberVouchedForOthers));
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawNetworkInviteBlocksFlagsMinorsAndDuplicates(safetyOrRedFlag: boolean, statedAge: number, inviteAttempts: number): boolean {
   //@ ensures \result === true
@@ -195,13 +195,13 @@ export function lawNetworkInviteBlocksFlagsMinorsAndDuplicates(safetyOrRedFlag: 
   return !local_12 || (!safetyOrRedFlag && statedAge >= 18 && statedAge <= 120 && inviteAttempts === 0);
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `slop` and block `peon` (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `slop` and block `peon` (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function canReadExternalProspectInApp(appCode: number): boolean {
   return appCode === matchmakerAppSlop;
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `slop` and block `peon` (spec/externalMatchmaker.md) */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `slop` and block `peon` (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function lawPeonCannotReadExternalProspects(appCode: number): boolean {
   //@ ensures \result === true

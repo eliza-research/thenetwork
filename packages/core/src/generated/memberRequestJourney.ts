@@ -21,31 +21,31 @@ export type Event =
 /** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
 export const initial: MemberRequestJourney = { candidateAvailable: false, request: "NoRequest", requestCount: 0, attempts: 0 };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: MemberRequestJourney): boolean {
   return true;
 }
 
-/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function offerFor(candidateAvailable: boolean): RequestView {
   return candidateAvailable ? "PendingReview" : "WaitingForCandidate";
 }
 
-/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function effectsFor(candidateAvailable: boolean): RequestEffect[] {
   return candidateAvailable ? (["ReviewQueued"] as RequestEffect[]) : ([] as RequestEffect[]);
 }
 
-/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function canTextRequest(s: MemberRequestJourney): boolean {
   return true;
 }
 
-/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function textRequest(s: MemberRequestJourney): RequestUpdate {
   //@ ensures (inv(s) && canTextRequest(s)) ==> stepNoParticipantContactedBeforeReview(s, \result.state, \result.out)
@@ -53,31 +53,31 @@ export function textRequest(s: MemberRequestJourney): RequestUpdate {
   return s.request === "WaitingForCandidate" || s.request === "PendingReview" ? ({ state: s, out: ([] as RequestEffect[]) } as RequestUpdate) : ({ state: ({ ...s, request: offerFor(s.candidateAvailable), requestCount: exact_memberRequestJourney(s.requestCount + 1), attempts: 1 } as MemberRequestJourney), out: effectsFor(s.candidateAvailable) } as RequestUpdate);
 }
 
-/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function stepNoParticipantContactedBeforeReview(before: MemberRequestJourney, after: MemberRequestJourney, out: RequestEffect[]): boolean {
   return !out.some((effect: RequestEffect) => effect === "ParticipantContacted");
 }
 
-/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function sometimesWaits(s: MemberRequestJourney): boolean {
   return s.request === "WaitingForCandidate";
 }
 
-/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A repeat ask keeps the current request (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function sometimesRequestsReview(s: MemberRequestJourney): boolean {
   return s.request === "PendingReview";
 }
 
-/** Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function canCandidateArrives(s: MemberRequestJourney): boolean {
   return true;
 }
 
-/** Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function candidateArrives(s: MemberRequestJourney): RequestUpdate {
   //@ ensures (inv(s) && canCandidateArrives(s)) ==> stepNoParticipantContactedBeforeReview(s, \result.state, \result.out)
@@ -85,19 +85,19 @@ export function candidateArrives(s: MemberRequestJourney): RequestUpdate {
   return s.candidateAvailable ? ({ state: s, out: ([] as RequestEffect[]) } as RequestUpdate) : (s.request === "WaitingForCandidate" ? ({ state: ({ ...s, candidateAvailable: true, request: "PendingReview", attempts: exact_memberRequestJourney(s.attempts + 1) } as MemberRequestJourney), out: (["ReviewQueued"] as RequestEffect[]) } as RequestUpdate) : ({ state: ({ ...s, candidateAvailable: true } as MemberRequestJourney), out: ([] as RequestEffect[]) } as RequestUpdate));
 }
 
-/** Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / A newly available candidate can take the waiting search to review (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function sometimesRetriesExistingRequest(s: MemberRequestJourney): boolean {
   return s.request === "PendingReview" && s.requestCount === 1 && s.attempts === 2;
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function canTextWithdrawal(s: MemberRequestJourney): boolean {
   return true;
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function textWithdrawal(s: MemberRequestJourney): RequestUpdate {
   //@ ensures (inv(s) && canTextWithdrawal(s)) ==> stepNoParticipantContactedBeforeReview(s, \result.state, \result.out)
@@ -107,13 +107,13 @@ export function textWithdrawal(s: MemberRequestJourney): RequestUpdate {
   return { state: local_1 ? ({ ...s, request: "WithdrawnRequest" } as MemberRequestJourney) : s, out: s.request === "PendingReview" ? (["ReviewCleared"] as RequestEffect[]) : ([] as RequestEffect[]) };
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function canRestartJourney(s: MemberRequestJourney): boolean {
   return true;
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function restartJourney(s: MemberRequestJourney): RequestUpdate {
   //@ ensures (inv(s) && canRestartJourney(s)) ==> stepNoParticipantContactedBeforeReview(s, \result.state, \result.out)
@@ -121,31 +121,31 @@ export function restartJourney(s: MemberRequestJourney): RequestUpdate {
   return { state: s, out: ([] as RequestEffect[]) };
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function sometimesWithdrawsRequest(s: MemberRequestJourney): boolean {
   return s.request === "WithdrawnRequest";
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function sometimesWithdrawsAfterRetry(s: MemberRequestJourney): boolean {
   return s.request === "WithdrawnRequest" && s.attempts === 2;
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function sometimesReopensSearch(s: MemberRequestJourney): boolean {
   return s.requestCount > 1 && s.request === "PendingReview";
 }
 
-/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) */
+/** Story: Keep control of my request for an introduction / Withdrawal clears a waiting review and remains closed after restart (spec/memberRequestJourney.md) @throws {never} */
 //@ pure
 export function stepAWithdrawnRequestNeedsNewAsk(before: MemberRequestJourney, via: string, after: MemberRequestJourney): boolean {
   return !(before.request === "WithdrawnRequest" && after.request !== "WithdrawnRequest") || via === "textRequest";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: MemberRequestJourney, event: Event): boolean {
   if (event.type === "textRequest") return canTextRequest(current);
@@ -155,7 +155,7 @@ export function enabled(current: MemberRequestJourney, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged; the result holds the state and what the event output. @throws {never} */
 //@ pure
 export function step(current: MemberRequestJourney, event: Event): RequestUpdate {
   //@ requires inv(current)
@@ -170,7 +170,7 @@ export function step(current: MemberRequestJourney, event: Event): RequestUpdate
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -190,9 +190,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): MemberRequestJourney | undefined {
@@ -214,5 +214,5 @@ export function initialHolds(): MemberRequestJourney {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_memberRequestJourney(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

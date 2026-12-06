@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:19:38.499Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.cloudflare.com/client/v4/accounts/50ad2052bbc6ca528d6993a689b419a4/ai/run/@cf/cloudflare/clef-flash",
+    "headers": {
+      "authorization": "[REDACTED]",
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "clef-flash",
+      "state": "A member replied yes to dinner.",
+      "questions": {
+        "gate.one_adult": {
+          "type": "noul",
+          "instructions": "Does this photo clearly show exactly one person, who is an adult?"
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": {
+      "api-version": "2026-10-01.epoch",
+      "cache-control": "no-store",
+      "cf-ai-neurons": "0.55",
+      "cf-ai-req-id": "b7831ff3-0d57-44bd-94da-23df6e386903",
+      "cf-auditlog-id": "01a24add-c79c-769b-96ff-e318d160d951",
+      "cf-ray": "a65a8dac2de5247e-EWR",
+      "content-encoding": "gzip",
+      "content-type": "application/json",
+      "date": "Sun, 06 Dec 2026 10:19:38 GMT",
+      "server": "cloudflare",
+      "set-cookie": "[REDACTED]"
+    },
+    "body": {
+      "result": {
+        "model": "clef-flash",
+        "answers": {
+          "gate.one_adult": {
+            "type": "noul",
+            "noul": 0.0776
+          }
+        },
+        "usage": {
+          "input_tokens": 160,
+          "output_tokens": 0
+        }
+      },
+      "success": true,
+      "errors": [],
+      "messages": []
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "errors": {
+          "kind": "array",
+          "item": {
+            "kind": "unknown"
+          },
+          "empty": true
+        },
+        "messages": {
+          "kind": "array",
+          "item": {
+            "kind": "unknown"
+          },
+          "empty": true
+        },
+        "result": {
+          "kind": "object",
+          "fields": {
+            "answers": {
+              "kind": "object",
+              "fields": {
+                "gate.one_adult": {
+                  "kind": "object",
+                  "fields": {
+                    "noul": {
+                      "kind": "number"
+                    },
+                    "type": {
+                      "kind": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "model": {
+              "kind": "string"
+            },
+            "usage": {
+              "kind": "object",
+              "fields": {
+                "input_tokens": {
+                  "kind": "number"
+                },
+                "output_tokens": {
+                  "kind": "number"
+                }
+              }
+            }
+          }
+        },
+        "success": {
+          "kind": "boolean"
+        }
+      }
+    }
+  }
+}

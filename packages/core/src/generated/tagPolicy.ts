@@ -25,71 +25,71 @@ export const maxActiveTagsPerMember: number = 50;
 /** Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope (spec/tagPolicy.md) */
 export const maxTagsPerListing: number = 10;
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function tagScopeFor(isSensitive: boolean): TagScope {
   return isSensitive ? "AgentPrivateTag" : "MatchableTag";
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Sensitive tags always stay in the private scope (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function lawSensitiveAlwaysAgentPrivate(isSensitive: boolean): boolean {
   //@ ensures \result === true
   return !isSensitive || tagScopeFor(isSensitive) === "AgentPrivateTag";
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function isProtectedCulturalFacet(facet: TagFacet): boolean {
   return facet === "FacetNationality" || facet === "FacetEthnicity";
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function isAdultOnlyFacet(facet: TagFacet): boolean {
   return facet === "FacetDatingPreference" || facet === "FacetJobType" || facet === "FacetGigType" || facet === "FacetServiceType" || facet === "FacetHousingType" || facet === "FacetRentalCategory";
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function isWorkContext(ctx: TagContext): boolean {
   return ctx === "TagHire" || ctx === "TagGig" || ctx === "TagCofounder";
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function isHousingContext(ctx: TagContext): boolean {
   return ctx === "TagHousing";
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function tagFacetAllowedInLane(facet: TagFacet, ctx: TagContext, filterMode: TagFilterMode, provenance: TagProvenance, isMinor: boolean, culturalOptIn: boolean): boolean {
   return filterMode === "FilterHard" && provenance === "ProvenanceInferred" ? false : (isMinor ? ctx === "TagFriend" && !isAdultOnlyFacet(facet) && !isProtectedCulturalFacet(facet) : (facet === "FacetDatingPreference" ? ctx === "TagDate" : (isProtectedCulturalFacet(facet) ? !isWorkContext(ctx) && !isHousingContext(ctx) && ctx !== "TagExchange" && culturalOptIn && provenance === "ProvenanceExplicit" : (facet === "FacetJobType" || facet === "FacetGigType" ? isWorkContext(ctx) || ctx === "TagIntro" || ctx === "TagMentor" || ctx === "TagInvest" : (facet === "FacetHousingType" ? ctx === "TagHousing" || ctx === "TagExchange" || ctx === "TagFriend" : true)))));
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function lawNoProtectedTraitInHousingOrWork(facet: TagFacet, ctx: TagContext, filterMode: TagFilterMode, provenance: TagProvenance, isMinor: boolean, culturalOptIn: boolean): boolean {
   //@ ensures \result === true
   return !(isProtectedCulturalFacet(facet) && (isWorkContext(ctx) || isHousingContext(ctx) || ctx === "TagExchange")) || !tagFacetAllowedInLane(facet, ctx, filterMode, provenance, isMinor, culturalOptIn);
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function lawNoAdultFacetForMinors(facet: TagFacet, ctx: TagContext, filterMode: TagFilterMode, provenance: TagProvenance, culturalOptIn: boolean): boolean {
   //@ ensures \result === true
   return !(isAdultOnlyFacet(facet) || isProtectedCulturalFacet(facet)) || !tagFacetAllowedInLane(facet, ctx, filterMode, provenance, true, culturalOptIn);
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function lawNoInferredCulturalPref(facet: TagFacet, ctx: TagContext, filterMode: TagFilterMode, isMinor: boolean, culturalOptIn: boolean): boolean {
   //@ ensures \result === true
   return !isProtectedCulturalFacet(facet) || !tagFacetAllowedInLane(facet, ctx, filterMode, "ProvenanceInferred", isMinor, culturalOptIn);
 }
 
-/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) */
+/** Story: Keep tags private when sensitive and firewalled by lane / Lane firewalls block protected traits in work, housing, and minor matching (spec/tagPolicy.md) @throws {never} */
 //@ pure
 export function lawDatingPrefOnlyInDate(ctx: TagContext, filterMode: TagFilterMode, provenance: TagProvenance, isMinor: boolean, culturalOptIn: boolean): boolean {
   //@ ensures \result === true

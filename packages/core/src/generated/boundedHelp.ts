@@ -24,101 +24,101 @@ export type Event =
 /** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
 export const initial: HomeHelpPlan = { phase: "NotSubmitted", revision: 0, expiresAt: 0, rosterKey: "" };
 
-/** Every `always` rule at once. Holds initially and after every transition. */
+/** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: HomeHelpPlan): boolean {
   return alwaysSubmittedHomeHelpHasDeadline(current) && alwaysHomeHelpReviewHasFixedRoster(current);
 }
 
-/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function boundedHelpRoute(highRisk: boolean, homeEntry: boolean): BoundedHelpRoute {
   return highRisk ? "RefuseHighRiskHelp" : (homeEntry ? "ReviewHomeEntryHelp" : "SearchPublicHelp");
 }
 
-/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function openHomeHelpCase(adult: boolean, hasOpenCase: boolean): boolean {
   return adult && !hasOpenCase;
 }
 
-/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function lawHomeHelpNeverUsesPublicSearch(highRisk: boolean): boolean {
   //@ ensures \result === true
   return boundedHelpRoute(highRisk, true) !== "SearchPublicHelp";
 }
 
-/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / A direct home-entry request goes to staff before contacting helpers (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function lawHighRiskHelpTakesPrecedence(homeEntry: boolean): boolean {
   //@ ensures \result === true
   return boundedHelpRoute(true, homeEntry) === "RefuseHighRiskHelp";
 }
 
-/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelperSetAllowed(helperCount: number, knownSingleton: boolean): boolean {
   return helperCount >= 2 || (helperCount === 1 && knownSingleton);
 }
 
-/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function needsSecondHomeHelper(homeEntry: boolean, requestedHelpers: number, knownSingleton: boolean): boolean {
   return homeEntry && requestedHelpers === 1 && !knownSingleton;
 }
 
-/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function boundedHelperCanRank(eligible: boolean, commonPresence: boolean): boolean {
   return eligible && commonPresence;
 }
 
-/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function lawBoundedHelperNeedsCommonPresence(eligible: boolean): boolean {
   //@ ensures \result === true
   return !boundedHelperCanRank(eligible, false);
 }
 
-/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) */
+/** Story: Ask for manageable help without unexpected contact / An unfamiliar helper cannot be the only helper for home entry (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function lawUnfamiliarHomeSingletonIsDisallowed(helperCount: number): boolean {
   //@ ensures \result === true
   return !(helperCount < 2) || !homeHelperSetAllowed(helperCount, false);
 }
 
-/** Story: Review a private home-help plan with a fixed roster / A moving-help offer comes from its own eligible member (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / A moving-help offer comes from its own eligible member (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpOfferChangeAllowed(eligibleAdultOwner: boolean, explicitChoice: boolean): boolean {
   return eligibleAdultOwner && explicitChoice;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpTaskKnown(task: string): boolean {
   return task === "MoveFurniture" || task === "CarryBoxes";
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpAlternativeKnown(alternative: string): boolean {
   return alternative === "NoSuitableService" || alternative === "ServiceUnavailable" || alternative === "MemberDeclinedService";
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpDraftAllowed(ownerEligible: boolean, detailsConfirmed: boolean, knownArea: boolean, alternativeChecked: boolean, now: number, expiresAt: number, startsAt: number, endsAt: number, effortMinutes: number): boolean {
   return ownerEligible && detailsConfirmed && knownArea && alternativeChecked && now < expiresAt && expiresAt <= startsAt && startsAt < endsAt && effortMinutes > 0 && exact_boundedHelp(effortMinutes * 60000) <= exact_boundedHelp(endsAt - startsAt);
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function canSubmitHomeHelp(plan: HomeHelpPlan, draftAllowed: boolean, expiresAt: number): boolean {
   return plan.phase === "NotSubmitted" && draftAllowed && expiresAt > 0;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function submitHomeHelp(plan: HomeHelpPlan, draftAllowed: boolean, expiresAt: number): HomeHelpPlan {
   //@ ensures (inv(plan) && canSubmitHomeHelp(plan, draftAllowed, expiresAt)) ==> alwaysSubmittedHomeHelpHasDeadline(\result)
@@ -128,31 +128,31 @@ export function submitHomeHelp(plan: HomeHelpPlan, draftAllowed: boolean, expire
   return { phase: "AwaitingHelpers", revision: 1, expiresAt: expiresAt, rosterKey: "" };
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpOpen(plan: HomeHelpPlan, now: number): boolean {
   return (plan.phase === "AwaitingHelpers" || plan.phase === "AwaitingReview" || plan.phase === "Approved") && now < plan.expiresAt;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Intake keeps only structured home-help details after considering a service (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function alwaysSubmittedHomeHelpHasDeadline(plan: HomeHelpPlan): boolean {
   return !(plan.phase !== "NotSubmitted") || (plan.revision > 0 && plan.expiresAt > 0);
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpRosterAllowed(helperCount: number, knownSingleton: boolean, currentEligibility: boolean): boolean {
   return helperCount <= 3 && homeHelperSetAllowed(helperCount, knownSingleton) && currentEligibility;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function canSetHomeHelpRoster(plan: HomeHelpPlan, now: number, revision: number, rosterKey: string, rosterAllowed: boolean): boolean {
   return homeHelpOpen(plan, now) && revision === plan.revision && rosterAllowed && rosterKey !== "" && rosterKey !== plan.rosterKey;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function setHomeHelpRoster(plan: HomeHelpPlan, now: number, revision: number, rosterKey: string, rosterAllowed: boolean): HomeHelpPlan {
   //@ ensures (inv(plan) && canSetHomeHelpRoster(plan, now, revision, rosterKey, rosterAllowed)) ==> alwaysSubmittedHomeHelpHasDeadline(\result)
@@ -162,13 +162,13 @@ export function setHomeHelpRoster(plan: HomeHelpPlan, now: number, revision: num
   return { ...plan, phase: "AwaitingReview", revision: exact_boundedHelp(plan.revision + 1), rosterKey: rosterKey };
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function canReviseHomeHelp(plan: HomeHelpPlan, now: number, revision: number, draftAllowed: boolean, expiresAt: number): boolean {
   return homeHelpOpen(plan, now) && revision === plan.revision && draftAllowed && expiresAt > 0 && now < expiresAt && expiresAt <= plan.expiresAt;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function reviseHomeHelp(plan: HomeHelpPlan, now: number, revision: number, draftAllowed: boolean, expiresAt: number): HomeHelpPlan {
   //@ ensures (inv(plan) && canReviseHomeHelp(plan, now, revision, draftAllowed, expiresAt)) ==> alwaysSubmittedHomeHelpHasDeadline(\result)
@@ -178,19 +178,19 @@ export function reviseHomeHelp(plan: HomeHelpPlan, now: number, revision: number
   return { phase: "AwaitingHelpers", revision: exact_boundedHelp(plan.revision + 1), expiresAt: expiresAt, rosterKey: "" };
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpRevisionMatches(plan: HomeHelpPlan, revision: number, rosterKey: string): boolean {
   return revision === plan.revision && rosterKey !== "" && rosterKey === plan.rosterKey;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function canApproveHomeHelp(plan: HomeHelpPlan, now: number, revision: number, rosterKey: string, reviewerAuthorized: boolean, rosterAllowed: boolean): boolean {
   return plan.phase === "AwaitingReview" && homeHelpOpen(plan, now) && reviewerAuthorized && rosterAllowed && homeHelpRevisionMatches(plan, revision, rosterKey);
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function approveHomeHelp(plan: HomeHelpPlan, now: number, revision: number, rosterKey: string, reviewerAuthorized: boolean, rosterAllowed: boolean): HomeHelpPlan {
   //@ ensures (inv(plan) && canApproveHomeHelp(plan, now, revision, rosterKey, reviewerAuthorized, rosterAllowed)) ==> alwaysSubmittedHomeHelpHasDeadline(\result)
@@ -200,38 +200,38 @@ export function approveHomeHelp(plan: HomeHelpPlan, now: number, revision: numbe
   return { ...plan, phase: "Approved" };
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function homeHelpApprovalCurrent(plan: HomeHelpPlan, now: number, revision: number, rosterKey: string, rosterAllowed: boolean): boolean {
   return plan.phase === "Approved" && homeHelpOpen(plan, now) && rosterAllowed && homeHelpRevisionMatches(plan, revision, rosterKey);
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function lawHomeHelpApprovalNeedsExactRoster(plan: HomeHelpPlan, now: number, revision: number, rosterKey: string, rosterAllowed: boolean): boolean {
   //@ ensures \result === true
   return !homeHelpApprovalCurrent(plan, now, revision, rosterKey, rosterAllowed) || homeHelpRevisionMatches(plan, revision, rosterKey);
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function stepHomeHelpRevisionClearsApproval(before: HomeHelpPlan, after: HomeHelpPlan): boolean {
   return !(after.revision > before.revision) || after.phase !== "Approved";
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Fix the roster before review and recheck it at approval (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function alwaysHomeHelpReviewHasFixedRoster(plan: HomeHelpPlan): boolean {
   return (plan.phase === "AwaitingReview" || plan.phase === "Approved") === (plan.rosterKey !== "");
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function canCloseHomeHelp(plan: HomeHelpPlan, now: number, revision: number, authorized: boolean): boolean {
   return homeHelpOpen(plan, now) && revision === plan.revision && authorized;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function closeHomeHelp(plan: HomeHelpPlan, now: number, revision: number, authorized: boolean): HomeHelpPlan {
   //@ ensures (inv(plan) && canCloseHomeHelp(plan, now, revision, authorized)) ==> alwaysSubmittedHomeHelpHasDeadline(\result)
@@ -241,13 +241,13 @@ export function closeHomeHelp(plan: HomeHelpPlan, now: number, revision: number,
   return { ...plan, phase: "Closed", rosterKey: "" };
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function canExpireHomeHelp(plan: HomeHelpPlan, now: number): boolean {
   return (plan.phase === "AwaitingHelpers" || plan.phase === "AwaitingReview" || plan.phase === "Approved") && now >= plan.expiresAt;
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function expireHomeHelp(plan: HomeHelpPlan, now: number): HomeHelpPlan {
   //@ ensures (inv(plan) && canExpireHomeHelp(plan, now)) ==> alwaysSubmittedHomeHelpHasDeadline(\result)
@@ -257,32 +257,32 @@ export function expireHomeHelp(plan: HomeHelpPlan, now: number): HomeHelpPlan {
   return { ...plan, phase: "Closed", rosterKey: "" };
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function lawExpiredHomeHelpHasNoApproval(plan: HomeHelpPlan, revision: number, rosterKey: string, rosterAllowed: boolean): boolean {
   //@ ensures \result === true
   return !homeHelpApprovalCurrent(plan, plan.expiresAt, revision, rosterKey, rosterAllowed);
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function stepClosedHomeHelpStaysClosed(before: HomeHelpPlan, after: HomeHelpPlan): boolean {
   return !(before.phase === "Closed") || after.phase === "Closed";
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function sometimesHomeHelpCanReachReview(plan: HomeHelpPlan): boolean {
   return plan.phase === "AwaitingReview";
 }
 
-/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) */
+/** Story: Review a private home-help plan with a fixed roster / Closure and expiry end authority for this plan (spec/boundedHelp.md) @throws {never} */
 //@ pure
 export function sometimesHomeHelpCanBeApproved(plan: HomeHelpPlan): boolean {
   return plan.phase === "Approved";
 }
 
-/** Do the rules allow this event in this state? */
+/** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: HomeHelpPlan, event: Event): boolean {
   if (event.type === "submitHomeHelp") return canSubmitHomeHelp(current, event.draftAllowed, event.expiresAt);
@@ -294,7 +294,7 @@ export function enabled(current: HomeHelpPlan, event: Event): boolean {
   return false;
 }
 
-/** Apply an event. An event the rules do not allow leaves the state unchanged. */
+/** Apply an event. An event the rules do not allow leaves the state unchanged. @throws {never} */
 //@ pure
 export function step(current: HomeHelpPlan, event: Event): HomeHelpPlan {
   //@ requires inv(current)
@@ -311,7 +311,7 @@ export function step(current: HomeHelpPlan, event: Event): HomeHelpPlan {
 /**
  * Turn an untrusted value into an event, or undefined if it is not one. Use it wherever events enter the program:
  * the proofs assume whole numbers and plain data, and this is what makes that true. The result is a fresh copy
- * with exactly the fields the event has, so nothing the caller keeps can change it afterwards.
+ * with exactly the fields the event has, so nothing the caller keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
@@ -333,9 +333,9 @@ export function parseEvent(x: unknown): Event | undefined {
 
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
- * have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing
- * twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The
- * result is a fresh copy, so nothing the caller keeps can change it afterwards.
+ * have exactly the state's shape (no other fields, whole numbers within their declared bounds, sets that hold nothing
+ * twice, prototype-free maps) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller
+ * keeps can change it afterwards. @throws {never}
  */
 //@ skip
 export function parseState(x: unknown): HomeHelpPlan | undefined {
@@ -357,5 +357,5 @@ export function initialHolds(): HomeHelpPlan {
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_boundedHelp(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }

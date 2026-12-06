@@ -16,6 +16,16 @@ export declare const Schemas: {
     TurnReceipt: adapter_codec.Codec<T.TurnReceipt, T.TurnReceipt, never, never>;
     Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
 };
+export declare const StandardSchemas: {
+    readonly ReceiptPhase: import("effect/StandardSchema").StandardSchemaV1<T.ReceiptPhase, T.ReceiptPhase> & adapter_codec.Codec<T.ReceiptPhase, T.ReceiptPhase, never, never>;
+    readonly TurnReceipt: import("effect/StandardSchema").StandardSchemaV1<T.TurnReceipt, T.TurnReceipt> & adapter_codec.Codec<T.TurnReceipt, T.TurnReceipt, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
+export declare const StandardJsonSchemas: {
+    readonly ReceiptPhase: import("effect/StandardSchema").StandardJSONSchemaV1<T.ReceiptPhase, T.ReceiptPhase> & adapter_codec.Codec<T.ReceiptPhase, T.ReceiptPhase, never, never>;
+    readonly TurnReceipt: import("effect/StandardSchema").StandardJSONSchemaV1<T.TurnReceipt, T.TurnReceipt> & adapter_codec.Codec<T.TurnReceipt, T.TurnReceipt, never, never>;
+    readonly Event: import("effect/StandardSchema").StandardJSONSchemaV1<T.Event, T.Event> & adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";

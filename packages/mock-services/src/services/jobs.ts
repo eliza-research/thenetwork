@@ -370,16 +370,35 @@ export async function handleJobsRequest(
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "greenhouse" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const jobs = matched.map((j) => ({
-      id: j.id,
-      title: j.title,
-      location: { name: j.location },
-      content: `<p>${j.description}</p>`,
-      absolute_url: j.url,
-      updated_at: new Date(j.postedAtMs).toISOString(),
-      departments: [{ name: j.team }],
-      company: j.company,
-    }));
+    const jobs = matched.map((j, idx) => {
+      const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
+      const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
+      const iso = new Date(j.postedAtMs).toISOString();
+      return {
+        id: numericId,
+        internal_job_id: numericId + 100_000,
+        title: j.title,
+        location: { name: j.location },
+        content: `<p>${j.description}</p>`,
+        absolute_url: j.url,
+        updated_at: iso,
+        first_published: iso,
+        language: "en",
+        departments: [{ name: j.team }],
+        company: j.company,
+        company_name: j.company,
+        data_compliance: [
+          {
+            type: "gdpr",
+            requires_consent: false,
+            requires_processing_consent: false,
+            requires_retention_consent: false,
+            retention_period: null,
+            demographic_data_consent_applies: false,
+          },
+        ],
+      };
+    });
     return {
       service: "jobs",
       response: jsonResponse({ jobs, meta: { total: jobs.length } }),
@@ -432,9 +451,25 @@ export async function handleJobsRequest(
     const postings = matched.map((j) => ({
       id: j.id,
       text: j.title,
-      categories: { location: j.location, team: j.team, commitment: "Full-time" },
+      categories: {
+        location: j.location,
+        allLocations: [j.location],
+        team: j.team,
+        commitment: "Full-time",
+      },
+      country: "US",
+      workplaceType: j.remote ? "remote" : "hybrid",
+      opening: `<p>${j.description}</p>`,
+      openingPlain: j.description,
+      description: `<p>${j.description}</p>`,
       descriptionPlain: j.description,
+      descriptionBody: `<p>${j.description}</p>`,
+      descriptionBodyPlain: j.description,
+      additional: "",
+      additionalPlain: "",
+      lists: [{ text: "Requirements", content: `<li>${j.description}</li>` }],
       hostedUrl: j.url,
+      applyUrl: `${j.url}/apply`,
       createdAt: j.postedAtMs,
     }));
     return {
@@ -492,8 +527,31 @@ export async function handleJobsRequest(
       title: j.title,
       location: j.location,
       department: j.team,
+      team: j.team,
+      employmentType: "FullTime",
+      workplaceType: j.remote ? "Remote" : "Hybrid",
+      isListed: true,
+      address: {
+        postalAddress: {
+          addressLocality: j.location,
+          addressCountry: "US",
+        },
+      },
+      secondaryLocations: [
+        {
+          location: j.location,
+          address: {
+            postalAddress: {
+              addressLocality: j.location,
+              addressCountry: "US",
+            },
+          },
+        },
+      ],
+      descriptionHtml: `<p>${j.description}</p>`,
       descriptionPlain: j.description,
       jobUrl: j.url,
+      applyUrl: `${j.url}/application`,
       publishedAt: new Date(j.postedAtMs).toISOString(),
       isRemote: j.remote,
       ...(includeComp && j.compensation
@@ -984,21 +1042,48 @@ export async function handleJobsRequest(
       return tokens.some((t) => hay.includes(t));
     });
     const chosen = (matched.length > 0 ? matched : byKind).slice(0, hitsPerPage);
-    const hits = chosen.map((c) => ({
-      objectID: c.objectID,
-      story_id: c.storyId,
-      story_title: c.storyTitle,
-      title: c.title,
-      author: c.author,
-      comment_text: c.commentText,
-      url: c.url,
-      points: c.points,
-      created_at_i: Math.floor(c.createdAtMs / 1000),
-      created_at: new Date(c.createdAtMs).toISOString(),
-    }));
+    const hits = chosen.map((c) => {
+      const iso = new Date(c.createdAtMs).toISOString();
+      return {
+        objectID: c.objectID,
+        story_id: c.storyId,
+        story_title: c.storyTitle,
+        title: c.title,
+        author: c.author,
+        comment_text: c.commentText,
+        url: c.url,
+        points: c.points,
+        num_comments: 1,
+        children: [c.storyId],
+        created_at_i: Math.floor(c.createdAtMs / 1000),
+        created_at: iso,
+        updated_at: iso,
+        _tags: ["comment", `author_${c.author}`, `story_${c.storyId}`],
+        _highlightResult: {
+          author: { value: c.author, matchLevel: "none", matchedWords: [] },
+          title: { value: c.title, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
+          story_text: { value: c.commentText, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
+          url: { value: c.url, matchLevel: "none", matchedWords: [] },
+        },
+      };
+    });
     return {
       service: "jobs",
-      response: jsonResponse({ hits, nbHits: hits.length, page: 0, nbPages: 1 }),
+      response: jsonResponse({
+        hits,
+        nbHits: hits.length,
+        page: 0,
+        nbPages: 1,
+        hitsPerPage,
+        exhaustiveNbHits: true,
+        exhaustiveTypo: true,
+        exhaustive: { nbHits: true, typo: true },
+        query,
+        params: url.search.replace(/^\?/, ""),
+        processingTimeMS: 1,
+        serverTimeMS: 1,
+        processingTimingsMS: { _request: { roundTrip: 1 }, fetch: { query: 1, scanning: 0, total: 1 }, total: 1 },
+      }),
       requestSummary: { provider: "hn_algolia", query },
       responseSummary: { count: hits.length },
     };

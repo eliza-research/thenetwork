@@ -13,7 +13,7 @@ import { resolveConfig, type EngineConfigInput } from "../../packages/engine/src
 import { pairReason } from "../../packages/engine/src/filters.ts";
 import { laneCategory, pairSideOf, partnerBlock, type MatchProfile, type SearchResult } from "../../packages/engine/src/match/mod.ts";
 import { eligiblePair, segmentReaches, vectorsOf, weightedTerms } from "../../packages/engine/src/match/pair.ts";
-import { searchWindowMetrics } from "../../packages/engine/src/match/search.ts";
+import { emptySearchTally, PairMemo, searchCandidates, searchWindowMetrics, tallySearch } from "../../packages/engine/src/match/search.ts";
 import type { AppPack } from "../../packages/engine/src/pack.ts";
 import { networkPack } from "../../packages/engine/src/packs/network/index.ts";
 import type { SearchTally } from "../../packages/engine/src/types.ts";
@@ -205,26 +205,33 @@ function measureRung(app: AppId, lane: MatchLane, n: number, world: PlantedWorld
   const profiles = w.match.profiles;
   const start = sliceCount > 1 ? Math.floor((profiles.length * sliceIndex) / sliceCount) : 0;
   const end = sliceCount > 1 ? Math.floor((profiles.length * (sliceIndex + 1)) / sliceCount) : profiles.length;
-  const t = performance.now();
-  const results = new Array<SearchResult | undefined>(profiles.length);
-  for (let i = start; i < end; i++) results[i] = w.match.candidates(profiles[i]!);
-  const ms = Math.round(performance.now() - t);
+  const order = new Rng(hash32("scale-sample", world, app, lane, n)).shuffle(profiles.map((_, i) => i));
+  const sampleIndices = order.slice(0, SAMPLE);
+  const sampleSet = new Set<number>();
+  for (const i of sampleIndices) if (i >= start && i < end) sampleSet.add(i);
+  const sliceSet = sliceCount > 1 ? new Set(profiles.slice(start, end)) : undefined;
+  const memo = new PairMemo(sliceSet);
+  const sampleResults = new Map<number, SearchResult>();
   const r: Rung = {
-    world, app, lane, n, profiles: end - start, exact: 0, checkClosed: 0, touchClosed: 0, checks: 0, touches: 0, segmentShare: 0, ms,
-    core: w.match.tally(), gaps: [], notFull: 0, budgeted: { window: 0, ranges: 0, shortest: 0, partnerSegments: 0 },
+    world, app, lane, n, profiles: end - start, exact: 0, checkClosed: 0, touchClosed: 0, checks: 0, touches: 0, segmentShare: 0, ms: 0,
+    core: { ...emptySearchTally, refusals: {} }, gaps: [], notFull: 0, budgeted: { window: 0, ranges: 0, shortest: 0, partnerSegments: 0 },
     sample: { profiles: 0, window: 0, feasible: 0, touches: 0, bounds: 0, checks: 0, capped: 0, cappedChecks: 0, cappedNeed: 0, maskRefused: 0, refusals: new Map(), exact: noOracle(), budgeted: noOracle() },
     faults: { cost: noFaults(), oracle: noFaults(), bound: noFaults(), segment: noFaults(), mask: noFaults(), replica: noFaults() },
   };
   const at = `${world} N ${n} ${lane}`;
   if (!profiles.length) fault(r.faults.cost, `${at}: no ${lane} profiles`);
   const { searchBudget, searchLimit } = laneLimits(lane);
+  let tally = emptySearchTally;
+  const t = performance.now();
   for (let i = start; i < end; i++) {
     const p = profiles[i]!;
-    const result = results[i]!;
+    const result = searchCandidates(w, w.match.index, p, memo);
+    tally = tallySearch(tally, result);
+    if (sampleSet.has(i)) sampleResults.set(i, result);
     checkSearchCost(r.faults.cost, p, result, at);
     r.checks += result.checks; r.touches += result.touches;
     const block = partnerBlock(w.match.index, p);
-    if (block) r.segmentShare += block.reachableSegments(p.segment?.partners).reduce((t, span) => t + span.end - span.start, 0) / block.profiles.length;
+    if (block) r.segmentShare += block.reachableSegments(p.segment?.partners).reduce((acc, span) => acc + span.end - span.start, 0) / block.profiles.length;
     if (result.exact) { r.exact++; continue; }
     if (result.checks >= searchBudget) r.checkClosed++; else r.touchClosed++;
     if (block) {
@@ -235,12 +242,14 @@ function measureRung(app: AppId, lane: MatchLane, n: number, world: PlantedWorld
     if (result.kept.length === searchLimit) r.gaps.push(result.unseenBound - result.kept[searchLimit - 1]!.value);
     else r.notFull++;
   }
+  r.ms = Math.round(performance.now() - t);
+  Object.assign(r.core, tally);
   if (r.core.checks !== r.checks || r.core.touches !== r.touches) {
     fault(r.faults.cost, `${at}: tally ${r.core.checks} checks / ${r.core.touches} touches differs from ${r.checks} / ${r.touches}`);
   }
-  const order = new Rng(hash32("scale-sample", world, app, lane, n)).shuffle(profiles.map((_, i) => i));
-  for (const i of order.slice(0, SAMPLE)) {
-    if (i >= start && i < end) sampleProfile(w, r, profiles[i]!, results[i]!);
+  for (const i of sampleIndices) {
+    const res = sampleResults.get(i);
+    if (res) sampleProfile(w, r, profiles[i]!, res);
   }
   return r;
 }
@@ -395,8 +404,7 @@ async function runRungsParallel(specs: readonly RungSpec[], concurrency: number)
   const largeSpecs = specs.map((spec, idx) => ({ spec, idx })).filter(x => x.spec.n >= 50_000).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
   const smallSpecs = specs.map((spec, idx) => ({ spec, idx })).filter(x => x.spec.n < 50_000).sort((a, b) => b.spec.n - a.spec.n || a.idx - b.idx);
   try {
-    // Run large rungs (N >= 50k, ~3-4 GB RSS each) sequentially across rungs, sliced across at most 2 workers so 16 GB runners never OOM-thrash.
-    const largeSlices = Math.min(2, concurrency);
+    const largeSlices = Math.min(4, concurrency);
     for (const item of largeSpecs) {
       console.log(`  ${item.spec.app}: ${item.spec.world} ${item.spec.lane} ladder N ${item.spec.n}${largeSlices > 1 ? ` (${largeSlices} slices)` : ""}`);
       if (largeSlices <= 1) {

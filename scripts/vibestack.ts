@@ -205,7 +205,7 @@ export function assertUnchanged(files: Map<string, string>): void {
 
 export async function runSpec(project: string, args: string[]): Promise<number> {
   const [command, ...options] = args;
-  if (command === "gen" || (command === "check" && !options.includes("--nightly"))) {
+  if (command === "gen" || command === "cache" || command === "doctor" || command === "accept" || (command === "check" && !options.includes("--nightly"))) {
     const compiled = enableCompileCache();
     if (compiled.directory) process.env.NODE_COMPILE_CACHE ??= compiled.directory;
     const [{ withFormalCache }, { main }] = await Promise.all([
@@ -268,24 +268,49 @@ async function runQa(args: string[]): Promise<number> {
   return await runMonorepoQaCommand(args, root);
 }
 
+function validCheckArgs(args: string[]): boolean {
+  const booleanFlags = new Set(["--json", "--nightly", "--frozen", "--timings", "--skip-tests"]);
+  const seen = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--only") {
+      const value = args[++i];
+      if (!value || value.startsWith("-")) return false;
+      continue;
+    }
+    if (arg.startsWith("--only=")) {
+      if (arg.length <= "--only=".length) return false;
+      continue;
+    }
+    if (!booleanFlags.has(arg) || seen.has(arg)) return false;
+    seen.add(arg);
+  }
+  return true;
+}
+
 async function main([command, ...args]: string[]) {
   if (command === "qa") return await runQa(args);
-  const checkFlags = new Set(["--json", "--nightly", "--frozen", "--timings"]);
   const patterns: Record<string, string[][]> = {
     gen: [[]],
     conformance: [["*"], ["*", "--nightly"]],
     explore: [[], ["--nightly"]],
-    accept: [[], ["unproved"]],
+    accept: [[], ["unproved"], ["--timings"], ["unproved", "--timings"], ["--timings", "unproved"]],
+    cache: [["why"], ["why", "--json"]],
+    doctor: [[], ["--install"], ["--install-dafny"]],
+    mutate: [["*"], ["*", "--json"], ["--json", "*"]],
     new: [[], ["*"]],
     studio: [[], ["--port", "*"]],
     watch: [[]],
   };
   const valid = command === "check"
-    ? args.every((arg) => checkFlags.has(arg)) && new Set(args).size === args.length
-    : Object.hasOwn(patterns, command) && patterns[command].some((pattern) =>
-      args.length === pattern.length && pattern.every((part, index) => part === "*" || part === args[index]));
+    ? validCheckArgs(args)
+    : command === "compare"
+      ? args.every((arg) => arg === "--json" || !arg.startsWith("-"))
+      : Object.hasOwn(patterns, command) && patterns[command].some((pattern) =>
+        args.length === pattern.length && pattern.every((part, index) => part === "*" || part === args[index]));
   if (!valid) throw new Error(`Unsupported Vibestack command or arguments: ${[command, ...args].join(" ")}`);
   if (command === "explore") return await checkBrowser(args[0] === "--nightly");
+  if (command === "doctor") return await runSpec(root, [command, ...args]);
   const module = command === "conformance" ? args[0] : undefined;
   if (module !== undefined && !/^[a-z]\w*$/.test(module)) throw new Error(`Invalid Vibestack module name: ${module}`);
   const files = formalFiles();
@@ -299,7 +324,7 @@ async function main([command, ...args]: string[]) {
   const project = mkdtempSync(join(parent, "thenetwork-vibestack-"));
   let earlierCounterexamples: Set<string> | undefined;
   try {
-    prepareProject(project, files, !["gen", "new", "conformance"].includes(command));
+    prepareProject(project, files, !["gen", "new", "conformance", "cache", "doctor", "mutate", "compare"].includes(command));
     if (["check", "accept", "conformance"].includes(command)) earlierCounterexamples = projectConformance(project, module);
     if (module !== undefined) {
       if (args[1] === "--nightly") return await checkConformance(project, module, true);

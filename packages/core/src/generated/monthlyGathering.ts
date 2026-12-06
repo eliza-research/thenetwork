@@ -35,153 +35,153 @@ export const gatheringMaxCapacity: number = 150;
 /** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
 export const gatheringEarliestYear: number = 1970;
 
-/** Story: Author and review a public city gathering / Only a current New York Network administrator can author or decide a gathering (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / Only a current New York Network administrator can author or decide a gathering (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function monthlyGatheringStaffAllowed(networkApp: boolean, nyc: boolean, appAdmin: boolean): boolean {
   return networkApp && nyc && appAdmin;
 }
 
-/** Story: Author and review a public city gathering / A draft needs a future local month and an eligible public venue with bounded capacity (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / A draft needs a future local month and an eligible public venue with bounded capacity (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringDraftWindowAllowed(now: number, startsAt: number, endsAt: number, inMonth: boolean, capacity: number): boolean {
   return now < startsAt && gatheringMinDurationMs <= exact_monthlyGathering(endsAt - startsAt) && exact_monthlyGathering(endsAt - startsAt) <= gatheringMaxDurationMs && inMonth && gatheringMinCapacity <= capacity && capacity <= gatheringMaxCapacity;
 }
 
-/** Story: Author and review a public city gathering / A draft needs a future local month and an eligible public venue with bounded capacity (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / A draft needs a future local month and an eligible public venue with bounded capacity (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function monthlyGatheringWindowAllowed(now: number, startsAt: number, endsAt: number, inMonth: boolean, publicWindow: boolean, capacity: number): boolean {
   return publicWindow && gatheringDraftWindowAllowed(now, startsAt, endsAt, inMonth, capacity);
 }
 
-/** Story: Author and review a public city gathering / Review decides the exact draft once and does not contact members (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / Review decides the exact draft once and does not contact members (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function monthlyGatheringReview(phase: GatheringPhase, revision: number, expectedRevision: number, decision: GatheringReviewDecision, currentWindow: boolean): GatheringReviewOutcome {
   return phase !== "GatheringDraft" || revision !== expectedRevision ? "GatheringReviewRefused" : (decision === "RejectGathering" ? "GatheringReviewRejected" : (currentWindow ? "GatheringReviewApproved" : "GatheringReviewRefused"));
 }
 
-/** Story: Author and review a public city gathering / Review decides the exact draft once and does not contact members (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / Review decides the exact draft once and does not contact members (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawGatheringReviewRequiresDraft(phase: GatheringPhase, revision: number, expectedRevision: number, decision: GatheringReviewDecision, currentWindow: boolean): boolean {
   //@ ensures \result === true
   return !(monthlyGatheringReview(phase, revision, expectedRevision, decision, currentWindow) !== "GatheringReviewRefused") || (phase === "GatheringDraft" && revision === expectedRevision);
 }
 
-/** Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function monthlyGatheringConsoleAllowed(realMode: boolean, networkApp: boolean, appAdmin: boolean, serviceAvailable: boolean): boolean {
   return realMode && serviceAvailable && monthlyGatheringStaffAllowed(networkApp, true, appAdmin);
 }
 
-/** Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function monthlyGatheringReviewOffered(phase: GatheringPhase): boolean {
   return phase === "GatheringDraft";
 }
 
-/** Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The real staff console authors and reviews the exact gathering (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawMonthlyGatheringConsoleNeedsReal(networkApp: boolean, appAdmin: boolean, serviceAvailable: boolean): boolean {
   //@ ensures \result === true
   return !monthlyGatheringConsoleAllowed(false, networkApp, appAdmin, serviceAvailable);
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringPanelAnswer(answered: boolean, status: number, listRead: boolean): consoleWorkspace_PanelAnswer {
   return !answered ? "NotAnswered" : (status === 403 ? "AnswerForbidden" : (status === 503 ? "AnswerMissing" : (listRead ? "AnswerRows" : "AnswerFailed")));
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringDraftFormShown(answer: consoleWorkspace_PanelAnswer): boolean {
   return answer === "AnswerRows";
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringLocalTimeExact(year: number, matchCount: number): boolean {
   return year >= gatheringEarliestYear && matchCount === 1;
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringDraftReady(fieldsComplete: boolean, now: number, startsAt: number, endsAt: number, inMonth: boolean, capacity: number): boolean {
   return fieldsComplete && gatheringDraftWindowAllowed(now, startsAt, endsAt, inMonth, capacity);
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringConfirmShown(phase: GatheringPhase, sameRow: boolean, chosenRevision: number, revision: number): boolean {
   return monthlyGatheringReviewOffered(phase) && sameRow && chosenRevision === revision;
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringWriteFollowUp(saved: boolean, status: number): GatheringWriteFollowUp {
   return saved ? "GatheringWriteSaved" : (status === 403 ? "GatheringWriteRefused" : (status === 409 ? "GatheringWriteConflict" : "GatheringWriteFailed"));
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringConfirmationCloses(followUp: GatheringWriteFollowUp): boolean {
   return followUp !== "GatheringWriteFailed";
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringListRead(followUp: GatheringWriteFollowUp): boolean {
   return followUp === "GatheringWriteConflict";
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function gatheringErrorFor(code: string): GatheringError {
   return code === "invalid_gathering" ? "GatheringInvalid" : (code === "month_unavailable" ? "GatheringMonthTaken" : (code === "gathering_not_reviewable" ? "GatheringNotReviewable" : (code === "not_found" ? "GatheringMissing" : "GatheringOtherError")));
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawRefusedGatheringListShowsNoForm(listRead: boolean): boolean {
   //@ ensures \result === true
   return !gatheringDraftFormShown(gatheringPanelAnswer(true, 403, listRead));
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawGatheringFormNeedsTheList(answered: boolean, status: number, listRead: boolean): boolean {
   //@ ensures \result === true
   return !gatheringDraftFormShown(gatheringPanelAnswer(answered, status, listRead)) || (answered && listRead);
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawSkippedOrRepeatedTimeIsRefused(year: number, matchCount: number): boolean {
   //@ ensures \result === true
   return !(matchCount !== 1) || !gatheringLocalTimeExact(year, matchCount);
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawReadyDraftPassesTheWindowRule(fieldsComplete: boolean, now: number, startsAt: number, endsAt: number, inMonth: boolean, capacity: number): boolean {
   //@ ensures \result === true
   return !gatheringDraftReady(fieldsComplete, now, startsAt, endsAt, inMonth, capacity) || (fieldsComplete && gatheringDraftWindowAllowed(now, startsAt, endsAt, inMonth, capacity));
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawStaleRevisionShowsNoConfirm(phase: GatheringPhase, sameRow: boolean, chosenRevision: number, revision: number): boolean {
   //@ ensures \result === true
   return !gatheringConfirmShown(phase, sameRow, chosenRevision, revision) || (phase === "GatheringDraft" && sameRow && chosenRevision === revision);
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawRefusedWriteClosesTheConfirmation(status: number): boolean {
   //@ ensures \result === true
   return !(status === 403 || status === 409) || gatheringConfirmationCloses(gatheringWriteFollowUp(false, status));
 }
 
-/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) */
+/** Story: Author and review a public city gathering / The gathering panel offers the draft form and one confirmation at a time (spec/monthlyGathering.md) @throws {never} */
 //@ pure
 export function lawOnlyAConflictReadsTheListAgain(saved: boolean, status: number): boolean {
   //@ ensures \result === true
@@ -191,5 +191,5 @@ export function lawOnlyAConflictReadsTheListAgain(saved: boolean, status: number
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_monthlyGathering(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
-  return n;
+  return n === 0 ? 0 : n;
 }
