@@ -48,7 +48,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
 
     // Correction (Story F61): both natural forms reach the removal path, and the
     // learning path must not re-add the language or turn it into a hard block.
-    for (const text of ["I stopped speaking Spanish", "I don't speak Spanish anymore"]) {
+    for (const text of ["I stopped speaking Spanish", "I don't speak Spanish anymore", "Stopped speaking Spanish", "Don't speak Spanish anymore"]) {
       const cmd = parseMemberTagCommand(text);
       expect(cmd?.kind).toBe("natural");
       if (cmd?.kind === "natural") {
