@@ -55,7 +55,7 @@ export function boundedHomeHelpConsentCommand(text: string): BoundedHomeHelpCons
   return { kind: "answer", id, revision, decision: ACTIONS[action] };
 }
 
-type CardDetails = Pick<HomeHelpConsentNotice, "id" | "revision" | "role" | "task" | "area" | "effortMinutes" | "startsAt" | "endsAt">;
+type CardDetails = Pick<HomeHelpConsentNotice, "id" | "revision" | "role" | "task" | "area" | "effortMinutes" | "startsAt" | "endsAt" | "expiresAt">;
 const TASK = { MoveFurniture: "Move furniture", CarryBoxes: "Carry boxes" } satisfies Record<CardDetails["task"], string>;
 const SCHEDULE = new Intl.DateTimeFormat("en-US", {
   timeZone: NY, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
@@ -63,12 +63,13 @@ const SCHEDULE = new Intl.DateTimeFormat("en-US", {
 
 /** Render only the coarse details of an authorized pending notice. The queue applies its leak guard. */
 export function boundedHomeHelpConsentCard(notice: CardDetails): string {
-  const { id, revision, role, task, area, effortMinutes, startsAt, endsAt } = notice;
+  const { id, revision, role, task, area, effortMinutes, startsAt, endsAt, expiresAt } = notice;
   const key = `${homeHelpPlanCode(id)} ${revision}`;
   return [
     role === "requester" ? "Do you agree to this home-help plan?" : "Can you help with this home-help plan?",
     `${TASK[task]} inside a home in ${area}, NYC. About ${effortMinutes} minutes of help.`,
     `${SCHEDULE.formatRange(startsAt, endsAt)}.`,
+    `Please reply by ${SCHEDULE.format(expiresAt)}.`,
     "If everyone agrees, only this group can get the address in a private session.",
     `YES HOME HELP ${key}`,
     `NO HOME HELP ${key}`,
