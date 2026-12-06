@@ -7737,8 +7737,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m?.awaiting?.kind === "growth" && growthFriendFromReply(body)) return true;
     const draft = m?.pendingInviteDraft;
     if (!draft || !memberInviteDraftCurrent(this.now() - draft.at)) return false;
-    // spec/groupLateArrival.md, "Relay one direct report for one current booked meeting": a late report
-    // is not an answer to the open +1 draft. Text that also answers the draft stays private.
     if (isLateArrivalReport(body) && !inviteVouchEvidence(body)) return false;
     const competing = m.awaiting?.kind;
     if (competing === "probe" || competing === "booked" || competing === "crew") {

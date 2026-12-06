@@ -15,7 +15,6 @@ import { Mini, START } from "./mini.ts";
 const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"],
   wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] });
 
-// spec/groupLateArrival.md, "Relay one direct report for one current booked meeting"
 test.skipIf(!pgAvailable).each([
   { ask: undefined },
   { ask: "My friend Sam would love this, can you invite them?" },
@@ -91,7 +90,6 @@ test.skipIf(!pgAvailable).each([
       return await response.json() as TurnResponse;
     };
     if (ask) {
-      // spec/memberInvitation.md: an invite request opens a vouch draft that is valid for fifteen minutes.
       const asked = await turn("synthetic-invite-request", ask);
       expect(asked).toMatchObject({ outcome: "handled", replies: [expect.stringContaining("Sam")] });
       clock.advance(5 * MINUTE);
@@ -103,7 +101,6 @@ test.skipIf(!pgAvailable).each([
     expect(stored).toHaveLength(1);
     expect(calls.filter(call => call.text === lateArrivalNotice).map(call => call.to).sort()).toEqual(phones.slice(1));
     if (ask) {
-      // The vouch draft is still open: the member can still answer how they know Sam.
       const vouch = await turn("synthetic-vouch", "3 years, well");
       expect(vouch).toMatchObject({ outcome: "handled", replies: [expect.stringContaining("Sam")] });
     }
