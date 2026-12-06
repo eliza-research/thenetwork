@@ -19,6 +19,7 @@ export type ApiError =
   | "invite_only"
   | "review"
   | "unauthorized"
+  | "stopped"
   | "unknown";
 
 /** Platform error code to the error that the page shows, for the codes that the join endpoints send. */
@@ -43,6 +44,7 @@ export const platformErrors: Readonly<Record<string, ApiError>> = {
   reauth: "unauthorized",
   no_person: "unauthorized",
   not_member: "unauthorized",
+  stopped: "stopped",
   join_failed: "server",
   consent_wording: "server",
   server: "server",
@@ -75,6 +77,7 @@ export const apiMessages: Readonly<Record<ApiError, string>> = {
   under_age: "You must be 13 or older to join. We did not save your details.",
   invite_only: "You can join only with an invitation.",
   unauthorized: "Your session ended. Please log in again.",
+  stopped: "You texted STOP, so we did not change your lanes. Reply START to our text to resume, then try again.",
   unknown: "Something went wrong. Nothing was changed. Please try again.",
 };
 
