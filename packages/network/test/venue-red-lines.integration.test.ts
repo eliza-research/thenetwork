@@ -393,4 +393,57 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       expect(mini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
     }
   });
+
+  test("specific shellfish and tree-nut allergy names record severe_allergen and exclude unverified kitchens", async () => {
+    const nycDay = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
+    const unverifiedKitchen: VenueRecord = {
+      ...seedVenuesForCity("nyc")[0]!,
+      id: "test-unverified-kitchen-specific-allergens",
+      name: "Test Unverified Kitchen Specific Allergens",
+      severeAllergenSafe: false,
+    };
+    const safeKitchen: VenueRecord = {
+      ...unverifiedKitchen,
+      id: "test-safe-kitchen-specific-allergens",
+      name: "Test Safe Kitchen Specific Allergens",
+      severeAllergenSafe: true,
+    };
+
+    for (const statement of [
+      "I have a shrimp allergy",
+      "allergic to shrimp",
+      "I have an allergy to crab",
+      "allergic to oysters",
+      "I have a clam allergy",
+      "I have an allergy to mussels",
+      "I have a scallop allergy",
+      "I have an almond allergy",
+      "allergic to walnuts",
+      "No food allergies except a shrimp allergy",
+      "No food allergies except a clam allergy",
+      "no food allergies, just an almond allergy",
+    ]) {
+      const mini = new Mini([
+        { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+        { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+      ]);
+      await mini.say("m1", "hi!");
+      await mini.say("m1", statement);
+      await mini.onboard("m2");
+      expect(mini.net.memberRedLines("m1"), statement).toContain("severe_allergen");
+      expect(mini.net.venuePassesRedLines(unverifiedKitchen, ["m1", "m2"], nycDay), statement).toBe(false);
+      expect(mini.net.venuePassesRedLines(safeKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
+    }
+
+    for (const statement of ["I love shrimp", "almond milk in my coffee please", "no shrimp allergy", "no walnut allergy"]) {
+      const mini = new Mini([
+        { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+        { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+      ]);
+      await mini.say("m1", "hi!");
+      await mini.say("m1", statement);
+      await mini.onboard("m2");
+      expect(mini.net.memberRedLines("m1"), statement).not.toContain("severe_allergen");
+    }
+  });
 });
