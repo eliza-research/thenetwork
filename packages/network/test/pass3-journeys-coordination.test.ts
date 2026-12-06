@@ -637,6 +637,18 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(profileReadRequest("show me the profile you have saved")?.decision.intent).toBe("OwnRead");
     expect(profileReadRequest("show me the friends profile you saved")?.decision.intent).toBe("NamedRead");
     expect(profileReadRequest("show me his profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("let me see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("i want to see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("i'd like to see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("i would like to read my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("please let me see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("please i want to see my profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("let me check my Friends profile")?.decision.intent).toBe("NamedRead");
+    expect(profileReadRequest("let me see his profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("i want to change my profile")).toBeUndefined();
+    expect(profileReadRequest("i want to see a movie")).toBeUndefined();
+    expect(profileReadRequest("did you say let me see my profile")).toBeUndefined();
+    expect(profileReadRequest("i want to see my profile and change my job")).toBeUndefined();
     const longProfile = savedProfileText(
       APPS.friends,
       {
