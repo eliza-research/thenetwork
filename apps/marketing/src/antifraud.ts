@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import {
+  antiFraudPayoutAllowed as generatedAntiFraudPayoutAllowed,
   consumerLifetimeBonusCapCents,
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
-} from "./constants.ts";
+} from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { evaluateAntiFraudPayout } from "./policy.ts";
 import {
   spendAuthFromCampaign,
@@ -26,6 +27,35 @@ export const VESTING_HOLD_MS = {
   tier2DefaultOrPrepaid: 14 * 86_400_000,
   tier3OrganicAnchor: 48 * 3_600_000,
 } as const;
+
+/**
+ * Minimum number of independent bilateral organic interactions required before a
+ * Tier-2 (D14 active adult) participant is eligible for a capped vesting release.
+ * A single public RSVP is not sufficient — it is trivially forgeable by a Sybil ring.
+ */
+export const MIN_BILATERAL_ORGANIC_INTERACTIONS = 2;
+
+/**
+ * Minimum number of delivered messages required before the bandit STOP auto-kill
+ * may fire on rate alone. Below this floor we require a Wilson lower confidence
+ * bound above the ceiling instead of a raw point estimate.
+ */
+export const BANDIT_STOP_KILL_MIN_SAMPLES = 200;
+
+/**
+ * Wilson lower confidence bound ceiling for the STOP auto-kill. When the sample
+ * floor is not met, the arm is only killed if the Wilson LCB exceeds this value.
+ */
+export const BANDIT_STOP_KILL_WILSON_LCB_CEILING = 0.05;
+
+/**
+ * Postpaid SIM-farm burst velocity: more than this many distinct claims sharing a
+ * single ASN/device fingerprint inside the burst window is treated as a farm ring.
+ */
+export const SIM_FARM_BURST_MAX_CLAIMS = 3;
+
+/** Burst window (ms) over which SIM-farm velocity is measured. */
+export const SIM_FARM_BURST_WINDOW_MS = 10 * 60_000;
 
 export const NY_FIFA_PAYOUT_SLA_MS = 15 * 86_400_000;
 export const OP_Q_ADJUDICATION_SLA_MS = 14 * 86_400_000;
@@ -67,6 +97,16 @@ export interface SybilClaimNode {
   readonly paidReferred: boolean;
   readonly organicAnchorVerified?: boolean;
   readonly matchedPersonKeys?: readonly string[];
+  /** Number of independent bilateral organic interactions observed for this node. */
+  readonly bilateralOrganicInteractions?: number;
+  /** Carrier class for the claim's phone line, used for SIM-farm velocity clustering. */
+  readonly phoneLineType?: PhoneLineType;
+  /** Autonomous System Number / network operator identifier for the claim. */
+  readonly asn?: string | null;
+  /** Stable device fingerprint hash for the claim. */
+  readonly deviceFingerprint?: string | null;
+  /** Claim creation timestamp (ms since epoch) for burst-timing clustering. */
+  readonly createdAtMs?: number | null;
 }
 
 export interface DetectedSybilCluster {
@@ -84,6 +124,46 @@ export interface SybilClusterScanResult {
   readonly quarantinedClaimIds: readonly string[];
   readonly quarantinedPersonKeys: readonly string[];
   readonly claimClusterMap: Readonly<Record<string, string>>;
+}
+
+/**
+ * Wilson score lower confidence bound for a binomial proportion.
+ * Returns 0 when there are no trials so callers fail closed.
+ */
+export function wilsonLowerBound(successes: number, trials: number, z = 1.96): number {
+  if (!Number.isFinite(successes) || !Number.isFinite(trials) || trials <= 0) return 0;
+  const n = Math.max(0, trials);
+  const p = Math.max(0, Math.min(1, successes / n));
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const centre = p + z2 / (2 * n);
+  const margin = z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n);
+  return Math.max(0, (centre - margin) / denom);
+}
+
+/**
+ * Decides whether a bandit arm's STOP rate justifies an automatic kill.
+ *
+ * Safety floor: with fewer than `minSamples` delivered messages we do NOT kill on
+ * the raw point estimate (3 STOPs in 50 sends must not kill a healthy arm). We only
+ * kill on a small sample when the Wilson lower confidence bound exceeds the ceiling,
+ * which is statistically impossible for a genuinely healthy arm.
+ */
+export function stopRateExceedsCeilingWithFloor(input: {
+  readonly stopCount: number;
+  readonly deliveredCount: number;
+  readonly ceiling: number;
+  readonly minSamples?: number;
+}): boolean {
+  const ceiling = input.ceiling;
+  const minSamples = input.minSamples ?? BANDIT_STOP_KILL_MIN_SAMPLES;
+  const delivered = Math.max(0, Math.floor(input.deliveredCount));
+  const stops = Math.max(0, Math.floor(input.stopCount));
+  if (delivered <= 0) return false;
+  if (delivered >= minSamples) {
+    return stops / delivered > ceiling;
+  }
+  return wilsonLowerBound(stops, delivered) > ceiling;
 }
 
 export interface AntiFraudEvaluationInput {
@@ -112,9 +192,45 @@ export interface AntiFraudEvaluationInput {
   readonly verifiedSignupsCount?: number;
   readonly phoneLookupBlocked?: boolean;
   readonly smsPumpingRiskScore?: number | null;
+  /** Independent bilateral organic interactions observed for this participant. */
+  readonly bilateralOrganicInteractions?: number;
+  /** Verified IRL event attendance satisfies the Tier-2 organic requirement. */
+  readonly verifiedIrrlEventAttendance?: boolean;
+  /** Cleared sponsor/employer cash unlocks Tier-3 full settlement. */
+  readonly clearedSponsorCash?: boolean;
+  /** Sustained multi-event host/contributor unlocks Tier-3 full settlement. */
+  readonly sustainedMultiEventHost?: boolean;
 }
 
 export type AntiFraudClaimInput = AntiFraudEvaluationInput;
+
+/**
+ * Resolves the effective vesting tier for payout purposes.
+ *
+ * Tier 2 requires the D14 organic gate (>= 2 bilateral organic interactions OR
+ * verified IRL event attendance). Tier 3 requires cleared sponsor cash or sustained
+ * multi-event host status. Tiers that fail their gate are demoted to Tier 1, which
+ * is strictly $0.
+ */
+export function resolveEffectiveVestingTier(input: AntiFraudEvaluationInput): 0 | 1 | 2 | 3 {
+  const declared = input.vestingTier;
+  if (declared <= 1) return declared as 0 | 1;
+  if (declared === 2) {
+    return tier2OrganicEligible({
+      bilateralOrganicInteractions: input.bilateralOrganicInteractions,
+      verifiedIrrlEventAttendance: input.verifiedIrrlEventAttendance,
+    })
+      ? 2
+      : 1;
+  }
+  // Tier 3 and Tier 4 both require the Tier-3 settlement gate.
+  return tier3SettlementEligible({
+    clearedSponsorCash: input.clearedSponsorCash,
+    sustainedMultiEventHost: input.sustainedMultiEventHost,
+  })
+    ? 3
+    : 1;
+}
 
 export interface AntiFraudEvaluationResult {
   readonly status: AntiFraudClaimStatus;
@@ -125,6 +241,87 @@ export interface AntiFraudEvaluationResult {
   readonly fifaPayByIso: string;
   readonly adjudicationDueIso: string | null;
   readonly claim: Omit<AntiFraudClaim, "id">;
+}
+
+/**
+ * Evaluates an anti-fraud payout claim against the generated policy rules.
+ *
+ * Tier 0 and Tier 1 always resolve to $0. Tier 2 requires the D14 organic gate and
+ * is subject to a capped vesting release. Tier 3+ requires the settlement gate.
+ */
+export function evaluateAntiFraudClaim(
+  input: AntiFraudEvaluationInput,
+  clock: Clock = new RealClock(),
+): AntiFraudEvaluationResult {
+  const now = clock.now();
+  const createdAt = Date.parse(input.createdAtIso);
+  const effectiveTier = resolveEffectiveVestingTier(input);
+  const reasons: string[] = [];
+
+  const isVoip = input.phoneLineType === "voip";
+  const isPrepaidOrMvno = input.phoneLineType === "prepaid" || input.phoneLineType === "mvno";
+  const mediaDuplicate =
+    input.mediaHash != null &&
+    input.knownMediaHashes != null &&
+    input.knownMediaHashes.has(input.mediaHash);
+  const clusterQuarantined = input.clusterQuarantined === true;
+
+  if (effectiveTier < 2) {
+    reasons.push("tier_below_2_zero_cash_payout");
+  }
+  if (isVoip) reasons.push("voip_line_blocked");
+  if (input.phoneLookupBlocked) reasons.push("phone_lookup_blocked");
+  if (mediaDuplicate) reasons.push("duplicate_media_hash");
+  if (clusterQuarantined) reasons.push("sybil_cluster_quarantined");
+
+  const allowed = antiFraudPayoutAllowed({
+    tier: effectiveTier,
+    amountCents: input.amountCents,
+    isPrepaidOrMvno,
+    isVoip,
+    priorLifetimeCents: input.priorLifetimeCents,
+    annualWorkerCents: input.annualWorkerCents,
+    hasW9: input.hasW9,
+    mediaDuplicate,
+    clusterQuarantined,
+  });
+
+  const payableCents = allowed ? input.amountCents : 0;
+  const unlockAtIso = new Date(
+    now + (VESTING_HOLD_MS[`tier${effectiveTier}` as keyof typeof VESTING_HOLD_MS] ?? 0),
+  ).toISOString();
+  const fifaPayByIso = new Date(now + NY_FIFA_PAYOUT_SLA_MS).toISOString();
+  const adjudicationDueIso =
+    effectiveTier >= 2 ? new Date(now + OP_Q_ADJUDICATION_SLA_MS).toISOString() : null;
+
+  return {
+    status: allowed ? "approved" : "rejected",
+    allowed,
+    payableCents,
+    reasons,
+    unlockAtIso,
+    fifaPayByIso,
+    adjudicationDueIso,
+    claim: {
+      campaignId: input.campaignId,
+      personKey: input.personKey,
+      workerId: input.workerId,
+      taskId: input.taskId,
+      vestingTier: input.vestingTier,
+      amountCents: input.amountCents,
+      phoneLineType: input.phoneLineType,
+      priorLifetimeCents: input.priorLifetimeCents,
+      annualWorkerCents: input.annualWorkerCents,
+      hasW9: input.hasW9,
+      createdAtIso: input.createdAtIso,
+      status: allowed ? "approved" : "rejected",
+      payableCents,
+      unlockAtIso,
+      fifaPayByIso,
+      adjudicationDueIso,
+      reasons,
+    } as Omit<AntiFraudClaim, "id">,
+  };
 }
 
 const MVNO_CARRIER_PATTERNS =
@@ -305,6 +502,260 @@ export function validatePublicVideoUrl(
       reason,
     };
   }
+}
+
+/**
+ * Detects Sybil clusters across a set of claims.
+ *
+ * Hardened against the 1-public-RSVP bypass: a node only counts as an organic anchor
+ * when it has at least `MIN_BILATERAL_ORGANIC_INTERACTIONS` independent bilateral
+ * organic interactions. On top of the existing VoIP ($0) and MVNO ($2 cap) rules we
+ * add postpaid SIM-farm velocity, ASN/device-fingerprint, and burst-timing clustering.
+ */
+export function detectSybilCluster(
+  nodes: readonly SybilClaimNode[],
+  options?: {
+    readonly minBilateralOrganicInteractions?: number;
+    readonly burstWindowMs?: number;
+    readonly burstMaxClaims?: number;
+  },
+): SybilClusterScanResult {
+  const minBilateral =
+    options?.minBilateralOrganicInteractions ?? MIN_BILATERAL_ORGANIC_INTERACTIONS;
+  const burstWindowMs = options?.burstWindowMs ?? SIM_FARM_BURST_WINDOW_MS;
+  const burstMaxClaims = options?.burstMaxClaims ?? SIM_FARM_BURST_MAX_CLAIMS;
+
+  const clusters: DetectedSybilCluster[] = [];
+  const quarantinedClaimIds = new Set<string>();
+  const quarantinedPersonKeys = new Set<string>();
+  const claimClusterMap: Record<string, string> = {};
+
+  const isOrganicAnchor = (node: SybilClaimNode): boolean =>
+    node.organicAnchorVerified === true &&
+    (node.bilateralOrganicInteractions ?? 0) >= minBilateral;
+
+  const unionFind = new Map<string, string>();
+  const find = (key: string): string => {
+    let root = key;
+    while (unionFind.get(root) !== undefined && unionFind.get(root) !== root) {
+      root = unionFind.get(root) as string;
+    }
+    return root;
+  };
+  const union = (a: string, b: string): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) unionFind.set(ra, rb);
+  };
+  for (const node of nodes) unionFind.set(node.id, node.id);
+
+  const reasonsByRoot = new Map<string, Set<string>>();
+
+  const link = (a: SybilClaimNode, b: SybilClaimNode, reason: string): void => {
+    union(a.id, b.id);
+    const root = find(a.id);
+    const set = reasonsByRoot.get(root) ?? new Set<string>();
+    set.add(reason);
+    reasonsByRoot.set(root, set);
+  };
+
+  // Shared media hash, subnet, payout account, and matched person keys.
+  const byMedia = new Map<string, SybilClaimNode[]>();
+  const bySubnet = new Map<string, SybilClaimNode[]>();
+  const byPayout = new Map<string, SybilClaimNode[]>();
+  const byAsn = new Map<string, SybilClaimNode[]>();
+  const byDevice = new Map<string, SybilClaimNode[]>();
+
+  for (const node of nodes) {
+    if (node.mediaHash) {
+      const list = byMedia.get(node.mediaHash) ?? [];
+      list.push(node);
+      byMedia.set(node.mediaHash, list);
+    }
+    if (node.subnetPrefix) {
+      const list = bySubnet.get(node.subnetPrefix) ?? [];
+      list.push(node);
+      bySubnet.set(node.subnetPrefix, list);
+    }
+    if (node.payoutAccountRef) {
+      const list = byPayout.get(node.payoutAccountRef) ?? [];
+      list.push(node);
+      byPayout.set(node.payoutAccountRef, list);
+    }
+    if (node.asn) {
+      const list = byAsn.get(node.asn) ?? [];
+      list.push(node);
+      byAsn.set(node.asn, list);
+    }
+    if (node.deviceFingerprint) {
+      const list = byDevice.get(node.deviceFingerprint) ?? [];
+      list.push(node);
+      byDevice.set(node.deviceFingerprint, list);
+    }
+  }
+
+  const linkAll = (
+    groups: Map<string, SybilClaimNode[]>,
+    reason: string,
+    predicate?: (group: readonly SybilClaimNode[]) => boolean,
+  ): void => {
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      if (predicate && !predicate(group)) continue;
+      for (let i = 1; i < group.length; i += 1) {
+        link(group[0], group[i], reason);
+      }
+    }
+  };
+
+  linkAll(byMedia, "shared_media_hash");
+  linkAll(bySubnet, "shared_subnet_prefix");
+  linkAll(byPayout, "shared_payout_account");
+  linkAll(byAsn, "shared_asn");
+  linkAll(byDevice, "shared_device_fingerprint");
+
+  // Postpaid SIM-farm burst velocity: many claims sharing an ASN or device
+  // fingerprint inside a short window is a farm ring even on postpaid lines.
+  const burstGroups = new Map<string, SybilClaimNode[]>();
+  for (const node of nodes) {
+    const key = node.asn ?? node.deviceFingerprint ?? null;
+    if (!key) continue;
+    const list = burstGroups.get(key) ?? [];
+    list.push(node);
+    burstGroups.set(key, list);
+  }
+  for (const group of burstGroups.values()) {
+    const timed = group
+      .filter((n): n is SybilClaimNode & { createdAtMs: number } =>
+        typeof n.createdAtMs === "number" && Number.isFinite(n.createdAtMs),
+      )
+      .sort((a, b) => a.createdAtMs - b.createdAtMs);
+    for (let i = 0; i < timed.length; i += 1) {
+      let count = 1;
+      for (let j = i + 1; j < timed.length; j += 1) {
+        if (timed[j].createdAtMs - timed[i].createdAtMs <= burstWindowMs) count += 1;
+        else break;
+      }
+      if (count > burstMaxClaims) {
+        for (let j = i; j < i + count && j < timed.length; j += 1) {
+          link(timed[i], timed[j], "sim_farm_burst_velocity");
+        }
+      }
+    }
+  }
+
+  // Group nodes by union-find root.
+  const byRoot = new Map<string, SybilClaimNode[]>();
+  for (const node of nodes) {
+    const root = find(node.id);
+    const list = byRoot.get(root) ?? [];
+    list.push(node);
+    byRoot.set(root, list);
+  }
+
+  let clusterIndex = 0;
+  for (const [root, group] of byRoot.entries()) {
+    if (group.length < 2) continue;
+    const paidNodes = group.filter((n) => n.paidReferred);
+    const paidShare = paidNodes.length / group.length;
+    const organicAnchors = group.filter(isOrganicAnchor).length;
+    const organicConductance = organicAnchors / group.length;
+    const reasons = Array.from(reasonsByRoot.get(root) ?? new Set<string>());
+
+    // A cluster is quarantined when it is predominantly paid, has no organic
+    // anchors, or was flagged by an explicit ring signal.
+    const ringSignal = reasons.some((r) =>
+      [
+        "shared_media_hash",
+        "shared_payout_account",
+        "shared_device_fingerprint",
+        "sim_farm_burst_velocity",
+      ].includes(r),
+    );
+    const quarantine = organicAnchors === 0 && (paidShare >= 0.5 || ringSignal);
+    if (!quarantine) continue;
+
+    clusterIndex += 1;
+    const clusterId = `sybil_cluster_${clusterIndex}`;
+    const claimIds = group.map((n) => n.id);
+    const personKeys = Array.from(new Set(group.map((n) => n.personKey)));
+    for (const id of claimIds) {
+      quarantinedClaimIds.add(id);
+      claimClusterMap[id] = clusterId;
+    }
+    for (const key of personKeys) quarantinedPersonKeys.add(key);
+    clusters.push({
+      clusterId,
+      claimIds,
+      personKeys,
+      size: group.length,
+      paidShare,
+      organicConductance,
+      reasons,
+    });
+  }
+
+  return {
+    clusters,
+    quarantinedClaimIds: Array.from(quarantinedClaimIds),
+    quarantinedPersonKeys: Array.from(quarantinedPersonKeys),
+    claimClusterMap,
+  };
+}
+
+/**
+ * Tier-2 organic eligibility: a D14 active adult qualifies for a capped vesting
+ * release only with >= 2 independent bilateral organic interactions OR verified
+ * IRL event attendance. A single public RSVP does not qualify.
+ */
+export function tier2OrganicEligible(input: {
+  readonly bilateralOrganicInteractions?: number;
+  readonly verifiedIrrlEventAttendance?: boolean;
+}): boolean {
+  if (input.verifiedIrrlEventAttendance === true) return true;
+  return (input.bilateralOrganicInteractions ?? 0) >= MIN_BILATERAL_ORGANIC_INTERACTIONS;
+}
+
+/**
+ * Tier-3 full settlement eligibility: cleared sponsor/employer cash or sustained
+ * multi-event host/contributor status.
+ */
+export function tier3SettlementEligible(input: {
+  readonly clearedSponsorCash?: boolean;
+  readonly sustainedMultiEventHost?: boolean;
+}): boolean {
+  return input.clearedSponsorCash === true || input.sustainedMultiEventHost === true;
+}
+
+/**
+ * Single source of truth for whether a vesting tier may receive a cash payout.
+ *
+ * Delegates to the generated `antiFraudPayoutAllowed` rule module so the spec and
+ * the implementation can never drift: Tier 0 (signup) and Tier 1 (phone-verified
+ * only) are strictly $0, and cash payouts require `tier >= 2`.
+ */
+export function antiFraudPayoutAllowed(input: {
+  readonly tier: number;
+  readonly amountCents: number;
+  readonly isPrepaidOrMvno: boolean;
+  readonly isVoip: boolean;
+  readonly priorLifetimeCents: number;
+  readonly annualWorkerCents: number;
+  readonly hasW9: boolean;
+  readonly mediaDuplicate: boolean;
+  readonly clusterQuarantined: boolean;
+}): boolean {
+  return generatedAntiFraudPayoutAllowed(
+    input.tier,
+    input.amountCents,
+    input.isPrepaidOrMvno,
+    input.isVoip,
+    input.priorLifetimeCents,
+    input.annualWorkerCents,
+    input.hasW9,
+    input.mediaDuplicate,
+    input.clusterQuarantined,
+  );
 }
 
 export function evaluateTripleFtc(input: TripleFtcCheckInput): TripleFtcCheckResult {

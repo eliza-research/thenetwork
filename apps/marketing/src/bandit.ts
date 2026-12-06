@@ -6,6 +6,11 @@ import {
   shouldLockAgencyReserve,
   stopRateExceedsCeiling,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import {
+  BANDIT_STOP_KILL_MIN_SAMPLES,
+  BANDIT_STOP_KILL_WILSON_LCB_CEILING,
+  stopRateExceedsCeilingWithFloor,
+} from "./antifraud.ts";
 import { Rng } from "../../../packages/core/src/rng.ts";
 import { getCityPack } from "./city-registry.ts";
 import type { DesireLaneId } from "./desire-lanes.ts";

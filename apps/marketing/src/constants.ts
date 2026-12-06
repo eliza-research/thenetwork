@@ -356,7 +356,30 @@ export const DEFAULT_DAILY_TURN_CAP = 60;
 export const DEFAULT_OPERATOR_TURN_CAP = 80;
 export const DEFAULT_REVIEW_BACKLOG_LIMIT = 20;
 export const DEFAULT_OUTBOUND_BACKLOG_LIMIT = 200;
-export const DEFAULT_BANDIT_MAX_CPA_CENTS = 2_125;
+/**
+ * Phase-configurable bandit CPA ceiling.
+ *
+ * Q1–Q2 NYC calibration window uses a realistic $45.00 ceiling; from Q5 onward the
+ * ceiling tightens to $25.00 once the channel mix is calibrated.
+ */
+export const DEFAULT_BANDIT_MAX_CPA_CENTS = 4_500;
+export const BANDIT_MAX_CPA_CENTS_Q1_Q2_NYC = 4_500;
+export const BANDIT_MAX_CPA_CENTS_Q5_PLUS = 2_500;
+
+/** Quarter index (1-based) at which the CPA ceiling tightens to the Q5+ value. */
+export const BANDIT_CPA_TIGHTEN_QUARTER = 5;
+
+/**
+ * Resolves the phase-configurable bandit CPA ceiling in cents.
+ * Q1–Q2 (and any quarter before the tighten point) use the NYC calibration ceiling;
+ * Q5+ uses the tightened ceiling.
+ */
+export function resolveBanditMaxCpaCents(quarter: number): number {
+  if (!Number.isFinite(quarter) || quarter < BANDIT_CPA_TIGHTEN_QUARTER) {
+    return BANDIT_MAX_CPA_CENTS_Q1_Q2_NYC;
+  }
+  return BANDIT_MAX_CPA_CENTS_Q5_PLUS;
+}
 export const DEFAULT_APOLLO_DAILY_CREDIT_CAP = 50;
 export const DEFAULT_APOLLO_MONTHLY_CREDIT_CAP = 1_000;
 export const DEFAULT_APOLLO_DAILY_SEARCH_CAP = 100;
