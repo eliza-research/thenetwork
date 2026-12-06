@@ -827,7 +827,7 @@ const QUESTION_ABOUT_OPT_OUT_WORD = new RegExp(`\\b(?:(?:how|what|where|when|why
 const OPT_OUT_SENTENCE = /[.!?\n]+/y;
 const OPT_OUT_CLAUSE = /[,;.!?\n]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
-const LEAVE_COURTESY = / (?:please|pls|plz|thanks|thx|ty|thank you|now|right now|rn|for now|for good|asap|today|immediately)$/;
+const LEAVE_COURTESY = / (?:please|pls|plz|thanks(?: so much| very much| a lot)?|thx|ty|thank you(?: so much| very much| a lot)?|now|right now|rn|for now|for good|asap|today|immediately)$/;
 
 interface AppLeaveName {
   name: string;
