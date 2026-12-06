@@ -2174,7 +2174,8 @@ const ORDINAL_WORD = String.raw`(?:${Object.keys(ORDINAL_POSITION).join("|")})\b
 const ORDINAL_SUFFIX = /^\s+(?:one|option|time|slot)\b/;
 const ORDINAL_ITEM = String.raw`(?:the\s+)?(?:${ORDINAL_WORD}(?:\s+(?:one|option|time|slot)\b)?|later\s+(?:one|option|time|slot)\b)`;
 const ORDINAL_JOIN = String.raw`(?:\s*(?:,\s*(?:and\s+|or\s+)?|\band\b|\bor\b|&|\/)\s*|\s+)`;
-const ORDINAL_AFFIRMATIVE = String.raw`\s+(?:either\s+)?(?:works?|will work|(?:is|are) (?:good|fine|great|perfect)|please)(?:\s+for (?:me|us))?(?:\s+(?:please|thanks|thank you))?(?=\s*(?:$|[.,;!]))|\s*,\s*(?:please|thanks|thank you)(?=\s*[.!]?\s*$)`;
+const ORDINAL_COURTESY_TAIL = String.raw`(?:please|(?:thanks|thank you)(?:\s+(?:a lot|so much|very much|a million|a bunch|a ton))?)`;
+const ORDINAL_AFFIRMATIVE = String.raw`\s+(?:either\s+)?(?:works?|will work|(?:is|are) (?:good|fine|great|perfect)|please)(?:\s+for (?:me|us))?(?:\s+${ORDINAL_COURTESY_TAIL})?(?=\s*(?:$|[.,;!]))|\s*,\s*${ORDINAL_COURTESY_TAIL}(?=\s*[.!]?\s*$)`;
 const DIRECT_ORDINAL = new RegExp(
   String.raw`(?:^|[.,;!]\s*|\bbut\s+)\s*(?<items>${ORDINAL_ITEM}(?:${ORDINAL_JOIN}${ORDINAL_ITEM})*)(?:(?<affirmative>${ORDINAL_AFFIRMATIVE})|(?=${OFFERED_TIME_REFUSAL}))`,
   "dg",
