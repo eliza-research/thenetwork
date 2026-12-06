@@ -140,7 +140,7 @@ export class PhotoRelayFlow {
 
   async turn(input: { rt: NetworkRuntime; e164: string; memberId: string; personId: string | undefined; text: string; rowId: string }): Promise<boolean> {
     let heard = false;
-    const hear = async () => { if (!heard) { heard = true; await input.rt.unitOfWork(net => net.photoMemberHeard(input.memberId as MemberId)); } };
+    const hear = async () => { if (!heard) { heard = true; await input.rt.unitOfWork(net => net.signedMemberHeard(input.memberId as MemberId)); } };
     const handled = await this.handleTurn(input, hear);
     if (handled) await hear();
     return handled;
