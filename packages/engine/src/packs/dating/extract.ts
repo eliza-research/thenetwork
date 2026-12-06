@@ -142,7 +142,7 @@ const readNumericPhrase = (value: string) => /^\d/.test(value) ? Number(value) :
 const LETTER_FIRST_AGE = /(?:^|[\s,(])(f|m)\s*\/?\s*(\d{2})(?![\d'])(?!\s*(?:mi|miles|km|min))/;
 const AGE_RANGE_TAIL = /^\s*(?:-|to)\s*\d/;
 const DIGIT_FIRST_AGE = /(?:^|[\s,(\/])(\d{2})\s*\/?\s*(?:f|m|nb|enby|w)(?![a-z0-9'])/;
-const SEEK_BEFORE_SHORTHAND = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to)[\s,(]*(?:an?\s+)?$/;
+const SEEK_BEFORE_SHORTHAND = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to|meet(?:ing)?|want(?:ing)?|wanna (?:date|meet)|hoping (?:to meet|for)|down for)[\s,(]*(?:(?:an?|some(?:one|body)|(?:a )?person)\s+)*$/;
 
 function selfLetterAge(text: string, match: RegExpExecArray): boolean {
   return slopSelfShorthandAllowed(

@@ -194,3 +194,7 @@
 {"text":"nah anywhere in the city","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"not just the city","asked":"distance","expect":{"distance":null}}
 {"text":"not anywhere in my city","asked":"distance","expect":{"distance":null}}
+{"text":"34M want a 28F","expect":{"gender":"man"}}
+{"text":"34M seeking someone 28F","expect":{"gender":"man"}}
+{"text":"30f hoping to meet a 32m","expect":{"gender":"woman"}}
+{"text":"27f wanting a person 30m","expect":{"gender":"woman"}}

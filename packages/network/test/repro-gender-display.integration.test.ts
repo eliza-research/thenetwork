@@ -119,6 +119,8 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
     ["27f looking for 30m", "+12125550194", 27, "woman", "man", "Men"],
     ["29/f seeking 31/m", "+12125550195", 29, "woman", "man", "Men"],
     ["38m, looking for a 33f", "+12125550196", 38, "man", "woman", "Women"],
+    ["34M want a 28F", "+12125550197", 34, "man", "woman", "Women"],
+    ["34M seeking someone 28F", "+12125550198", 34, "man", "woman", "Women"],
   ] as const)("the age and letter after a seeking phrase: %s names the match, not the member", async (shorthand, phone, age, own, other, seeks) => {
     const { text, lastOutbound, memberIdOf, stored } = await serve(`seeking-shorthand-${phone}`);
     for (const line of ["slop", `Ana, ${age}`, shorthand, seeks, "25-35", "10 miles", "Williamsburg"]) await text(phone, line);
