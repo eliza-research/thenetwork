@@ -91,7 +91,8 @@ export function fromLocal(y: number, mo: number, d: number, h: number, tz: strin
   // A wall-clock time inside a spring-forward gap does not exist: use the first instant after the
   // gap (02:30 -> 03:00), not an hour early (engine-attention-plans-17).
   const local = (t: number) => { const p = localParts(t, tz); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute); };
-  for (let i = 0; i < 12 && local(ts) < guess; i++) ts = Math.floor(ts / (15 * MINUTE)) * 15 * MINUTE + 15 * MINUTE;
+  for (let i = 0; i < 180 && local(ts) < guess; i++) ts = Math.floor(ts / MINUTE) * MINUTE + MINUTE;
+  for (let i = 0; i < 180 && local(ts) > guess && local(ts - MINUTE) > guess; i++) ts -= MINUTE;
   return ts;
 }
 
