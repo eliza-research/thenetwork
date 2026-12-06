@@ -605,6 +605,10 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "Hiring freezes suck, but a data analyst, $90k-$120k",
       "Hiring managers pay $90k-$120k for this role",
       "Hiring a data analyst, $90k-$120k?",
+      "hiring a data analyst $90k-$120k? or should I wait",
+      "hiring 2 data analysts $90k-$120k? is that enough",
+      "hiring a data analyst $90k-$120k? what do you think",
+      "hiring a data analyst, $90k-$120k? or $100k-$130k",
       "Hiring a data analyst is expensive, $90k-$120k",
       "Hiring 2 baristas, $18-$22/hr",
     ]) {
