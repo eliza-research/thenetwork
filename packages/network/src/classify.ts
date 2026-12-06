@@ -1604,6 +1604,9 @@ const DAY_ABBR_CONTEXT = String.raw`(?=\.?(?:\s*(?:\d|@|at\b|after\b|around\b|be
 const DAY_WORDS: [RegExp, string][] = DAY_NAMES.map(([label, abbreviation]) => [
   new RegExp(String.raw`\b${label.toLowerCase()}s?\b|(?<!')\b(?:${abbreviation})\b${DAY_ABBR_CONTEXT}`, "g"), label,
 ]);
+const DAY_RANGE_WORD = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
+const DAY_RANGE_SEP = String.raw`(?:\s*[-–—]\s*|\s+(?:through|thru|to)\s+)`;
+const DAY_RANGE_INDEX = DAY_NAMES.map(([label, abbreviation]) => new RegExp(`^(?:${label.toLowerCase()}s?|${abbreviation})$`));
 const EXCEPT_SPAN_TOKEN = new RegExp(
   `(?:${DAY_WORDS.map(([re]) => re.source).join("|")}|\\b\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?\\b|\\b(?:morning|afternoon|evening|night|weekend|weekday)s?\\b|\\b(?:and|or)\\b|\\bthe\\b|,)`, "g");
 const exceptSpanIsOnlyExcludedTimes = (span: string) =>
@@ -3024,7 +3027,7 @@ export function parseProbeReply(
   return neg.size || pos.size ? { ...unclear, why: "slot", ...(refusedKeys.length ? { refusedKeys } : {}) } : unclear;
 }
 
-const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:((?:${NAMED_EXCLUSION_RANGE}|(?:any|every|each|all|most) (?:morning|afternoon|evening|night)s?|(?:(?:any|every|each|all|most) )?(?:weekdays?|weekends?|weeknights?)) )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
+const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:((?:${NAMED_EXCLUSION_RANGE}|(?:any|every|each|all|most) (?:morning|afternoon|evening|night)s?|(?:(?:any|every|each|all|most) )?(?:weekdays?|weekends?|weeknights?)|(?:${DAY_RANGE_WORD})${DAY_RANGE_SEP}(?:${DAY_RANGE_WORD})(?: (?:mornings?|afternoons?|evenings?|nights?|after work))?) )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
 const AVAILABILITY_TIME = new RegExp(`^(?:on\\s+)?(?:${DAY_WORDS.map(([re]) => re.source).join("|")}|\\b(?:weekdays?|weekends?|weeknights?|mornings?|afternoons?|lunch|evenings?|nights?|after work)\\b)`);
 
 /**
@@ -3099,6 +3102,18 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   for (const m of t.matchAll(/\bweekends?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [0, 6].filter(d => !refusedDays.has(d)) });
   for (const m of t.matchAll(/\bweekdays?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) });
   for (const m of t.matchAll(/\bweeknights?\b/g)) if (!negatedAt(t, m.index!, m[0].length)) toks.push({ at: m.index!, days: [1, 2, 3, 4, 5].filter(d => !refusedDays.has(d)) }, { at: m.index!, part: "evening" });
+  for (const m of t.matchAll(new RegExp(`\\b(${DAY_RANGE_WORD})${DAY_RANGE_SEP}(${DAY_RANGE_WORD})\\b`, "g"))) {
+    const from = DAY_RANGE_INDEX.findIndex(re => re.test(m[1]!));
+    const to = DAY_RANGE_INDEX.findIndex(re => re.test(m[2]!));
+    const endAt = m.index! + m[0].length - m[2]!.length;
+    const partAfter = /^\s+(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/.exec(t.slice(endAt + m[2]!.length));
+    const partRefused = partAfter !== null && negatedAt(t, endAt + m[2]!.length + partAfter[0].indexOf(partAfter[1]!), partAfter[1]!.length);
+    if (from < 0 || to < 0 || partRefused || negatedAt(t, m.index!, m[1]!.length) || negatedAt(t, endAt, m[2]!.length)) continue;
+    const days: number[] = [];
+    for (let d = from; ; d = (d + 1) % 7) { days.push(d); if (d === to) break; }
+    const offered = days.filter(d => !refusedDays.has(d));
+    if (offered.length) toks.push({ at: m.index!, days: offered });
+  }
   for (const [re, part] of [[/\bmornings?\b/g, "morning"], [/\bafternoons?\b|\blunch\b/g, "afternoon"], [/\b(?:evenings?|nights?|after work)\b/g, "evening"]] as const) {
     for (const m of t.matchAll(re)) {
       const mStart = m.index!, mEnd = mStart + m[0].length;
@@ -3119,6 +3134,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
     if (!part) continue;
     toks.push({ at: m.index!, part, refused: negatedAt(t, m.index!, m[0].length) });
   }
+  for (const k of toks) if (k.days) k.days = k.days.filter(d => !refusedDays.has(d));
   toks.sort((a, b) => a.at - b.at || (a.days ? -1 : 1));
   const out = new Map<number, Set<string>>();
   const refused = new Map<number, Set<string>>(), refusedLead = new Set<string>();
