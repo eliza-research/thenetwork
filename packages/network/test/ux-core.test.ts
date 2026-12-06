@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { HOUR, SimClock, type ExchangeItem, type MemberId } from "@thenetwork/core";
+import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { parseGigPosting } from "../src/gigs.ts";
 import {
@@ -37,6 +37,33 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     // Must not hijack normal questions or unrecognized conversation
     expect(parseMemberTagCommand("Are you into climbing?")).toBeUndefined();
     expect(parseMemberTagCommand("stopped by the coffee shop on my way home")).toBeUndefined();
+  });
+
+  test("a spoken-language correction reaches tag removal and drops the language from scoring", () => {
+    // Baseline: stating a language stores it, and introduction scoring counts it.
+    const learned = extractTagsDeterministic("I speak Spanish", { lane: "Friend", isMinor: false }).tags;
+    expect(learned.some(t => t.tagId === "language:spanish" && t.polarity === "has")).toBe(true);
+    const partner = extractTagsDeterministic("I speak Spanish", { lane: "Friend", isMinor: false }).tags;
+    expect(directedTagAffinityPm(learned, partner, undefined, "Friend").matchedTags).toContain("language:spanish");
+
+    // Correction (Story F61): both natural forms reach the removal path, and the
+    // learning path must not re-add the language or turn it into a hard block.
+    for (const text of ["I stopped speaking Spanish", "I don't speak Spanish anymore", "Stopped speaking Spanish", "Don't speak Spanish anymore"]) {
+      const cmd = parseMemberTagCommand(text);
+      expect(cmd?.kind).toBe("natural");
+      if (cmd?.kind === "natural") {
+        expect(cmd.remove.map(p => canonicalizeTagInput(p)?.tagId)).toContain("language:spanish");
+      }
+      const relearned = extractTagsDeterministic(text, { lane: "Friend", isMinor: false }).tags;
+      expect(relearned.some(t => t.tagId === "language:spanish")).toBe(false);
+    }
+
+    // Guards: ordinary prose and positive statements keep their meaning.
+    expect(parseMemberTagCommand("stopped by the coffee shop on my way home")).toBeUndefined();
+    expect(
+      extractTagsDeterministic("I speak Spanish", { lane: "Friend", isMinor: false }).tags
+        .some(t => t.tagId === "language:spanish" && t.polarity === "has"),
+    ).toBe(true);
   });
 
   test("parseExchangeCommand & resolveMemberExchangeTarget support numbered & title commands while keeping thread/adult guards", () => {
