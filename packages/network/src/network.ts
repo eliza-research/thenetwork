@@ -7737,7 +7737,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m?.awaiting?.kind === "growth" && growthFriendFromReply(body)) return true;
     const draft = m?.pendingInviteDraft;
     if (!draft || !memberInviteDraftCurrent(this.now() - draft.at)) return false;
-    if (isLateArrivalReport(body) && !inviteVouchEvidence(body)) return false;
+    if ((isLateArrivalReport(body) || this.rescheduleRequestTurn(m, msg, body)) && !inviteVouchEvidence(body)) return false;
     if (explicitBookingCancellation(body) && !inviteVouchEvidence(body)) return false;
     const competing = m.awaiting?.kind;
     if (competing === "probe" || competing === "booked" || competing === "crew") {
@@ -7745,6 +7745,18 @@ export class ConsentNetwork implements NetworkUnderTest {
       if ((answer === "yes" || answer === "no") && !inviteVouchEvidence(body)) return false;
     }
     return true;
+  }
+
+  private rescheduleRequestTurn(m: MemberState, msg: InboundMessage, body: string): boolean {
+    const aw = m.awaiting?.kind;
+    if (msg.reaction || aw === "probe" || aw === "feedback" || aw === "interview") return false;
+    const now = this.now();
+    const bookings = [...this.opps.values()].filter(o => !this.isNonVideoWorkIntro(o) && o.meetingAt !== undefined && upcomingCancellationEligible(
+      opportunityLifecycle(o), o.participants.includes(m.id), o.status.get(m.id) === "yes", true, o.meetingAt, now));
+    const tz = bookings.length === 1 && this.isCrossTzOpp(bookings[0]!) ? this.memberZone(m.id) : this.cityTz();
+    const command = parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings })
+      ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: bookings.length === 1 ? bookings[0]!.meetingAt : undefined });
+    return command?.kind === "request";
   }
 
   private inviteVouchReply(m: MemberState, body: string, memberInviteReviewReference?: string): SendResult {

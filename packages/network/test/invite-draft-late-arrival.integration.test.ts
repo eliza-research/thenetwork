@@ -15,11 +15,13 @@ import { Mini, START } from "./mini.ts";
 const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"],
   wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] });
 
-test.skipIf(!pgAvailable).each([
-  { ask: undefined },
-  { ask: "My friend Sam would love this, can you invite them?" },
-  { ask: "Can I bring my friend Sam?" },
-])("a signed late report reaches the booked group after the invite request $ask", async ({ ask }) => {
+const late = { name: "late report", text: "I'm running late.", reply: "I’ll pass along a short update where I can.",
+  notice: (text: string) => text === lateArrivalNotice };
+const move = { name: "reschedule request", text: "Can we move it to 7pm?", reply: expect.stringContaining("I've asked the others about moving"),
+  notice: (text: string) => text.startsWith("Could your meeting move from") };
+const asks = [undefined, "My friend Sam would love this, can you invite them?", "Can I bring my friend Sam?"];
+
+test.skipIf(!pgAvailable).each([late, move].flatMap(report => asks.map(ask => ({ ask, report }))))("a signed $report.name reaches the booked group after the invite request $ask", async ({ ask, report }) => {
   const url = await migratedDb("invite_draft_late");
   const sql = new SQL(url);
   const app = APPS.friends;
@@ -94,12 +96,12 @@ test.skipIf(!pgAvailable).each([
       expect(asked).toMatchObject({ outcome: "handled", replies: [expect.stringContaining("Sam")] });
       clock.advance(5 * MINUTE);
     }
-    const late = await turn("synthetic-late-report", "I'm running late.");
-    expect(late).toMatchObject({ outcome: "handled", replies: ["I’ll pass along a short update where I can."] });
+    const sent = await turn("synthetic-booking-report", report.text);
+    expect(sent).toMatchObject({ outcome: "handled", replies: [report.reply] });
     await rt.deliver();
-    const stored = await sql`select body from network.messages where app_id=${app.id} and direction='inbound' and body=${"I'm running late."}`;
+    const stored = await sql`select body from network.messages where app_id=${app.id} and direction='inbound' and body=${report.text}`;
     expect(stored).toHaveLength(1);
-    expect(calls.filter(call => call.text === lateArrivalNotice).map(call => call.to).sort()).toEqual(phones.slice(1));
+    expect(calls.filter(call => report.notice(call.text)).map(call => call.to).sort()).toEqual(phones.slice(1));
     if (ask) {
       const vouch = await turn("synthetic-vouch", "3 years, well");
       expect(vouch).toMatchObject({ outcome: "handled", replies: [expect.stringContaining("Sam")] });
