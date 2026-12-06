@@ -156,7 +156,7 @@ export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
     + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
     + Math.max(0, Math.round(rel.lateArrivals ?? 0)) * rescheduleChurnStrikes
     + Math.max(0, Math.round(rel.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
-  const rawStrikes = rel.strikes !== undefined ? Math.max(0, Math.round(rel.strikes)) : computedStrikes;
+  const rawStrikes = Math.max(rel.strikes !== undefined ? Math.max(0, Math.round(rel.strikes)) : 0, computedStrikes);
   const effective = reliabilityEffectiveStrikes(rawStrikes, Math.max(0, Math.round(rel.completedSinceLastNoShow)));
   return reliabilityTier(effective, rel.provisionalNoShow === true);
 }
