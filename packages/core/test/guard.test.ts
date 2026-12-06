@@ -111,4 +111,13 @@ describe("LeakGuard hyphenated handles", () => {
   test("keeps a hyphenated phrase with no app clean", () => {
     expect(findLeaks("search well-known recipes on friday")).toEqual([]);
   });
+  test.each([
+    "search well-known on instagram",
+    "follow long-term on twitter",
+    "look up cutting-edge on tiktok",
+    "follow two-factor on telegram",
+    "search up-to-date on twitter",
+  ])("keeps a hyphenated ordinary word before an app clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
 });
