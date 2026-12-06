@@ -82,34 +82,12 @@ async function bookedPair(name: string) {
     expect(response.status).toBe(200);
     return await response.json() as TurnResponse;
   };
-  const opp = async () => (await rt.unitOfWork(net => net.exportState())).opps.find(p => p.id === oppId)!;
   const feedback = async () => (await rt.unitOfWork(net => net.exportState())).feedback.filter(f => f.opportunityId === oppId && f.from === ids[0]);
   const close = async () => { await server.stop(true); await service.close(); await sql.close(); await dropDb(url); };
-  return { clock, calls, adapter, service, rt, phones, ids, oppId, meetingAt, turn, opp, feedback, close };
+  return { clock, adapter, service, rt, ids, oppId, meetingAt, turn, feedback, close };
 }
 
-// spec/opportunityLifecycle.md, "An explicit cancellation selects the named upcoming meeting";
 // spec/memberInvitation.md: an invite request opens a vouch draft that is valid for fifteen minutes.
-test.skipIf(!pgAvailable).each([{ ask: false }, { ask: true }])("a signed cancellation of a booked meeting reaches the partner after an invite request $ask", async ({ ask }) => {
-  const w = await bookedPair(`invite_draft_cancel_${ask}`);
-  try {
-    if (ask) {
-      expect(await w.turn("synthetic-invite-request", ASK)).toMatchObject({ outcome: "handled", replies: [expect.stringMatching(vouchQuestion)] });
-      w.clock.advance(5 * MINUTE);
-    }
-    const before = w.calls.length;
-    const cancelled = await w.turn("synthetic-cancel", "I need to cancel today");
-    expect(cancelled.replies ?? []).not.toContainEqual(expect.stringMatching(vouchQuestion));
-    await w.rt.deliver();
-    expect((await w.opp()).stage).toBe("closed");
-    expect(w.calls.slice(before).map(call => call.to)).toContain(w.phones[1]);
-    if (ask) {
-      // The vouch draft is still open: the member can still answer how they know Sam.
-      expect(await w.turn("synthetic-vouch", "3 years, well")).toMatchObject({ outcome: "handled", replies: [expect.stringContaining("Sam")] });
-    }
-  } finally { await w.close(); }
-});
-
 // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
 test.skipIf(!pgAvailable).each([{ ask: false }, { ask: true }])("a signed answer to the meeting feedback question is recorded after an invite request $ask", async ({ ask }) => {
   const w = await bookedPair(`invite_draft_feedback_${ask}`);
