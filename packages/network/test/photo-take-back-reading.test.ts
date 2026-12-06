@@ -34,6 +34,12 @@ test("a take-back with the photo reference between take and back withdraws the p
   expect(readPhotoMessage("please, take my photo back", ctx).kind).toBe("take_back");
   expect(readPhotoMessage("take photo 1 back please", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
   expect(readPhotoMessage("take photo 1 back, please", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("take photo 1 back thanks", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("take photo 1 back, thanks", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("take photo 1 back pls", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("take my photo back thanks", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("take photo 1 back from Maya thanks", ctx)).toMatchObject({ kind: "take_back", threadId: "t1", numbers: [1] });
+  expect(readPhotoMessage("take it back thanks", ctx).kind).toBe("take_back");
 });
 
 test("take-back readings that already work stay the same", () => {
@@ -77,5 +83,9 @@ test("non-photo take-back phrases and non-match targets withdraw nothing", () =>
   expect(readPhotoMessage("take the one from Amazon back", ctx).kind).toBe("none");
   expect(readPhotoMessage("take my photo back from the printer", ctx).kind).toBe("none");
   expect(readPhotoMessage("take photo 1 back from Jordan", ctx).kind).toBe("none");
+  expect(readPhotoMessage("take 2 steps back thanks", ctx).kind).toBe("none");
+  expect(readPhotoMessage("take back what I said thanks", ctx).kind).toBe("none");
+  expect(readPhotoMessage("take one back thanks", ctx).kind).toBe("none");
+  expect(readPhotoMessage("take photo 1 back from Jordan thanks", ctx).kind).toBe("none");
   expect(readPhotoMessage("send photo 1 to Maya", ctx).kind).toBe("send");
 });
