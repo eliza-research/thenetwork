@@ -1822,9 +1822,15 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
+          const acceptedTo = new Map((await mktSql<{ member_id: string; accepted: number }[]>`
+            select f.member_id, count(o.id)::int as accepted
+            from (select distinct member_id, to_address from platform.outbound where app_id = 'friends' and to_address is not null) f
+            left join platform.outbound o on o.to_address = f.to_address and o.status in ('accepted', 'sent', 'delivered')
+            group by f.member_id
+          `).map(row => [row.member_id, row.accepted]));
           const targetEntry = [...memberIdsByActor.entries()]
-            .filter(([, e]) => e.app === "friends")
-            .sort(([a], [b]) => a.localeCompare(b))[0]?.[1];
+            .filter(([, e]) => e.app === "friends" && acceptedTo.has(e.memberId))
+            .sort(([a, x], [b, y]) => acceptedTo.get(x.memberId)! - acceptedTo.get(y.memberId)! || a.localeCompare(b))[0]?.[1];
           const chaosMsgId = `chaos-429-msg-${seed}`;
           let firstStatus = "missing";
           let retryStatus = "missing";
