@@ -21,13 +21,14 @@ export type MemberReliabilityChange = {
 };
 
 function rawStrikes(evidence: ReliabilityEvidence) {
-  const absent = evidence.noShows > 0 ? firstNoShowStrikes + (evidence.noShows - 1) * repeatNoShowStrikes : 0;
-  const counted = absent + (evidence.lateCancels4h ?? 0) * lateCancel4hStrikes
-    + (evidence.lateCancels24h ?? 0) * lateCancel24hStrikes
-    + (evidence.rescheduleChurn ?? 0) * rescheduleChurnStrikes
-    + (evidence.lateArrivals ?? 0) * rescheduleChurnStrikes
-    + (evidence.ghostAfterYes ?? 0) * lateCancel4hStrikes;
-  return Math.max(evidence.strikes ?? 0, counted);
+  const absent = evidence.noShows <= 0 ? 0
+    : firstNoShowStrikes + Math.max(0, evidence.noShows - 1) * repeatNoShowStrikes;
+  const counted = absent + Math.max(0, Math.round(evidence.lateCancels4h ?? 0)) * lateCancel4hStrikes
+    + Math.max(0, Math.round(evidence.lateCancels24h ?? 0)) * lateCancel24hStrikes
+    + Math.max(0, Math.round(evidence.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(evidence.lateArrivals ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(evidence.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
+  return Math.max(evidence.strikes !== undefined ? Math.max(0, Math.round(evidence.strikes)) : 0, counted);
 }
 
 export function reliabilityTierOf(evidence: ReliabilityEvidence) {

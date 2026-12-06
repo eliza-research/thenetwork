@@ -497,6 +497,9 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(reliabilityTierOf({ noShows: 2, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");
       expect(reliabilityTierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 2 })).toBe("RelCoolOff");
       expect(reliabilityTierOf({ noShows: 1, completedSinceLastNoShow: 0, strikes: 0 })).toBe("RelOk");
+      expect(tierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
+      expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, lateCancels24h: 2.6 })).toBe("RelConfirmRequired");
     });
 
     it("emits belowThresholdIntents in computeCitySupplyDemand", () => {
