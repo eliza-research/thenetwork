@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, MINUTE, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, nonVideoWorkIntro, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
@@ -60,7 +60,7 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
   const draft = booking.reschedule;
   const rosterBookedStarts = draft && row.id === rescheduleOfferKey(draft, row.memberId)
     ? saved.state.opps
-        .filter(opp => opp.id !== booking.id && opp.stage === "scheduled" && opp.meetingAt !== undefined
+        .filter(opp => opp.id !== booking.id && !nonVideoWorkIntro(opp) && opp.stage === "scheduled" && opp.meetingAt !== undefined
           && opp.status.some(([id, status]) => status === "yes" && roster.includes(id)))
         .map(opp => opp.meetingAt!)
     : null;
@@ -781,11 +781,13 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
       (select coalesce(jsonb_agg((booked->>'meetingAt')::double precision), '[]'::jsonb)
         from jsonb_array_elements(saved.state->'opps') booked
         where booked->>'id' <> plan.id and booked->>'stage' = 'scheduled' and booked ? 'meetingAt'
+          and coalesce(booked->'workIntro'->>'channel', 'ScheduledVideo') = 'ScheduledVideo'
           and jsonb_typeof(booked->'status') = 'array'
           and exists (select 1 from jsonb_array_elements(booked->'status') st where st->>0 = member.id and st->>1 = 'yes')) as recipient_booked_starts,
       (select coalesce(jsonb_agg((booked->>'meetingAt')::double precision), '[]'::jsonb)
         from jsonb_array_elements(saved.state->'opps') booked
         where booked->>'id' <> plan.id and booked->>'stage' = 'scheduled' and booked ? 'meetingAt'
+          and coalesce(booked->'workIntro'->>'channel', 'ScheduledVideo') = 'ScheduledVideo'
           and jsonb_typeof(booked->'status') = 'array'
           and exists (select 1 from jsonb_array_elements(booked->'status') st where st->>0 = peer.id and st->>1 = 'yes')) as peer_booked_starts
     from network.network_state saved

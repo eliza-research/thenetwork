@@ -1371,6 +1371,10 @@ export function replacementProbeKey(oppId: string, memberId: MemberId): string {
   return `${replacementProbePrefix}${oppId}:${memberId}`;
 }
 
+export function nonVideoWorkIntro(o: { workIntro?: Pick<WorkIntroState, "channel"> }): boolean {
+  return Boolean(o.workIntro && o.workIntro.channel !== "ScheduledVideo");
+}
+
 export function bookedReminderKind(id: string): BookedReminderKind | undefined {
   return BOOKED_REMINDER_KINDS.find(kind => id.startsWith(`${kind}:`));
 }
@@ -5827,7 +5831,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private isNonVideoWorkIntro(o: Pick<Opp, "workIntro">): boolean {
-    return Boolean(o.workIntro && o.workIntro.channel !== "ScheduledVideo");
+    return nonVideoWorkIntro(o);
   }
 
   private isScheduledVideoOpp(o: Pick<Opp, "workIntro">): boolean {
