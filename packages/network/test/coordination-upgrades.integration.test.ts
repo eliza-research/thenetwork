@@ -864,7 +864,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         body: bounceBody,
       }));
       expect(bounceRes.status).toBe(200);
-      expect(await bounceRes.json()).toEqual({ ok: true, bounced: true, oppId: "opp-work-email-async" });
+      expect(await bounceRes.json()).toEqual({ ok: true, kind: "hard_bounce", bounced: true, oppId: "opp-work-email-async" });
       const afterBounce = await rt.readState(n => n.opps.get("opp-work-email-async")?.workIntro);
       expect(afterBounce?.emailBounced).toBe(true);
 
@@ -1039,7 +1039,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         headers: { "content-type": "application/json", "svix-id": svixId, "svix-timestamp": svixTs, "svix-signature": svixSig },
         body: bounceBody,
       }));
-      expect(await bounceRes.json()).toEqual({ ok: true, bounced: true, oppId });
+      expect(await bounceRes.json()).toEqual({ ok: true, kind: "hard_bounce", bounced: true, oppId });
       expect((await rt.readState(n => n.opps.get(oppId)?.workIntro))?.emailBounced).toBe(true);
     } finally {
       await svc.close();
