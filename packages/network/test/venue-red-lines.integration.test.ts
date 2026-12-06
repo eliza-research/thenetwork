@@ -487,7 +487,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       expect(mini.net.venuePassesRedLines(safeKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
     }
 
-    for (const statement of ["I love salmon", "tuna sandwich please", "no salmon allergy", "no tuna allergy", "no eel allergy"]) {
+    for (const statement of ["I love salmon", "tuna sandwich please", "no salmon allergy", "no tuna allergy", "no eel allergy", "My sole allergy is pollen", "No food allergies, my sole allergy is pollen"]) {
       const mini = new Mini([
         { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
         { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
