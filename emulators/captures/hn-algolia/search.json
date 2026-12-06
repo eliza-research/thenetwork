@@ -1,0 +1,1096 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:40.911Z",
+  "request": {
+    "method": "GET",
+    "url": "https://hn.algolia.com/api/v1/search?query=hiring&hitsPerPage=2",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": {
+      "access-control-allow-origin": "*",
+      "alt-svc": "h3=\":443\"; ma=2592000",
+      "content-length": "11419",
+      "content-type": "application/json",
+      "date": "Sun, 06 Dec 2026 10:17:40 GMT",
+      "server": "Google Frontend",
+      "via": "1.1 google",
+      "x-cloud-trace-context": "806586394fe3466230c06a3e4ae3716d"
+    },
+    "body": {
+      "exhaustive": {
+        "nbHits": false,
+        "typo": false
+      },
+      "exhaustiveNbHits": false,
+      "exhaustiveTypo": false,
+      "hits": [
+        {
+          "_highlightResult": {
+            "author": {
+              "matchLevel": "none",
+              "matchedWords": [],
+              "value": "fatihky"
+            },
+            "title": {
+              "fullyHighlighted": false,
+              "matchLevel": "full",
+              "matchedWords": [
+                "hiring"
+              ],
+              "value": "Google's “Director of Engineering” <em>Hiring</em> Test"
+            },
+            "url": {
+              "matchLevel": "none",
+              "matchedWords": [],
+              "value": "http://www.gwan.com/blog/20160405.html"
+            }
+          },
+          "_tags": [
+            "story",
+            "author_fatihky",
+            "story_12701272"
+          ],
+          "author": "fatihky",
+          "children": [
+            12701390,
+            12701392,
+            12701399,
+            12701415,
+            12701424,
+            12701447,
+            12701464,
+            12701479,
+            12701480,
+            12701481,
+            12701483,
+            12701486,
+            12701489,
+            12701490,
+            12701496,
+            12701499,
+            12701507,
+            12701510,
+            12701515,
+            12701519,
+            12701520,
+            12701529,
+            12701531,
+            12701532,
+            12701539,
+            12701541,
+            12701545,
+            12701547,
+            12701550,
+            12701557,
+            12701558,
+            12701567,
+            12701572,
+            12701581,
+            12701583,
+            12701585,
+            12701586,
+            12701587,
+            12701589,
+            12701604,
+            12701616,
+            12701629,
+            12701632,
+            12701639,
+            12701661,
+            12701666,
+            12701674,
+            12701678,
+            12701680,
+            12701681,
+            12701683,
+            12701697,
+            12701702,
+            12701717,
+            12701727,
+            12701744,
+            12701745,
+            12701747,
+            12701750,
+            12701763,
+            12701807,
+            12701836,
+            12701840,
+            12701841,
+            12701853,
+            12701858,
+            12701864,
+            12701865,
+            12701866,
+            12701869,
+            12701884,
+            12701890,
+            12701893,
+            12701895,
+            12701911,
+            12701914,
+            12701922,
+            12701969,
+            12701981,
+            12701999,
+            12702055,
+            12702090,
+            12702092,
+            12702097,
+            12702112,
+            12702130,
+            12702132,
+            12702135,
+            12702138,
+            12702166,
+            12702170,
+            12702173,
+            12702188,
+            12702225,
+            12702227,
+            12702259,
+            12702263,
+            12702284,
+            12702348,
+            12702353,
+            12702366,
+            12702368,
+            12702381,
+            12702383,
+            12702390,
+            12702393,
+            12702413,
+            12702427,
+            12702433,
+            12702454,
+            12702469,
+            12702480,
+            12702483,
+            12702553,
+            12702559,
+            12702561,
+            12702564,
+            12702569,
+            12702612,
+            12702616,
+            12702663,
+            12702732,
+            12702744,
+            12702768,
+            12702790,
+            12702809,
+            12702833,
+            12702954,
+            12702960,
+            12702996,
+            12703057,
+            12703100,
+            12703108,
+            12703138,
+            12703186,
+            12703199,
+            12703231,
+            12703297,
+            12703313,
+            12703348,
+            12703351,
+            12703497,
+            12703520,
+            12703550,
+            12703604,
+            12703612,
+            12703617,
+            12703661,
+            12703688,
+            12703733,
+            12703776,
+            12703781,
+            12703833,
+            12703971,
+            12704268,
+            12704364,
+            12704400,
+            12704419,
+            12704444,
+            12704455,
+            12704463,
+            12704488,
+            12704583,
+            12704589,
+            12704673,
+            12704910,
+            12704997,
+            12705164,
+            12705407,
+            12705744,
+            12705771,
+            12705805,
+            12705855,
+            12706182,
+            12706384,
+            12706497,
+            12706516,
+            12706575,
+            12706656,
+            12706683,
+            12707013,
+            12707022,
+            12707469,
+            12707899,
+            12708241,
+            12709210,
+            12709668,
+            12711217,
+            12711379,
+            12712552
+          ],
+          "created_at": "2016-10-13T15:15:48Z",
+          "created_at_i": 1476371748,
+          "num_comments": 923,
+          "objectID": "12701272",
+          "points": 1764,
+          "story_id": 12701272,
+          "title": "Google's “Director of Engineering” Hiring Test",
+          "updated_at": "2026-10-28T15:03:43Z",
+          "url": "http://www.gwan.com/blog/20160405.html"
+        },
+        {
+          "_highlightResult": {
+            "author": {
+              "matchLevel": "none",
+              "matchedWords": [],
+              "value": "whoishiring"
+            },
+            "story_text": {
+              "fullyHighlighted": false,
+              "matchLevel": "full",
+              "matchedWords": [
+                "hiring"
+              ],
+              "value": "We thought it might be helpful to do this sooner than usual. The next regular monthly thread will be in 9 days.<p>This was suggested by a user who wishes to remain anonymous. Thank you, masked man!<p>There's a corresponding thread for job seekers here: <a href=\"https://news.ycombinator.com/item?id=22665396\" rel=\"nofollow\">https://news.ycombinator.com/item?id=22665396</a><p>---<p>Please state the job location and include the keywords\nREMOTE, INTERNS and/or VISA when the corresponding sort of candidate is welcome.\nWhen remote work is <i>not</i> an option, include ONSITE. Don't include both!<p>Please only post if you personally are part of the <em>hiring</em> company—no\nrecruiting firms or job boards. Only one post per company. If it isn't a household name,\nplease explain what your company does.<p>Commenters: please don't reply to job posts to complain about\nsomething. It's off topic here.<p>Readers: please only email if you are personally interested in the job.<p>Searchers: Try <a href=\"https://findwork.dev/?source=hn\" rel=\"nofollow\">https://findwork.dev/?source=hn</a>, <a href=\"https://kennytilton.github.io/whoishiring/\" rel=\"nofollow\">https://kennytilton.github.io/whoishiring/</a>,\n<a href=\"https://hnhired.com/\" rel=\"nofollow\">https://hnhired.com/</a>, <a href=\"https://hnjobs.emilburzo.com/\" rel=\"nofollow\">https://hnjobs.emilburzo.com/</a>, <a href=\"https://news.ycombinator.com/item?id=10313519\" rel=\"nofollow\">https://news.ycombinator.com/item?id=10313519</a>."
+            },
+            "title": {
+              "fullyHighlighted": false,
+              "matchLevel": "full",
+              "matchedWords": [
+                "hiring"
+              ],
+              "value": "Ask HN: Who is <em>hiring</em> right now?"
+            }
+          },
+          "_tags": [
+            "story",
+            "author_whoishiring",
+            "story_22665398",
+            "ask_hn"
+          ],
+          "author": "whoishiring",
+          "children": [
+            22665510,
+            22665560,
+            22665572,
+            22665602,
+            22665610,
+            22665623,
+            22665626,
+            22665630,
+            22665649,
+            22665688,
+            22665701,
+            22665705,
+            22665739,
+            22665740,
+            22665747,
+            22665752,
+            22665754,
+            22665770,
+            22665779,
+            22665800,
+            22665801,
+            22665806,
+            22665812,
+            22665817,
+            22665824,
+            22665827,
+            22665847,
+            22665848,
+            22665855,
+            22665902,
+            22665904,
+            22665927,
+            22665940,
+            22665950,
+            22665955,
+            22665979,
+            22665985,
+            22665993,
+            22665996,
+            22666010,
+            22666019,
+            22666036,
+            22666053,
+            22666059,
+            22666082,
+            22666083,
+            22666124,
+            22666136,
+            22666138,
+            22666158,
+            22666178,
+            22666188,
+            22666193,
+            22666202,
+            22666209,
+            22666215,
+            22666226,
+            22666228,
+            22666235,
+            22666237,
+            22666241,
+            22666243,
+            22666249,
+            22666252,
+            22666273,
+            22666277,
+            22666279,
+            22666297,
+            22666308,
+            22666311,
+            22666312,
+            22666314,
+            22666319,
+            22666328,
+            22666344,
+            22666354,
+            22666357,
+            22666371,
+            22666378,
+            22666380,
+            22666404,
+            22666418,
+            22666424,
+            22666437,
+            22666439,
+            22666440,
+            22666441,
+            22666444,
+            22666455,
+            22666468,
+            22666537,
+            22666541,
+            22666545,
+            22666557,
+            22666559,
+            22666568,
+            22666572,
+            22666640,
+            22666673,
+            22666690,
+            22666710,
+            22666717,
+            22666718,
+            22666721,
+            22666732,
+            22666751,
+            22666768,
+            22666775,
+            22666791,
+            22666795,
+            22666800,
+            22666808,
+            22666810,
+            22666818,
+            22666853,
+            22666892,
+            22666908,
+            22666943,
+            22666966,
+            22666968,
+            22666982,
+            22666993,
+            22667002,
+            22667004,
+            22667010,
+            22667018,
+            22667021,
+            22667038,
+            22667040,
+            22667080,
+            22667099,
+            22667104,
+            22667109,
+            22667141,
+            22667205,
+            22667212,
+            22667269,
+            22667270,
+            22667273,
+            22667291,
+            22667298,
+            22667321,
+            22667332,
+            22667335,
+            22667336,
+            22667344,
+            22667383,
+            22667420,
+            22667421,
+            22667422,
+            22667431,
+            22667436,
+            22667444,
+            22667448,
+            22667449,
+            22667455,
+            22667503,
+            22667507,
+            22667518,
+            22667520,
+            22667528,
+            22667541,
+            22667556,
+            22667577,
+            22667600,
+            22667614,
+            22667624,
+            22667629,
+            22667633,
+            22667678,
+            22667696,
+            22667700,
+            22667711,
+            22667726,
+            22667729,
+            22667734,
+            22667791,
+            22667792,
+            22667794,
+            22667841,
+            22667887,
+            22667893,
+            22667897,
+            22667903,
+            22667922,
+            22667928,
+            22667936,
+            22667939,
+            22667970,
+            22667973,
+            22667987,
+            22667992,
+            22668007,
+            22668094,
+            22668130,
+            22668155,
+            22668167,
+            22668169,
+            22668171,
+            22668203,
+            22668204,
+            22668222,
+            22668233,
+            22668236,
+            22668251,
+            22668255,
+            22668264,
+            22668280,
+            22668288,
+            22668291,
+            22668293,
+            22668301,
+            22668308,
+            22668318,
+            22668323,
+            22668326,
+            22668340,
+            22668342,
+            22668364,
+            22668367,
+            22668381,
+            22668385,
+            22668400,
+            22668410,
+            22668418,
+            22668455,
+            22668462,
+            22668487,
+            22668532,
+            22668552,
+            22668615,
+            22668620,
+            22668628,
+            22668635,
+            22668641,
+            22668682,
+            22668684,
+            22668688,
+            22668700,
+            22668770,
+            22668821,
+            22668866,
+            22668880,
+            22668881,
+            22668884,
+            22668891,
+            22668923,
+            22668932,
+            22668956,
+            22668963,
+            22668967,
+            22668970,
+            22668975,
+            22668979,
+            22668986,
+            22669012,
+            22669042,
+            22669054,
+            22669074,
+            22669080,
+            22669097,
+            22669098,
+            22669107,
+            22669196,
+            22669250,
+            22669275,
+            22669278,
+            22669283,
+            22669286,
+            22669325,
+            22669331,
+            22669407,
+            22669436,
+            22669452,
+            22669466,
+            22669473,
+            22669477,
+            22669506,
+            22669508,
+            22669510,
+            22669533,
+            22669546,
+            22669584,
+            22669670,
+            22669712,
+            22669779,
+            22669788,
+            22669824,
+            22669838,
+            22669869,
+            22669872,
+            22669938,
+            22670012,
+            22670015,
+            22670050,
+            22670054,
+            22670240,
+            22670246,
+            22670282,
+            22670293,
+            22670394,
+            22670409,
+            22670410,
+            22670431,
+            22670443,
+            22670460,
+            22670462,
+            22670480,
+            22670502,
+            22670569,
+            22670576,
+            22670585,
+            22670595,
+            22670612,
+            22670636,
+            22670663,
+            22670694,
+            22670703,
+            22670783,
+            22670800,
+            22670844,
+            22670875,
+            22671061,
+            22671174,
+            22671399,
+            22671491,
+            22671495,
+            22671513,
+            22671519,
+            22671529,
+            22671543,
+            22671553,
+            22671562,
+            22671578,
+            22671585,
+            22671624,
+            22671654,
+            22671658,
+            22671822,
+            22671891,
+            22672013,
+            22672055,
+            22672217,
+            22672219,
+            22672483,
+            22672546,
+            22672554,
+            22672572,
+            22672638,
+            22672697,
+            22672707,
+            22672708,
+            22672727,
+            22672748,
+            22672810,
+            22672919,
+            22672978,
+            22672998,
+            22673041,
+            22673087,
+            22673141,
+            22673165,
+            22673203,
+            22673209,
+            22673306,
+            22673338,
+            22673350,
+            22673386,
+            22673416,
+            22673694,
+            22673744,
+            22673752,
+            22673848,
+            22673900,
+            22673986,
+            22674173,
+            22674211,
+            22674232,
+            22674236,
+            22674251,
+            22674254,
+            22674345,
+            22674350,
+            22674407,
+            22674414,
+            22674468,
+            22674474,
+            22674508,
+            22674557,
+            22674568,
+            22674581,
+            22674586,
+            22674628,
+            22674748,
+            22674880,
+            22674890,
+            22674925,
+            22674936,
+            22674944,
+            22674950,
+            22674990,
+            22674992,
+            22675032,
+            22675064,
+            22675090,
+            22675148,
+            22675158,
+            22675212,
+            22675221,
+            22675298,
+            22675364,
+            22675376,
+            22675396,
+            22675438,
+            22675491,
+            22675565,
+            22675617,
+            22675756,
+            22675761,
+            22675790,
+            22675835,
+            22675916,
+            22675967,
+            22675988,
+            22676027,
+            22676115,
+            22676164,
+            22676196,
+            22676315,
+            22676430,
+            22676456,
+            22676525,
+            22676584,
+            22676880,
+            22677090,
+            22677471,
+            22677510,
+            22677984,
+            22678131,
+            22678144,
+            22678186,
+            22678263,
+            22678821,
+            22679165,
+            22679300,
+            22679405,
+            22679609,
+            22679754,
+            22680221,
+            22680231,
+            22680257,
+            22680961,
+            22681120,
+            22682224,
+            22682862,
+            22682986,
+            22683057,
+            22683272,
+            22683929,
+            22684596,
+            22684807,
+            22685823,
+            22685956,
+            22686338,
+            22686534,
+            22686943,
+            22687114,
+            22687277,
+            22687343,
+            22687400,
+            22687611,
+            22687895,
+            22688228,
+            22688410,
+            22688498,
+            22688587,
+            22688614,
+            22689228,
+            22689284,
+            22689437,
+            22689810,
+            22690227,
+            22690782,
+            22691317,
+            22691499,
+            22691677,
+            22692626,
+            22693163,
+            22693416,
+            22694351,
+            22694568,
+            22697878,
+            22698643,
+            22700188,
+            22701056,
+            22701417,
+            22702385,
+            22704719,
+            22707040,
+            22707507,
+            22708009,
+            22719947,
+            22725797,
+            22728327,
+            22728441,
+            22732158,
+            22732724,
+            22733145,
+            22734534,
+            22739529,
+            22740682,
+            22740922,
+            22742202,
+            22745369,
+            22749090,
+            22750767,
+            22750942,
+            22751803,
+            22752816,
+            22753397,
+            22765970,
+            22771374,
+            22773538
+          ],
+          "created_at": "2020-03-23T16:13:49Z",
+          "created_at_i": 1584980029,
+          "num_comments": 781,
+          "objectID": "22665398",
+          "points": 1083,
+          "story_id": 22665398,
+          "story_text": "We thought it might be helpful to do this sooner than usual. The next regular monthly thread will be in 9 days.<p>This was suggested by a user who wishes to remain anonymous. Thank you, masked man!<p>There&#x27;s a corresponding thread for job seekers here: <a href=\"https:&#x2F;&#x2F;news.ycombinator.com&#x2F;item?id=22665396\" rel=\"nofollow\">https:&#x2F;&#x2F;news.ycombinator.com&#x2F;item?id=22665396</a><p>---<p>Please state the job location and include the keywords\nREMOTE, INTERNS and&#x2F;or VISA when the corresponding sort of candidate is welcome.\nWhen remote work is <i>not</i> an option, include ONSITE. Don&#x27;t include both!<p>Please only post if you personally are part of the hiring company—no\nrecruiting firms or job boards. Only one post per company. If it isn&#x27;t a household name,\nplease explain what your company does.<p>Commenters: please don&#x27;t reply to job posts to complain about\nsomething. It&#x27;s off topic here.<p>Readers: please only email if you are personally interested in the job.<p>Searchers: Try <a href=\"https:&#x2F;&#x2F;findwork.dev&#x2F;?source=hn\" rel=\"nofollow\">https:&#x2F;&#x2F;findwork.dev&#x2F;?source=hn</a>, <a href=\"https:&#x2F;&#x2F;kennytilton.github.io&#x2F;whoishiring&#x2F;\" rel=\"nofollow\">https:&#x2F;&#x2F;kennytilton.github.io&#x2F;whoishiring&#x2F;</a>,\n<a href=\"https:&#x2F;&#x2F;hnhired.com&#x2F;\" rel=\"nofollow\">https:&#x2F;&#x2F;hnhired.com&#x2F;</a>, <a href=\"https:&#x2F;&#x2F;hnjobs.emilburzo.com\" rel=\"nofollow\">https:&#x2F;&#x2F;hnjobs.emilburzo.com</a>, <a href=\"https:&#x2F;&#x2F;news.ycombinator.com&#x2F;item?id=10313519\" rel=\"nofollow\">https:&#x2F;&#x2F;news.ycombinator.com&#x2F;item?id=10313519</a>.",
+          "title": "Ask HN: Who is hiring right now?",
+          "updated_at": "2026-11-23T23:19:50Z"
+        }
+      ],
+      "hitsPerPage": 2,
+      "nbHits": 208878,
+      "nbPages": 500,
+      "page": 0,
+      "params": "query=hiring&hitsPerPage=2&advancedSyntax=true&analyticsTags=backend",
+      "processingTimeMS": 8,
+      "processingTimingsMS": {
+        "_request": {
+          "roundTrip": 15
+        },
+        "fetch": {
+          "query": 2,
+          "scanning": 4,
+          "total": 7
+        },
+        "total": 8
+      },
+      "query": "hiring",
+      "serverTimeMS": 9
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "exhaustive": {
+          "kind": "object",
+          "fields": {
+            "nbHits": {
+              "kind": "boolean"
+            },
+            "typo": {
+              "kind": "boolean"
+            }
+          }
+        },
+        "exhaustiveNbHits": {
+          "kind": "boolean"
+        },
+        "exhaustiveTypo": {
+          "kind": "boolean"
+        },
+        "hits": {
+          "kind": "array",
+          "item": {
+            "kind": "object",
+            "fields": {
+              "_highlightResult": {
+                "kind": "object",
+                "fields": {
+                  "author": {
+                    "kind": "object",
+                    "fields": {
+                      "matchLevel": {
+                        "kind": "string"
+                      },
+                      "matchedWords": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "unknown"
+                        },
+                        "empty": true
+                      },
+                      "value": {
+                        "kind": "string"
+                      }
+                    }
+                  },
+                  "story_text": {
+                    "kind": "union",
+                    "variants": [
+                      {
+                        "kind": "null"
+                      },
+                      {
+                        "kind": "object",
+                        "fields": {
+                          "fullyHighlighted": {
+                            "kind": "boolean"
+                          },
+                          "matchLevel": {
+                            "kind": "string"
+                          },
+                          "matchedWords": {
+                            "kind": "array",
+                            "item": {
+                              "kind": "string"
+                            }
+                          },
+                          "value": {
+                            "kind": "string"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "title": {
+                    "kind": "object",
+                    "fields": {
+                      "fullyHighlighted": {
+                        "kind": "boolean"
+                      },
+                      "matchLevel": {
+                        "kind": "string"
+                      },
+                      "matchedWords": {
+                        "kind": "array",
+                        "item": {
+                          "kind": "string"
+                        }
+                      },
+                      "value": {
+                        "kind": "string"
+                      }
+                    }
+                  },
+                  "url": {
+                    "kind": "union",
+                    "variants": [
+                      {
+                        "kind": "object",
+                        "fields": {
+                          "matchLevel": {
+                            "kind": "string"
+                          },
+                          "matchedWords": {
+                            "kind": "array",
+                            "item": {
+                              "kind": "unknown"
+                            },
+                            "empty": true
+                          },
+                          "value": {
+                            "kind": "string"
+                          }
+                        }
+                      },
+                      {
+                        "kind": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "_tags": {
+                "kind": "array",
+                "item": {
+                  "kind": "string"
+                }
+              },
+              "author": {
+                "kind": "string"
+              },
+              "children": {
+                "kind": "array",
+                "item": {
+                  "kind": "number"
+                }
+              },
+              "created_at": {
+                "kind": "string",
+                "volatile": "iso-date"
+              },
+              "created_at_i": {
+                "kind": "number",
+                "volatile": "unix-timestamp"
+              },
+              "num_comments": {
+                "kind": "number"
+              },
+              "objectID": {
+                "kind": "string"
+              },
+              "points": {
+                "kind": "number"
+              },
+              "story_id": {
+                "kind": "number"
+              },
+              "story_text": {
+                "kind": "union",
+                "variants": [
+                  {
+                    "kind": "null"
+                  },
+                  {
+                    "kind": "string"
+                  }
+                ]
+              },
+              "title": {
+                "kind": "string"
+              },
+              "updated_at": {
+                "kind": "string",
+                "volatile": "iso-date"
+              },
+              "url": {
+                "kind": "union",
+                "variants": [
+                  {
+                    "kind": "string"
+                  },
+                  {
+                    "kind": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "hitsPerPage": {
+          "kind": "number"
+        },
+        "nbHits": {
+          "kind": "number"
+        },
+        "nbPages": {
+          "kind": "number"
+        },
+        "page": {
+          "kind": "number"
+        },
+        "params": {
+          "kind": "string"
+        },
+        "processingTimeMS": {
+          "kind": "number"
+        },
+        "processingTimingsMS": {
+          "kind": "object",
+          "fields": {
+            "_request": {
+              "kind": "object",
+              "fields": {
+                "roundTrip": {
+                  "kind": "number"
+                }
+              }
+            },
+            "fetch": {
+              "kind": "object",
+              "fields": {
+                "query": {
+                  "kind": "number"
+                },
+                "scanning": {
+                  "kind": "number"
+                },
+                "total": {
+                  "kind": "number"
+                }
+              }
+            },
+            "total": {
+              "kind": "number"
+            }
+          }
+        },
+        "query": {
+          "kind": "string"
+        },
+        "serverTimeMS": {
+          "kind": "number"
+        }
+      }
+    }
+  }
+}

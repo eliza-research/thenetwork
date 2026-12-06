@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:18:38.485Z",
+  "request": {
+    "method": "GET",
+    "url": "https://data.cityofnewyork.us/resource/43nn-pn8j.json?%24limit=2&%24where=grade%3D%27A%27",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json;charset=utf-8",
+    "headers": {
+      "access-control-allow-origin": "*",
+      "connection": "keep-alive",
+      "content-encoding": "gzip",
+      "content-type": "application/json;charset=utf-8",
+      "date": "Sun, 06 Dec 2026 10:18:38 GMT",
+      "etag": "\"Zm94dHJvdC4xNTY0OV84XzM4MTc4QndETWpLZmtaQXBlcDVBenhhb0JyNUVVVUZV---gzip2Wm-zvWSJkVaVGBtvN1N7NwxhNc--gzip--gzip\"",
+      "last-modified": "Fri, 04 Dec 2026 23:17:30 GMT",
+      "server": "nginx",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "transfer-encoding": "chunked",
+      "vary": "Accept-Encoding",
+      "x-socrata-region": "aws-us-east-1-fedramp-prod",
+      "x-socrata-requestid": "c4eaf5db4d22b3c58e2e01d7356d9c71",
+      "x-soda2-data-out-of-date": "false",
+      "x-soda2-fields": "[\"camis\",\"dba\",\"boro\",\"building\",\"street\",\"zipcode\",\"phone\",\"cuisine_description\",\"inspection_date\",\"action\",\"violation_code\",\"violation_description\",\"critical_flag\",\"score\",\"grade\",\"grade_date\",\"record_date\",\"inspection_type\",\"latitude\",\"longitude\",\"community_board\",\"council_district\",\"census_tract\",\"bin\",\"bbl\",\"nta\",\"location\"]",
+      "x-soda2-secondary-last-modified": "Fri, 04 Dec 2026 23:17:30 GMT",
+      "x-soda2-truth-last-modified": "Fri, 04 Dec 2026 23:17:30 GMT",
+      "x-soda2-types": "[\"text\",\"text\",\"text\",\"text\",\"text\",\"text\",\"text\",\"text\",\"floating_timestamp\",\"text\",\"text\",\"text\",\"text\",\"number\",\"text\",\"floating_timestamp\",\"floating_timestamp\",\"text\",\"number\",\"number\",\"text\",\"text\",\"text\",\"text\",\"text\",\"text\",\"point\"]"
+    },
+    "body": [
+      {
+        "camis": "41701458",
+        "dba": "MINNOW",
+        "boro": "Queens",
+        "street": "LA GUARDIA AIRPORT",
+        "zipcode": "11369",
+        "phone": "9292496141",
+        "cuisine_description": "Japanese",
+        "inspection_date": "2018-03-08T00:00:00.000",
+        "action": "Violations were cited in the following area(s).",
+        "violation_code": "09C",
+        "violation_description": "Food contact surface not properly maintained.",
+        "critical_flag": "Not Critical",
+        "score": "11",
+        "grade": "A",
+        "grade_date": "2018-03-08T00:00:00.000",
+        "record_date": "2026-12-04T06:00:21.000",
+        "inspection_type": "Cycle Inspection / Initial Inspection"
+      },
+      {
+        "camis": "40546082",
+        "dba": "DON PEPI PIZZA",
+        "boro": "Manhattan",
+        "street": "PENN STATION",
+        "zipcode": "10121",
+        "phone": "2129674385",
+        "cuisine_description": "Pizza",
+        "inspection_date": "2024-10-30T00:00:00.000",
+        "action": "Violations were cited in the following area(s).",
+        "violation_code": "04L",
+        "violation_description": "Evidence of mice or live mice in establishment's food or non-food areas.",
+        "critical_flag": "Critical",
+        "score": "11",
+        "grade": "A",
+        "grade_date": "2024-10-30T00:00:00.000",
+        "record_date": "2026-12-04T06:00:21.000",
+        "inspection_type": "Cycle Inspection / Initial Inspection"
+      }
+    ]
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "array",
+      "item": {
+        "kind": "object",
+        "fields": {
+          "action": {
+            "kind": "string"
+          },
+          "boro": {
+            "kind": "string"
+          },
+          "camis": {
+            "kind": "string"
+          },
+          "critical_flag": {
+            "kind": "string"
+          },
+          "cuisine_description": {
+            "kind": "string"
+          },
+          "dba": {
+            "kind": "string"
+          },
+          "grade": {
+            "kind": "string"
+          },
+          "grade_date": {
+            "kind": "string"
+          },
+          "inspection_date": {
+            "kind": "string"
+          },
+          "inspection_type": {
+            "kind": "string"
+          },
+          "phone": {
+            "kind": "string"
+          },
+          "record_date": {
+            "kind": "string"
+          },
+          "score": {
+            "kind": "string"
+          },
+          "street": {
+            "kind": "string"
+          },
+          "violation_code": {
+            "kind": "string"
+          },
+          "violation_description": {
+            "kind": "string"
+          },
+          "zipcode": {
+            "kind": "string"
+          }
+        }
+      }
+    }
+  }
+}

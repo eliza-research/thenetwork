@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:36.637Z",
+  "request": {
+    "method": "POST",
+    "url": "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "secret": "[REDACTED]",
+      "response": "XXXX.DUMMY.TOKEN.XXXX"
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": {
+      "alt-svc": "h3=\":443\"; ma=86400",
+      "cf-ray": "a65a8ab44b4a4262-EWR",
+      "content-encoding": "br",
+      "content-type": "application/json",
+      "date": "Sun, 06 Dec 2026 10:17:36 GMT",
+      "server": "cloudflare"
+    },
+    "body": {
+      "challenge_ts": "2026-12-06T10:17:36.692Z",
+      "error-codes": [],
+      "hostname": "example.com",
+      "metadata": {
+        "result_with_testing_key": true
+      },
+      "success": true
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "challenge_ts": {
+          "kind": "string",
+          "volatile": "iso-date"
+        },
+        "error-codes": {
+          "kind": "array",
+          "item": {
+            "kind": "unknown"
+          },
+          "empty": true
+        },
+        "hostname": {
+          "kind": "string"
+        },
+        "metadata": {
+          "kind": "object",
+          "fields": {
+            "result_with_testing_key": {
+              "kind": "boolean"
+            }
+          }
+        },
+        "success": {
+          "kind": "boolean"
+        }
+      }
+    }
+  }
+}

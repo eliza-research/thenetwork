@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "capturedAt": "2026-12-06T10:17:36.805Z",
+  "request": {
+    "method": "GET",
+    "url": "https://tile.openstreetmap.org/12/1205/1539.png",
+    "headers": {
+      "user-agent": "TheNetworkContractVerify/1.0 (+https://ntwrk.party/)"
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "image/png",
+    "headers": {
+      "accept-ranges": "bytes",
+      "access-control-allow-headers": "X-Requested-With",
+      "access-control-allow-methods": "GET, HEAD, OPTIONS",
+      "access-control-allow-origin": "*",
+      "age": "87996",
+      "alt-svc": "h3=\":443\";ma=86400,h3-29=\":443\";ma=86400,h3-27=\":443\";ma=86400",
+      "cache-control": "max-age=94502, stale-while-revalidate=604800, stale-if-error=604800",
+      "content-length": "41412",
+      "content-type": "image/png",
+      "date": "Sun, 06 Dec 2026 10:17:36 GMT",
+      "etag": "\"aea2c5b55c310abe0fcf4dcb22798c5b\"",
+      "expires": "Sat, 05 Dec 2026 05:49:37 GMT",
+      "server": "Apache",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "via": "1.1 varnish",
+      "x-cache": "HIT",
+      "x-cache-hits": "11",
+      "x-served-by": "cache-lga-kjfk8660026-LGA",
+      "x-tilerender": "piasa.openstreetmap.org",
+      "x-timer": "S1796552257.848245,VS0,VE1"
+    },
+    "body": {
+      "kind": "binary",
+      "contentType": "image/png",
+      "byteLength": 41412,
+      "sha256": "82939ab0c1d9c8507deb0ea85b69d176b0c4f2238b3aa5b7eb44758b08699398"
+    }
+  },
+  "shape": {
+    "status": 200,
+    "contentType": "image/png",
+    "body": {
+      "kind": "object",
+      "fields": {
+        "byteLength": {
+          "kind": "number"
+        },
+        "contentType": {
+          "kind": "string"
+        },
+        "kind": {
+          "kind": "string"
+        },
+        "sha256": {
+          "kind": "string"
+        }
+      }
+    }
+  }
+}
