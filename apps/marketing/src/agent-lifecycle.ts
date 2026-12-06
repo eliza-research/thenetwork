@@ -477,14 +477,6 @@ function appendUniqueReason(reasons: readonly string[], reason: string): string[
   return reasons.includes(reason) ? [...reasons] : [...reasons, reason];
 }
 
-const STRUCTURED_ACTION_ENTITY_UUID_FIELD_RE =
-  /("(?:vipId|dealId|targetHumanId|videoId)"\s*:\s*")[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(")/gi;
-
-function sanitizeStructuredActionEntityUuidsForGuard(text: string): string {
-  if (extractStructuredAgentActions(text).length === 0) return text;
-  return text.replace(STRUCTURED_ACTION_ENTITY_UUID_FIELD_RE, "$1$2");
-}
-
 function checkModelDraft(
   guard: LeakGuard,
   text: string,
@@ -493,12 +485,8 @@ function checkModelDraft(
   contact: HumanPartner | TargetContactRef | null,
   channel?: OutreachChannel | "reddit" | null,
   prompt?: string,
-  allowStructuredActionEntityUuids = false,
 ): string[] {
-  const guardText = allowStructuredActionEntityUuids
-    ? sanitizeStructuredActionEntityUuidsForGuard(text)
-    : text;
-  let baseReasons = guard.check(guardText);
+  let baseReasons = guard.check(text);
   if (hasForbiddenSlopCash(text)) {
     baseReasons = appendUniqueReason(baseReasons, "slop_cash_promotion");
   }
@@ -552,7 +540,7 @@ function checkModelDraft(
     contactAllow.push(token);
     return " ";
   }) : text;
-  let reasons = contactAllow.length > 0 ? guard.check(guardText, { contactAllow }) : baseReasons;
+  let reasons = contactAllow.length > 0 ? guard.check(text, { contactAllow }) : baseReasons;
   if (hasForbiddenSlopCash(text)) {
     reasons = appendUniqueReason(reasons, "slop_cash_promotion");
   }
@@ -959,15 +947,6 @@ export class AgentLifecycleManager {
     prompt: string,
     opts: DispatchTurnOptions = {},
   ): Promise<AgentTurnResult> {
-    return this.dispatchTurnInternal(agentId, prompt, opts, false);
-  }
-
-  private async dispatchTurnInternal(
-    agentId: string,
-    prompt: string,
-    opts: DispatchTurnOptions = {},
-    allowStructuredActionEntityUuids = false,
-  ): Promise<AgentTurnResult> {
     const nowMs = this.clock.now();
     const dispatchedAt = new Date(nowMs).toISOString();
     const dryRun = opts.dryRun ?? this.dryRunDefault;
@@ -1309,7 +1288,6 @@ export class AgentLifecycleManager {
 
     const activeModel = modelForProvider(activeProvider, this.env);
     const cacheScopeParts = [dryRun ? "dry_run" : "provider"];
-    if (allowStructuredActionEntityUuids) cacheScopeParts.push("structured_actions");
     if (opts.channel) cacheScopeParts.push(`ch:${opts.channel}`);
     if (resolvedTargetContact) {
       if (targetHumanId) cacheScopeParts.push(`cid:${targetHumanId}`);
@@ -1345,7 +1323,6 @@ export class AgentLifecycleManager {
           resolvedTargetContact,
           opts.channel,
           prompt,
-          allowStructuredActionEntityUuids,
         );
         if (leakReasons.length === 0) {
           await this.recordTrajectory({
@@ -1592,7 +1569,6 @@ export class AgentLifecycleManager {
         resolvedTargetContact,
         opts.channel,
         prompt,
-        allowStructuredActionEntityUuids,
       );
       if (leakReasons.length > 0) {
         this.onSafetyEvent?.("canary_leak");
@@ -2006,16 +1982,11 @@ export class AgentLifecycleManager {
 
     const executedActions: AgentExecutedAction[] = [];
     const runItem = async (item: (typeof workItems)[number]): Promise<AgentTurnResult> => {
-      const turn = await this.dispatchTurnInternal(
-        item.agentId,
-        item.prompt,
-        {
-          campaignId: campaign.id,
-          targetContact: item.targetHuman,
-          lockdown: false,
-        },
-        true,
-      );
+      const turn = await this.dispatchTurn(item.agentId, item.prompt, {
+        campaignId: campaign.id,
+        targetContact: item.targetHuman,
+        lockdown: false,
+      });
       if (item.task && turn.ok) {
         setBoundedMapEntry(
           this.processedTaskFingerprints,
