@@ -104,6 +104,27 @@ test("a weekly reply with abbreviated weekdays before dayparts records those win
   expect(plans.planWindowMatchesStated(member?.stated, window(30, 18), now)).toBe(false);
 });
 
+test("a weekly weekday-evening answer keeps weekend standing out of intro time options", async () => {
+  // spec/planFormation.md, "The member's latest weekly answer takes precedence"
+  const tz = "America/New_York";
+  const mini = new Mini([
+    { id: "a", name: "Ana", age: 30, interests: ["climbing"] },
+    { id: "b", name: "Ben", age: 30, interests: ["climbing"] },
+  ], { growth: false });
+  mini.clock.set(fromLocal(2026, 10, 25, 13, tz));
+  await mini.onboard("a", "b");
+  await mini.say("a", "WEEKLY");
+  await mini.say("b", "WEEKLY");
+  expect(await mini.runUntil(() => ["a", "b"].every(id => mini.to(id).some(message => message.meta.checkIn)), 10 * HOUR)).toBe(true);
+  mini.clock.set(fromLocal(2026, 10, 26, 13, tz));
+  await mini.say("a", "Weekday evenings.");
+  await mini.say("b", "Weekday evenings.");
+  mini.propose(["a", "b"]);
+  expect(await mini.runUntil(() => mini.probed("a"), 5 * 24 * HOUR)).toBe(true);
+  const offered = mini.net.exportState().opps[0]?.offered?.a ?? [];
+  expect(offered.map(option => option.label)).toEqual(["Tuesday 7pm", "Wednesday 7pm", "Thursday 7pm"]);
+});
+
 test("the generic planner checks availability through the end of a four-hour hike", () => {
   const venue = PLAN_VENUES.find(v => v.id === "inwood-hill");
   if (!venue) throw new Error("Missing the curated Inwood Hill Park venue");

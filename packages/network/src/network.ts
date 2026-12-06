@@ -5976,7 +5976,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       && notDoubleBooked(slot)
       && present(slot)
       && this.teenSlotAllowed(o, slot)
-      && daytimeOk(slot);
+      && daytimeOk(slot)
+      && o.participants.every(memberId => plans.planWindowMatchesStated(this.member(memberId).stated, slot, now));
     if (o.publicEventRevision) {
       const listing = this.currentPublishedEvent(o);
       return listing && !o.declinedTimes?.includes(listing.start) && calendarAllows(listing) ? keyed([listing]) : [];
@@ -7014,7 +7015,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const calendarAllows = (slot: attention.TimeSlot) => evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
       && o.participants.every(id => !this.bookedNear(id, slot.start, o.id))
       && o.participants.every(id => this.inNyc(id, slot.start, slot.end))
-      && this.teenSlotAllowed(o, { start: slot.start, end: slot.start + teenMeetingMs });
+      && this.teenSlotAllowed(o, { start: slot.start, end: slot.start + teenMeetingMs })
+      && o.participants.every(id => plans.planWindowMatchesStated(this.member(id).stated, slot, now));
     if (named.length) {
       const all = named.reduce((acc, xs) => acc.filter(t => xs.includes(t))).filter(t => t >= now + MIN_NOTICE && !declined.has(t) && calendarAllows(slotFor(t))).sort((a, b) => a - b);
       if (all.length && named.length === picks.length) return { at: all[0]!, how: "picked" };
