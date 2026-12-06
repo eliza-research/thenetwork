@@ -468,7 +468,11 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       "I have an allergy to cod",
       "allergic to anchovies",
       "I have a catfish allergy",
+      "I have an eel allergy",
+      "allergic to haddock",
+      "allergic to grouper",
       "No food allergies except a salmon allergy",
+      "No food allergies except an eel allergy",
       "no food allergies, just a tuna allergy",
     ]) {
       const mini = new Mini([
@@ -483,7 +487,7 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
       expect(mini.net.venuePassesRedLines(safeKitchen, ["m1", "m2"], nycDay), statement).toBe(true);
     }
 
-    for (const statement of ["I love salmon", "tuna sandwich please", "no salmon allergy", "no tuna allergy"]) {
+    for (const statement of ["I love salmon", "tuna sandwich please", "no salmon allergy", "no tuna allergy", "no eel allergy"]) {
       const mini = new Mini([
         { id: "m1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
         { id: "m2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
