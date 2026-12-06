@@ -324,6 +324,44 @@ describe("first-person block requests", () => {
     expect(opp()?.stage).toBe("scheduled");
   });
 
+  test.each([
+    "Don't put me with them again",
+    "Never put me with her again",
+    "Please don't put me with them again",
+    "Stop matching me with them",
+    "Stop matching me with them again",
+    "I don't want to be matched with them again",
+    "Don't ever match me with them again",
+  ])("a direct no-match request with a follow-up matchmaking verb blocks the booked counterpart: %s", async text => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(opp()?.stage).toBe("closed");
+  });
+
+  test.each([
+    "Don't put me with anyone again",
+    "Stop matching me with everyone",
+    "Don't ever match me with anyone again",
+    "If he texts again, don't put me with them again",
+    "Don't put me with them again tomorrow",
+    "He said don't put me with them again",
+  ])("a generic, conditional, delayed or quoted no-match follow-up form blocks nobody: %s", async text => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual([]);
+    expect(opp()?.stage).toBe("scheduled");
+  });
+
+  test.each([
+    "I don't want to be matched with anyone again",
+    "I don't want to be matched with them again tomorrow",
+  ])("an unwillingness phrasing with a generic or delayed target records no block: %s", async text => {
+    const { w } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual([]);
+  });
+
   test("conditional and non-person determiner report forms do not report", async () => {
     const { w, opp } = await bookedPair();
     await w.say("a", "if he texts again, report that guy");

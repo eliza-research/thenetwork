@@ -274,10 +274,12 @@ const DETERMINER_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+((?:the|this|
 const SAFETY_REQUEST_CONDITION = /\b(?:if|unless|whenever|suppose|assuming|hypothetically|in case|in the event)\b/i;
 const SAFETY_REQUEST_DELAY = /(?:^[^,;:]*|[,;:]\s*)\b(?:when|after|later|tomorrow|maybe|possibly|perhaps)\b/i;
 // A direct no-match request with a matchmaking verb ("Don't set me up with them again", "Never
-// introduce me to her again"): it asks for the block outcome (copy.blocked: "You won't be matched
-// with them"), so it resolves through the same counterpart chooser. Generic targets name no person
-// and stay out.
-const NO_MATCH_SETUP_REQUEST = /^\s*(?:please\s+)?(?:don't|do not|never)\s+(?:set\s+me\s+up\s+with|introduce\s+me\s+to)\s+(.+?)\s*[.!?]*$/i;
+// introduce me to her again", "Don't put me with them again", "Stop matching me with them",
+// "I don't want to be matched with them again", "Don't ever match me with them again"): it asks
+// for the block outcome (copy.blocked: "You won't be matched with them"), so it resolves through
+// the same counterpart chooser. Generic targets name no person and stay out. The "match" verb
+// itself stays with #1740 ("Don't match me with them again"); only the "ever" form is new here.
+const NO_MATCH_SETUP_REQUEST = /^\s*(?:please\s+)?(?:(?:don't|do not|never)\s+(?:set\s+me\s+up\s+with|introduce\s+me\s+to|put\s+me\s+with|ever\s+match\s+me\s+with)|stop\s+matching\s+me\s+with|I\s+don't\s+want\s+to\s+be\s+matched\s+with)\s+(.+?)\s*[.!?]*$/i;
 const NO_MATCH_SETUP_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|somebody|people|strangers|others|any|all|anybody else|anyone else)$/i;
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
