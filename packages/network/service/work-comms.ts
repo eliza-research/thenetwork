@@ -107,6 +107,10 @@ function dailyRoomName(oppId: string): string {
   return slug ? `ntwrk-${slug}` : "ntwrk-room";
 }
 
+export function workEmailTagValue(oppId: string): string {
+  return oppId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
+}
+
 function isDailyVideoProvider(url: string, env: Record<string, string | undefined>): boolean {
   if (env.VIDEO_MEETING_PROVIDER?.trim().toLowerCase() === "daily") return true;
   try {
@@ -162,7 +166,7 @@ export function workEmailTransportFromEnv(
         subject: req.subject,
         text: bodyText,
         tags: [
-          { name: "opportunity_id", value: req.oppId },
+          { name: "opportunity_id", value: workEmailTagValue(req.oppId) },
           { name: "app", value: req.app },
         ],
         ...(resendMode ? {} : { opportunityId: req.oppId, idempotencyKey }),

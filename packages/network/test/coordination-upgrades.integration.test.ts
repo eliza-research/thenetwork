@@ -912,6 +912,120 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     }
   }, T);
 
+  test("WarmEmail tags a dotted peon opp id in Resend's tag charset and maps its bounce back", async () => {
+    const emailCalls: Array<Record<string, unknown>> = [];
+    const stub = await serveHttp({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async req => {
+        const body = (await req.json().catch(() => ({}))) as { tags?: Array<{ name: string; value: string }> };
+        if (!(body.tags ?? []).every(tag => /^[A-Za-z0-9_-]+$/.test(tag.name) && /^[A-Za-z0-9_-]+$/.test(tag.value))) {
+          return Response.json({ name: "validation_error" }, { status: 422 });
+        }
+        emailCalls.push(body);
+        return Response.json({ id: "em_tag_1" });
+      },
+    });
+    const clock = new SimClock(WED_14_NYC);
+    const webhookKeyBytes = Buffer.from("work-email-webhook-secret-32byte");
+    const svc = new NetworkService({
+      url: dbUrl,
+      clock,
+      env: {
+        PLATFORM_ENV: "dev",
+        WORK_EMAIL_API_URL: `http://127.0.0.1:${stub.port}/emails`,
+        WORK_EMAIL_API_KEY: "work-email-secret",
+        WORK_EMAIL_WEBHOOK_SECRET: `whsec_${webhookKeyBytes.toString("base64")}`,
+      },
+      networks: [{ id: "peon:nyc" }],
+      reviewJudge: simulatedServiceJudge({ exceptions: true }),
+      notify: false,
+      log: () => {},
+    });
+    await svc.start();
+    try {
+      const rt = svc.runtimeFor("peon")!;
+      const cand = await svc.accounts.join(APPS.peon, { e164: "+12125550231", personId: null }, {
+        firstName: "Robin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      const mgr = await svc.accounts.join(APPS.peon, { e164: "+12125550232", personId: null }, {
+        firstName: "Casey", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      expect(cand.ok && mgr.ok).toBe(true);
+      if (!cand.ok || !mgr.ok) return;
+      const candId = cand.membership.memberId;
+      const mgrId = mgr.membership.memberId;
+      await rt.scoped(async tx => {
+        await tx`insert into network.channel_identities (app_id, member_id, channel, address, is_primary)
+          values ('peon', ${candId}, 'email', 'robin@example.com', true), ('peon', ${mgrId}, 'email', 'casey@example.com', true)
+          on conflict do nothing`;
+      });
+      await rt.identities();
+      const oppId = "peon.nw-7-1";
+      await rt.unitOfWork(n => {
+        const net = n as unknown as {
+          members: Map<string, { stage: string; verified?: boolean }>;
+          fromProposal(p: Record<string, unknown>, origin: string, now: number): void;
+          reveal(o: ReturnType<typeof n.opps.get>): void;
+        };
+        for (const id of [candId, mgrId]) {
+          const m = net.members.get(id);
+          if (m) {
+            m.stage = "active";
+            m.verified = true;
+          }
+        }
+        net.fromProposal({
+          id: oppId,
+          kind: "intro",
+          participants: [candId, mgrId],
+          alternates: [],
+          objective: "Staff engineer intro",
+          category: "professional",
+          city: "nyc",
+          window: { start: clock.now(), end: clock.now() + 7 * DAY },
+          score: 0.9,
+          components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.9, timingFit: 0.9, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
+          exploration: false,
+          explanations: { [candId]: "good fit", [mgrId]: "good fit" },
+          generator: "test",
+          createdAt: clock.now(),
+        }, "player", clock.now());
+        const opp = n.opps.get(oppId)!;
+        n.review(opp.id, "approve", { reviewer: "test-rev", revision: 0 });
+        opp.stage = "probing";
+        opp.primed.add(candId);
+        opp.primed.add(mgrId);
+        opp.contacted.add(candId);
+        opp.contacted.add(mgrId);
+        opp.status.set(candId, "available");
+        opp.status.set(mgrId, "available");
+        net.reveal(opp);
+      });
+
+      expect(emailCalls).toHaveLength(1);
+      const tag = (emailCalls[0]?.tags as Array<{ name: string; value: string }>).find(t => t.name === "opportunity_id")!;
+      expect(tag.value).toBe("peon_nw-7-1");
+      const afterEmail = await rt.readState(n => n.opps.get(oppId)?.workIntro);
+      expect(afterEmail?.channel).toBe("WarmEmail");
+
+      const bounceBody = JSON.stringify({ type: "email.bounced", data: { email_id: "em_tag_1", tags: [tag], reason: "bounce" } });
+      const svixId = "msg_svix_tag_1";
+      const svixTs = String(Math.floor(clock.now() / 1000));
+      const svixSig = `v1,${createHmac("sha256", webhookKeyBytes).update(`${svixId}.${svixTs}.${bounceBody}`, "utf8").digest("base64")}`;
+      const bounceRes = await svc.fetch(new Request(`http://localhost${WORK_EMAIL_WEBHOOK_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "svix-id": svixId, "svix-timestamp": svixTs, "svix-signature": svixSig },
+        body: bounceBody,
+      }));
+      expect(await bounceRes.json()).toEqual({ ok: true, bounced: true, oppId });
+      expect((await rt.readState(n => n.opps.get(oppId)?.workIntro))?.emailBounced).toBe(true);
+    } finally {
+      await svc.close();
+      await stub.stop();
+    }
+  }, T);
+
   test("external event anchor drop promotes co-anchor when backup exists and notifies all participants when cancelled", async () => {
     const clock = new SimClock(WED_14_NYC);
     const svc = new NetworkService({
