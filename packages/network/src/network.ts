@@ -698,10 +698,24 @@ function venueSwapIntent(body: string): boolean {
   return VENUE_SWAP_INTENT_RX.test(withoutNegatedVenueComplaints(body.trim().toLowerCase()));
 }
 
-function bookedVenueObjection(body: string, yn: string): VenueRejectionReason | undefined {
+function neighborhoodChangeRequest(t: string, mentionedNeighborhood: string | undefined): boolean {
+  if (!mentionedNeighborhood) return false;
+  if (/\b(?:do you|would you|should we|should i)\b/.test(t)) return false;
+  if (/\b(?:tomorrow|another day|next week|later|earlier|tonight|just kidding|joking|said|says|told|asked)\b/.test(t)) return false;
+  if (/\b(?:unless|depending on|maybe|possibly|might)\b/.test(t) || /\bif\b(?!\s+not\b)/.test(t)) return false;
+  if (/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/.test(t)) return false;
+  if (/\b(?:don'?t|do not|never|won'?t|wouldn'?t|not)\b[^.!?]{0,40}\b(?:meet|go|move|switch)\b/.test(t)) return false;
+  return /\b(?:can|could)\s+we\b[^.!?]*\b(?:meet|go|do|move|switch)\b/.test(t)
+    || /\blet'?s\s+(?:meet|go|do|move|switch)\b/.test(t)
+    || /\b(?:move|switch)\b[^.!?]*\bto\b/.test(t)
+    || (/\binstead\b/.test(t) && /\b(?:meet|go|do|move|switch)\b/.test(t));
+}
+
+function bookedVenueObjection(body: string, yn: string, mentionedNeighborhood?: string): VenueRejectionReason | undefined {
+  const t = withoutNegatedVenueComplaints(body.trim().toLowerCase());
+  if (neighborhoodChangeRequest(t, mentionedNeighborhood)) return "too_far";
   const reason = classifyVenueRejection(body);
   if (reason === "bare_no" || reason === "bad_time") return undefined;
-  const t = withoutNegatedVenueComplaints(body.trim().toLowerCase());
   const hasObjectionCue = yn === "no" || /\b(?:not|no|don'?t|do not|can'?t|cannot|won'?t|avoid|instead|somewhere|other|rather|prefer|skip|switch|change|too|quieter|closer|cheaper|different|less|more|hate|dislike)\b/.test(t);
   if (reason === "red_line") return extractRedLineTags(body).length > 0 || hasObjectionCue ? "red_line" : undefined;
   if (reason === "already_been") return /\b(?:already been|been there|went there|just went|go there all the time|too familiar)\b/.test(t) && !(yn === "yes" && !hasObjectionCue) ? "already_been" : undefined;
@@ -1816,7 +1830,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const c = classify(trimmed);
     if (c.abuse.length || c.minorSignal || c.statedAge !== undefined || c.pitchSlap) return false;
     if ((c.kind === "block" || c.kind === "report" || c.kind === "cancel") && !c.desireId && !c.tags.length) return true;
-    if (aw?.kind === "booked" && bookedVenueObjection(trimmed, consentOf(trimmed).answer) !== undefined) return true;
+    if (aw?.kind === "booked" && bookedVenueObjection(trimmed, consentOf(trimmed).answer, findCityNeighborhood(trimmed, this.networkCity())?.neighborhood.name) !== undefined) return true;
     if (trimmed.length > 50) return false;
     if (ConsentNetwork.BARE_CONSENT_RE.test(trimmed)) return true;
     const structured = !!aw && SHORT_CIRCUIT_AWAITING.has(String(aw.kind));
@@ -2352,7 +2366,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       } else {
         const yn = this.yesNoOf(body);
         const venueObj = !msg.reaction && !cancellation && !o.workIntro && !o.seat && !o.publicEventRevision && !o.plan?.eventId
-          ? bookedVenueObjection(body, yn)
+          ? bookedVenueObjection(body, yn, findCityNeighborhood(body, this.networkCity())?.neighborhood.name)
           : undefined;
         if (venueObj && this.handleBookedVenueObjection(m, o, body, venueObj, now)) return;
         // spec/opportunityLifecycle.md, "A number-swap refusal does not decline the booked meeting"
@@ -2393,7 +2407,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const yn = this.yesNoOf(body);
       const explicitSwap = venueSwapIntent(bookingText);
       const placeRef = /\b(?:that|this|the)\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b/i.test(body);
-      const venueObj = (explicitSwap || placeRef) ? bookedVenueObjection(body, yn) : undefined;
+      const mentionedNeighborhood = findCityNeighborhood(body, this.networkCity())?.neighborhood.name;
+      const venueObj = (explicitSwap || placeRef || mentionedNeighborhood) ? bookedVenueObjection(body, yn, mentionedNeighborhood) : undefined;
       if (venueObj || explicitSwap) {
         const matches: Opp[] = [];
         for (const o of this.opps.values()) {
