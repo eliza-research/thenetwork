@@ -79,6 +79,8 @@ export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: Chat
     messages.map(m => [m.role, m.content]),
     opts?.json === true,
     opts?.maxTokens ?? null,
+    opts?.temperature ?? null,
+    opts?.fallback ?? null,
     opts?.reasoningEffort ?? null,
     opts?.promptCacheKey ?? null,
   ]);
