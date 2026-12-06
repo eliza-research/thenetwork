@@ -2,7 +2,9 @@
 #   pull request into develop -> nothing for documentation-only changes; otherwise fast checks and the integration, e2e and
 #                                story QA tests the change reaches (vitest --changed, two shards), or all of them when a
 #                                changed file is in scripts/ci-triggers.ts. A draft runs the fast checks only.
-#   push to develop           -> fast checks, the simulations and the matching packs. A newer push replaces a waiting run.
+#   push to develop           -> fast checks, the integration, e2e and story QA tests reached by the commits since the
+#                                last develop run that started (vitest --changed, two shards; all of them for the same
+#                                triggers), the simulations and the matching packs. A newer push replaces a waiting run.
 #                                The scheduled develop run (every four hours) runs everything.
 #   push to main, pull request into main, schedule, dispatch -> everything, with the test suites in four shards.
 # Run everything on a branch: `gh workflow run ci.yml --ref <branch>`.
@@ -61,6 +63,9 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       fast: ${{ steps.plan.outputs.fast }}
       integration: ${{ steps.plan.outputs.integration }}
@@ -68,6 +73,7 @@ jobs:
       total: ${{ steps.plan.outputs.total }}
       sims: ${{ steps.plan.outputs.sims }}
       matching: ${{ steps.plan.outputs.matching }}
+      since: ${{ steps.plan.outputs.since }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -76,12 +82,27 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
+      - name: Find the develop head that the last started push run tested
+        # A newer push replaces a waiting run, so compare against the last run that started, not this push's parent:
+        # the commits of a replaced run are tested here.
+        id: base
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=develop&event=push&per_page=30" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"in_progress\" or .status == \"completed\") and .conclusion != \"cancelled\")][0].head_sha // empty")" || started=""
+          base="${started:-$BEFORE}"
+          git fetch --no-tags --depth=1 origin "$base" || true
+          echo "before=$base" >> "$GITHUB_OUTPUT"
       - name: Select the tiers for this event
         id: plan
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          BEFORE: ${{ steps.base.outputs.before }}
         run: node scripts/ci-plan.ts
       - name: The retired domain is gone (the hub is ntwrk.party; the old domain only redirects)
         run: |
@@ -252,10 +273,14 @@ jobs:
         env:
           MODE: ${{ needs.plan.outputs.integration }}
           SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
+          SINCE: ${{ needs.plan.outputs.since }}
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           args=(--project integration --project e2e --project qa --maxWorkers=4 --shard="$SHARD")
-          if [[ "$MODE" == changed ]]; then args+=(--changed HEAD^1 --passWithNoTests); fi
+          if [[ "$MODE" == changed ]]; then
+            [[ "$SINCE" == HEAD^1 ]] || git fetch --no-tags --depth=1 origin "$SINCE"
+            args+=(--changed "$SINCE" --passWithNoTests)
+          fi
           node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run "${args[@]}"
         timeout-minutes: 45
 
