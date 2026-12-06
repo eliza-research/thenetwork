@@ -2502,7 +2502,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const intakeCity = this.networkCity();
     const stated = extractProfile(body, intakeCity);
     if (!stated.area && this.understood?.area) { stated.area = this.understood.area; delete stated.areaUnknown; }
-    this.learnArea(m, stated, intakeCity);
+    // Only a home statement teaches the home area here: a place named in a request ("Any plans near Chelsea?") is where to meet, not where the member lives.
+    if (/\b(?:i (?:just )?(?:moved|relocated) to|just (?:moved|relocated) to|i live|i'?m living|living in|based (?:in|out of)|my (?:place|apartment|apt|neighborhood|hood|home|area) is|i stay in|now live)\b/i.test(body)) this.learnArea(m, stated, intakeCity);
     if (!isRequest && m.stage !== "active") this.activate(m); // onboarding stalled; carry on
     if (isRequest && m.stage !== "active") { this.activate(m); m.awaiting = undefined; }
     const lastSentBody = m.lastSent?.body;
