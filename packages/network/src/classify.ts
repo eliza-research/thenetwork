@@ -1068,6 +1068,24 @@ const ALLERGY_EXCEPTION = /\b(?:except|other than|besides|apart from|unless)\b/i
 const ALLERGY_CONDITIONAL = /\b(?:if|wish|hypothetically|suppose|pretend|imagine)\b/i;
 
 const ALLERGY_TAKE_BACK = /\b(?:just kidding|kidding|jk|lol|said no one ever|scratch that|that was a lie|wrong chat)\b|^\s*not[.!]*$/i;
+const RED_LINE_PAST = /\b(?:used to|formerly|in the past|as a kid|when i was)\b/i;
+const RED_LINE_FIRST_PERSON = /\b(?:i|i'm|i've|i am|my|me|mine)\b/i;
+
+/** A direct first-person statement of the sender's own red line, fit to store from a chat turn. */
+export function redLineAdditionStated(body: string): boolean {
+  const t = normText(body);
+  if (!t.trim() || t.includes('"')) return false;
+  if (ALLERGY_CONDITIONAL.test(t) || ALLERGY_EXCEPTION.test(t) || ALLERGY_TAKE_BACK.test(t) || RED_LINE_PAST.test(t)) return false;
+  let stated = false;
+  for (const s of sentencesOf(t)) {
+    if (!extractRedLineTags(s.text).length) continue;
+    if (/\?\s*$/.test(s.text.trim())) return false;
+    if (ALLERGY_THIRD_PERSON.test(s.text)) return false;
+    if (!RED_LINE_FIRST_PERSON.test(s.text)) return false;
+    stated = true;
+  }
+  return stated;
+}
 const ALLERGY_NEUTRAL_AFTER = /^(?:yes|yeah|yep|thanks|thank you)[.!]*$/i;
 
 export function allergyRetracted(body: string): boolean {
