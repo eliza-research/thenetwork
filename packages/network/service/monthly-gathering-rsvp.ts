@@ -23,8 +23,9 @@ const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const RSVP_REFERENCE = `${ID}|[a-p]{32}`;
 const RSVP_KEY = new RegExp(`^(?:${RSVP_REFERENCE})$`, "i");
 const COURTESY = `(?:[\\s,.!]+(?:please|pls|thank you|thanks|thx))*`;
-const RSVP = new RegExp(`^RSVP GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8}) YES( WITH GROUPING)?${COURTESY}[.!]?$`, "i");
-const WITHDRAW = new RegExp(`^WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8})${COURTESY}[.!]?$`, "i");
+const LEADING_COURTESY = `(?:(?:please|pls)[\\s,]+)?`;
+const RSVP = new RegExp(`^${LEADING_COURTESY}RSVP GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8}) YES( WITH GROUPING)?${COURTESY}[.!]?$`, "i");
+const WITHDRAW = new RegExp(`^${LEADING_COURTESY}WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8})${COURTESY}[.!]?$`, "i");
 const UUID = new RegExp(`^${ID}$`, "i");
 const REFERENCE_LETTERS = "abcdefghijklmnop";
 export function gatheringRsvpReference(id: string): string {
