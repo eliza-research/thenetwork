@@ -16,7 +16,7 @@ import { isMemberInvitationLink } from "../src/invitation.ts";
 import { EXPECTED_INVITATION_PREFIX } from "./expected-invitation-store.ts";
 import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDispatch.ts";
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
-import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
+import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, feedbackClaimWindow, meetingFeedbackPrefix, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
 import { deferredNoShowPingKey, evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText, type MeetupCoordRecord } from "../src/meetup-coord.ts";
 import { isPanicHaltedState } from "../src/relay.ts";
@@ -600,8 +600,9 @@ async function meetingFeedbackAdmission(tx: SQL, row: QueueRow, runtimeId: strin
   if (!row.memberId || !row.oppId || row.kind !== "transactional") return refused;
   // An accepted seat can receive a prompt while attendance is still open.
   // The console records attendance only after settlement.
-  const [meeting] = await tx<{ meeting_at: Date | null; revision: number; lane: string | null; open: boolean; accepted: boolean }[]>`select
+  const [meeting] = await tx<{ meeting_at: Date | null; revision: number; lane: string | null; work_intro: boolean; followup_due_at: number | null; open: boolean; accepted: boolean }[]>`select
       opp.meeting_at,coalesce(schedule."scheduleRevision",0) as revision,schedule.lane,
+      schedule."workIntro" is not null as work_intro,(schedule."workIntro"->>'followupDueAt')::double precision as followup_due_at,
       (opp.state='COMPLETED' and schedule.stage='done' and not coalesce(schedule.finalized,false)
         and not coalesce(schedule."feedbackFrom" ? ${row.memberId},false)) as open,
       (seat.role='participant' and coalesce(schedule.status @> jsonb_build_array(jsonb_build_array(msg.member_id,'yes'::text)),false)) as accepted
@@ -610,16 +611,16 @@ async function meetingFeedbackAdmission(tx: SQL, row: QueueRow, runtimeId: strin
     join network.participations seat on seat.app_id=msg.app_id and seat.opportunity_id=opp.id and seat.member_id=msg.member_id
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
     join lateral jsonb_to_recordset(saved.state->'opps') as schedule(id text,"scheduleRevision" int,lane text,stage text,
-      finalized boolean,"feedbackFrom" jsonb,status jsonb) on schedule.id=opp.id
+      finalized boolean,"feedbackFrom" jsonb,status jsonb,"workIntro" jsonb) on schedule.id=opp.id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.opportunity_id=${row.oppId}
       and msg.direction='outbound' and msg.type='feedback_request' and msg.body=${row.text}`;
   if (!meeting?.meeting_at) return refused;
-  const start = meeting.meeting_at.getTime();
+  const start = meeting.work_intro ? meeting.followup_due_at ?? meeting.meeting_at.getTime() : meeting.meeting_at.getTime();
   const elapsed = now - start;
   const exact = row.id === meetingFeedbackKey(row.oppId, row.memberId, meeting.revision);
-  const receipt = meeting.open && meeting.accepted && exact && meetingFeedbackWindow(elapsed)
+  const receipt = meeting.open && meeting.accepted && exact && feedbackClaimWindow(meeting.work_intro, elapsed)
     ? await currentBookingReceipt(tx, row.app, row.oppId, row.memberId, meeting.revision, meeting.lane) : undefined;
-  switch (queuedMeetingFeedbackClaim(meeting.open, meeting.accepted, exact, elapsed,
+  switch (queuedMeetingFeedbackClaim(meeting.open, meeting.accepted, exact, meeting.work_intro, elapsed,
     !!receipt && receivedBookingNotice(receipt, now), !!receipt && bookingNoticeReceiptMayArrive(receipt.status, receipt.gateway_reply))) {
     case "SendMeetingFeedback": return { ok: true };
     case "WaitForMeetingBookingReceipt":
