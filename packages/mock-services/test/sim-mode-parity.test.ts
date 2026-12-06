@@ -8,6 +8,7 @@ import { clefRun } from "../../engine/src/packs/dating/clef.ts";
 import { RELAY_CLEF_QUESTIONS, relayClefState } from "../../engine/src/relayClef.ts";
 import { resolveMcpTurnstileScript } from "../../mcp/src/pages.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
+import { videoMeetingTransportFromEnv } from "../../network/service/work-comms.ts";
 import { MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
 import { MeetupEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { DeviceBridge } from "../../../apps/marketing/src/devices/bridge.ts";
@@ -381,5 +382,97 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     expect(execRes.ok, `execRes failed: ${execRes.reason}`).toBe(true);
     expect(execRes.executed).toBe(true);
     expect(execRes.reason).toMatch(/loopback ADB twin|emulated Android twin/i);
+  });
+
+  test("Work-Comms twin serves work-email, video meetings, Daily.co /v1/rooms, and openstreetmap fault paths", async () => {
+    expect(sim.env.WORK_EMAIL_API_URL).toBe(`${sim.mock.url}/work-comms/work-email`);
+    expect(sim.env.WORK_EMAIL_API_KEY).toBeTruthy();
+    expect(sim.env.VIDEO_MEETING_API_URL).toBe(`${sim.mock.url}/work-comms/video`);
+    expect(sim.env.VIDEO_MEETING_API_KEY).toBeTruthy();
+
+    // 1. Work-email send + idempotency + bounce
+    const sendRes = await fetch(`${sim.env.WORK_EMAIL_API_URL}/send`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${sim.env.WORK_EMAIL_API_KEY}`,
+        "idempotency-key": "sim-wem-1",
+      },
+      body: JSON.stringify({
+        to: ["candidate@example.test", "manager@example.test"],
+        subject: "Warm intro: Staff Systems Engineer",
+        text: "Connecting you both.",
+        opportunityId: "opp-wc-1",
+      }),
+    });
+    expect(sendRes.status).toBe(200);
+    const sendBody = (await sendRes.json()) as { ok: boolean; id: string; status: string };
+    expect(sendBody.ok).toBe(true);
+    expect(sendBody.status).toBe("sent");
+
+    const bounceRes = await fetch(`${sim.env.WORK_EMAIL_API_URL}/bounce`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: sendBody.id, reason: "mailbox_full" }),
+    });
+    expect(bounceRes.status).toBe(200);
+    expect(((await bounceRes.json()) as { bouncedCount: number }).bouncedCount).toBe(1);
+
+    // 2. Bespoke video meetings create + reschedule
+    const mtgRes = await fetch(`${sim.env.VIDEO_MEETING_API_URL}/meetings`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${sim.env.VIDEO_MEETING_API_KEY}`,
+      },
+      body: JSON.stringify({ title: "Cofounder call", startAt: clock.now() + 3_600_000, durationMinutes: 30 }),
+    });
+    expect(mtgRes.status).toBe(201);
+    const mtg = (await mtgRes.json()) as { id: string; url: string };
+    expect(mtg.url).toMatch(/^https:\/\/meet\.ntwrk\.party\/room\//);
+
+    const patchRes = await fetch(`${sim.env.VIDEO_MEETING_API_URL}/meetings/${encodeURIComponent(mtg.id)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ startAt: clock.now() + 7_200_000 }),
+    });
+    expect(patchRes.status).toBe(200);
+    expect(((await patchRes.json()) as { status: string }).status).toBe("rescheduled");
+
+    // 3. Daily.co /v1/rooms via strict twin-fetch rewrite from https://api.daily.co/v1/rooms
+    const dailyRes = await fetch("https://api.daily.co/v1/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer daily-test-key" },
+      body: JSON.stringify({ name: "sim-daily-room-1", privacy: "private" }),
+    });
+    expect(dailyRes.status).toBe(200);
+    const dailyBody = (await dailyRes.json()) as { name: string; url: string };
+    expect(dailyBody.name).toBe("sim-daily-room-1");
+    expect(dailyBody.url).toBe("https://ntwrk.daily.co/sim-daily-room-1");
+
+    const daily = videoMeetingTransportFromEnv({ PLATFORM_ENV: "dev", DAILY_API_KEY: "daily-test-key" }, clock)!;
+    const firstAt = clock.now() + 24 * 3_600_000;
+    const room = await daily.create({ oppId: "opp-wc-daily", app: "peon", candidateId: "c1", managerId: "m1", startAt: firstAt, title: "Video intro" });
+    expect(room).toMatchObject({ ok: true, url: "https://ntwrk.daily.co/ntwrk-opp-wc-daily" });
+    let meetingId = room.ok ? room.id : undefined;
+    for (const startAt of [firstAt + 24 * 3_600_000, firstAt + 48 * 3_600_000]) {
+      const moved = await daily.update!({ oppId: "opp-wc-daily", ...(meetingId ? { meetingId } : {}), startAt, title: "Video intro" });
+      expect(moved).toMatchObject({ ok: true, url: "https://ntwrk.daily.co/ntwrk-opp-wc-daily" });
+      meetingId = moved.ok ? moved.id : undefined;
+      const read = await fetch("https://api.daily.co/v1/rooms/ntwrk-opp-wc-daily", { headers: { authorization: "Bearer daily-test-key" } });
+      expect(((await read.json()) as { config: { nbf: number } }).config.nbf).toBe(Math.floor(startAt / 1000) - 600);
+    }
+
+    // 4. OpenStreetMap fault path matches /tiles/*
+    const faultRes = await fetch(`${sim.mock.url}/__control/fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ service: "openstreetmap", status: 503, remaining: 1 }),
+    });
+    expect(faultRes.status).toBe(200);
+    const tileFail = await fetch(`${sim.mock.url}/tiles/12/1205/1539.png`);
+    expect(tileFail.status).toBe(503);
+    const tileOk = await fetch(`${sim.mock.url}/tiles/12/1205/1539.png`);
+    expect(tileOk.status).toBe(200);
   });
 });

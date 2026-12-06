@@ -496,6 +496,43 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     })).status).toBe(400);
   });
 
+  test("/_t keeps a dated campaign and the dated code of a shortlink, and refuses a phone number in them", async () => {
+    const pipelineEvents: Record<string, unknown>[] = [];
+    const pending: Promise<unknown>[] = [];
+    const ctx: ExecutionContextLike = { waitUntil(p) { pending.push(p); } };
+    const { env } = setup({ TELEMETRY_PIPELINE: { send(evts) { pipelineEvents.push(...evts); } } });
+    const post = (body: Record<string, string>) =>
+      handle(
+        new Request("https://slop.date/_t", {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: "https://slop.date", "sec-fetch-site": "same-origin" },
+          body: JSON.stringify({ event: "site_visit", path: "/", ...body }),
+        }),
+        env,
+        fetch,
+        () => NOW,
+        ctx,
+      );
+
+    const scan = await handle(new Request("https://slop.date/r/EVT-2026-12-05"), env, fetch, () => NOW, ctx);
+    expect(scan.status).toBe(302);
+    const qrBatch = new URL(scan.headers.get("location")!, "https://slop.date").searchParams.get("qr")!;
+    expect(qrBatch).toBe("EVT-2026-12-05");
+
+    expect((await post({ qrBatch, utmCampaign: "nyc-launch-2026-12-05", ref: "2026.12.05" })).status).toBe(204);
+    expect((await post({ utmCampaign: "flier-2026-12-05-1" })).status).toBe(204);
+    await Promise.all(pending);
+    expect(pipelineEvents.map(e => e.event)).toEqual(["qr_scan", "site_visit", "site_visit"]);
+    expect(pipelineEvents[1]).toMatchObject({ qrBatch: "EVT-2026-12-05", utmCampaign: "nyc-launch-2026-12-05", ref: "2026.12.05" });
+    expect(pipelineEvents[2]).toMatchObject({ utmCampaign: "flier-2026-12-05-1" });
+
+    for (const utmCampaign of ["launch 212 555 0101", "launch+12125550101", "(212) 555-0101", "212.555.0101", "2125550101", "123-45-6789", "ssn 123 45 6789", "612345678", "6 12 34 56 78", "2026-12-05-12345678", "2026-12-05 212 555 0101", "2026 12 05", "launch-2026-12-05-10am", "launch user@example.com"]) {
+      expect((await post({ utmCampaign })).status).toBe(400);
+    }
+    await Promise.all(pending);
+    expect(pipelineEvents).toHaveLength(3);
+  });
+
   test("/r/* redirects safely with 302, logs qr_scan/link_click, and blocks open redirects", async () => {
     const pipelineEvents: Record<string, unknown>[] = [];
     const pending: Promise<unknown>[] = [];

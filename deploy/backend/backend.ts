@@ -165,6 +165,9 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
   if (!lineStaff.staffTokenCount) warnings.push("NETWORK_SERVICE_TOKENS is not set: every staff route answers 401");
   if (blooioWebhook && !e.BLOOIO_WEBHOOK_SECRET) warnings.push("BLOOIO_WEBHOOK_SECRET is not set: the shared-line webhook answers 503");
   if (!blooioWebhook && e.BLOOIO_WEBHOOK_SECRET) warnings.push("BLOOIO_WEBHOOK_SECRET is ignored: with NETWORK_CHANNEL=eliza_cloud the Eliza gateway owns the carrier webhook and /webhooks/blooio is not served");
+  if ((e.WORK_EMAIL_API_KEY?.trim() || e.WORK_EMAIL_API_URL?.trim()) && !e.WORK_EMAIL_WEBHOOK_SECRET?.trim()) {
+    warnings.push("WORK_EMAIL_WEBHOOK_SECRET is not set: /webhooks/work-email refuses unauthenticated webhooks in deployed environments");
+  }
   if (!deployed && !proxySecret) warnings.push("PLATFORM_PROXY_SECRET is not set: /api answers only for a Host the platform knows (local site ports)");
   const build = (e.BUILD_ID || e.RAILWAY_GIT_COMMIT_SHA || "dev").slice(0, 40);
   const ms = (name: string, dflt: number, min: number) => {
@@ -412,7 +415,8 @@ export function createBackend(d: BackendDeps) {
       } else if (isBlooioWebhookPath(path) && !c.blooioWebhook) {
         res = json(404, { ok: false, error: "webhook_not_served" });
       } else if (isBlooioWebhookPath(path) || isLumaWebhookPath(path) || isWorkEmailWebhookPath(path) || INTERNAL_PATHS.has(path)) {
-        res = INTERNAL_PATHS.has(path) && Number(req.headers.get("content-length") ?? "0") > internalCap(path) ? json(413, { ok: false, error: "payload_too_large" }) : await track(svc.fetch(req));
+        const cap = INTERNAL_PATHS.has(path) ? internalCap(path) : isWorkEmailWebhookPath(path) || isLumaWebhookPath(path) ? MAX_INTERNAL_BODY : undefined;
+        res = cap !== undefined && Number(req.headers.get("content-length") ?? "0") > cap ? json(413, { ok: false, error: "payload_too_large" }) : await track(svc.fetch(req));
       } else if (MCP_PATH.test(path)) {
         const n = await normalizeEdge(req, c.proxySecret, c.hostMap, (d.now ?? Date.now)(), c.proxySecretPrevious);
         app = n.app;

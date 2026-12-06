@@ -115,15 +115,15 @@ function lifeStageKey(w: World, id: MemberId, v: HumanVector): string | undefine
   return friendsInfo(w).get(id)?.lifeStage?.trim().toLowerCase() || undefined;
 }
 
-function baseFriendUtility(w: World, a: MatchProfile, b: MatchProfile): number {
+function baseFriendUtility(a: MatchProfile, b: MatchProfile): number {
   const ta = a.traits, tb = b.traits;
   const d0 = Math.abs(ta[0]! - tb[0]!) * 50;
   const d1 = Math.abs(ta[1]! - tb[1]!) * 50;
+  const d2 = Math.abs(ta[2]! - tb[2]!);
   const d3 = Math.abs(ta[3]! - tb[3]!) * 250;
   const c0 = d0 < pairValueScale ? pairValueScale - d0 : 0;
   const c1 = d1 < pairValueScale ? pairValueScale - d1 : 0;
-  const masks = slotMaskMap(w);
-  const c2 = weeklySlotJaccardPm(masks.get(a.memberId) ?? 0, masks.get(b.memberId) ?? 0);
+  const c2 = d2 < pairValueScale ? pairValueScale - d2 : 0;
   const c3 = d3 < pairValueScale ? pairValueScale - d3 : 0;
   const closeness = (c0 + c1 + c2 + c3) >> 2;
   const comp = a.seeks.length > 0 ? Math.floor((pairValueScale * intersectCount(a.seeks, b.offers)) / a.seeks.length) : 0;
@@ -185,7 +185,7 @@ function twoHopWarmthBonus(w: World, a: MemberId, b: MemberId): number {
 }
 
 function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
-  const base = baseFriendUtility(w, a, b);
+  const base = baseFriendUtility(a, b);
   const tagBonus = friendsTagBonus(w, a, b);
   const sharedContextBonus = twoHopWarmthBonus(w, a.memberId, b.memberId);
   if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
@@ -256,7 +256,7 @@ const FRIEND_UNTOUCHED_BASE_CAP = directedUtility([
 ]);
 
 function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
-  const base = baseFriendUtility(w, a, b);
+  const base = baseFriendUtility(a, b);
   const clsA = a.packClass ?? 0;
   const clsB = b.packClass ?? 0;
   const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;

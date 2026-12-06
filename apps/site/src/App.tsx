@@ -4,7 +4,6 @@ import {
   HomeHelpPageView,
   JoinView,
   type LegalText,
-  LandingView,
   LanesPageView,
   LegalDocument,
   NotFoundView,
@@ -16,7 +15,6 @@ import {
   PhotoUploadPageView,
   useHomeHelpPage,
   useJoin,
-  useLanding,
   useLanesPage,
   usePhonePage,
   usePhotosCheckPage,
@@ -26,6 +24,7 @@ import {
 } from "@thenetwork/ui";
 import type { Brand } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { SitePage } from "../../../packages/core/src/generated/sitePages.ts";
+import { LandingPageClient } from "./LandingPage.tsx";
 import type { SiteData } from "./site.ts";
 import { captureAttributionFromLocation, clearStoredAttribution, sendSiteEvent } from "./telemetry.ts";
 
@@ -50,7 +49,7 @@ export interface AppProps {
 export function App({ brand, view, site }: AppProps) {
   switch (view.page) {
     case "LandingPage":
-      return <Landing brand={brand} site={site} />;
+      return <LandingPageClient brand={brand} site={site} />;
     case "PrivacyPage":
     case "TermsPage":
       return (
@@ -120,22 +119,6 @@ export function App({ brand, view, site }: AppProps) {
 }
 
 type PartProps = Pick<AppProps, "brand" | "site">;
-
-/**
- * The landing page over the landing state of `useLanding`.
- * @model spec/landingEntry.md
- */
-function Landing({ brand, site }: PartProps) {
-  const landing = useLanding(site.links);
-  const sentRef = useRef(false);
-  useEffect(() => {
-    if (sentRef.current) return;
-    sentRef.current = true;
-    captureAttributionFromLocation();
-    sendSiteEvent("site_visit", { app: brand.app.toLowerCase() });
-  }, [brand.app]);
-  return <LandingView brand={brand} {...landing} />;
-}
 
 /**
  * The browser join flow over the join state of `useJoin`.

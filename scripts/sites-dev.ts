@@ -105,12 +105,26 @@ export async function serveSite(s: Site, opts: DevOptions) {
       const retired = retiredSitePage(req, s.app);
       if (retired) return retired;
       const url = new URL(req.url);
-      if (isBackendPath(url.pathname)) return proxy(req, s, opts.apiOrigin, secret || undefined, opts.now);
-      if (url.pathname === "/_t") {
-        return req.method === "POST"
-          ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } })
-          : new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
+      if (url.pathname === "/_t" || url.pathname.startsWith("/r/")) {
+        const h = new Headers(req.headers);
+        for (const k of CLIENT_IP) h.delete(k);
+        h.set("cf-connecting-ip", "127.0.0.1");
+        const hasBody = req.method !== "GET" && req.method !== "HEAD";
+        const routed = new Request(req.url, { method: req.method, headers: h, body: hasBody ? await req.arrayBuffer() : undefined });
+        return routerHandle(
+          routed,
+          {
+            ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+            BACKEND_ORIGIN: opts.apiOrigin,
+            APP_ID: s.app,
+            SITE_HOST: s.domain,
+            ...(secret ? { PLATFORM_PROXY_SECRET: secret } : {}),
+          },
+          fetch,
+          opts.now,
+        );
       }
+      if (isBackendPath(url.pathname)) return proxy(req, s, opts.apiOrigin, secret || undefined, opts.now);
       if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
       if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
         // Same-origin only: "//evil.example/" must not become a protocol-relative redirect.

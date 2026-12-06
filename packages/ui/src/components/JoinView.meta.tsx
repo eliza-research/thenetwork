@@ -4,7 +4,7 @@ import type { ComponentMeta } from "../lib/meta.ts";
 import type { JoinViewProps } from "./JoinView.tsx";
 
 const consentText =
-  "I agree to receive recurring text messages from peon.biz at this number: questions about work or hiring, waitlist updates, introductions I agree to, and scheduling reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase.";
+  "I agree to receive recurring text messages from peon.biz at this number: questions about work or hiring, matching updates, introductions I agree to, and scheduling reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase.";
 
 const page = (fields: Partial<JoinPage>): JoinPage => ({ ...initial, addressClean: true, auth: "OtpMode", ...fields });
 

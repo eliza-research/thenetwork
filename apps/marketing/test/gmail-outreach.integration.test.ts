@@ -5,10 +5,10 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
 import { createMockGmailClient, startMockServices } from "../../../packages/mock-services/src/index.ts";
-import { GmailComposeNotStarted, isPlaywrightAvailable, type GmailDraft } from "../src/adapters/gmail-draft.ts";
+import { GmailComposeNotStarted, GmailLocalAdapter, isPlaywrightAvailable, type GmailDraft } from "../src/adapters/gmail-draft.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
-import { MemoryMarketingStore, PgMarketingStore } from "../src/store.ts";
+import { MemoryMarketingStore, PgMarketingStore, type MarketingStore } from "../src/store.ts";
 
 const sender = "operator@example.test";
 const recipient = "coordinator@example.test";
@@ -330,6 +330,95 @@ describe("marketingPolicy.md — An operator can review an expected operational 
   });
 });
 
+const coldStreakReplies: Array<[reply: string, kind: "replies" | "stops", nextColdEmail: string]> = [
+  ["Yes, we would like that. Send the details.", "replies", "queued"],
+  ["Sounds interesting, tell me more", "replies", "queued"],
+  ["Can we talk next week?", "replies", "queued"],
+  ["No problem!", "replies", "queued"],
+  ["No worries, talk soon", "replies", "queued"],
+  ["Am I the wrong person to ask?", "replies", "queued"],
+  ["is this not a fit?", "replies", "queued"],
+  ["no thanks?", "replies", "queued"],
+  ["no thanks needed, I'd love to join", "replies", "queued"],
+  ["No thanks necessary \u2014 happy to help", "replies", "queued"],
+  ["I'm not interested in dating, but friends yes", "replies", "queued"],
+  ["No.", "replies", "blocked_policy"],
+  ["no", "replies", "blocked_policy"],
+  ["Nope", "replies", "blocked_policy"],
+  ["No, not now", "replies", "blocked_policy"],
+  ["Not interested.", "stops", "blocked_stop"],
+  ["Not interested. Who is this?", "stops", "blocked_stop"],
+  ["No thanks.", "stops", "blocked_stop"],
+  ["We're not a fit, sorry.", "stops", "blocked_stop"],
+  ["Wrong person, I left this venue.", "stops", "blocked_stop"],
+];
+
+async function replyEndsColdStreak(store: MarketingStore, clock: SimClock, [reply, kind, nextColdEmail]: (typeof coldStreakReplies)[number]) {
+  const dayMs = 86_400_000;
+  const env = {
+    MARKETING_ENV: "dev", MARKETING_GMAIL_ACCOUNT: sender, MARKETING_GMAIL_SEND_ENABLED: "1", MARKETING_LIVE_SEND: "1",
+    PLATFORM_HASH_KEY: "cold-streak-reply-test-key",
+  };
+  const run = coldStreakReplies.findIndex(([text]) => text === reply);
+  const lead = `lead-${run}@example.test`;
+  const leadCampaign = `venue-leads-${run}`;
+  let inbox: Array<{ threadId: string; fromEmail: string; subject: string; snippet: string; receivedLabel: string }> = [];
+  const gmailAdapter = new GmailLocalAdapter({
+    env, clock, store, runtimeState: store,
+    driver: {
+      kind: "playwright_cdp",
+      run: (req) => Promise.resolve(req.action === "poll"
+        ? { status: "polled" as const, cdpConnected: true, activeAccount: sender, messages: inbox }
+        : { status: "sent" as const, cdpConnected: true, activeAccount: sender, threadId: `thread-${clock.now()}`, toastConfirmed: true }),
+    },
+  });
+  await store.createCampaign({ id: leadCampaign, slug: leadCampaign, name: "Venue leads", appId: "ntwrk", city: "nyc", status: "active" });
+  const agent = await store.upsertAgent({ personaId: "operator", displayName: "Operator", appId: "ntwrk", provider: "surplus" });
+  const [replying, silent] = await Promise.all([lead, `quiet-${run}@example.test`].map((email, i) => store.upsertHuman({
+    id: `venue-lead-${run}-${i}`, handleOrEmailHmac: keyedContactHash("email", email, env)!, channel: "email",
+    role: "agency", displayLabel: "Venue lead", contactEmail: email, lowestAge: 34,
+  })));
+  const server = await createMarketingServer({ store, clock, env, port: 0, hostname: "127.0.0.1", gmailAdapter });
+  const api = async (path: string, body: unknown) =>
+    (await fetch(server.url + path, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })).json() as Promise<Record<string, unknown>>;
+  const coldEmails = async () => {
+    const statuses: string[] = [];
+    for (const human of [replying, silent]) {
+      const queued = await api("/api/outreach", {
+        campaignId: leadCampaign, agentId: agent.id, humanId: human.id, channel: "email",
+        subject: "Hosting in NYC", bodyText: "Could we host a small table at your venue?",
+      });
+      statuses.push((queued.message as { status: string }).status);
+    }
+    const dispatched = await api("/api/outreach/dispatch", { campaignId: leadCampaign });
+    return { statuses, sent: dispatched.sent };
+  };
+  try {
+    clock.advance(dayMs);
+    expect(await coldEmails()).toEqual({ statuses: ["queued", "queued"], sent: 2 });
+    clock.advance(15 * dayMs);
+    expect(await coldEmails()).toEqual({ statuses: ["queued", "queued"], sent: 2 });
+    clock.advance(dayMs);
+    inbox = [{ threadId: `lead-reply-${run}`, fromEmail: lead, subject: "Re: Hosting in NYC", snippet: reply, receivedLabel: "12:00 PM" }];
+    expect(await api("/api/gmail/poll", { limit: 5 })).toMatchObject({ ok: true, [kind]: 1 });
+    clock.advance(35 * dayMs);
+    expect((await coldEmails()).statuses).toEqual([nextColdEmail, "blocked_policy"]);
+  } finally {
+    await server.stop();
+  }
+}
+
+describe("marketingPolicy.md — Cross-surface contact safety and cooldowns block minors, opt-outs, bans, quiet hours, and spam streaks", () => {
+  test.each(coldStreakReplies)("a polled Gmail reply %j ends the unanswered cold streak only when it is not a refusal or a bare no", async (...row) => {
+    const clock = new SimClock(Date.parse("2026-11-27T17:00:00Z"));
+    await replyEndsColdStreak(new MemoryMarketingStore({ clock }), clock, row);
+  });
+});
+
 const pgAvailable =
   ["16", "17", "18"].some((v) => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||
   Boolean(findExecutable("pg_ctl"));
@@ -519,5 +608,9 @@ describe.skipIf(!pgAvailable)("PgMarketingStore Gmail FSM persistence", () => {
     });
     expect(cancelled).toBeGreaterThanOrEqual(1);
     expect((await pgStore.getOutreachMessage(second.id))?.status).toBe("blocked_stop");
+  });
+
+  test.each(coldStreakReplies)("a polled Gmail reply %j ends the unanswered cold streak in Postgres only when it is not a refusal or a bare no", async (...row) => {
+    await replyEndsColdStreak(pgStore, pgClock, row);
   });
 });

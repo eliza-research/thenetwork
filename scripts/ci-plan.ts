@@ -10,7 +10,6 @@ export type Trigger = { event: string; ref: string; baseRef: string; draft: bool
 const ALL_SHARDS = [1, 2, 3, 4];
 const CHANGED_SHARDS = [1, 2];
 const docs = /^(docs\/(?!marketing\/)|research\/|\.agents\/|\.claude\/|[^/]+\.md$)/;
-const matchingInputs = /^(packages\/(engine|sim|core)\/|packages\/network\/(src\/|service\/packs\.ts$)|scripts\/sim(\.ts$|\/)|evals\/|data\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github\/)/;
 
 function mergedChanges(): string[] | undefined {
   const diff = spawnSync("git", ["diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"], { encoding: "utf8" });
@@ -24,7 +23,7 @@ export function plan(trigger: Trigger, changes = mergedChanges): Plan {
   if (trigger.event === "push") {
     return trigger.ref === "refs/heads/main"
       ? { ...everything, reason: "a push to main runs everything" }
-      : { ...fastOnly, reason: "a push to develop runs the fast checks; the scheduled develop run covers the rest" };
+      : { ...fastOnly, sims: true, matching: true, reason: "a push to develop runs the fast checks and every simulation, which pull requests into develop leave to it" };
   }
   if (trigger.baseRef === "main") return { ...everything, reason: "a pull request into main runs everything" };
   if (trigger.draft) return { ...fastOnly, reason: "a draft pull request runs the fast checks" };
@@ -33,10 +32,9 @@ export function plan(trigger: Trigger, changes = mergedChanges): Plan {
   const code = changed.filter((file) => !docs.test(file));
   if (!code.length) return { ...fastOnly, fast: false, reason: `${changed.length} changed documentation file(s): nothing to run` };
   const forced = changed.find((file) => wholeSuiteTriggers.some((glob) => matchesGlob(file, glob)));
-  const matching = code.some((file) => matchingInputs.test(file));
   return forced
-    ? { ...everything, matching, reason: `${forced} is an input the module graph cannot see: the whole suite` }
-    : { fast: true, integration: "changed", shards: CHANGED_SHARDS, sims: true, matching, reason: `${code.length} changed file(s): the tests the change reaches` };
+    ? { ...everything, sims: false, matching: false, reason: `${forced} is an input the module graph cannot see: the whole suite` }
+    : { fast: true, integration: "changed", shards: CHANGED_SHARDS, sims: false, matching: false, reason: `${code.length} changed file(s): the tests the change reaches` };
 }
 
 if (import.meta.main) {

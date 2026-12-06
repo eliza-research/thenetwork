@@ -29,20 +29,20 @@ Repo: <https://github.com/eliza-research/thenetwork> (public). Work from a fresh
    - **"Synthetic people simulator and visualizer"** owns the platform: backend service, Railway, Cloudflare Pages and sites, GitHub settings.
    - **"PRD review and technical planning"** owns the Eliza side: `@elizaos/plugin-network` (upstream in elizaOS/eliza), the Eliza Cloud gateway, the character and the takeover flag.
    - Use `ListAgents` and `SendMessage` to reach them.
-6. Use `scripts/wrangler.sh`, never bare `wrangler`. It refuses changes unless `NTWRK_ALLOW_DEPLOY=1` is set; set that only for an approved step.
+6. Use `scripts/alchemy.sh` (Alchemy v2, primary Cloudflare deploy path) or `scripts/wrangler.sh` (read-only/emergency ops), never bare `alchemy` or `wrangler`. Both refuse changes unless `NTWRK_ALLOW_DEPLOY=1` is set; set that only for an approved step.
 
 ## 2. Accounts and where things live
 
 | Thing | Where |
 |---|---|
-| Sites (4 Pages projects: `ntwrk-party`, `slop-date`, `peon-biz`, `friends-help`) | Cloudflare account **shawmakesmagic** (`CLOUDFLARE_ACCOUNT_ID` from env, not in the repo) |
+| Sites (4 Pages projects: `ntwrk-party`, `slop-date`, `peon-biz`, `friends-help`) | Cloudflare account **shawmakesmagic** (`CLOUDFLARE_ACCOUNT_ID` from env, not in the repo), managed by Alchemy v2 (`deploy/sites.alchemy.ts`, `alchemy.run.ts`) |
 | DNS for ntwrk.party and peon.biz | Same shawmakesmagic account |
 | DNS for slop.date and friends.help | Cloudflare account **Eliza Labs** (developer login). Domains move to shawmakesmagic after the 10-day transfer lock. Apex CNAMEs to `<project>.pages.dev` already exist. |
 | Backend and Postgres | Railway project **the-network** (id `02295109-b29e-4e2c-b0d2-a2f5e88bb9e9`): service `backend`, `Postgres`, environment `production`. The backend is **not** connected to GitHub: it is deployed with `railway up --service backend --environment production --ci` from a clean `git archive origin/main` export (linked with `railway link`), built from `deploy/backend/Dockerfile` (`RAILWAY_DOCKERFILE_PATH`). `BUILD_ID` is set to the deployed commit, so `/healthz` and `x-network-build` name it. Domain: `api.ntwrk.party` (custom) only; the generated `*.up.railway.app` domain was deleted on 2026-10-11. |
-| Observatory console (optional) | Railway service `observatory`, only behind Cloudflare Access |
+| Observatory console (optional) | Cloudflare container Worker `network-observatory-<env>` via Alchemy v2 (`alchemy.run.ts`, `apps/observatory/deploy/worker.ts`), only behind Cloudflare Access on `console.ntwrk.party` |
 | Eliza Cloud (gateway, shared agent) | elizaOS/eliza. See the maintained v3 release paths in section 7. |
 | iMessage line | Blooio, one shared line. Its webhook must point at the **Eliza gateway**, and at nothing else. |
-| CI and deploys | GitHub Actions `ci.yml` and `deploy-sites.yml`. Environment `production` requires the founder's review and deploys only from `main`. |
+| CI and deploys | GitHub Actions `ci.yml` and `deploy-sites.yml` (Alchemy v2 via `scripts/alchemy.sh`). Environment `production` requires the founder's review and deploys only from `main`. |
 
 ## 3. Secrets the founder must paste (you prepare, they paste)
 
@@ -94,7 +94,7 @@ Follow `docs/deploy.md` section 2. Summary:
 2. **slop.date and friends.help after the transfer lock (10 days):**
    - Move the domains from Eliza Labs to shawmakesmagic: Domain Registration → Move domain to account `CLOUDFLARE_ACCOUNT_ID`, then accept it in the destination account.
    - Re-create the CNAMEs if the zone moves, and re-check the Pages custom domains.
-3. Run `node --import tsx --env-file-if-exists=.env sites/sites.ts` with `DEPLOY_TARGET=production` before any manual Pages deploy; it refuses draft legal text and placeholders. Deploys normally go through `deploy-sites.yml` after the founder approves the `production` environment run.
+3. Run `pnpm run test:deploy` (offline `workerd` router check) and `node --import tsx --env-file-if-exists=.env sites/sites.ts` with `DEPLOY_TARGET=production` before any Pages deploy; the build refuses draft legal text and unfilled placeholders. Deploys go through `deploy-sites.yml` (Alchemy v2 `deploy/sites.alchemy.ts` via `scripts/alchemy.sh`) after the founder approves the `production` environment run. Preview Cloudflare changes locally with `pnpm run deploy:plan`.
 
 ## 6. GitHub
 

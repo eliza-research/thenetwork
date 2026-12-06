@@ -614,6 +614,34 @@ test("peon.biz says an automatic check approves every introduction and the hirin
   }
 });
 
+test("legal pages align with 2026-11-22 birth-date retention, automated review (D15-D17), and friends/peon launch rules", () => {
+  const bannedAll = [
+    "keep the age, not the birth date",
+    "A person reviews every introduction",
+    "A small team reviews introductions before we send them",
+    "a small team reviews proposed introductions before they are sent",
+    "Introductions have not started yet",
+    "from software and human reviewers",
+    "from software and from people",
+  ];
+  for (const s of SITES) {
+    const privacy = text(read(s, "privacy.html"));
+    const terms = text(read(s, "terms.html"));
+    expect(privacy, `${s.domain} privacy effective date`).toContain("Effective November 22, 2026.");
+    expect(terms, `${s.domain} terms effective date`).toContain("Effective November 22, 2026.");
+    expect(privacy, `${s.domain} privacy age authority`).toContain("age authority");
+    expect(privacy, `${s.domain} privacy automated review`).toContain("gpt-6-luna");
+    expect(terms, `${s.domain} terms automated review`).toContain("automated review judge");
+    for (const phrase of bannedAll) {
+      expect(privacy, `${s.domain} privacy stale phrase: ${phrase}`).not.toContain(phrase);
+      expect(terms, `${s.domain} terms stale phrase: ${phrase}`).not.toContain(phrase);
+    }
+    if (s.app === "friends") {
+      expect(privacy, "friends.help privacy intro").not.toContain("Only adults 18 and older are matched");
+    }
+  }
+});
+
 test("the production build refuses draft legal text, and today's pages pass it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sites-prod-"));
   try {
@@ -924,4 +952,19 @@ test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when
   const prodHeaders = securityHeaders("Ntwrk", { PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl });
   expect(prodHeaders["Content-Security-Policy"]).toContain(`script-src 'self' ${TURNSTILE_ORIGIN}`);
   expect(prodHeaders["Content-Security-Policy"]).not.toContain("127.0.0.1");
+});
+
+test("legal and landing copy reflects 2026-11-22 automated review, age authority, and teen friend rules", () => {
+  for (const s of SITES) {
+    const pages = ["index.html", "privacy.html", "terms.html"].map((f) => text(read(s, f))).join("\n");
+    expect(pages, s.domain).not.toContain("A person reviews every introduction");
+    expect(pages, s.domain).not.toContain("a small team reviews");
+    expect(pages, s.domain).not.toContain("A small team reviews");
+    expect(pages, s.domain).not.toContain("keep the age, not the birth date");
+    expect(pages, s.domain).not.toContain("Introductions have not started yet");
+    expect(pages, s.domain).not.toContain("software and human reviewers");
+    if (s.app === "friends") {
+      expect(text(read(s, "privacy.html"))).not.toContain("Only adults 18 and older are matched or put in groups");
+    }
+  }
 });

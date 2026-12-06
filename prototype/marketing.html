@@ -855,6 +855,23 @@
               <div class="muted tabular" style="font-size:0.75rem">Ticks: ${state.daemonTicks} · Last: 14:12:04Z</div>
             </section>
           </div>
+
+          <div class="grid-2" data-proto-id="cmd-closed-loop">
+            <section class="card card-compact stack-sm" data-proto-id="cmd-core-pressure">
+              <div class="row-between">
+                <strong>Core Pressure &amp; Backpressure</strong>
+                ${P.statusMarkHtml("ok", "Nominal")}
+              </div>
+              <div class="muted" style="font-size:0.75rem">Paused queues: none · 0 overdue reviews · 2 outbound waiting · <span class="mono">GET /api/core-pressure</span></div>
+            </section>
+            <section class="card card-compact stack-sm" data-proto-id="cmd-attribution-webhook">
+              <div class="row-between">
+                <strong>Network Attribution Webhook</strong>
+                ${P.statusMarkHtml("ok", "HMAC Verified")}
+              </div>
+              <div class="muted" style="font-size:0.75rem">Closed-loop 18+ verified signups synced into Thompson bandit · <span class="mono">POST /api/webhooks/network-attribution</span></div>
+            </section>
+          </div>
         </div>`;
       }
 
@@ -1553,8 +1570,8 @@
                   <thead><tr><th>Platform &amp; City</th><th>Target App</th><th>Score</th><th>Status</th><th>Action</th></tr></thead>
                   <tbody>
                     ${state.intakeCandidates.map((c) => `<tr>
-                      <td>${c.platform} · ${c.city.toUpperCase()}</td>
-                      <td class="muted">${c.targetApp}</td>
+                      <td>${P.escapeHtml(c.platform)} · ${P.escapeHtml(String(c.city || "").toUpperCase())}</td>
+                      <td class="muted">${P.escapeHtml(c.targetApp)}</td>
                       <td class="tabular">${c.score}</td>
                       <td>${P.statusMarkHtml(c.isMinor ? "destructive" : c.status === "promoted" ? "ok" : "neutral", c.isMinor ? "Minor blocked" : c.status)}</td>
                       <td>${!c.isMinor && c.status !== "promoted" ? `<button type="button" class="btn btn-outline btn-sm" data-promote-intake="${c.id}">Promote</button>` : `<span class="muted">—</span>`}</td>
@@ -1580,6 +1597,14 @@
                   </tbody>
                 </table>
               </div>
+            </section>
+
+            <section class="card card-compact stack-sm" data-proto-id="field-luma-bridge">
+              <div class="row-between">
+                <strong>Luma Event Bridge &amp; Print Fliers</strong>
+                ${P.statusMarkHtml("ok", "Sanctioned API")}
+              </div>
+              <div class="muted" style="font-size:0.75rem">Syndicate sparse-zone walk-in friend meetups via Luma Plus (<span class="mono">POST /api/events/luma</span>) or queue QR flier print kits (<span class="mono">POST /api/print/fliers</span>).</div>
             </section>
           </div>` : ""}
         </div>`;
@@ -1738,6 +1763,14 @@
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section class="card card-compact stack-sm" data-proto-id="fleet-emulator-control">
+            <div class="row-between">
+              <strong>Emulator Control Plane, SimClock &amp; Inbound Simulator</strong>
+              ${P.statusMarkHtml("ok", "Zero-Egress Emulate")}
+            </div>
+            <div class="muted" style="font-size:0.75rem">Advance deterministic <span class="mono">SimClock</span> (<span class="mono">POST /api/emulators/simulate/clock</span>), arm service faults, or inject inbound Webhook, Gmail, Twilio DTMF, and Social events.</div>
           </section>
         </div>`;
       }

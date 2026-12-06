@@ -242,7 +242,7 @@ describe("Observatory console bug fixes and injectable Lab clock", () => {
   it("uses injected now clock in Lab for deterministic timestamps", async () => {
     const dir = mkdtempSync(join(tmpdir(), "obs-lab-clock-"));
     const fixedMs = Date.UTC(2026, 5, 15, 10, 30, 0);
-    const lab = new Lab({ dir, concurrency: 0, now: () => fixedMs });
+    const lab = new Lab({ dir, concurrency: 0, clock: { now: () => fixedMs } });
     try {
       const run = await lab.start({ arms: ["consent"], seeds: [1], days: 1, app: "ntwrk" }, "staff:test");
       expect(run.createdAt).toBe(fixedMs);

@@ -224,6 +224,34 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
           and (c.relname in ('public_events', 'public_event_imports') or c.relname in ${sql(evidenceViews.flatMap(view => apps.map(app => `${view}_${app}`)))})
           and has_table_privilege(r.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')`;
       expect(catalogWriters).toEqual([]);
+
+      // Explicit grants/RLS check on non-RLS service-only network.* tables:
+      // zero public privileges, zero network_observatory* write privileges, and zero cross-app SELECT leaks.
+      const nonRlsServiceTables = ["ops_alerts", "ops_alert_posts", "public_events", "public_event_imports", "network_state"];
+      const publicGrants = await sql`
+        select c.relname as relation
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'network' and c.relname in ${sql(nonRlsServiceTables)}
+          and has_table_privilege('public', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')`;
+      expect(publicGrants).toEqual([]);
+      const observatoryNonRlsWrites = await sql`
+        select r.rolname as role, c.relname as relation
+        from pg_roles r cross join pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where r.rolname like 'network\\_observatory%' and n.nspname = 'network'
+          and c.relname in ${sql(nonRlsServiceTables)}
+          and has_table_privilege(r.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')`;
+      expect(observatoryNonRlsWrites).toEqual([]);
+      const observatoryNonRlsSelects = await sql`
+        select r.rolname as role, c.relname as relation
+        from pg_roles r cross join pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where r.rolname like 'network\\_observatory%' and n.nspname = 'network'
+          and c.relname in ('ops_alerts', 'ops_alert_posts', 'network_state')
+          and has_table_privilege(r.oid, c.oid, 'SELECT')
+        order by 1, 2`;
+      expect(observatoryNonRlsSelects).toEqual([
+        { role: "network_observatory", relation: "ops_alert_posts" },
+        { role: "network_observatory", relation: "ops_alerts" },
+      ]);
       expect(rows.filter((r: any) => r.rel === "network.network_state_console" || r.rel === "network.network_state")).toEqual([]);
       // No console role gets around row-level security.
       expect((await sql`select rolname from pg_roles where rolname like 'network\\_observatory%' and (rolsuper or rolbypassrls)`).map((r: any) => r.rolname)).toEqual([]);

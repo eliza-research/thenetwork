@@ -489,6 +489,11 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     });
     expect(sliceJson.status).toBe(200);
 
+    await page.locator('[data-operator-panel="command-tools"]').waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByRole("button", { name: "Check Adapters" }).click();
+    await page.getByRole("button", { name: "Load Budget Ledger" }).click();
+    await page.waitForTimeout(300);
+
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(200);
     await assertNoOverflow(page, "Command");
@@ -660,6 +665,11 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     expect(await store.isContactSuppressed(selfHash)).toBeNull();
     expect(await store.isContactSuppressed(newsletterHash)).toBeNull();
 
+    await page.locator('[data-operator-panel="outreach-tools"]').waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByRole("button", { name: "Check Video Pacing" }).click();
+    await page.getByRole("button", { name: "Credits" }).click();
+    await page.waitForTimeout(300);
+
     await assertNoOverflow(page, "Outreach & Local Gmail");
     const shot3 = join(SCREENSHOT_DIR, "03-outreach-gmail.png");
     await page.screenshot({ path: shot3 });
@@ -768,6 +778,7 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     expect(await rejectNoFtcBtn.isEnabled()).toBe(true);
     await rejectNoFtcBtn.click();
     await page.waitForTimeout(450);
+    await page.locator('[data-operator-panel="field-tools"]').waitFor({ state: "visible", timeout: 10_000 });
     await page.getByRole("button", { name: "Scan Sybil Rings" }).click();
     await page.waitForTimeout(450);
 
@@ -932,6 +943,7 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
       }),
     );
 
+    await page.locator('[data-operator-panel="fleet-clock"]').waitFor({ state: "visible", timeout: 10_000 });
     await page.getByRole("button", { name: "Refresh" }).first().click();
     await page.waitForTimeout(500);
     await assertNoOverflow(page, "Fleet & Ops");

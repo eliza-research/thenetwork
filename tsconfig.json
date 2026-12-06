@@ -5,6 +5,6 @@
     "incremental": true, "tsBuildInfoFile": ".cache/typecheck/root.tsbuildinfo",
     "types": ["node"], "resolveJsonModule": true, "allowImportingTsExtensions": true
   },
-  "include": ["design/**/*.ts", "packages/**/*.ts", "packages/ui/src/**/*.tsx", "deploy/**/*.ts", "test/prototypes.test.ts", "test/twins/**/*.ts", "tests/**/*.ts", "scripts/platform-dev.ts", "scripts/sim.ts", "scripts/sim-full-app.ts", "scripts/sim/**/*.ts", "scripts/clef-fit.ts", "scripts/relay-eval.ts", "scripts/relay-clef-lib.ts", "scripts/review-eval.ts", "scripts/live-test/**/*.ts", "scripts/test-browser-agents.ts"],
+  "include": ["design/**/*.ts", "packages/**/*.ts", "packages/ui/src/**/*.tsx", "deploy/**/*.ts", "test/prototypes.test.ts", "test/twins/**/*.ts", "tests/**/*.ts", "scripts/platform-dev.ts", "scripts/sim.ts", "scripts/sim-full.ts", "scripts/sim-full-app.ts", "scripts/sim/**/*.ts", "scripts/clef-fit.ts", "scripts/relay-eval.ts", "scripts/relay-clef-lib.ts", "scripts/review-eval.ts", "scripts/journey-eval.ts", "scripts/ci-plan.ts", "scripts/ci-triggers.ts", "scripts/typecheck.ts", "scripts/check-verdict.ts", "scripts/quint-check.ts", "scripts/quint-ci-plan.ts", "scripts/check-contract-mirror.ts", "scripts/live-test/**/*.ts", "scripts/test-browser-agents.ts"],
   "exclude": ["**/node_modules", "eliza/**", ".eliza/**", "alchemy.run.ts", "deploy/alchemy-sites.ts", "deploy/sites.alchemy.ts", "deploy/worker.test.ts", "deploy/vitest.config.ts"]
 }

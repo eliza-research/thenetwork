@@ -319,6 +319,11 @@ test("signed travel stores one coarse trip in the routed app and never guesses m
   expect(unclear.status).toBe(200);
   expect((await unclear.json()).replies[0]).toContain("YYYY-MM-DD");
   expect(await trips()).toHaveLength(0);
+  for (const [id, text] of [["travel-gym", "I'm going to LA Fitness"], ["travel-beach", "I'm visiting La Jolla next week"], ["travel-museum", "I'm heading to SF MoMA"]]) {
+    const place = await declare(id!, text!);
+    expect(place.status).toBe(200);
+    expect((await place.json()).reason).not.toBe("travel_presence");
+  }
   const statement = "I will be in San Francisco from 2026-10-31 until 2026-11-02.";
   const stranger = await post(turn("travel-not-member", "+12125550156", statement, "friends"));
   expect(stranger.status).toBe(200);
@@ -427,9 +432,30 @@ test("a quiet hours text updates the saved quiet hours", async () => {
   const quoted = await say("quiet-quoted", "my sister said \"don't text me after 8 pm\"");
   expect((((await quoted.json()).replies ?? []) as string[]).join(" ")).not.toContain("Quiet hours are");
   expect(await quiet()).toEqual([23, 8]);
+  const dotted = await say("quiet-dotted-pm", "Don't text me after 10 p.m.");
+  expect(((await dotted.json()).replies as string[]).join(" ")).toContain("22:00 to 08:00");
+  expect(await quiet()).toEqual([22, 8]);
+  const dottedBoth = await say("quiet-dotted-both", "Don't text me after 10 p.m. or before 7 a.m.");
+  expect(((await dottedBoth.json()).replies as string[]).join(" ")).toContain("22:00 to 07:00");
+  expect(await quiet()).toEqual([22, 7]);
+  const dottedBack = await say("quiet-dotted-back", "Don't text me after 11 p.m. or before 8 a.m.");
+  expect(((await dottedBack.json()).replies as string[]).join(" ")).toContain("23:00 to 08:00");
+  expect(await quiet()).toEqual([23, 8]);
+  const spaced = await say("quiet-spaced-pm", "don't text me after 10 p. m.");
+  expect(((await spaced.json()).replies as string[]).join(" ")).toContain("22:00 to 08:00");
+  expect(await quiet()).toEqual([22, 8]);
+  const tagged = await say("quiet-tagged-pm", "don't text me after 9 p.m. ok?");
+  expect(((await tagged.json()).replies as string[]).join(" ")).toContain("21:00 to 08:00");
+  expect(await quiet()).toEqual([21, 8]);
   const separate = await say("quiet-separate-stop", "Don't text me after 10pm, stop.");
   expect(((await separate.json()).replies as string[]).join(" ")).toContain("unsubscribed");
-  expect(await quiet()).toEqual([23, 8]);
+  expect(await quiet()).toEqual([21, 8]);
+  const refuser = "+12125550491";
+  await joinFriendsByText(refuser, "quiet-ever-again");
+  clock.advance(MINUTE);
+  const everAgain = await post(turn("quiet-ever-again-stop", refuser, "dont text me after 10 p.m. ever again", "friends"));
+  expect(await everAgain.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
+  expect(await sql`select app_id from platform.consent_events where e164=${refuser} and state='opted_out'`).toEqual([{ app_id: null }]);
 }, 60_000);
 
 test("a saved travel window keeps its exact signed reply after the runtime stops", async () => {
@@ -540,6 +566,32 @@ test("reconciles legacy intent controls for the current app and owner once and p
   await start();
   expect((await post(turn("legacy-intents-again", phone, "list my intents", "friends"))).status).toBe(200);
   expect([...await snapshot()]).toEqual([...rows]);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("a Network member's list command shows the standing list and posts no Local Exchange listing", async () => {
+  const phone = "+12125550361", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  expect(await say("standing-list-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("standing-list-join", "Ines, 34");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+  const listings = () => sql`select title from network.exchange_items where member_id=${joined.memberId} order by created_at`;
+  for (const [id, text] of [["standing-list-mine", "list my intents"], ["standing-list-standing", "List my standing intents."], ["standing-list-page", "list my intents 2"], ["standing-list-please", "list my intents please"], ["standing-list-thanks", "list my intents, thanks"]]) {
+    expect(await say(id!, text!)).toMatchObject({ reason: "standing_intents", replies: [expect.stringMatching(/^Nothing is active for you in /)] });
+  }
+  expect(await listings()).toEqual([]);
+  expect(await say("standing-list-sell", "Sell commuter bike $300 in Brooklyn")).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+  expect(await listings()).toEqual([{ title: "Sell commuter bike $300 in Brooklyn" }]);
+  expect(await say("standing-list-sell-please", "Sell commuter bike $300 please")).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+  expect(await listings()).toEqual([{ title: "Sell commuter bike $300 in Brooklyn" }, { title: "Sell commuter bike $300 please" }]);
   expect(escaped).toBe(before);
 }, 60_000);
 

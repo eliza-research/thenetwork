@@ -43,7 +43,7 @@ async function triggerDeferredSwap(w: Mini, opp: NonNullable<ReturnType<Mini["ne
 }
 
 describe("deferred partner venue-swap notice", () => {
-  test("replaces a deferred swap notice with the current venue in the reschedule update", async () => {
+  test("a venue swap invalidates an earlier reschedule offer and still notifies the partner", async () => {
     const { w, opp } = await setupBookedLaMeetup([22, 10]);
     const offerAt = nextUtcHour(w.clock.now(), 18);
     const swapAt = nextUtcHour(offerAt + HOUR, 6);
@@ -64,17 +64,16 @@ describe("deferred partner venue-swap notice", () => {
     const { swappedVenue } = await triggerDeferredSwap(w, opp, swapAt);
 
     w.clock.set(swapAt + 10 * 60_000);
-    const beforeCommit = w.to("b").length;
+    const beforeVote = w.to("b").length;
     await w.say("a", offerA!);
-    expect(opp.meetingAt).toBe(proposedAt);
+    expect(opp.meetingAt).toBe(originalAt);
     expect(opp.scheduleRevision).toBe(1);
 
     w.clock.set(swapAt + 11 * HOUR + 5 * 60_000);
     await w.net.tick(w.clock.now());
-    const afterCommit = w.to("b").slice(beforeCommit);
-    expect(afterCommit.some(m => m.body.includes("Quick tweak for"))).toBe(false);
-    expect(afterCommit.some(m => m.body.includes("at the same place"))).toBe(false);
-    expect(afterCommit.some(m => m.body.includes("Everyone agreed. Your meeting is now") && m.body.includes(swappedVenue))).toBe(true);
+    const afterVote = w.to("b").slice(beforeVote);
+    expect(afterVote.filter(m => m.body.includes("Quick tweak for")).map(m => m.body)).toEqual([expect.stringContaining(swappedVenue)]);
+    expect(afterVote.some(m => m.body.includes("Everyone agreed. Your meeting is now"))).toBe(false);
   });
 
   test.each([

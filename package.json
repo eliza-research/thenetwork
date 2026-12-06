@@ -28,7 +28,7 @@
     "test:browser-agents": "node --import tsx --env-file-if-exists=.env scripts/test-browser-agents.ts",
     "security": "corepack pnpm@10.24.0 run connector:css && node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration packages/platform/test/db.test.ts packages/platform/test/api-security.test.ts packages/platform/test/proxy.test.ts packages/platform/test/cloud-auth.pg.test.ts packages/platform/test/notify-retention.pg.test.ts packages/platform/test/meetup-venues-external.pg.test.ts packages/mcp/test/oauth.test.ts packages/mcp/test/pg.test.ts deploy/backend/backend.test.ts deploy/router.test.ts packages/network/test/shared-agent.integration.test.ts apps/observatory/test/staff.test.ts",
     "sim": "node --import tsx --env-file-if-exists=.env scripts/sim.ts",
-    "sim:full-app": "node --import tsx scripts/sim-full-app.ts",
+    "sim:full-app": "node --import tsx --env-file-if-exists=.env scripts/sim-full-app.ts",
     "sim:full": "node --import tsx --env-file-if-exists=.env scripts/sim-full.ts",
     "clef": "node --import tsx --env-file-if-exists=.env scripts/clef-fit.ts",
     "relay-eval": "node --import tsx --env-file-if-exists=.env scripts/relay-eval.ts",

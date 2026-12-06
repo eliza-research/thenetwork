@@ -16,7 +16,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 type CalendarRequest = { localStart?: string };
 
 export function calendarInviteRequest(text: string): CalendarRequest | undefined {
-  const match = /^(?:please )?(?:send me (?:a |the )?)?calendar invite(?: on (\d{4}-\d{2}-\d{2}) at ((?:[01]\d|2[0-3]):[0-5]\d))?(?: (?:please|thanks|thank you))?[.!?]?$/i.exec(text.trim().replace(/\s+/g, " "));
+  const match = /^(?:please )?(?:send me (?:a |the )?|i (?:want|need) (?:a |the )?|i(?:['’]d| would) like (?:a |the )?)?calendar invite(?: for (?:my|our) meeting)?(?: on (\d{4}-\d{2}-\d{2}) at ((?:[01]\d|2[0-3]):[0-5]\d))?(?: for (?:my|our) meeting)?(?:,? (?:please|thanks|thank you))?[.!?]?$/i.exec(text.trim().replace(/\s+/g, " "));
   if (match) return match[1] ? { localStart: `${match[1]} ${match[2]}` } : {};
 }
 

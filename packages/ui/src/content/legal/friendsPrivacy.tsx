@@ -5,8 +5,8 @@ import { SupportEmail } from "./parts.tsx";
 /** The privacy policy of friends.help. */
 export const friendsPrivacy: LegalText = {
   title: "Privacy policy",
-  effective: "Effective October 8, 2026.",
-  intro: "friends.help offers friend-finding by text: small groups and plans at public places. Only adults 18 and older are matched or put in groups. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
+  effective: "Effective November 22, 2026.",
+  intro: "friends.help offers friend-finding by text: small groups and plans at public places. Adults 18 and older can be matched and join groups, and members aged 13 to 17 can receive friendship introductions and join small all-ages groups with people aged 13 to 18 born at most 2 years apart. This policy says what we collect, how we use it, who can see it, and what you can do about it.",
   sections: [
     {
       heading: "What we collect",
@@ -14,7 +14,7 @@ export const friendsPrivacy: LegalText = {
         <>
           <ul>
             <li><strong>Your phone number</strong>, to check that it is yours and to text you.</li>
-            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. We count your age from the birth date and keep the age, not the birth date. We use it only to apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Other members never see it.</li>
+            <li><strong>Your age</strong>. You type your birth date on the signup page, or you tell us your age. When you verify your birth date during signup, we keep your exact birth date privately in our age authority to check teen readiness, update your age on your birthday, and apply the age rules: who can join, and that members under 18 are never matched on dates or for work. Profiles, review packets and other members never see your birth date.</li>
             <li><strong>Your short profile</strong>: first name, area (neighbourhood or ZIP code), interests and one line about you.</li>
             <li><strong>What you tell the friends.help agent</strong> by text.</li>
             <li><strong>Plans and availability</strong>: the kinds of plans you like, the times you are usually free, and plans you accepted or skipped.</li>
@@ -37,7 +37,7 @@ export const friendsPrivacy: LegalText = {
     },
     {
       heading: "Who can see what",
-      body: <p>Other members see only what you agree to share, and only a coarse area, never your exact location. Your phone number is shared with another member only when you both agree. A small team reviews introductions before we send them. Reviewers see what they need to judge the fit, without your phone number.</p>,
+      body: <p>Other members see only what you agree to share, and only a coarse area, never your exact location. Your phone number is shared with another member only when you both agree. An automated review judge (gpt-6-luna, with a stricter rubric whenever a minor is included) checks every proposed introduction before anyone is contacted. Staff do not read approved introductions; staff only review items that the automated judge holds as exceptions, without your phone number.</p>,
     },
     {
       heading: "Kept apart from our other services",

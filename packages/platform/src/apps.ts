@@ -218,22 +218,36 @@ export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" 
 export function lookingForReading(text: string): LookingForReading {
   // "I work at a bank" describes the person, not what they want.
   const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
-    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ");
+    .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
+    .replace(/ (?:(?:at|from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
   const friends = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
   const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|partner|boyfriend|girlfriend";
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
   const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
   const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
+  const quit = "(?:done with|tired of|sick of|fed up with|burn(?:ed|t) out on|a break from)(?: the)?";
   const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
   const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
   const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
   const butClause = `(?: (?!(?:,|${stops}|mostly|mainly|especially|particularly|primarily|ideally|preferably) )\\S+)*`;
   const list = `(?: , (?:or|nor)${clause})*`;
   const after = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|no|nope|nah|never|not really|no thanks|not for me";
-  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) `).test(t);
+  const myThing = "(?:is|are) (?:really )?not (?:really )?my thing|(?:isn't|aren't) (?:really )?my thing|not (?:really )?my thing";
+  const lingers = "rn|right now|for now|forever|lol";
+  const contrast = "but|though";
+  const wants = "want|wanna|looking|look|need|would like|i'd like|hoping|hope|open to|into|seeking";
+  const quits = (words: string) => {
+    const others = [friends, dating, work].filter(w => w !== words).join("|");
+    const ends = `(?=(?:(?:${lingers}) )*(?:$|(?:,|and|or|${stops}|${others}) ))`;
+    const later = `(?!(?:\\S+ )*(?:,|${stops}|and (?:i |i'm |im )?(?:${wants})) (?:\\S+ )*(?:${words}) )`;
+    const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
+    return ` ${quit}${list}(?: (?:${others}) (?:and|or))* (?:${words}) ${ends}${later}${reversed}`;
+  };
+  const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) |${quits(words)}`).test(t);
   const mention = (words: string): LookingForMention =>
     refused(words) || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
+      || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) (?:,|$)(?!.* (?:${words}) )`).test(t)
       ? "MentionRefused" : new RegExp(` (?:${words}) `).test(t) ? "MentionWanted" : "MentionAbsent";
   return {
     friends: mention(friends),

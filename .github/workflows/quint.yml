@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.plan.outputs.run }}
-      shards: ${{ steps.plan.outputs.shards }}
+      shards: ${{ steps.collapse.outputs.shards }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -62,6 +62,77 @@ jobs:
             timeout --kill-after=5s 20s git fetch --no-tags --depth=1 origin "$BASE" || true
           fi
           node scripts/quint-ci-plan.ts "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Probe candidate_pool cache
+        id: probe-candidate_pool
+        if: steps.plan.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          lookup-only: true
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-candidate_pool-${{ hashFiles('spec/models/*.md') }}
+      - name: Probe oauth_mcp cache
+        id: probe-oauth_mcp
+        if: steps.plan.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          lookup-only: true
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-oauth_mcp-${{ hashFiles('spec/models/*.md') }}
+      - name: Probe opportunity cache
+        id: probe-opportunity
+        if: steps.plan.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          lookup-only: true
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-opportunity-${{ hashFiles('spec/models/*.md') }}
+      - name: Probe other cache
+        id: probe-other
+        if: steps.plan.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          lookup-only: true
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-other-${{ hashFiles('spec/models/*.md') }}
+      - name: Collapse fully-cached shards into a single runner
+        id: collapse
+        shell: bash
+        env:
+          RAW_SHARDS: ${{ steps.plan.outputs.shards }}
+          HIT_candidate_pool: ${{ steps.probe-candidate_pool.outputs.cache-hit }}
+          HIT_oauth_mcp: ${{ steps.probe-oauth_mcp.outputs.cache-hit }}
+          HIT_opportunity: ${{ steps.probe-opportunity.outputs.cache-hit }}
+          HIT_other: ${{ steps.probe-other.outputs.cache-hit }}
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const raw = process.env.RAW_SHARDS || "[]";
+          const shards = JSON.parse(raw);
+          const hits = {
+            candidate_pool: process.env.HIT_candidate_pool === "true",
+            oauth_mcp: process.env.HIT_oauth_mcp === "true",
+            opportunity: process.env.HIT_opportunity === "true",
+            other: process.env.HIT_other === "true",
+          };
+          let out = shards.map((s) => ({ ...s, restoreAll: false }));
+          if (shards.length > 1) {
+            const cached = shards.filter((s) => hits[s.name]);
+            const cold = shards.filter((s) => !hits[s.name]);
+            if (cached.length > 1) {
+              const combined = {
+                name: cold.length === 0 ? "cached" : "cached-shards",
+                models: cached.map((s) => s.models).join(" "),
+                restoreAll: true,
+              };
+              out = [combined, ...cold.map((s) => ({ ...s, restoreAll: false }))];
+            }
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `shards=${JSON.stringify(out)}\n`);
+          NODE
 
   model-check:
     name: whole-flow (${{ matrix.name }})
@@ -86,8 +157,9 @@ jobs:
         run: pnpm --filter vibestack install --frozen-lockfile --ignore-scripts
       - name: Install the pinned Quint Rust evaluator
         uses: ./.github/actions/setup-quint
-      - name: Restore per-model Quint result cache
+      - name: Restore per-model Quint result cache (single shard)
         id: quint-cache
+        if: matrix.restoreAll != true
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -96,6 +168,34 @@ jobs:
           restore-keys: |
             quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-${{ matrix.name }}-
             quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-
+      - name: Restore cached Quint shard (candidate_pool)
+        if: matrix.restoreAll == true
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-candidate_pool-${{ hashFiles('spec/models/*.md') }}
+      - name: Restore cached Quint shard (oauth_mcp)
+        if: matrix.restoreAll == true
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-oauth_mcp-${{ hashFiles('spec/models/*.md') }}
+      - name: Restore cached Quint shard (opportunity)
+        if: matrix.restoreAll == true
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-opportunity-${{ hashFiles('spec/models/*.md') }}
+      - name: Restore cached Quint shard (other)
+        if: matrix.restoreAll == true
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/quint-models
+          key: quint-models-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml', 'scripts/quint-check.ts') }}-other-${{ hashFiles('spec/models/*.md') }}
       - name: Check whole-flow models at their configured bounds
         shell: bash
         env:
@@ -106,7 +206,7 @@ jobs:
           pnpm run quint:check --tangle-only
           /usr/bin/time -p pnpm run quint:check --jobs 4 --cache "${models[@]}"
       - name: Save per-model Quint result cache
-        if: steps.quint-cache.outputs.cache-hit != 'true'
+        if: matrix.restoreAll != true && steps.quint-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:

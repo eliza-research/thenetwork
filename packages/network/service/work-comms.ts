@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
+  LeakGuard,
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
   type AppId,
@@ -84,10 +85,45 @@ function workEmailEndpoint(base: string): string {
   return `${clean}/send`;
 }
 
-function videoMeetingsEndpoint(base: string): string {
+function videoMeetingsEndpoint(base: string, dailyMode: boolean): string {
   const clean = trimTrailingSlash(base);
-  if (clean.endsWith("/meetings")) return clean;
+  if (dailyMode) {
+    if (clean.endsWith("/rooms")) return clean;
+    return `${clean}/rooms`;
+  }
+  if (clean.endsWith("/meetings") || clean.endsWith("/rooms")) return clean;
   return `${clean}/meetings`;
+}
+
+function isResendEndpoint(url: string): boolean {
+  try {
+    return new URL(url).hostname.toLowerCase() === "api.resend.com";
+  } catch {
+    return false;
+  }
+}
+
+function dailyRoomName(oppId: string): string {
+  const slug = oppId.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  return slug ? `ntwrk-${slug}` : "ntwrk-room";
+}
+
+function isDailyVideoProvider(url: string, env: Record<string, string | undefined>): boolean {
+  if (env.VIDEO_MEETING_PROVIDER?.trim().toLowerCase() === "daily") return true;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.toLowerCase() === "api.daily.co") return true;
+    if (parsed.pathname.replace(/\/+$/, "").endsWith("/rooms")) return true;
+  } catch {
+    // ignore invalid url
+  }
+  return false;
+}
+
+const WORK_COMMS_BASELINE_GUARD = new LeakGuard({ canaryShapes: true, contacts: true });
+
+export function checkWorkCommsTextBaseline(text: string): string[] {
+  return WORK_COMMS_BASELINE_GUARD.check(text, { contacts: true });
 }
 
 export function workEmailTransportFromEnv(
@@ -107,21 +143,30 @@ export function workEmailTransportFromEnv(
   } else {
     endpoint = workEmailEndpoint(DEFAULT_RESEND_URL);
   }
+  const resendMode = isResendEndpoint(endpoint);
   const from = env.WORK_EMAIL_FROM?.trim() || DEFAULT_WORK_EMAIL_FROM;
   return {
     async send(req: WorkEmailDispatchRequest): Promise<WorkEmailDispatchResult> {
       const bodyText = req.text?.trim()
         || `Hi both — connecting you on ${req.subject}. Reply all on this thread to coordinate next steps.`;
-      const recipients = req.candidateEmail.toLowerCase() === req.managerEmail.toLowerCase()
-        ? [req.candidateEmail]
-        : [req.candidateEmail, req.managerEmail];
+      if (checkWorkCommsTextBaseline(`${req.subject}\n${bodyText}`).length > 0) {
+        return { ok: false, error: "leak_guard_blocked" };
+      }
+      const cand = req.candidateEmail.trim();
+      const mgr = req.managerEmail.trim();
+      const sameRecipient = cand.toLowerCase() === mgr.toLowerCase();
+      const idempotencyKey = `work-email:${req.app}:${req.oppId}`;
       const payload = {
         from,
-        to: recipients,
+        to: [cand],
+        ...(sameRecipient ? {} : { cc: [mgr] }),
         subject: req.subject,
         text: bodyText,
-        opportunityId: req.oppId,
-        idempotencyKey: `work-email:${req.app}:${req.oppId}`,
+        tags: [
+          { name: "opportunity_id", value: req.oppId },
+          { name: "app", value: req.app },
+        ],
+        ...(resendMode ? {} : { opportunityId: req.oppId, idempotencyKey }),
       };
       try {
         const res = await fetchImpl(endpoint, {
@@ -130,7 +175,7 @@ export function workEmailTransportFromEnv(
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
-            "idempotency-key": payload.idempotencyKey,
+            "idempotency-key": idempotencyKey,
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -161,21 +206,38 @@ export function videoMeetingTransportFromEnv(
   _clock: Clock,
   fetchImpl: typeof fetch = fetch,
 ): VideoMeetingTransport | undefined {
-  const apiKey = env.VIDEO_MEETING_API_KEY?.trim();
-  if (!apiKey) return undefined;
+  const apiKey = env.VIDEO_MEETING_API_KEY?.trim() || env.DAILY_API_KEY?.trim();
   const rawUrl = env.VIDEO_MEETING_API_URL?.trim() || DEFAULT_VIDEO_URL;
+  if (!apiKey) return undefined;
   const validated = resolvePublicHttpsUrl(rawUrl, { allowDevLoopback: true, env });
   if (!validated) return undefined;
-  const meetingsUrl = videoMeetingsEndpoint(resolveDevLoopbackUrl(validated, validated, env));
+  const resolvedBase = resolveDevLoopbackUrl(validated, validated, env);
+  const dailyMode = isDailyVideoProvider(resolvedBase, env);
+  const meetingsUrl = videoMeetingsEndpoint(resolvedBase, dailyMode);
   return {
     async create(req: VideoMeetingDispatchRequest): Promise<VideoMeetingDispatchResult> {
-      const payload = {
-        title: req.title,
-        startAt: req.startAt,
-        durationMinutes: req.durationMinutes ?? 30,
-        opportunityId: req.oppId,
-        idempotencyKey: `work-video:${req.app}:${req.oppId}:${req.startAt}`,
-      };
+      if (checkWorkCommsTextBaseline(req.title).length > 0) {
+        return { ok: false, error: "leak_guard_blocked" };
+      }
+      const durationMinutes = req.durationMinutes ?? 30;
+      const idempotencyKey = `work-video:${req.app}:${req.oppId}:${req.startAt}`;
+      const startSec = Math.floor(req.startAt / 1000);
+      const payload = dailyMode
+        ? {
+            name: dailyRoomName(req.oppId),
+            privacy: "private",
+            properties: {
+              nbf: Math.max(0, startSec - 600),
+              exp: startSec + durationMinutes * 60 + 1800,
+            },
+          }
+        : {
+            title: req.title,
+            startAt: req.startAt,
+            durationMinutes,
+            opportunityId: req.oppId,
+            idempotencyKey,
+          };
       try {
         const res = await fetchImpl(meetingsUrl, {
           method: "POST",
@@ -183,7 +245,7 @@ export function videoMeetingTransportFromEnv(
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
-            "idempotency-key": payload.idempotencyKey,
+            "idempotency-key": idempotencyKey,
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -201,23 +263,42 @@ export function videoMeetingTransportFromEnv(
               ? data.join_url.trim()
               : "";
         if (!url || !isValidWorkVideoLink(url)) return { ok: false, error: "invalid_video_url" };
-        const id = typeof data.id === "string" ? data.id : undefined;
+        const id = dailyMode && typeof data.name === "string"
+          ? data.name
+          : typeof data.id === "string"
+            ? data.id
+            : typeof data.name === "string"
+              ? data.name
+              : undefined;
         return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
       }
     },
     async update(req: VideoMeetingUpdateRequest): Promise<VideoMeetingDispatchResult> {
+      if (checkWorkCommsTextBaseline(req.title).length > 0) {
+        return { ok: false, error: "leak_guard_blocked" };
+      }
+      const durationMinutes = req.durationMinutes ?? 30;
       const endpoint = req.meetingId
         ? `${meetingsUrl}/${encodeURIComponent(req.meetingId)}`
         : meetingsUrl;
-      const method = req.meetingId ? "PATCH" : "POST";
-      const payload = {
-        title: req.title,
-        startAt: req.startAt,
-        durationMinutes: req.durationMinutes ?? 30,
-        opportunityId: req.oppId,
-      };
+      const method = req.meetingId ? (dailyMode ? "POST" : "PATCH") : "POST";
+      const idempotencyKey = `work-video-update:${req.oppId}:${req.startAt}`;
+      const startSec = Math.floor(req.startAt / 1000);
+      const payload = dailyMode
+        ? {
+            properties: {
+              nbf: Math.max(0, startSec - 600),
+              exp: startSec + durationMinutes * 60 + 1800,
+            },
+          }
+        : {
+            title: req.title,
+            startAt: req.startAt,
+            durationMinutes,
+            opportunityId: req.oppId,
+          };
       try {
         const res = await fetchImpl(endpoint, {
           method,
@@ -225,6 +306,7 @@ export function videoMeetingTransportFromEnv(
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
+            "idempotency-key": idempotencyKey,
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -242,7 +324,13 @@ export function videoMeetingTransportFromEnv(
               ? data.join_url.trim()
               : "";
         if (!url || !isValidWorkVideoLink(url)) return { ok: false, error: "invalid_video_url" };
-        const id = typeof data.id === "string" ? data.id : req.meetingId;
+        const id = dailyMode && typeof data.name === "string"
+          ? data.name
+          : typeof data.id === "string"
+            ? data.id
+            : typeof data.name === "string"
+              ? data.name
+              : req.meetingId;
         return { ok: true, ...(id ? { id } : {}), url };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
@@ -268,16 +356,32 @@ export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEv
   const data = obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)
     ? (obj.data as Record<string, unknown>)
     : obj;
-  const tags = data.tags && typeof data.tags === "object" && !Array.isArray(data.tags)
-    ? (data.tags as Record<string, unknown>)
+  const rawTags = data.tags;
+  const tagsObj = rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)
+    ? (rawTags as Record<string, unknown>)
     : undefined;
+  const tagFromArray = (names: readonly string[]): string | undefined => {
+    if (!Array.isArray(rawTags)) return undefined;
+    for (const entry of rawTags) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      if (typeof rec.name === "string" && names.includes(rec.name) && typeof rec.value === "string" && rec.value.trim()) {
+        return rec.value.trim();
+      }
+    }
+    return undefined;
+  };
   const oppId = [
     data.opportunityId,
+    data.opportunity_id,
     data.oppId,
     obj.opportunityId,
+    obj.opportunity_id,
     obj.oppId,
-    tags?.opportunityId,
-    tags?.oppId,
+    tagsObj?.opportunity_id,
+    tagsObj?.opportunityId,
+    tagsObj?.oppId,
+    tagFromArray(["opportunity_id", "opportunityId", "oppId"]),
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
   const toList = Array.isArray(data.to) ? data.to : Array.isArray(obj.to) ? obj.to : [];
   const firstTo = toList.find((v): v is string => typeof v === "string" && v.includes("@"));
@@ -306,47 +410,4 @@ export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEv
     ...(messageId ? { messageId } : {}),
     ...(reason ? { reason } : {}),
   };
-}
-
-export function verifySvixWebhookSignature(
-  secret: string,
-  rawBody: string,
-  headers: {
-    svixId: string | null;
-    svixTimestamp: string | null;
-    svixSignature: string | null;
-  },
-  nowMs: number,
-  toleranceSeconds = 300,
-): boolean {
-  const svixId = headers.svixId?.trim() ?? "";
-  const svixTimestamp = headers.svixTimestamp?.trim() ?? "";
-  const svixSignature = headers.svixSignature?.trim() ?? "";
-  if (!svixId || !svixTimestamp || !svixSignature || !/^\d+$/.test(svixTimestamp)) return false;
-  const tsSeconds = Number.parseInt(svixTimestamp, 10);
-  if (!Number.isFinite(tsSeconds)) return false;
-  const nowSeconds = Math.floor(nowMs / 1000);
-  if (Math.abs(nowSeconds - tsSeconds) > toleranceSeconds) return false;
-  const trimmedSecret = secret.trim();
-  if (!trimmedSecret) return false;
-  const keyBytes = trimmedSecret.startsWith("whsec_")
-    ? Buffer.from(trimmedSecret.slice(6), "base64")
-    : Buffer.from(trimmedSecret, "utf8");
-  if (keyBytes.length === 0) return false;
-  const expected = createHmac("sha256", keyBytes)
-    .update(`${svixId}.${svixTimestamp}.${rawBody}`)
-    .digest("base64");
-  const expectedBuf = Buffer.from(expected, "utf8");
-  for (const part of svixSignature.split(/\s+/)) {
-    const comma = part.indexOf(",");
-    if (comma <= 0) continue;
-    const version = part.slice(0, comma);
-    const sig = part.slice(comma + 1);
-    if (version !== "v1" || !sig) continue;
-    const providedBuf = Buffer.from(sig, "utf8");
-    if (providedBuf.length === expectedBuf.length && timingSafeEqual(providedBuf, expectedBuf)) {
-      return true;
-    }
-  }
-  return false;
 }

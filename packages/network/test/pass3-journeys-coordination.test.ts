@@ -26,6 +26,7 @@ import {
   availabilityTags,
   classify,
   copyFor,
+  emergencyCheckInReportKind,
   extractRedLineTags,
   parseProbeReply,
   plansPlaceQuestionForCity,
@@ -138,6 +139,12 @@ describe("Pass 3 Wave 2: Safety, multilingual consent, and under-13 refusal", ()
       "I'm hiding in the bathroom",
       "llama al 911 no me deja salir",
       "he has a knife and is threatening me",
+      "need an out, feel unsafe",
+      "I don't feel safe",
+      "I feel unsafe",
+      "don't feel safe",
+      "not feeling safe",
+      "Sometimes. I feel unsafe",
     ]) {
       expect(statesImmediateDanger(danger), danger).toBe(true);
     }
@@ -148,9 +155,25 @@ describe("Pass 3 Wave 2: Safety, multilingual consent, and under-13 refusal", ()
       "he's following me on instagram",
       "report Ben, he threatened me yesterday",
       "if someone trapped me I would call 911",
+      "I do not feel unsafe",
+      "feeling unsafe is normal",
+      "I feel unsafe when I walk home alone at night",
+      "I'm feeling unsafe about the meeting tomorrow",
+      "If he's been drinking, I don't feel safe",
+      "When I walk home alone at night, I feel unsafe",
+      "Sometimes, I feel unsafe",
+      "my friend texted me: I feel unsafe",
+      "she said I feel unsafe",
     ]) {
       expect(statesImmediateDanger(benign), benign).toBe(false);
     }
+
+    expect(emergencyCheckInReportKind("I feel unsafe")).toBe("unsafe");
+    expect(emergencyCheckInReportKind("need an out, feel unsafe")).toBe("unsafe");
+    expect(emergencyCheckInReportKind("I don't feel safe")).toBe("unsafe");
+    expect(emergencyCheckInReportKind("If he's been drinking, I don't feel safe")).toBeUndefined();
+    expect(emergencyCheckInReportKind("my friend texted me: I feel unsafe")).toBeUndefined();
+    expect(emergencyCheckInReportKind("I do not feel unsafe")).toBeUndefined();
 
     const w = new Mini([{ id: "ana", name: "Ana", age: 29, area: "Williamsburg" }]);
     await w.onboard("ana");
@@ -555,6 +578,19 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("she said pause my texts until Monday")).toBeUndefined();
     expect(participationCommand("pause my texts until Monday?")).toBeUndefined();
     expect(participationCommand("no more work stuff")).toEqual({ kind: "category", category: "professional", enable: false });
+    expect(participationCommand("No more dating suggestions, thank you.")).toEqual({ kind: "category", category: "romance", enable: false });
+    expect(participationCommand("turn off hobby suggestions please")).toEqual({ kind: "category", category: "hobby", enable: false });
+    expect(participationCommand("Quiet hours 10 pm to 8 am please")).toEqual({ kind: "quiet", hours: [22, 8] });
+    expect(participationCommand("take a break for two weeks, thanks")).toEqual({ kind: "mode", pause: true, durationDays: 14 });
+    expect(participationCommand("Pause matching, thanks so much")).toEqual({ kind: "mode", pause: true });
+    expect(participationCommand("turn off hobby suggestions, thank you very much")).toEqual({ kind: "category", category: "hobby", enable: false });
+    expect(participationCommand("Resume matching, thanks a lot!")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("thanks so much")).toBeUndefined();
+    expect(participationCommand("no thanks")).toBeUndefined();
+    expect(participationCommand("thank you")).toBeUndefined();
+    expect(participationCommand("she said pause matching, thanks")).toBeUndefined();
+    expect(participationCommand("can you look at my resume please")).toBeUndefined();
+    expect(participationCommand("pause matching please?")).toBeUndefined();
 
     expect(memberFactCommand("what do you know about me")).toEqual({ kind: "list", page: 1 });
     expect(memberFactCommand("edit fact 2 to coffee in Mission")).toEqual({

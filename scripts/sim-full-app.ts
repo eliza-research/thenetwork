@@ -9,15 +9,25 @@ interface CliArgs {
   readonly days: number;
   readonly seed: number;
   readonly json: boolean;
+  readonly help: boolean;
 }
+
+const USAGE = `Usage: pnpm run sim:full-app [options]
+  --days N    Simulated horizon in days (default: 21, min: 7)
+  --seed N    Deterministic seed (default: 1)
+  --json      Emit JSON summary to stdout
+  --help, -h  Show this help message`;
 
 function parseArgs(argv: readonly string[]): CliArgs {
   let days = 21;
   let seed = 1;
   let json = false;
+  let help = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === "--json") {
+    if (arg === "--help" || arg === "-h") {
+      help = true;
+    } else if (arg === "--json") {
       json = true;
     } else if (arg === "--days" && argv[i + 1]) {
       const parsed = Number(argv[++i]);
@@ -33,7 +43,7 @@ function parseArgs(argv: readonly string[]): CliArgs {
       if (Number.isFinite(parsed)) seed = Math.floor(parsed);
     }
   }
-  return { days, seed, json };
+  return { days, seed, json, help };
 }
 
 function formatTextSummary(summary: FullAppLifecycleSummary): string {
@@ -56,6 +66,10 @@ function formatTextSummary(summary: FullAppLifecycleSummary): string {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    process.stdout.write(`${USAGE}\n`);
+    return;
+  }
   const stack = await startFullAppSim({ seed: args.seed, dbPrefix: "sim_full_app_cli" });
   try {
     const summary = await runFullAppLifecycle(stack, { days: args.days, seed: args.seed });
@@ -65,14 +79,21 @@ async function main(): Promise<void> {
       process.stdout.write(`${formatTextSummary(summary)}\n`);
     }
     const missingTwins = CORE_TWIN_SERVICES.filter(svc => (summary.traffic.twinFleet[svc] ?? 0) <= 0);
+    const phaseFailures: string[] = [];
+    if (summary.phases.phase2.workEmailSent < 1) phaseFailures.push("workEmailSent<1");
+    if (summary.phases.phase2.videoMeetingsCreated < 1) phaseFailures.push("videoMeetingsCreated<1");
+    if (summary.phases.phase3.observatoryClockNow !== stack.clock.now()) phaseFailures.push("observatoryClockMismatch");
     const failed =
       summary.externalEgressAttempts !== 0 ||
       summary.safety.invariantViolations !== 0 ||
       summary.safety.teenViolations !== 0 ||
       summary.safety.canaryLeaks !== 0 ||
-      missingTwins.length > 0;
+      missingTwins.length > 0 ||
+      phaseFailures.length > 0;
     if (failed) {
-      process.stderr.write(`Full-app simulation gate failed: missingTwins=[${missingTwins.join(",")}]\n`);
+      process.stderr.write(
+        `Full-app simulation gate failed: missingTwins=[${missingTwins.join(",")}] phaseFailures=[${phaseFailures.join(",")}]\n`,
+      );
       process.exitCode = 1;
     }
   } finally {

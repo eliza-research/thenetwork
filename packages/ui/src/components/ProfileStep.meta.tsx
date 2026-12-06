@@ -4,15 +4,16 @@ import { MINOR_LANE_NOTE } from "./LanePicker.tsx";
 import type { ProfileStepProps } from "./ProfileStep.tsx";
 
 const consentText =
-  "I agree to receive recurring text messages from peon.biz at this number: questions about work or hiring, waitlist updates, introductions I agree to, and scheduling reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase.";
+  "I agree to receive recurring text messages from peon.biz at this number: questions about work or hiring, matching updates, introductions I agree to, and scheduling reminders. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase.";
 
 const consentCheckbox = (canvasElement: HTMLElement) =>
   within(canvasElement).getByRole("checkbox", { name: /agree to receive recurring text messages/i });
 
-const minorBirthdate = `${new Date().getUTCFullYear() - 16}-06-15`;
+const storyToday = { year: 2026, month: 12, day: 4 };
+const minorBirthdate = "2010-06-15";
 
 export const meta: ComponentMeta<ProfileStepProps> = {
-  args: { app: "Peon", values: { firstName: "", birthdate: "", domains: ["business"], consent: false }, minJoinAge: 13, consentText },
+  args: { app: "Peon", values: { firstName: "", birthdate: "", domains: ["business"], consent: false }, minJoinAge: 13, consentText, today: storyToday },
   examples: {
     Prefilled: { values: { firstName: "Ana", birthdate: "", domains: ["business"], consent: false } },
     "Multi-lane": { values: { firstName: "Ana", birthdate: "1996-03-14", domains: ["business", "friendship"], consent: false } },

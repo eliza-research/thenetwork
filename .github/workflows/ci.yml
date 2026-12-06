@@ -1,9 +1,9 @@
 # CI in tiers (docs/tests-policy.md). scripts/ci-plan.ts decides what each event runs:
-#   pull request into develop -> nothing for documentation-only changes; otherwise fast checks; the simulations; the integration, e2e and story QA tests the change
-#                                reaches (vitest --changed, two shards), or all of them when a changed file is in
-#                                scripts/ci-triggers.ts; the matching packs when matching inputs change.
-#                                A draft runs the fast checks only.
-#   push to develop           -> fast checks. The scheduled develop run (every four hours) runs everything.
+#   pull request into develop -> nothing for documentation-only changes; otherwise fast checks and the integration, e2e and
+#                                story QA tests the change reaches (vitest --changed, two shards), or all of them when a
+#                                changed file is in scripts/ci-triggers.ts. A draft runs the fast checks only.
+#   push to develop           -> fast checks, the simulations and the matching packs. A newer push replaces a waiting run.
+#                                The scheduled develop run (every four hours) runs everything.
 #   push to main, pull request into main, schedule, dispatch -> everything, with the test suites in four shards.
 # Run everything on a branch: `gh workflow run ci.yml --ref <branch>`.
 # No secrets are given to CI, and LIVE_TESTS is never set, so no paid LLM call, Blooio or Twilio call,
@@ -302,11 +302,13 @@ jobs:
       - name: Prepare pinned Eliza v4 checkout
         uses: ./.github/actions/setup-eliza
         timeout-minutes: 15
-      - name: Require and tune ephemeral CI Postgres
+      - name: Require, tune, and pre-warm template CI Postgres
         run: |
           pg_isready -h localhost -p 54339 -U runner -d postgres
           psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
           node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/dev-pg.ts up
+          node --import tsx packages/db/dev-pg.ts template
       - name: Generate design and connector CSS
         run: pnpm run connector:css
         timeout-minutes: 5
@@ -320,7 +322,7 @@ jobs:
         # A Postgres block that cannot reach Postgres records a tracked "skipped" gate. With REQUIRE_PG=1
         # that is a failure.
         run: |
-          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
+          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit", "full-app")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
           if [ -n "$skipped" ]; then echo "Postgres gates skipped with REQUIRE_PG=1:"; echo "$skipped"; exit 1; fi
 
   sim-network:
@@ -333,14 +335,37 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Restore content-addressed network sim receipt
+        id: sim-cache
+        if: steps.sim-inputs.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/network.json
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
+      - name: Report cached network sim pass
+        if: steps.sim-cache.outputs.cache-hit == 'true'
+        run: cat .cache/sim-pass/network.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
+        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
+      - name: Generate design and connector CSS
+        if: steps.sim-cache.outputs.cache-hit != 'true'
+        run: pnpm run connector:css
+        timeout-minutes: 5
       - name: Network simulation (parallelized across 4 cores)
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           SIM_INNER_JOBS: "4"
@@ -348,10 +373,18 @@ jobs:
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
             pnpm run sim --only network
+          mkdir -p .cache/sim-pass
+          printf '{"block":"network","sha":"%s","passedAt":"%s"}\n' "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .cache/sim-pass/network.json
         timeout-minutes: 20
+      - name: Save content-addressed network sim receipt
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/network.json
+          key: sim-network-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.sim-inputs.outputs.tree }}
 
   matching:
-    # Parallelized matching packs across 4 cores per runner, splitting slop into core + hard phases.
     name: matching (${{ matrix.label }})
     needs: plan
     if: needs.plan.outputs.matching == 'true'
@@ -364,9 +397,12 @@ jobs:
           - label: ntwrk
             pack: ntwrk
             phase: ""
-          - label: slop-core
+          - label: slop-core-1
             pack: slop
-            phase: core
+            phase: core-1
+          - label: slop-core-2
+            pack: slop
+            phase: core-2
           - label: slop-hard
             pack: slop
             phase: hard
@@ -380,18 +416,38 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Identify simulation inputs
+        id: sim-inputs
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: printf 'tree=%s\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Restore content-addressed matching sim receipt
+        id: sim-cache
+        if: steps.sim-inputs.outputs.tree != ''
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-${{ matrix.label }}.json
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
+      - name: Report cached matching sim pass
+        if: steps.sim-cache.outputs.cache-hit == 'true'
+        run: cat ".cache/sim-pass/matching-${{ matrix.label }}.json"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
+        if: steps.sim-cache.outputs.cache-hit != 'true'
       - name: Install
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
       - name: Pinned matching simulations (parallelized across 4 cores)
+        if: steps.sim-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           PACK: ${{ matrix.pack }}
           PHASE: ${{ matrix.phase }}
+          LABEL: ${{ matrix.label }}
           SIM_INNER_JOBS: "4"
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
@@ -399,7 +455,16 @@ jobs:
           if [ -n "$PHASE" ]; then phase_args=(--matching-phase "$PHASE"); fi
           /usr/bin/time -f 'elapsed=%e user=%U sys=%S rss_kib=%M' \
             pnpm run sim --only matching --matching-pack "$PACK" "${phase_args[@]}"
+          mkdir -p .cache/sim-pass
+          printf '{"block":"matching","label":"%s","sha":"%s","passedAt":"%s"}\n' "$LABEL" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ".cache/sim-pass/matching-${LABEL}.json"
         timeout-minutes: 35
+      - name: Save content-addressed matching sim receipt
+        if: steps.sim-inputs.outputs.tree != '' && steps.sim-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .cache/sim-pass/matching-${{ matrix.label }}.json
+          key: sim-matching-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.label }}-${{ steps.sim-inputs.outputs.tree }}
 
   ci:
     # One check for branch protection: every selected job passed; a job the plan did not select is skipped.

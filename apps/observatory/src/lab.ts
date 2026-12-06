@@ -3,6 +3,7 @@
 // minor contacts). Each seed is one child process of packages/network/harness/experiment.ts (the
 // same arms and the same judge numbers as the results docs), at most 2 at a time; the rest wait in a
 // queue. Each run is saved to runs/lab/<id>.json and loaded again when the server starts.
+import { RealClock, type Clock } from "@thenetwork/core";
 import { labHasQueueCapacity } from "../../../packages/core/src/generated/labQueue.ts";
 import { spawnProcess } from "../../../packages/core/src/runtime/process.ts";
 import { labAcceptsWork, labRunInterrupted } from "../../../packages/core/src/generated/consolePanels.ts";
@@ -41,7 +42,7 @@ export interface LabOptions {
   script?: string;
   concurrency?: number;
   disabled?: boolean;
-  now?: () => number;
+  clock?: Clock;
 }
 
 /** Check a request; returns the normalized request or why it is refused. */
@@ -97,13 +98,13 @@ export class Lab {
   readonly dir: string;
   private script: string;
   private concurrency: number;
-  private now: () => number;
+  private readonly clock: Clock;
 
   constructor(o: LabOptions = {}) {
     this.dir = o.dir ?? join(REPO, "runs", "lab");
     this.script = o.script ?? join(REPO, "packages", "network", "harness", "experiment.ts");
     this.concurrency = o.concurrency ?? LAB_LIMITS.concurrency;
-    this.now = o.now ?? Date.now;
+    this.clock = o.clock ?? new RealClock();
     this.loaded = o.disabled ? Promise.resolve() : this.load();
   }
 
@@ -145,7 +146,7 @@ export class Lab {
     await this.loaded;
     if (!labAcceptsWork(this.stopping)) throw new Error("the simulation lab has stopped");
     if (!this.canQueue(req.seeds.length)) throw new LabQueueFullError();
-    const now = this.now();
+    const now = this.clock.now();
     // spec/consolePanels.md, "A lab run starts only in the simulated world with a valid request"
     const id = `lab-${new Date(now).toISOString().replace(/[-:]/g, "").replace(/\..*/, "")}-${randomUUID()}`;
     const run: LabRun = {
@@ -185,7 +186,7 @@ export class Lab {
   private async exec(run: LabRun, seed: number) {
     const r = run.request;
     try {
-      if (run.status === "queued") { run.status = "running"; run.startedAt = this.now(); await this.save(run); }
+      if (run.status === "queued") { run.status = "running"; run.startedAt = this.clock.now(); await this.save(run); }
       if (!labAcceptsWork(this.stopping)) return;
       const child = spawnProcess([process.execPath, "--import", "tsx", this.script, ...labArgs(r, seed)], {
         cwd: REPO, stdout: "pipe", stderr: "pipe", env: labEnv(),
@@ -212,7 +213,7 @@ export class Lab {
     run.progress.done++;
     if (run.progress.done === run.progress.total) {
       run.status = run.error ? "failed" : "done";
-      run.finishedAt = this.now();
+      run.finishedAt = this.clock.now();
       run.results.sort((a, b) => a.arm.localeCompare(b.arm) || a.seed - b.seed);
     }
     await this.save(run).catch(e => {
@@ -250,7 +251,7 @@ export class Lab {
       if (!labRunInterrupted(run.status)) continue;
       run.status = "failed";
       run.error = [run.error, "the server stopped before the run finished"].filter(Boolean).join("; ");
-      run.finishedAt = this.now();
+      run.finishedAt = this.clock.now();
       await this.save(run);
     }
     await Promise.all(this.saving.values());

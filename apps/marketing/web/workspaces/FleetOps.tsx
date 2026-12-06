@@ -24,6 +24,7 @@ import type { DeviceNode } from "../../src/types.ts";
 import { GmailConnectionPanel, gmailBrowserReady } from "../GmailConnectionPanel.tsx";
 import { formatMicrosUsd, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
+import { FleetClockControls } from "./OperatorTools.tsx";
 
 const providers = ["chatgpt", "claude", "gemini", "surplus"];
 const emulatorServiceOptions = [
@@ -170,7 +171,7 @@ export function FleetOpsWorkspace() {
               expectedEmail: true,
             });
       marketingStore.recordGmailReceipt({
-        at: new Date().toISOString(),
+        at: marketingStore.nowIso(),
         action: mode,
         ok: res.ok !== false,
         to,
@@ -190,7 +191,7 @@ export function FleetOpsWorkspace() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : `Test Gmail ${mode} failed`;
       marketingStore.recordGmailReceipt({
-        at: new Date().toISOString(),
+        at: marketingStore.nowIso(),
         action: mode,
         ok: false,
         to,
@@ -1180,7 +1181,7 @@ export function FleetOpsWorkspace() {
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-foreground">
@@ -1271,6 +1272,7 @@ export function FleetOpsWorkspace() {
             </div>
           </div>
         </div>
+        <FleetClockControls />
       </section>
 
       <Dialog open={deviceDialogOpen} onOpenChange={setDeviceDialogOpen}>

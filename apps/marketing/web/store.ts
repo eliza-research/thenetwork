@@ -652,6 +652,14 @@ class MarketingStore {
     this.update({ lastGmailPoll: result });
   }
 
+  nowIso(explicit?: string | number | null): string {
+    if (typeof explicit === "string" && explicit.trim()) return explicit;
+    if (typeof explicit === "number" && Number.isFinite(explicit)) return new Date(explicit).toISOString();
+    const summaryClock = this.state.summary?.overview?.generatedAt;
+    if (typeof summaryClock === "string" && summaryClock.trim()) return summaryClock;
+    return new Date(Date.now()).toISOString();
+  }
+
   recordGmailReceipt(receipt: GmailActionReceipt) {
     this.update({ lastGmailReceipt: receipt });
   }

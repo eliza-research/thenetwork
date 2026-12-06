@@ -205,9 +205,10 @@ export interface Unit {
   meetupArrivals: MeetupArrivalInput[];
   reliability: (MemberReliabilityChange & { personId: string })[];
   pendingWorkIntros: PendingWorkIntroDispatch[];
+  pendingVenueHoldPivots: { oppId: string; failedVenueId: string; backupVenueId: string }[];
 }
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
-const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [] });
+const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
 
 export interface RuntimeHost {
   sql: SQL;
@@ -258,6 +259,7 @@ export interface RuntimeOptions {
    */
   cities: readonly CityId[];
   matchingAllowed: boolean;
+  capitalLeversEnabled?: boolean;
   network?: Omit<NetworkOptions, "store" | "onEngineRun" | "app">;
   calendarScheduling?: CalendarSchedulingBridge;
   adapter?: ChannelAdapter | ((net: ConsentNetwork, rt: NetworkRuntime) => ChannelAdapter);
@@ -274,8 +276,7 @@ export class NetworkRuntime {
   readonly store: NetworkStore;
   readonly view: StateView;
   readonly adapter: ChannelAdapter;
-  /** The network capital ledger (packages/capital): every event the Network emits is recorded here and stored in network.capital_events. Its levers are not read yet. */
-  readonly capital = capitalWiring(undefined, { reader: false });
+  readonly capital: ReturnType<typeof capitalWiring>;
   matchingAllowed: boolean;
   /** This app's engine pack, its engine config and its hooks (packs.ts). */
   readonly wiring: AppWiring;
@@ -332,12 +333,16 @@ export class NetworkRuntime {
   private seq = 0;
   private pendingWorkIntros: PendingWorkIntroDispatch[] = [];
   private flushingWorkIntros = false;
+  private pendingVenueHoldPivots: Array<{ oppId: string; failedVenueId: string; backupVenueId: string }> = [];
+  private flushingVenueHoldPivots = false;
+  private coldStartLinks = new Map<string, readonly string[]>();
   lastTick?: { at: number; ran: boolean };
 
   get outboundRecipientKey(): RecipientWindowKey { return this.host.outboundRecipientKey; }
 
   constructor(private readonly host: RuntimeHost, o: RuntimeOptions) {
     this.id = o.id; this.app = o.app; this.city = o.city; this.cities = o.cities; this.matchingAllowed = o.matchingAllowed;
+    this.capital = capitalWiring(undefined, { reader: o.capitalLeversEnabled !== false });
     this.pg = new PgStore(host.sql, o.id);
     this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
@@ -369,6 +374,7 @@ export class NetworkRuntime {
     this.net = new ConsentNetwork({
       matchingEnabled: false,
       ...(w.pack ? { pack: w.pack } : {}), ...(w.hooks ? { hooks: w.hooks } : {}), ...(w.plansConfig ? { plansConfig: w.plansConfig } : {}), ...(w.plans !== undefined ? { plans: w.plans } : {}),
+      ...(this.capital.capital ? { capital: this.capital.capital } : {}),
       ...o.network,
       ...(venueProviderAdapter ? { venueProvider: venueProviderAdapter } : {}),
       workIntroEmailOf: o.network?.workIntroEmailOf ?? (id => this.emailOf(id)),
@@ -383,6 +389,8 @@ export class NetworkRuntime {
         },
         stageVideoMeetingUpdate: req => {
           this.unit.pendingWorkIntros.push({ kind: "video_update", req });
+          const opp = this.net.opps.get(req.oppId) as (Record<string, unknown> | undefined);
+          if (opp) opp.workIntroPendingUpdate = { ...req };
         },
       } : {}),
       onVenueVisit: visit => { this.unit.venueVisits.push(visit); },
@@ -1084,6 +1092,7 @@ export class NetworkRuntime {
         if (u.recordedAges) this.recordedAges.push(...u.recordedAges);
         this.committed.push(...u.sends.filter(s => !u.collected.has(s.id)));
         if (u.pendingWorkIntros.length) this.pendingWorkIntros.push(...u.pendingWorkIntros);
+        if (u.pendingVenueHoldPivots.length) this.pendingVenueHoldPivots.push(...u.pendingVenueHoldPivots);
         this.unit = newUnit();
       },
       withTickLock: fn => this.pg.withTickLock(fn),
@@ -1548,13 +1557,69 @@ export class NetworkRuntime {
     return guard;
   }
 
-  guardedSystemReply(memberId: MemberId, id: string, body: string, type: string): boolean {
-    if (this.cachedReplyGuard(memberId).check(body, { exceptOwner: memberId, contacts: true }).length) {
+  guardedSystemReply(memberId: MemberId, id: string, body: string, type: string, publicLinks: readonly string[] = []): boolean {
+    if (this.cachedReplyGuard(memberId).check(body, { exceptOwner: memberId, contacts: true, contactAllow: publicLinks }).length) {
       this.host.log(`[alert] a ${type} text failed the leak guard (${this.id}, ${id})`);
       return false;
     }
     this.system(memberId, id, body, "reply", type);
+    if (publicLinks.length) (this.unit.collectedPublicLinks ??= new Map()).set(id, publicLinks);
     return true;
+  }
+
+  checkProactiveExternalFallback(memberId: MemberId, body: string, publicLinks: readonly string[]): string[] {
+    return this.cachedReplyGuard(memberId).check(body, {
+      exceptOwner: memberId,
+      contacts: true,
+      contactAllow: publicLinks,
+    });
+  }
+
+  registerColdStartLinks(id: string, links: readonly string[]): void {
+    const clean = [...new Set(links.map(l => l.trim()).filter(Boolean))];
+    if (!clean.length) return;
+    if (this.coldStartLinks.size >= 512) {
+      const oldest = this.coldStartLinks.keys().next().value;
+      if (oldest !== undefined) this.coldStartLinks.delete(oldest);
+    }
+    this.coldStartLinks.set(id, clean);
+  }
+
+  async approvedColdStartLinks(id: string, memberId: MemberId | undefined, text: string): Promise<string[]> {
+    const remembered = this.coldStartLinks.get(id);
+    if (remembered?.length) {
+      return remembered.filter(link => text.includes(link));
+    }
+    if (!memberId) return [];
+    try {
+      const shownRows = await this.scoped(tx => tx<{ rec_id: string }[]>`
+        select distinct rec_id from network.external_rec_feedback
+        where app_id = ${this.app.id} and member_id = ${memberId} and action = 'shown'
+          and created_at >= ${new Date(this.clock.now() - 2 * DAY)}
+        limit 25
+      `);
+      if (!shownRows.length) return [];
+      const shownIds = new Set(shownRows.map(r => r.rec_id));
+      const cacheRows = await this.host.sql<{ items: unknown }[]>`
+        select items from platform.external_rec_cache
+        where app_id = ${this.app.id} and city = ${this.city}
+        order by fetched_at desc limit 10
+      `;
+      const allowed: string[] = [];
+      for (const row of cacheRows) {
+        const list = Array.isArray(row.items) ? row.items : typeof row.items === "string" ? (JSON.parse(row.items) as unknown[]) : [];
+        for (const item of list) {
+          if (!item || typeof item !== "object") continue;
+          const rec = item as { id?: unknown; url?: unknown };
+          if (typeof rec.id === "string" && shownIds.has(rec.id) && typeof rec.url === "string" && rec.url && text.includes(rec.url) && !allowed.includes(rec.url)) {
+            allowed.push(rec.url);
+          }
+        }
+      }
+      return allowed;
+    } catch {
+      return [];
+    }
   }
 
   /** A directly requested result for this signed member. Source links grant only a per-reply contact exception. */
@@ -1830,12 +1895,12 @@ export class NetworkRuntime {
     // the queue like any other send, where the same guard parks it for staff (parked_leak_review).
     if (queue) for (const s of u.sends) {
       if (!u.collected.has(s.id) || !s.to) continue;
-      const bookedLink = s.kind === "reply" && s.type === "proposal" ? this.net.approvedBookingLink(s.oppId, s.memberId, s.body, s.id) : undefined;
+      const bookedLinks = s.kind === "reply" && s.type === "proposal" ? this.net.approvedBookingLinks(s.oppId, s.memberId, s.body, s.id) : [];
       const staged = u.memberInvitation;
       const reviewToken = s.type === "member_invitation_review" && staged?.status === "review" && staged.review.inviterMemberId === s.memberId
         ? inviteReviewContactToken(s.body, staged.review.id) : undefined;
-      const approvedContact = bookedLink ?? reviewToken;
-      const contactAllow = u.collectedPublicLinks?.get(s.id) ?? (approvedContact ? [approvedContact] : undefined);
+      const approvedContacts = [...bookedLinks, ...(reviewToken ? [reviewToken] : [])];
+      const contactAllow = u.collectedPublicLinks?.get(s.id) ?? (approvedContacts.length ? approvedContacts : undefined);
       const reasons = await queue.collectedLeaks(tx, { id: s.id, ...(u.forget.has(s.memberId) ? {} : { memberId: s.memberId }), to: s.to, kind: s.kind, text: s.body, contactAllow });
       if (!collectedReplyMayLeave(reasons.length)) {
         u.collected.delete(s.id);
@@ -2017,6 +2082,12 @@ export class NetworkRuntime {
                 });
                 if (!backupRes.ok) {
                   this.host.log(`[meetup] backup booking hold rejected (${this.id} ${opp.id} ${opp.backupVenueId}): ${backupRes.reason ?? "unavailable"}`);
+                } else {
+                  u.pendingVenueHoldPivots.push({
+                    oppId: opp.id,
+                    failedVenueId: opp.venueId,
+                    backupVenueId: opp.backupVenueId,
+                  });
                 }
               }
             }
@@ -2394,32 +2465,70 @@ export class NetworkRuntime {
             .catch(e => this.host.log(`[work-comms] fallback completion failed (${this.id} ${o.id}): ${(e as Error).message}`));
         }
       }
-      const recoveredUpdates = [...this.net.opps.values()]
-        .filter(o => o.stage === "scheduled" && o.workIntro && o.workIntroVideoUpdatePending);
-      for (const o of recoveredUpdates) {
-        const u = o.workIntroVideoUpdatePending!;
+      for (const o of this.net.opps.values()) {
+        if (o.stage !== "scheduled" || o.workIntro?.channel !== "ScheduledVideo") continue;
+        const pendingUpdate = (o as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest }).workIntroPendingUpdate;
+        if (!pendingUpdate) continue;
         if (this.host.videoMeetingTransport) {
-          this.pendingWorkIntros.push({
-            kind: "video_update",
-            req: {
-              oppId: o.id,
-              ...(u.meetingId ? { meetingId: u.meetingId } : {}),
-              startAt: u.startAt,
-              title: u.title,
-            },
-          });
+          this.pendingWorkIntros.push({ kind: "video_update", req: { ...pendingUpdate } });
         } else {
-          await this.unitOfWork(n => n.clearWorkIntroVideoUpdatePending(o.id))
-            .catch(e => this.host.log(`[work-comms] video update cleanup failed (${this.id} ${o.id}): ${(e as Error).message}`));
+          await this.unitOfWork(n => {
+            const target = n.opps.get(o.id) as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest } | undefined;
+            if (target) delete target.workIntroPendingUpdate;
+          }).catch(e => this.host.log(`[work-comms] clear pending video update failed (${this.id} ${o.id}): ${(e as Error).message}`));
         }
       }
     }
     if (!this.pendingWorkIntros.length) return;
     this.flushingWorkIntros = true;
     try {
+      if (!this.pendingWorkIntros.length) {
+        const recovered = [...this.net.opps.values()]
+          .filter(o => o.stage === "scheduled" && o.workIntro && o.workIntroPending);
+        for (const o of recovered) {
+          const p = o.workIntroPending!;
+          if (p.kind === "WarmEmail" && this.host.workEmailTransport && p.candidateEmail && p.managerEmail) {
+            this.pendingWorkIntros.push({
+              kind: "email",
+              req: {
+                oppId: o.id,
+                app: this.app.id,
+                candidateId: p.candidateId,
+                managerId: p.managerId,
+                candidateEmail: p.candidateEmail,
+                managerEmail: p.managerEmail,
+                subject: p.subject,
+                at: this.clock.now(),
+              },
+            });
+          } else if (p.kind === "ScheduledVideo" && this.host.videoMeetingTransport && p.videoSlotAt !== undefined) {
+            this.pendingWorkIntros.push({
+              kind: "video_create",
+              req: {
+                oppId: o.id,
+                app: this.app.id,
+                candidateId: p.candidateId,
+                managerId: p.managerId,
+                startAt: p.videoSlotAt,
+                title: p.subject,
+              },
+            });
+          } else {
+            await this.unitOfWork(n => n.completeWorkIntroDispatch(o.id, { ok: false, error: "transport_unconfigured" }))
+              .catch(e => this.host.log(`[work-comms] fallback completion failed (${this.id} ${o.id}): ${(e as Error).message}`));
+          }
+        }
+      }
       while (this.pendingWorkIntros.length) {
         const item = this.pendingWorkIntros.shift()!;
         if (item.kind === "email") {
+          const emailText = `${item.req.subject}\n${item.req.text ?? ""}`;
+          const leakReasons = this.net.guardWorkIntroOutbound([item.req.candidateId, item.req.managerId], emailText);
+          if (leakReasons.length > 0) {
+            this.host.log(`[alert] work_intro email blocked by leak guard (${this.id} ${item.req.oppId}): ${leakReasons.join(",")}`);
+            await this.unitOfWork(n => n.completeWorkIntroDispatch(item.req.oppId, { ok: false, error: "leak_guard_blocked" }));
+            continue;
+          }
           const transport = this.host.workEmailTransport;
           const res = transport
             ? await transport.send(item.req).catch(e => ({ ok: false as const, error: e instanceof Error ? e.message : "send_failed" }))
@@ -2430,6 +2539,12 @@ export class NetworkRuntime {
             ...(res.error ? { error: res.error } : {}),
           }));
         } else if (item.kind === "video_create") {
+          const leakReasons = this.net.guardWorkIntroOutbound([item.req.candidateId, item.req.managerId], item.req.title);
+          if (leakReasons.length > 0) {
+            this.host.log(`[alert] work_intro video create blocked by leak guard (${this.id} ${item.req.oppId}): ${leakReasons.join(",")}`);
+            await this.unitOfWork(n => n.completeWorkIntroDispatch(item.req.oppId, { ok: false, error: "leak_guard_blocked" }));
+            continue;
+          }
           const transport = this.host.videoMeetingTransport;
           const res = transport
             ? await transport.create(item.req).catch(e => ({ ok: false as const, error: e instanceof Error ? e.message : "create_failed" }))
@@ -2441,18 +2556,46 @@ export class NetworkRuntime {
             ...(res.error ? { error: res.error } : {}),
           }));
         } else if (item.kind === "video_update") {
+          const opp = this.net.opps.get(item.req.oppId);
+          const participants = opp ? opp.participants : [];
+          const leakReasons = this.net.guardWorkIntroOutbound(participants, item.req.title);
+          if (leakReasons.length > 0) {
+            this.host.log(`[alert] work_intro video update blocked by leak guard (${this.id} ${item.req.oppId}): ${leakReasons.join(",")}`);
+            continue;
+          }
           const transport = this.host.videoMeetingTransport;
           if (!transport) continue;
           const res = transport.update
-            ? await transport.update(item.req).catch(() => ({ ok: false as const }))
-            : { ok: false as const };
+            ? await transport.update(item.req).catch(e => ({ ok: false as const, error: e instanceof Error ? e.message : "update_failed" }))
+            : { ok: false as const, error: "update_unsupported" };
           if (res.ok && "url" in res && res.url) {
-            await this.unitOfWork(n => n.updateWorkIntroVideoUrl(item.req.oppId, res.url!, "id" in res ? res.id : undefined));
+            await this.unitOfWork(n => {
+              const updated = n.updateWorkIntroVideoUrl(item.req.oppId, res.url!, "id" in res ? res.id : undefined);
+              const target = n.opps.get(item.req.oppId) as unknown as { workIntroPendingUpdate?: VideoMeetingUpdateRequest } | undefined;
+              if (target) delete target.workIntroPendingUpdate;
+              return updated;
+            });
+          } else {
+            this.host.log(`[work-comms] video meeting update failed (${this.id} ${item.req.oppId}): ${"error" in res && res.error ? res.error : "update_failed"}`);
           }
         }
       }
     } finally {
       this.flushingWorkIntros = false;
+    }
+  }
+
+  async flushPendingVenueHoldPivots(): Promise<void> {
+    if (this.flushingVenueHoldPivots || !this.pendingVenueHoldPivots.length) return;
+    this.flushingVenueHoldPivots = true;
+    try {
+      while (this.pendingVenueHoldPivots.length) {
+        const pivot = this.pendingVenueHoldPivots.shift()!;
+        await this.unitOfWork(n => n.pivotBookedOppToBackup(pivot.oppId, pivot.failedVenueId, pivot.backupVenueId))
+          .catch(e => this.host.log(`[meetup] backup hold pivot failed (${this.id} ${pivot.oppId}): ${(e as Error).message}`));
+      }
+    } finally {
+      this.flushingVenueHoldPivots = false;
     }
   }
 
@@ -2463,8 +2606,15 @@ export class NetworkRuntime {
     if (this.retry.length) this.committed.unshift(...this.retry.splice(0));
     await this.deliver();
     await this.flushPendingWorkIntros().catch(e => this.host.log(`[work-comms] dispatch after tick failed (${this.id}): ${(e as Error).message}`));
+    await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after tick failed (${this.id}): ${(e as Error).message}`));
     await this.storeStatuses(await this.adapter.flush());
     if (tickRepairsProjection(ran, !!this.adapter.enqueue)) await this.projectNotifications();
+    if (ran && this.capital.capital?.flags) {
+      const flags = this.capital.capital.flags(this.clock.now());
+      if (flags.length > 0) {
+        this.host.log(`[capital] gaming flags (${this.id}): ${flags.length} (${flags.slice(0, 3).map(f => f.kind).join(",")})`);
+      }
+    }
     if (tickRunsFollowup(ran, !!this.host.afterTick)) await this.host.afterTick?.(this).catch(e => this.host.log(`[tick] after-tick work failed (${this.id}): ${(e as Error).message}`));
     return ran;
   }
@@ -2481,6 +2631,7 @@ export class NetworkRuntime {
     const out = await this.withSchedulingCalendar(scheduling, () => runStored(this.net, this.store, fn));
     await this.deliver().catch(e => this.host.log(`[deliver] delivery after a committed unit failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingWorkIntros().catch(e => this.host.log(`[work-comms] dispatch after unit failed (${this.id}): ${(e as Error).message}`));
+    await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after unit failed (${this.id}): ${(e as Error).message}`));
     return out;
   }
 
@@ -2596,7 +2747,10 @@ export class NetworkRuntime {
         if (listedIds.has(opp.id) || liveIds.has(opp.id) || !opp.participants.includes(memberId as MemberId)) continue;
         if (!this.net.teenItemListed(opp.id, ageEligible) || !turnBaseSafe(opp.id)) continue;
         const statusEntry = opp.status.find(([id]) => id === memberId);
-        if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing") {
+        const probeSentAt = opp.sentAt?.[memberId as MemberId];
+        const probeOpen = probeSentAt === undefined
+          || snapshot.now < probeSentAt + probeResponseMs(isDatingDomain(this.app.id), opp.plan === undefined && (opp.timeRetry?.includes(memberId as MemberId) ?? false));
+        if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing" && probeOpen) {
           const summary = "Pending introduction waiting for your reply";
           if (safe(summary)) {
             shown.push({ id: opp.id, kind: "probe", summary });

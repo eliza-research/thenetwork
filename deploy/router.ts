@@ -211,7 +211,11 @@ const ALLOWED_TELEMETRY_KEYS = new Set([
 
 const SHORTLINK_SLUG_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SAFE_RELATIVE_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,200}$/;
-const PII_LIKE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\+?\d[\d\s().-]{7,}\d/i;
+const EMAIL_LIKE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+const DATE_RUN_RE = /^(?:19|20)\d{2}([-.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?$/;
+const piiLike = (value: string): boolean =>
+  EMAIL_LIKE_RE.test(value) || (value.match(DIGIT_RUN_RE) ?? []).some(run => !DATE_RUN_RE.test(run));
 
 function strictNoStoreHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -240,17 +244,30 @@ function isSameOriginTelemetry(req: Request, url: URL, siteHost: string): boolea
   return parsed.host === url.host || parsed.hostname === siteHost;
 }
 
+async function deriveTelemetryVisitKey(env: Pick<Env, "TELEMETRY_SALT" | "PLATFORM_PROXY_SECRET">): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const explicitSalt = env.TELEMETRY_SALT?.trim();
+  const proxySecret = env.PLATFORM_PROXY_SECRET?.trim();
+  const rawMaterial = explicitSalt
+    ? enc.encode(`telemetry-salt-v1|${explicitSalt}`)
+    : proxySecret
+      ? await crypto.subtle.digest("SHA-256", enc.encode(`telemetry-visit-v1|${proxySecret}`))
+      : enc.encode("telemetry-anon-v1");
+  return crypto.subtle.importKey("raw", rawMaterial, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+}
+
 async function rotatingVisitHash(
   siteHost: string,
-  salt: string,
+  env: Pick<Env, "TELEMETRY_SALT" | "PLATFORM_PROXY_SECRET">,
   ip: string,
   userAgent: string,
   nowMs: number,
 ): Promise<string> {
   const dayBucket = Math.floor(nowMs / 86_400_000);
   const uaCoarse = userAgent.slice(0, 64);
-  const payload = `v1|${siteHost}|${dayBucket}|${salt}|${ip}|${uaCoarse}`;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  const payload = `v1|${siteHost}|${dayBucket}|${ip}|${uaCoarse}`;
+  const key = await deriveTelemetryVisitKey(env);
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
   return Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -270,7 +287,7 @@ function parseTelemetryPayload(raw: string): Record<string, string> | null {
     if (typeof value !== "string") return null;
     const trimmed = value.trim();
     if (!trimmed) continue;
-    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || PII_LIKE_RE.test(trimmed)) return null;
+    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || piiLike(trimmed)) return null;
     if (key === "path" && (!SAFE_RELATIVE_PATH_RE.test(trimmed) || trimmed.includes(".."))) return null;
     clean[key] = trimmed;
   }
@@ -363,7 +380,7 @@ async function handleTelemetryEndpoint(
     const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
     const visitHash = await rotatingVisitHash(
       env.SITE_HOST,
-      env.TELEMETRY_SALT ?? env.PLATFORM_PROXY_SECRET ?? "anon",
+      env,
       ip,
       req.headers.get("user-agent") ?? "",
       nowMs,
@@ -401,7 +418,7 @@ async function handleTelemetryEndpoint(
     const ip = req.headers.get("cf-connecting-ip") || UNKNOWN_IP;
     const visitHash = await rotatingVisitHash(
       env.SITE_HOST,
-      env.TELEMETRY_SALT ?? env.PLATFORM_PROXY_SECRET ?? "anon",
+      env,
       ip,
       req.headers.get("user-agent") ?? "",
       nowMs,

@@ -16,7 +16,7 @@ import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { computeCitySupplyDemand, runEngine } from "../src/engine.ts";
 import { exchangePackBound, exchangePackValue, exchangePairReason, exchangeStanding } from "../src/exchange.ts";
-import { memberReliabilityMultiplier, memberReliabilityTier } from "../src/filters.ts";
+import { memberReliabilityMultiplier, memberReliabilityTier, pairReason } from "../src/filters.ts";
 import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
 import { cofounderBasePackValue, cofounderMaxBasePackCap } from "../src/packs/business/cofounder.ts";
 import { gigRateOk, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
@@ -244,14 +244,14 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
   });
 
   describe("Work (Jobs, Gigs & Cofounders) P0/P1 fixes", () => {
-    it("enforces excluded_company across Gig and Cofounder lanes", async () => {
+    it("enforces active company exclusions across Gig and Cofounder lanes (spec/peonHireDispatch.md)", async () => {
       const m1 = baseMember("worker", { apps: ["peon"] });
       const m2 = baseMember("gig:acme", { apps: ["peon"] });
       const facets: Facet[] = [
         { id: "f1", memberId: "worker", app: "peon", kind: "fact", value: "gig worker", tags: [`${T.entity}gig_worker`], scope: "matchable", provenance: "said", confidence: 1 },
         { id: "f2", memberId: "worker", app: "peon", kind: "preference", value: "dev", tags: [`${T.gigCategory}dev_design`, `${T.mode}remote`, `${T.gigFloor}hourly:5000`], scope: "matchable", provenance: "said", confidence: 1 },
         { id: "f3", memberId: "worker", app: "peon", kind: "skill", value: "ts", tags: [`${T.skill}typescript:4`], scope: "shareable", provenance: "said", confidence: 1 },
-        { id: "f4", memberId: "worker", app: "peon", kind: "boundary", value: "exclude acme", tags: [`${T.exclude}acme_corp`], scope: "agent_private", provenance: "said", confidence: 1 },
+        { id: "f4", memberId: "legacy-worker", app: "peon", kind: "boundary", value: "exclude acme", tags: ["PEON:EXCLUDE: Acme_Corp "], scope: "agent_private", provenance: "said", confidence: 1, validTo: NOW },
         { id: "f5", memberId: "gig:acme", app: "peon", kind: "fact", value: "gig", tags: [`${T.entity}gig`, `${T.company}acme_corp`, `${T.gigCategory}dev_design`, `${T.mode}remote`, `${T.gigRate}hourly:6000-8000`, `${T.openings}1`, `${T.gigPhoneVerified}`], scope: "matchable", provenance: "said", confidence: 1 },
         { id: "f6", memberId: "gig:acme", app: "peon", kind: "skill", value: "ts", tags: [`${T.must}typescript:3`], scope: "shareable", provenance: "said", confidence: 1 },
       ];
@@ -259,7 +259,13 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
         { id: "i1", memberId: "worker", app: "peon", category: "professional", objective: "Find gigs", details: GIG_SEARCH_INTENT, status: "active", createdAt: NOW - DAY, horizonDays: 30 },
         { id: "i2", memberId: "gig:acme", app: "peon", category: "professional", objective: "Hire gig", details: GIG_INTENT, status: "active", createdAt: NOW - DAY, horizonDays: 30 },
       ];
-      const blocked = await runEngine(emptyInput({ members: [m1, m2], facets, intents }), PEON_ENGINE_CONFIG, { pack: peonPack });
+      const input = emptyInput({ members: [m1, m2], facets, intents, idAliases: { "legacy-worker": "worker" } });
+      const rules = resolveConfig(PEON_ENGINE_CONFIG);
+      const active = new World(input, rules, localEmbed, peonPack);
+      const expired = new World({ ...input, now: NOW + 1 }, rules, localEmbed, peonPack);
+      expect(pairReason(active, m1.id, m2.id, "professional", "Gig")).toBe("excluded_company");
+      expect(pairReason(expired, m1.id, m2.id, "professional", "Gig")).toBeNull();
+      const blocked = await runEngine(input, PEON_ENGINE_CONFIG, { pack: peonPack });
       expect(blocked.proposals).toHaveLength(0);
 
       // Cofounder exclusion check

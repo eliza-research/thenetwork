@@ -19,6 +19,7 @@ import {
 import type { HumanPartner, MarketingTask } from "../../src/types.ts";
 import { formatPct, formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
+import { FieldOperatorTools } from "./OperatorTools.tsx";
 import type { HiringPacketDto } from "../types.ts";
 
 type TrustTab = "ops" | "humans" | "compliance" | "intake";
@@ -1448,6 +1449,8 @@ export function FieldTrustWorkspace() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <FieldOperatorTools />
 
       <Dialog open={screenHumanTarget !== null} onOpenChange={(open) => !open && setScreenHumanTarget(null)}>
         <DialogContent>

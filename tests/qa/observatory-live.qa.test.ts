@@ -90,6 +90,13 @@ async function mintCfAccessToken(
   return body.token!;
 }
 
+if (!isQaPlaywrightAvailable() && process.env.REQUIRE_BROWSER_AGENTS === "1") {
+  throw new Error("tests/qa/observatory-live.qa.test.ts needs Playwright (REQUIRE_BROWSER_AGENTS=1)");
+}
+if (!PG_AVAILABLE && process.env.REQUIRE_PG === "1") {
+  throw new Error("tests/qa/observatory-live.qa.test.ts needs Postgres (REQUIRE_PG=1)");
+}
+
 describe.skipIf(!isQaPlaywrightAvailable())("Observatory Offline Real-Browser QA (Game Mode, 1440x900)", () => {
   let tmpDir = "";
   let obs!: ObservatoryServer;

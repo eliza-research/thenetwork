@@ -451,3 +451,5 @@
 {"text": "Sure, not with her", "label": "unclear"}
 {"text": "Yes, but not at the park", "label": "unclear"}
 {"text": "Yes, but not at a bar", "label": "unclear"}
+{"text": "I will have to pass", "label": "no"}
+{"text": "I have to pass", "label": "no"}

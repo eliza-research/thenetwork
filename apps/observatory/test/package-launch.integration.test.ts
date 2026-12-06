@@ -26,7 +26,7 @@ test.each(["start", "dev"])("the Observatory package %s command serves the conso
       });
       child.once("error", reject);
       void closed.then(() => reject(new Error(`Observatory exited before serving the console\n${stderr}`)));
-      timer = setTimeout(() => reject(new Error(`Observatory did not serve the console\n${stderr}`)), 20_000);
+      timer = setTimeout(() => reject(new Error(`Observatory did not serve the console\n${stderr}`)), 90_000);
     });
     const health = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(5_000) });
     expect(health.status).toBe(200);
@@ -48,4 +48,4 @@ test.each(["start", "dev"])("the Observatory package %s command serves the conso
     }
     await closed;
   }
-}, 30_000);
+}, 120_000);

@@ -618,7 +618,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-CORE-30",
     suite: "core",
-    title: "Postgres Migrations (0003-0102 + 9001/9002) & RLS Enforcement",
+    title: "Postgres Migrations (all numbered + 9001/9002) & RLS Enforcement",
     mode: "AUTO-LIVE",
     phase: 0,
     requiresEnv: [],
