@@ -503,6 +503,7 @@ export interface MarkTaskPaidOptions {
   externalRef?: string | null;
   slopCashEnvEnabled?: boolean;
   fromReserve?: boolean;
+  annualW9Recheck?: { hasW9: boolean };
 }
 
 export interface UpsertSlopCashHookInput {
@@ -2773,21 +2774,9 @@ export class MemoryMarketingStore implements MarketingStore {
       .sort(sortProofsVerifiedFirst);
     if (task.tier === 4) assertNoMinorWorkerDecision(this.hasMinorWorkerDecision(human));
     assertProofAndAdultForPayoutPolicy(task, proofs[0] ?? null, human);
-
-    const { entry, campaign: updatedCampaign } = await this.authorizeSpend({
-      campaignId: task.campaignId,
-      taskId: task.id,
-      adapterId: opts.adapterId,
-      tier: task.tier,
-      amountCents: task.amountCents,
-      entryType: "commit",
-      idempotencyKey: opts.idempotencyKey,
-      externalRef: opts.externalRef ?? null,
-      useSlopCash: task.payoutRail === "slop_cash",
-      slopCashEnvEnabled: Boolean(opts.slopCashEnvEnabled),
-      taskKind: task.taskKind,
-      fromReserve: opts.fromReserve,
-    });
+    if (opts.annualW9Recheck) {
+      this.assertAnnualW9CapNow(task, human, opts.annualW9Recheck.hasW9);
+    }
 
     const paidTask: MarketingTask = {
       ...task,
@@ -2795,7 +2784,26 @@ export class MemoryMarketingStore implements MarketingStore {
       paidAt: isoNow(this.clock),
     };
     this.tasks.set(taskId, paidTask);
-    return { task: { ...paidTask }, entry, campaign: updatedCampaign };
+    try {
+      const { entry, campaign: updatedCampaign } = await this.authorizeSpend({
+        campaignId: task.campaignId,
+        taskId: task.id,
+        adapterId: opts.adapterId,
+        tier: task.tier,
+        amountCents: task.amountCents,
+        entryType: "commit",
+        idempotencyKey: opts.idempotencyKey,
+        externalRef: opts.externalRef ?? null,
+        useSlopCash: task.payoutRail === "slop_cash",
+        slopCashEnvEnabled: Boolean(opts.slopCashEnvEnabled),
+        taskKind: task.taskKind,
+        fromReserve: opts.fromReserve,
+      });
+      return { task: { ...paidTask }, entry, campaign: updatedCampaign };
+    } catch (err) {
+      this.tasks.set(taskId, task);
+      throw err;
+    }
   }
 
   createProof(input: CreateProofInput): Promise<ProofSubmission> {
@@ -3908,7 +3916,7 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...next });
   }
 
-  getAnnualWorkerPaidCents(workerId: string, year: number): Promise<number> {
+  private annualPaidCentsNow(workerId: string, year: number): number {
     const startMs = Date.UTC(year, 0, 1);
     const endMs = Date.UTC(year + 1, 0, 1);
     let total = 0;
@@ -3924,7 +3932,41 @@ export class MemoryMarketingStore implements MarketingStore {
         if (ms >= startMs && ms < endMs) total += c.amountCents;
       }
     }
-    return Promise.resolve(total);
+    return total;
+  }
+
+  private annualApprovedClaimsCentsNow(workerId: string, year: number): number {
+    const startMs = Date.UTC(year, 0, 1);
+    const endMs = Date.UTC(year + 1, 0, 1);
+    let total = 0;
+    for (const c of this.antifraudClaims.values()) {
+      if (c.workerId === workerId && c.status === "approved") {
+        const ms = Date.parse(c.createdAt);
+        if (ms >= startMs && ms < endMs) total += Math.max(0, c.amountCents);
+      }
+    }
+    return total;
+  }
+
+  private assertAnnualW9CapNow(task: MarketingTask, human: HumanPartnerRecord | null, hasW9: boolean): void {
+    if (!human) return;
+    if (hasW9 || human.w9Verified) return;
+    const year = new Date(this.clock.now()).getUTCFullYear();
+    const annual = Math.max(
+      this.annualPaidCentsNow(human.id, year),
+      this.annualApprovedClaimsCentsNow(human.id, year),
+    );
+    if (annual + task.amountCents > w9AnnualThresholdCents) {
+      throw new PolicyViolationError(
+        "W9_REQUIRED",
+        "inv_antifraud_caps_respected",
+        `Worker ${human.id} annual paid ${annual}c plus ${task.amountCents}c exceeds the W-9 threshold ${w9AnnualThresholdCents}c without a verified W-9.`,
+      );
+    }
+  }
+
+  getAnnualWorkerPaidCents(workerId: string, year: number): Promise<number> {
+    return Promise.resolve(this.annualPaidCentsNow(workerId, year));
   }
 
   getLifetimePersonBonusCents(personKey: string): Promise<number> {
@@ -7329,6 +7371,9 @@ export class PgMarketingStore implements MarketingStore {
       `);
       const bestProof = proofRow ? this.mapProof(proofRow) : null;
       assertProofAndAdultForPayoutPolicy(task, bestProof, human);
+      if (opts.annualW9Recheck && task.assigneeHumanId) {
+        await this.assertAnnualW9CapInTx(tx, task, opts.annualW9Recheck.hasW9);
+      }
 
       const { entry, campaign } = await this.authorizeSpendInTx(tx, {
         campaignId: task.campaignId,
@@ -7358,6 +7403,51 @@ export class PgMarketingStore implements MarketingStore {
       `;
       return { task: this.mapTask(firstRow(paidTaskRows)!), entry, campaign };
     });
+  }
+
+  private async assertAnnualW9CapInTx(tx: SQL, task: MarketingTask, hasW9: boolean): Promise<void> {
+    const workerId = task.assigneeHumanId;
+    if (!workerId) return;
+    const workerRow = firstRow(await tx`select w9_verified from marketing.humans where id = ${workerId} for update`);
+    if (hasW9 || asBool(workerRow?.w9_verified)) return;
+    const nowYear = new Date(this.clock.now()).getUTCFullYear();
+    const yearStart = new Date(Date.UTC(nowYear, 0, 1));
+    const nextYearStart = new Date(Date.UTC(nowYear + 1, 0, 1));
+    const annualRow = firstRow(await tx`
+      select
+        (
+          coalesce((
+            select sum(amount_cents)::bigint from marketing.tasks
+            where human_id = ${workerId}
+              and status = 'paid'
+              and paid_at >= ${yearStart}
+              and paid_at < ${nextYearStart}
+          ), 0) +
+          coalesce((
+            select sum(amount_cents)::bigint from marketing.antifraud_claims
+            where worker_id = ${workerId}
+              and status = 'approved'
+              and task_id is null
+              and created_at >= ${yearStart}
+              and created_at < ${nextYearStart}
+          ), 0)
+        )::int as paid_total,
+        coalesce((
+          select sum(amount_cents)::bigint from marketing.antifraud_claims
+          where worker_id = ${workerId}
+            and status = 'approved'
+            and created_at >= ${yearStart}
+            and created_at < ${nextYearStart}
+        ), 0)::int as claims_total
+    `);
+    const annual = Math.max(asNum(annualRow?.paid_total), asNum(annualRow?.claims_total));
+    if (annual + task.amountCents > w9AnnualThresholdCents) {
+      throw new PolicyViolationError(
+        "W9_REQUIRED",
+        "inv_antifraud_caps_respected",
+        `Worker ${workerId} annual paid ${annual}c plus ${task.amountCents}c exceeds the W-9 threshold ${w9AnnualThresholdCents}c without a verified W-9.`,
+      );
+    }
   }
 
   private async findFiatPayout(tx: SQL, taskIdOrCorrelation: string): Promise<Row | undefined> {

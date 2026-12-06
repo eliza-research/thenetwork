@@ -461,6 +461,7 @@ function isPolicyViolationLike(err: unknown): err is PolicyViolationError {
 }
 
 export class CrowdsourcingEngine {
+  private readonly proofLocks = new Map<string, Promise<void>>();
   private activeGmailId: string | null = null;
   private readonly gmailReview: CrowdsourcingEngineOptions["gmailReview"];
   private readonly gmailLocal?: GmailLocalAdapter;
@@ -1655,7 +1656,31 @@ export class CrowdsourcingEngine {
     return this.store.finishFiatPayout(claim, outcome);
   }
 
+  private async withProofLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.proofLocks.get(key) ?? Promise.resolve();
+    let release: () => void = () => {};
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.proofLocks.set(key, tail);
+    await previous;
+    try {
+      return await run();
+    } finally {
+      release();
+      if (this.proofLocks.get(key) === tail) this.proofLocks.delete(key);
+    }
+  }
+
   async submitAndEvaluateProof(input: SubmitProofInput): Promise<SubmitProofResult> {
+    const task = await this.store.getTask(input.taskId);
+    if (!task) throw new Error(`Task not found: ${input.taskId}`);
+    const lockKey = task.assigneeHumanId ?? task.id;
+    return this.withProofLock(lockKey, () => this.submitAndEvaluateProofLocked(input));
+  }
+
+  private async submitAndEvaluateProofLocked(input: SubmitProofInput): Promise<SubmitProofResult> {
     const task = await this.store.getTask(input.taskId);
     if (!task) throw new Error(`Task not found: ${input.taskId}`);
     const campaign = await this.store.getCampaign(task.campaignId);
@@ -1700,6 +1725,15 @@ export class CrowdsourcingEngine {
         ? `duplicate_media_hash:${duplicateMediaHash}`
         : (input.verifierNotes ?? null),
     });
+
+    if (!duplicateMediaHash) {
+      for (const hash of mediaHashes) {
+        if (await this.store.hasMediaHash(hash, task.id)) {
+          duplicateMediaHash = hash;
+          break;
+        }
+      }
+    }
 
     if (duplicateMediaHash) {
       const rejectedEval = await this.store.evaluateProof(proof.id, {
@@ -1966,7 +2000,7 @@ export class CrowdsourcingEngine {
     }
 
     const idempotencyKey =
-      input.payoutIdempotencyKey ?? `payout:${evaluation.task.id}:${evaluation.proof.id}`;
+      input.payoutIdempotencyKey ?? `payout:${evaluation.task.id}`;
     const adapterId =
       input.payoutAdapterId ??
       (resolvedPayout.payoutRail === "fiat_tremendous"
@@ -1978,6 +2012,7 @@ export class CrowdsourcingEngine {
         adapterId,
         idempotencyKey,
         slopCashEnvEnabled,
+        annualW9Recheck: { hasW9: effectiveHasW9 },
       });
       return {
         proof: evaluation.proof,
