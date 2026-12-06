@@ -260,7 +260,7 @@ export function canonicalizeLegacyTag(raw: string): string | null {
   const low = raw.trim().toLowerCase();
   if (!low) return null;
   if (TAG_BY_ID.has(low)) return low;
-  const exact = LEGACY_EXACT_MAP[low];
+  const exact = Object.hasOwn(LEGACY_EXACT_MAP, low) ? LEGACY_EXACT_MAP[low] : undefined;
   if (exact) return exact;
   if (low.startsWith("lang:") || low.startsWith("lang_native:") || low.startsWith("lang_learn:")) {
     const lang = low.slice(low.indexOf(":") + 1);
