@@ -208,3 +208,30 @@ test("explicit repeat requests with a soon or sometime tail read as repeat reque
     "thanks again soon",
   ]) expect(explicitRepeatRequest(reply), reply).toBe(false);
 });
+
+// spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt": the prompt asks
+// "would you want to see them again?", so a bare yes or no is the member's feedback answer.
+test.each(["Yes", "Yeah", "Definitely", "Yes please", "Yeah, definitely"])(
+  "a bare yes to the feedback question records would-meet-again: %s", async reply => {
+    const { feedback, post } = await feedbackWorld(reply);
+    expect(feedback?.wouldMeetAgain).toBe(true);
+    expect(feedback?.repeatConsent).not.toBe(true);
+    expect(post?.came).toBe(true);
+    expect(post?.worthwhile).toBe(true);
+  });
+
+test.each(["No", "Not really", "No thanks"])(
+  "a bare no to the feedback question records feedback without would-meet-again: %s", async reply => {
+    const { feedback, post } = await feedbackWorld(reply);
+    expect(feedback).toBeDefined();
+    expect(feedback?.wouldMeetAgain).toBe(false);
+    expect(post?.came).toBe(true);
+    expect(post?.worthwhile).not.toBe(true);
+  });
+
+test.each(["Thanks", "Got it", "Ok"])(
+  "a bare acknowledgement to the feedback question records no feedback: %s", async reply => {
+    const { feedback, post } = await feedbackWorld(reply);
+    expect(feedback).toBeUndefined();
+    expect(post).toBeUndefined();
+  });
