@@ -7737,7 +7737,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m?.awaiting?.kind === "growth" && growthFriendFromReply(body)) return true;
     const draft = m?.pendingInviteDraft;
     if (!draft || !memberInviteDraftCurrent(this.now() - draft.at)) return false;
-    if ((isLateArrivalReport(body) || this.rescheduleRequestTurn(m, msg, body)) && !inviteVouchEvidence(body)) return false;
+    if ((isLateArrivalReport(body) || this.rescheduleRequestTurn(m, msg, body) || this.rescheduleVoteTurn(m, msg, body)) && !inviteVouchEvidence(body)) return false;
     if (explicitBookingCancellation(body) && !inviteVouchEvidence(body)) return false;
     const competing = m.awaiting?.kind;
     if (competing === "probe" || competing === "booked" || competing === "crew") {
@@ -7757,6 +7757,27 @@ export class ConsentNetwork implements NetworkUnderTest {
     const command = parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings })
       ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: bookings.length === 1 ? bookings[0]!.meetingAt : undefined });
     return command?.kind === "request";
+  }
+
+  private rescheduleVoteTurn(m: MemberState, msg: InboundMessage, body: string): boolean {
+    if (msg.reaction || !inboundMayCommand(msg.source ?? "thread")) return false;
+    const now = this.now();
+    const receivedAt = msg.signedReceivedAt ?? msg.ts;
+    const offers = [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
+      && this.currentReschedule(o, o.reschedule, now));
+    if (!offers.length) return false;
+    const strict = parseRescheduleCommand(body, this.cityTz());
+    if (strict?.kind === "vote") {
+      const match = offers.find(o => rescheduleMemberRef(o.reschedule!, m.id) === strict.ref);
+      if (!match?.reschedule) return false;
+      const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(match.reschedule, m.id));
+      const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : match.reschedule.deliveredAt?.[m.id];
+      return rescheduleAnswerAfterReceipt(acceptedAt !== undefined, acceptedAt ?? 0, receivedAt, now);
+    }
+    const aw = m.awaiting?.kind;
+    if (aw === "probe" || aw === "feedback" || aw === "interview" || offers.length !== 1) return false;
+    if (this.currentRescheduleOfferAcceptedAt(m, now, receivedAt) === undefined) return false;
+    return parseNaturalReschedule(body, { nowMs: now, tz: this.cityTz(), openRef: rescheduleMemberRef(offers[0]!.reschedule!, m.id) })?.kind === "vote";
   }
 
   private inviteVouchReply(m: MemberState, body: string, memberInviteReviewReference?: string): SendResult {
