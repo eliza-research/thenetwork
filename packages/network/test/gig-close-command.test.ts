@@ -62,7 +62,7 @@ describe("gig close command", () => {
     for (const direct of ["I want to post a new gig", "I'd like to post a new gig", "I need to post a new gig", "we want to post a new gig", "we'd like to post a new gig", "I want to post a gig for a photographer", "I would like to post a new gig", "I want to create a new gig", "I'd like to create a new gig", "I need to create a new gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
-    for (const indirect of ["how do I post a new gig", "I want to post a new gig?", "I want to create a new gig?"]) {
+    for (const indirect of ["how do I post a new gig", "I want to post a new gig?", "I want to create a new gig?", "create a gig?", "create a new gig?", "post a gig?", "post a new gig?", "please create a gig?", "create a gig for a photographer?"]) {
       expect(isGigCommand(indirect), indirect).toBe(false);
     }
     const { w, last } = world();
