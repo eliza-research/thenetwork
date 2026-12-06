@@ -107,7 +107,7 @@ test.skipIf(!pgAvailable).each([{ ask: false }, { ask: true }])("a signed answer
       expect(await w.feedback()).toEqual([]);
     }
     const answered = await w.turn("synthetic-feedback", "It was good, I'd meet again");
-    expect(answered.replies ?? []).not.toContainEqual(expect.stringMatching(vouchQuestion));
+    expect(answered.outcome === "handled" ? answered.replies : []).not.toContainEqual(expect.stringMatching(vouchQuestion));
     expect(await w.feedback()).toEqual([expect.objectContaining({ sentiment: "positive", wouldMeetAgain: true })]);
   } finally { await w.close(); }
 });
