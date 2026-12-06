@@ -224,6 +224,7 @@ const TAG_LIST_RE = /^(?:my|show|list)\s+(?:my\s+)?tags[.!?]*$/i;
 const TAG_CLI_RE = /^(add|remove)\s+tag\s+(.+?)[.!?]*$/i;
 const TAG_NATURAL_REMOVE_RE = /^(?:(?:i(?:'ve|\s+have)?\s+)?(?:stopped|quit|dropped)|(?:i(?:'m|\s+am)?\s+)?(?:no\s+longer\s+into|not\s+into)|drop|remove)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:anymore|now|lately|from\s+my\s+(?:tags|interests|profile)))?$/i;
 const TAG_NATURAL_ADD_RE = /^(?:(?:i(?:'m|\s+am)?\s+)?(?:really\s+|super\s+|mostly\s+|now\s+)?(?:into|loving)|(?:i\s+)?(?:got\s+into|started)|add)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:now|lately|to\s+my\s+(?:tags|interests|profile)))?$/i;
+const TAG_NATURAL_SPEAK_ADD_RE = /^i\s+(?:now\s+)?speak\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:now|lately|recently))?$/i;
 
 export function parseMemberTagCommand(text: string): MemberTagCommand | undefined {
   const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
@@ -243,6 +244,14 @@ export function parseMemberTagCommand(text: string): MemberTagCommand | undefine
   const add: string[] = [];
   const remove: string[] = [];
   for (const clause of clauses) {
+    const speakAdd = TAG_NATURAL_SPEAK_ADD_RE.exec(clause);
+    if (speakAdd) {
+      const phrase = speakAdd[1]!.trim();
+      const resolved = canonicalizeTagInput(phrase);
+      if (!resolved || TAG_BY_ID.get(resolved.tagId)?.facet !== "language") return undefined;
+      add.push(phrase);
+      continue;
+    }
     const rem = TAG_NATURAL_REMOVE_RE.exec(clause);
     if (rem) {
       const phrase = rem[1]!.trim();

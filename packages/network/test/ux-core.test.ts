@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { HOUR, SimClock, type ExchangeItem, type MemberId } from "@thenetwork/core";
+import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { parseGigPosting } from "../src/gigs.ts";
 import {
@@ -37,6 +37,27 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     // Must not hijack normal questions or unrecognized conversation
     expect(parseMemberTagCommand("Are you into climbing?")).toBeUndefined();
     expect(parseMemberTagCommand("stopped by the coffee shop on my way home")).toBeUndefined();
+  });
+
+  test("a spoken-language addition reaches tag storage and introduction scoring", () => {
+    const learned = extractTagsDeterministic("I speak Spanish", { lane: "Friend", isMinor: false }).tags;
+    expect(learned.some(t => t.tagId === "language:spanish" && t.polarity === "has")).toBe(true);
+    expect(directedTagAffinityPm(learned, learned, undefined, "Friend").matchedTags).toContain("language:spanish");
+
+    const cmd = parseMemberTagCommand("I speak Korean now");
+    expect(cmd?.kind).toBe("natural");
+    if (cmd?.kind === "natural") {
+      expect(cmd.add.map(p => canonicalizeTagInput(p)?.tagId)).toContain("language:korean");
+      expect(cmd.remove).toEqual([]);
+    }
+    const korean = extractTagsDeterministic("I speak Korean now", { lane: "Friend", isMinor: false }).tags;
+    expect(korean.some(t => t.tagId === "language:korean" && t.polarity === "has")).toBe(true);
+    expect(directedTagAffinityPm(korean, korean, undefined, "Friend").matchedTags).toContain("language:korean");
+
+    expect(parseMemberTagCommand("Do you speak Korean?")).toBeUndefined();
+    expect(parseMemberTagCommand("my friend speaks Korean")).toBeUndefined();
+    expect(parseMemberTagCommand("I speak Korean with my mom")).toBeUndefined();
+    expect(parseMemberTagCommand("I speak American")).toBeUndefined();
   });
 
   test("parseExchangeCommand & resolveMemberExchangeTarget support numbered & title commands while keeping thread/adult guards", () => {
