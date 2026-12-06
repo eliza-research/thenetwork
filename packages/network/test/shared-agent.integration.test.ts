@@ -2661,7 +2661,6 @@ test("a member who turns Local Exchange off on the lanes page leaves exchange ma
   expect(escaped).toBe(before);
 }, 60_000);
 
-// spec/carrierConsent.md, "A global STOP beats an older or simultaneous app opt-in"
 test("a lanes page save after STOP does not opt the member back in", async () => {
   const phone = "+12125550291", before = escaped;
   const api = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
