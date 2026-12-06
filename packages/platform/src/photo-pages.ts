@@ -23,7 +23,7 @@ interface PhotoPagesOptions {
   relay: PhotoRelayService;
   photos: PhotoService;
   actions: PhotoPageActions;
-  timeZone?: string;
+  timeZoneOf?: (personId: string, app: AppId) => Promise<string | undefined>;
 }
 
 const HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } as const;
@@ -47,8 +47,11 @@ function cookieOf(req: Request): string | null {
 }
 
 export class PhotoPages {
-  private readonly timeZone: string;
-  constructor(private readonly o: PhotoPagesOptions) { this.timeZone = o.timeZone ?? PHOTO_RELAY_TIME_ZONE; }
+  constructor(private readonly o: PhotoPagesOptions) {}
+
+  private async timeZone(link: PhotoPageLink): Promise<string> {
+    return (await this.o.timeZoneOf?.(link.personId, link.app)) ?? PHOTO_RELAY_TIME_ZONE;
+  }
 
   async route(req: Request, path: string, app: AppId): Promise<Response> {
     if (req.method !== "POST") return fail(405, "method");
@@ -121,14 +124,15 @@ export class PhotoPages {
       if (!draft) return fail(410, "link_expired");
       const slots = await this.o.relay.slots(link.personId, link.app);
       const toFirstName = await this.o.relay.firstName(link.app, draft.recipientMemberId!);
+      const zone = await this.timeZone(link);
       return privateJson(200, {
         ok: true, purpose: "check", toFirstName, notice: PHOTO_SEND_NOTICE.text.replaceAll("{{recipient}}", toFirstName), revision: draft.revision,
-        photos: slots.map(s => ({ n: s.n, label: s.label, addedOn: photoDay(s.addedAt, this.timeZone), shared: s.heldBy.includes(draft.recipientMemberId!) })),
+        photos: slots.map(s => ({ n: s.n, label: s.label, addedOn: photoDay(s.addedAt, zone), shared: s.heldBy.includes(draft.recipientMemberId!) })),
         proposed: slots.filter(s => draft.proposedIds.includes(s.id)).map(s => s.n), until,
       }, extra);
     }
     if (link.purpose === "mine") {
-      const photos = await this.o.relay.holdings(link.personId, link.app, this.timeZone);
+      const photos = await this.o.relay.holdings(link.personId, link.app, await this.timeZone(link));
       return privateJson(200, { ok: true, purpose: "mine", photos: photos.map(p => ({ n: p.n, label: p.label, addedOn: p.addedOn, access: p.access })), until }, extra);
     }
     if (!viewOpen) return fail(410, "link_expired");
