@@ -53,6 +53,18 @@ test.each([
   expect(sim.to("v2", mark).map(s => s.body).join(" ")).toContain(after.venue);
 });
 
+test("a neighborhood-named request for the booked venue neighborhood does not swap the booked venue", async () => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", "can we meet in Flatiron instead?");
+
+  expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+  expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+  expect(sim.log("venue_pivoted")).toEqual([]);
+});
+
 test.each([
   "I don't want to meet in Williamsburg",
   "should we meet in Williamsburg instead?",

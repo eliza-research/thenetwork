@@ -14020,6 +14020,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const pool = this.swapVenuePoolFor(o, city);
     const oldVenueId = o.venueId ?? (o.venue ? pool.find(v => v.name.toLowerCase() === o.venue!.toLowerCase())?.id : undefined);
+    const mentionedNeighborhood = findCityNeighborhood(body, this.networkCity())?.neighborhood.name;
+    const currentVenue = oldVenueId ? pool.find(v => v.id === oldVenueId) : undefined;
+    const currentNeighborhood = currentVenue ? findCityNeighborhood(currentVenue.neighborhood, city)?.neighborhood.name : undefined;
+    if (reason === "too_far" && mentionedNeighborhood && currentNeighborhood === mentionedNeighborhood
+      && neighborhoodChangeRequest(withoutNegatedVenueComplaints(body.trim().toLowerCase()), mentionedNeighborhood)) return false;
     const rejectedAnchorId = oldVenueId ?? (o.venue ? `unlisted:${o.venue.trim().toLowerCase()}` : undefined);
     const mode: "date" | "group" | "solo" | "professional" = isBusinessDomain(this.app.id) ? "professional" : going.length >= 3 ? "group" : "date";
     const initialSuggestion = (startMs: number) => this.initTopOneSuggestionForBooked(
@@ -14065,7 +14070,6 @@ export class ConsentNetwork implements NetworkUnderTest {
         state = { ...state, candidates: filteredCandidates };
       }
     }
-    const mentionedNeighborhood = findCityNeighborhood(body, this.networkCity())?.neighborhood.name;
     const preferNeighborhood = reason === "too_far" ? (mentionedNeighborhood ?? m.area) : undefined;
     const derivedOpts: PivotFilterOptions = {
       ...(rejectedAnchorId ? { bookedVenueId: rejectedAnchorId } : {}),
