@@ -4521,6 +4521,7 @@ export class NetworkService implements RuntimeHost {
             } else if (tagCmd.action === "remove") {
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
+              await rt.clearMemberTagProjections(tx, memberId, node.id);
               body = `Removed tag: ${node.label}.`;
             } else if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
               body = minor
@@ -4544,6 +4545,7 @@ export class NetworkService implements RuntimeHost {
               if (!node) continue;
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
+              await rt.clearMemberTagProjections(tx, memberId, node.id);
               removedLabels.push(node.label);
             }
             for (const phrase of tagCmd.add) {
