@@ -1212,10 +1212,14 @@ export class MeetupCoordinator {
     }
   }
 
-  forgetMembers(memberIds: ReadonlySet<MemberId>): void {
+  forgetMembers(memberIds: ReadonlySet<MemberId>, keptOpps: ReadonlySet<string> = new Set()): void {
     if (memberIds.size === 0) return;
     for (const [id, meetup] of this.meetups) {
-      if (meetup.participants.some(memberId => memberIds.has(memberId))) this.meetups.delete(id);
+      if (!meetup.participants.some(memberId => memberIds.has(memberId))) continue;
+      if (!meetup.oppId || !keptOpps.has(meetup.oppId)) { this.meetups.delete(id); continue; }
+      for (const memberId of memberIds) this.removeMember(memberId, id);
+      meetup.participants = meetup.participants.filter(memberId => !memberIds.has(memberId));
+      meetup.updates = meetup.updates.filter(update => !memberIds.has(update.memberId));
     }
   }
 

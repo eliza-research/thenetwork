@@ -2939,18 +2939,29 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Declined and their requests gone first, so closing their opportunities messages and logs nothing about them.
     this.declinedIds.add(id);
     this.venues.forgetMember(id);
-    this.meetups.forgetMembers(new Set([id]));
     for (let i = this.requests.length - 1; i >= 0; i--) if (this.requests[i]!.memberId === id) this.requests.splice(i, 1);
     this.dropMember(id, "declined");
     for (const [oppId, source] of this.gatheringRepeatSources) if (source.members.includes(id)) this.gatheringRepeatSources.delete(oppId);
     const names = [this.fullNames.get(id), this.members.get(id)?.display].filter((x): x is string => !!x && x !== id);
     const first = this.members.get(id)?.first;
     const scrub = (t: string) => names.reduce((x, n) => x.split(n).join("someone"), first ? t.replaceAll(copy.inviteeJoined(first), "") : t);
+    const now = this.now();
+    const kept = new Set<string>();
     for (const [oid, o] of [...this.opps]) {
-      if (o.participants.includes(id) || o.requester === id) { this.opps.delete(oid); continue; }
+      if (o.participants.includes(id) || o.requester === id) {
+        const toldOthers = o.participants.some(p => p !== id && o.bookedTold?.includes(p));
+        const booked = o.stage === "scheduled" || (o.stage === "closed" && o.closedFrom === "scheduled");
+        if (!toldOthers || !booked || o.meetingAt === undefined || o.meetingAt <= now) { this.opps.delete(oid); continue; }
+        o.participants = o.participants.filter(x => x !== id);
+        if (o.requester === id) o.requester = undefined;
+        kept.add(oid);
+      }
       o.alternates = o.alternates.filter(x => x !== id);
       for (const set of [o.primed, o.contacted, o.reminded, o.feedbackFrom]) set.delete(id);
       o.status.delete(id); delete o.explanations[id];
+      if (o.probeAbout) { const { [id]: _, ...rest } = o.probeAbout; o.probeAbout = rest; }
+      if (o.probeDelivery) { const { [id]: _, ...rest } = o.probeDelivery; o.probeDelivery = rest; }
+      if (o.review?.judgedRosters) o.review.judgedRosters = o.review.judgedRosters.filter(roster => !roster.split("|").includes(id));
       // Every per-member map and list too (network-consent-16): only declinedIds may keep the id.
       for (const k of ["offered", "picks", "turnAt", "sentAt", "bookedAt", "post", "feedbackPromptedAt", "lateArrivalReported", "settledAttendance", "seatProbeReplies"] as const) if (o[k]) delete (o[k] as Record<string, unknown>)[id];
       for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "provisionalStrikeMembers", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
@@ -2963,6 +2974,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       o.objective = scrub(o.objective); o.detail = scrub(o.detail);
       for (const k of Object.keys(o.explanations)) o.explanations[k] = scrub(o.explanations[k]!);
     }
+    this.meetups.forgetMembers(new Set([id]), kept);
     for (const r of this.requests) if (r.oppId && !this.opps.has(r.oppId)) r.oppId = undefined;
     this.queued = this.queued.filter(p => !p.participants.includes(id)).map(p => {
       const { [id]: _, ...explanations } = p.explanations ?? {};
