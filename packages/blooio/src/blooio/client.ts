@@ -115,11 +115,15 @@ async function readErrorBody(res: Response): Promise<{ code?: string; message?: 
   }
 }
 
-function parseRetryAfter(res: Response): number | undefined {
-  const h = res.headers.get("retry-after");
+function parseRetryAfter(res: Response, nowMs: number = Date.now()): number | undefined {
+  const h = res.headers.get("retry-after")?.trim();
   if (!h) return undefined;
-  const secs = Number(h);
-  return Number.isFinite(secs) && secs >= 0 ? secs * 1000 : undefined;
+  if (/^\d+$/.test(h)) return Number(h) * 1000;
+  // RFC 9110 also allows an HTTP-date; without this a 429 carrying one is
+  // misclassified as blocked instead of retryable.
+  if (!/(?:GMT|UTC)$/.test(h)) return undefined;
+  const at = Date.parse(h);
+  return Number.isFinite(at) ? Math.max(0, at - nowMs) : undefined;
 }
 
 const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);
