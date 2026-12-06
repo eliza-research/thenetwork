@@ -421,7 +421,15 @@ jobs:
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           args=(--kind "$KIND" --shard "$SHARD" --max-workers 4)
           if [[ "$MODE" == changed ]]; then
-            [[ "$SINCE" == HEAD^1 ]] || git fetch --no-tags --depth=1 origin "$SINCE"
+            if [[ "$SINCE" != HEAD^1 ]]; then
+              git fetch --no-tags --depth=1 origin "$SINCE"
+              if ! git merge-base "$SINCE" HEAD >/dev/null 2>&1; then
+                git fetch --no-tags --deepen=64 origin "$GITHUB_SHA" || true
+              fi
+              if ! git merge-base "$SINCE" HEAD >/dev/null 2>&1; then
+                git fetch --no-tags --unshallow origin || true
+              fi
+            fi
             args+=(--changed "$SINCE")
           fi
           node --env-file-if-exists=.env scripts/vitest-shard.ts "${args[@]}"
