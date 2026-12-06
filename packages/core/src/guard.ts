@@ -130,7 +130,7 @@ const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmai
 // and closes for the full TLD list ("example . ai", "example 。 co").
 const SENTENCE_DOT_TLDS = "com|net|org|io|xyz|biz|info";
 const SOCIAL_APPS = "ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id";
-const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also)\\b)@?[a-z][a-z0-9_.-]{2,29}(?![a-z0-9_.@-])";
+const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also|well-known|long-term|short-term|up-to-date|two-factor|cutting-edge|high-quality|full-time|part-time|real-time|open-source|state-of-the-art|follow-up|day-to-day|face-to-face|one-on-one|step-by-step|word-of-mouth|easy-to-use|ready-to-use|built-in|add-on|check-in|sign-up)\\b)@?[a-z][a-z0-9_.-]{2,29}(?![a-z0-9_.@-])";
 const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
 
 /** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
