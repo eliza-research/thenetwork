@@ -646,6 +646,7 @@ describe("peon postings: bare hiring intake (Mini)", () => {
     for (const nonPost of [
       "please hiring a barista",
       "please, are you hiring a data analyst?",
+      "pleasepost a job",
     ]) {
       expect(isPostingCommand(nonPost), nonPost).toBe(false);
     }
