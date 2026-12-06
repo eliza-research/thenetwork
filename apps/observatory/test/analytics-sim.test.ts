@@ -16,7 +16,8 @@ import {
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import type { ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
 const ANALYST_TOKEN = "b".repeat(36);
@@ -549,5 +550,29 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(shown.count).toBe(6);
     expect(shown.share).toBe(0);
     expect(dropFunnel.totalActors).toBe(0);
+  });
+
+  it("does not count opt-outs with no known member under a city or age-band filter", () => {
+    const at = Date.UTC(2026, 11, 1, 12);
+    const engine = new AnalyticsEngine({ clock: new SimClock(at) });
+    const state = {
+      clock: { now: at },
+      members: [
+        { id: "nyc-adult", city: "nyc", minor: false },
+        { id: "sf-minor", city: "sf", minor: true },
+      ],
+      feed: [
+        { seq: 1, t: at, kind: "opt_out", text: "gone opted out", members: ["gone-member"] },
+        { seq: 2, t: at, kind: "opt_out", text: "nyc opted out", members: ["nyc-adult"] },
+        { seq: 3, t: at, kind: "opt_out", text: "sf opted out", members: ["sf-minor"] },
+        { seq: 4, t: at, kind: "opt_out", text: "someone opted out" },
+      ],
+    } as unknown as ObsState;
+    const stops = (filter: Parameters<typeof computeTimeSeries>[3]) =>
+      computeTimeSeries(engine, state, "day", filter).series.stops.reduce((sum, point) => sum + point.value, 0);
+    expect(stops({ city: "sf" })).toBe(1);
+    expect(stops({ ageBand: "13-17" })).toBe(1);
+    expect(stops({ city: "nyc", ageBand: "18+" })).toBe(1);
+    expect(stops({})).toBe(4);
   });
 });
