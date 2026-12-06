@@ -1212,7 +1212,13 @@ export function extractProfile(body: string, city?: CityId): Profile {
       // Taxonomy labels also occur in short profile answers such as "Senior product designer."
       for (const k of SKILLS) {
         const label = k.label.toLowerCase();
-        for (let at = part.indexOf(label); at >= 0 && at < effNegAt; at = part.indexOf(label, at + label.length)) {
+        for (let at = part.indexOf(label); at >= 0 && at < effNegAt; at = part.indexOf(label, at + 1)) {
+          const before = at > 0 ? part[at - 1]! : "";
+          const hyphenJoined = before === "-" && /[a-z0-9]/.test(part[at - 2] ?? "");
+          const afterAt = at + label.length;
+          const after = afterAt < part.length ? part[afterAt]! : "";
+          const pluralAfter = after === "s" && !/[a-z0-9]/.test(part[afterAt + 1] ?? "");
+          if (/[a-z0-9]/.test(before) || hyphenJoined || (/[a-z0-9]/.test(after) && !pluralAfter)) continue;
           if (learnableSkillAt(partOffset + at)) {
             skills.add(k.tag);
             break;
