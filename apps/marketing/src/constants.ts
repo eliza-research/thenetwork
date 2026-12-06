@@ -921,7 +921,7 @@ const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
 const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
 
 const SOCIAL_REFUSAL_RE =
-  /\b(?:not\s+interested|no\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email|message))\b/i;
+  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email|message))\b/i;
 
 const INTERROGATIVE_CLAUSE_START_RE =
   /^(?:am|is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has|had)(?:n't|'s|'re|'ve|'ll|'d)?\b|^(?:who|what|why|how|when|where|which|whose|whom)\b/i;
