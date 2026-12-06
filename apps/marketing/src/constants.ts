@@ -923,10 +923,45 @@ const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|t
 const SOCIAL_REFUSAL_RE =
   /\b(?:not\s+interested|no\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email|message))\b/i;
 
+const INTERROGATIVE_CLAUSE_START_RE =
+  /^(?:am|is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has|had)(?:n't|'s|'re|'ve|'ll|'d)?\b|^(?:who|what|why|how|when|where|which|whose|whom)\b/i;
+
 function isSocialRefusal(text: string): boolean {
   const normalized = text.replace(/\u2019/g, "'");
   if (/\bbut\b[^.!?]*\byes\b/i.test(normalized)) return false;
-  return SOCIAL_REFUSAL_RE.test(normalized.replace(/[^.!?]*\?/g, " "));
+  for (const sentence of normalized.split(/(?<=[.!?])\s+/)) {
+    if (!sentence.includes("?")) {
+      if (SOCIAL_REFUSAL_RE.test(sentence)) return true;
+      continue;
+    }
+    for (const match of sentence.matchAll(new RegExp(SOCIAL_REFUSAL_RE.source, "gi"))) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      const clauseStart =
+        Math.max(
+          sentence.lastIndexOf(",", start),
+          sentence.lastIndexOf(";", start),
+          sentence.lastIndexOf(":", start),
+          sentence.lastIndexOf("\u2014", start),
+          sentence.lastIndexOf("\u2013", start),
+        ) + 1;
+      const clauseRaw = sentence.slice(clauseStart, end);
+      const clause = clauseRaw.trim();
+      const refusalStartsClause =
+        start === clauseStart + (clauseRaw.length - clauseRaw.trimStart().length);
+      const rest = sentence.slice(end);
+      const boundary = rest.search(/[,;:\u2014\u2013]/);
+      const question = rest.indexOf("?");
+      if (
+        (refusalStartsClause || !INTERROGATIVE_CLAUSE_START_RE.test(clause)) &&
+        boundary !== -1 &&
+        (question === -1 || boundary < question)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function matchSocialObjection(inboundText: string): SocialObjectionKey | null {

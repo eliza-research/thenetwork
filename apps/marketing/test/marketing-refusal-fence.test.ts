@@ -55,6 +55,8 @@ describe("marketing refusal fence", () => {
       "No thanks.",
       "We're not a fit, sorry.",
       "Wrong person, I left this venue.",
+      "No thanks, who gave you my number?",
+      "Not interested, what is this?",
     ];
     for (const [index, lastMessageText] of refusals.entries()) {
       const id = `refusal-stop-${index}`;
@@ -75,6 +77,7 @@ describe("marketing refusal fence", () => {
 
     const nonRefusals = [
       "Am I the wrong person to ask?",
+      "Am I the wrong person, or should I ask someone else?",
       "No thanks needed, I'd love to join",
       "I'm not interested in dating, but friends yes",
       "No problem!",
