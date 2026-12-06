@@ -53,6 +53,38 @@ describe("posting close command", () => {
     }
   });
 
+  test("an unnamed filled text reads back the close for the only open posting", () => {
+    for (const text of [
+      "filled my job posting",
+      "filled my job",
+      "filled my posting",
+      "filled our role",
+      "filled the post",
+      "filled my role",
+    ]) {
+      const step = readPostingText(text, ctx);
+      expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
+      expect(step?.ready, text).toBe(true);
+      expect(step?.draft, text).toMatchObject({ close: true, closeReason: "filled", id: "job-1" });
+    }
+  });
+
+  test("an unnamed filled text asks which post when several are open", () => {
+    const two = {
+      ...ctx,
+      postings: [
+        ...ctx.postings,
+        { id: "job-2", seat: "seat-2", title: "product manager", active: true, openings: 1 },
+      ],
+    };
+    for (const text of ["filled my job posting", "filled it", "I filled it"]) {
+      const step = readPostingText(text, two);
+      expect(step?.text, text).toBe(POSTING_COPY.whichToClose(["data analyst", "product manager"]));
+      expect(step?.ready, text).toBe(false);
+      expect(step?.draft, text).toMatchObject({ close: true, closeReason: "filled" });
+    }
+  });
+
   test("an ordinary filled text that names no active posting does not start a close", () => {
     for (const text of [
       "Hired for the summer, can't do more",
@@ -73,6 +105,7 @@ describe("posting close command", () => {
     const noPost = { ...ctx, postings: [] };
     for (const text of [
       "filled it",
+      "filled my job posting",
       "I filled the data analyst role",
       "filled my calendar this week",
       "Hired for the summer, can't do more",

@@ -392,6 +392,12 @@ export function postingDetailsChanged(body: string, draft: PostingDraft, open: r
     JSON.stringify(value) !== JSON.stringify(draft[field as keyof PostingDraft]));
 }
 
+/** The posting a filled text names, or "" when it names none ("filled my job posting"). */
+function filledTarget(filled: RegExpExecArray): string {
+  const named = filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "";
+  return /^(?:job|post|posting|role)$/i.test(named) ? "" : named;
+}
+
 /**
  * Read a new draft, an update, a close, or a reply to the waiting draft in a handled turn. Returns the
  * next message: a question for a missing field, or the read-back (ready: a yes saves it). The waiting
@@ -410,10 +416,14 @@ export function readPostingText(body: string, ctx: {
   let filled = filledPosting(t);
   if (filled && !close && !/^\s*we\s+/i.test(t)) {
     const open = ctx.postings.filter(p => p.active);
-    const target = filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "";
+    const target = filledTarget(filled);
     const readBack = filled[1] === undefined && ctx.draft?.close && ctx.draft.id !== undefined
       && open.some(p => p.id === ctx.draft!.id);
-    if (!readBack && pickPosting(target, open) === undefined) filled = undefined;
+    // An unnamed filled text ("filled my job posting") names no posting: drop it only
+    // when there is nothing open to ask about, so it reads back the only open posting
+    // or asks which one, like the close path. A named text that matches nothing
+    // ("filled my calendar this week") still drops.
+    if (!readBack && (target === "" ? open.length === 0 : pickPosting(target, open) === undefined)) filled = undefined;
   }
   const newPost = START_POSTING.test(t) || isBareHiringPost(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
@@ -422,7 +432,7 @@ export function readPostingText(body: string, ctx: {
   if (close || filled || pending?.close) {
     const open = ctx.postings.filter(p => p.active);
     if (!open.length) return { text: POSTING_COPY.nothingToClose, ready: false };
-    const target = close?.[1] ?? (filled ? filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "" : t);
+    const target = close?.[1] ?? (filled ? filledTarget(filled) : t);
     const pick = pickPosting(target, open);
     const closeReason = filled ? "filled" : pending?.closeReason ?? "closed";
     const draft: PostingDraft = { close: true, closeReason, ...(pending?.asks !== undefined ? { asks: pending.asks } : {}) };
