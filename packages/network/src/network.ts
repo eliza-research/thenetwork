@@ -3253,7 +3253,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return this.copy.minorScopeNotice(this.minorNoticeKind(m));
   }
 
-  private learnArea(m: MemberState, x: Profile, city: CityId) {
+  private learnArea(m: MemberState, x: Profile, city: City) {
     if (x.area && findCityNeighborhood(x.area, city)) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; this.dirty = true; }
     else if (x.areaUnknown && !m.area && !m.areaUnknown) { m.areaUnknown = true; this.dirty = true; this.ctx.log("area_unknown", { memberId: m.id }); }
   }
