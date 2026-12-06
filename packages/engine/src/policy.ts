@@ -44,29 +44,31 @@ export class ProjectedAskRun {
 
   apply(event: { type: "setAvailability"; configured: boolean } | { type: "reserveQuestion"; memberId: string; adult: boolean; supportedMarket: boolean } | { type: "publishQuestions" }): boolean {
     if (event.type === "setAvailability" || event.type === "publishQuestions") {
-      const local = { phase: this.phase, counts: {} as Record<string, number> };
+      const local = { phase: this.phase, counts: Object.create(null) as Record<string, number> };
       const next = stepAskRun(local, event);
       if (next === local) return false;
       this.phase = next.phase;
       return true;
     }
     const prev = this.counts.get(event.memberId) ?? 0;
-    const localCounts: Record<string, number> = prev > 0 ? { ["$" + event.memberId]: prev } : {};
+    const localCounts = Object.create(null) as Record<string, number>;
+    if (prev > 0) localCounts[event.memberId] = prev;
     const local = { phase: this.phase, counts: localCounts };
     const next = stepAskRun(local, event);
     if (next === local) return false;
     this.phase = next.phase;
-    this.counts.set(event.memberId, next.counts["$" + event.memberId] ?? prev + 1);
+    this.counts.set(event.memberId, Object.hasOwn(next.counts, event.memberId) ? next.counts[event.memberId]! : prev + 1);
     return true;
   }
 
   allowed(adult: boolean, supportedMarket: boolean): boolean {
-    return questionSubjectAllowed({ phase: this.phase, counts: {} }, adult, supportedMarket);
+    return questionSubjectAllowed({ phase: this.phase, counts: Object.create(null) as Record<string, number> }, adult, supportedMarket);
   }
 
   publishedCount(memberId: string): number {
     const prev = this.counts.get(memberId) ?? 0;
-    const localCounts: Record<string, number> = prev > 0 ? { ["$" + memberId]: prev } : {};
+    const localCounts = Object.create(null) as Record<string, number>;
+    if (prev > 0) localCounts[memberId] = prev;
     return countPublishedQuestions({ phase: this.phase, counts: localCounts }, memberId);
   }
 }
@@ -87,35 +89,35 @@ export class ProjectedSelectionRun {
   get bound(): number { return this.greedyBound; }
 
   private projectFor(choice?: SelectionChoice, extraMember?: SelectionMember): SelectionRun {
-    const selectedKeys: Record<string, boolean> = {};
-    const usedPairs: Record<string, boolean> = {};
-    const byCity: Record<string, number> = {};
-    const proactive: Record<string, number> = {};
-    const contribution: Record<string, number> = {};
+    const selectedKeys = Object.create(null) as Record<string, boolean>;
+    const usedPairs = Object.create(null) as Record<string, boolean>;
+    const byCity = Object.create(null) as Record<string, number>;
+    const proactive = Object.create(null) as Record<string, number>;
+    const contribution = Object.create(null) as Record<string, number>;
     const refusals: SelectionRefusal[] = [];
     if (choice) {
-      if (this.selectedKeys.has(choice.candidateKey)) selectedKeys["$" + choice.candidateKey] = true;
+      if (this.selectedKeys.has(choice.candidateKey)) selectedKeys[choice.candidateKey] = true;
       const cityUsed = this.byCity.get(choice.city);
-      if (cityUsed !== undefined) byCity["$" + choice.city] = cityUsed;
+      if (cityUsed !== undefined) byCity[choice.city] = cityUsed;
       for (const p of choice.pairKeys) {
-        if (this.usedPairs.has(p)) usedPairs["$" + p] = true;
+        if (this.usedPairs.has(p)) usedPairs[p] = true;
       }
       const seenMembers = new Set<string>();
       for (const m of choice.members) {
         if (seenMembers.has(m.id)) continue;
         seenMembers.add(m.id);
         const pUsed = this.proactive.get(m.id);
-        if (pUsed !== undefined) proactive["$" + m.id] = pUsed;
+        if (pUsed !== undefined) proactive[m.id] = pUsed;
         const cUsed = this.contribution.get(m.id);
-        if (cUsed !== undefined) contribution["$" + m.id] = cUsed;
+        if (cUsed !== undefined) contribution[m.id] = cUsed;
         const refs = this.refusalsByMember.get(m.id);
         if (refs) for (const r of refs) refusals.push(r);
       }
       if (extraMember && !seenMembers.has(extraMember.id)) {
         const pUsed = this.proactive.get(extraMember.id);
-        if (pUsed !== undefined) proactive["$" + extraMember.id] = pUsed;
+        if (pUsed !== undefined) proactive[extraMember.id] = pUsed;
         const cUsed = this.contribution.get(extraMember.id);
-        if (cUsed !== undefined) contribution["$" + extraMember.id] = cUsed;
+        if (cUsed !== undefined) contribution[extraMember.id] = cUsed;
         const refs = this.refusalsByMember.get(extraMember.id);
         if (refs) for (const r of refs) refusals.push(r);
       }

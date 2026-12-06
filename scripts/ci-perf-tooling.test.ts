@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
-import { assignShards, fileWeight, isBrowserTestFile } from "./vitest-shard.ts";
+import { assignShards, fileWeight, isBrowserTestFile, parseVitestListOutput } from "./vitest-shard.ts";
 
 describe("CI performance tooling", () => {
   test("vitest-shard partitions node and browser files cleanly and balances LPT load", () => {
@@ -31,6 +31,19 @@ describe("CI performance tooling", () => {
     expect(shards.flat().sort()).toEqual([...node].sort());
     const loads = shards.map((s) => s.reduce((sum, f) => sum + fileWeight(f), 0));
     expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(70);
+
+    const parsed = parseVitestListOutput(
+      "[integration] packages/core/test/foundation.test.ts\n[e2e] tests/e2e/home-help-page.e2e.test.ts\n[qa] tests/qa/marketing-stories.qa.test.ts\n",
+    );
+    expect(parsed).toEqual([
+      "packages/core/test/foundation.test.ts",
+      "tests/e2e/home-help-page.e2e.test.ts",
+      "tests/qa/marketing-stories.qa.test.ts",
+    ]);
+    expect(parsed.filter(isBrowserTestFile)).toEqual([
+      "tests/e2e/home-help-page.e2e.test.ts",
+      "tests/qa/marketing-stories.qa.test.ts",
+    ]);
   });
 
   test("ci-plan selects balanced node and browser shards across triggers", () => {

@@ -70,6 +70,18 @@ export function needsIsolation(absPath: string): boolean {
   }
 }
 
+export function parseVitestListOutput(stdout: string, root = ROOT): string[] {
+  const seen = new Set<string>();
+  for (const rawLine of stdout.split("\n")) {
+    const line = rawLine.trim().replace(/^\[[^\]]+\]\s+/, "");
+    if (!line || !/\.test\.tsx?$/.test(line)) continue;
+    const rel = line.startsWith("/") ? relative(root, line) : line;
+    const normalized = rel.replaceAll("\\", "/");
+    if (!normalized.startsWith("..")) seen.add(normalized);
+  }
+  return [...seen].sort();
+}
+
 function listVitestFiles(changedBase?: string): string[] {
   const args = [
     join(ROOT, "node_modules/vitest/vitest.mjs"),
@@ -89,15 +101,7 @@ function listVitestFiles(changedBase?: string): string[] {
     process.stderr.write(res.stdout + res.stderr);
     process.exit(res.status ?? 1);
   }
-  const seen = new Set<string>();
-  for (const rawLine of res.stdout.split("\n")) {
-    const line = rawLine.trim();
-    if (!line || !/\.test\.tsx?$/.test(line)) continue;
-    const rel = line.startsWith("/") ? relative(ROOT, line) : line;
-    const normalized = rel.replaceAll("\\", "/");
-    if (!normalized.startsWith("..")) seen.add(normalized);
-  }
-  return [...seen].sort();
+  return parseVitestListOutput(res.stdout, ROOT);
 }
 
 function runVitestBatch(files: readonly string[], maxWorkers: number, isolate: boolean): number {
