@@ -121,9 +121,17 @@ describe("detectGaming reciprocal ring", () => {
       t += HOUR;
     }
 
-    expect(detectGaming(ledger.all(), t + HOUR).map(f => f.kind)).toEqual([
+    const flags = detectGaming(ledger.all(), t + HOUR);
+    expect(flags.map(f => f.kind)).toEqual([
       "reciprocal_ring",
       "staged_meetup",
     ]);
+    expect(flags.find(f => f.kind === "reciprocal_ring")).toMatchObject({
+      members: ["m", "p"],
+      evidence: { ringSize: 2 },
+    });
+    expect(flags.find(f => f.kind === "staged_meetup")).toMatchObject({
+      members: ["m", "p", "q"],
+    });
   });
 });
