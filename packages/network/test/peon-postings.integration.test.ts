@@ -664,6 +664,17 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "create a job for a barista?",
       "delete my data analyst posting?",
       "cancel my data analyst post?",
+      "We're hiring?",
+      "I'm hiring?",
+      "We are hiring?",
+      "Now hiring?",
+      "I want to hire a photographer?",
+      "I need to hire a mover?",
+      "I am looking to hire a bartender?",
+      "Looking to hire a tutor?",
+      "New job post?",
+      "Job posting: data analyst?",
+      "Hiring: data analyst?",
     ]) {
       expect(isPostingCommand(nonPost), nonPost).toBe(false);
     }
