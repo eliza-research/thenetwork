@@ -42,3 +42,14 @@ test.each(["with Chelsea this weekend", "in June", "in person this weekend", "ar
     expect((await ideas(`Any plans ${suffix}?`)).find(reply => reply.meta.type === "concierge")?.body).toContain("Central Park, Sheep Meadow");
   },
 );
+
+test.each([
+  "at Christmas", "at Xmas", "around Thanksgiving", "around Easter", "around Halloween", "around Hanukkah", "around New Year's",
+  "around New Years", "around NYE", "around Memorial Day", "around Labor Day weekend", "around Valentine's Day", "around Valentines Day",
+  "in Jan", "in Feb", "in Apr", "in Jun", "in Jul", "in Aug", "in Sep", "in Sept", "in Oct", "in Nov", "in Dec",
+  "in the AM", "in the PM",
+])("a holiday or a short month or time of day is not a place (%s)", async suffix => {
+  const messages = await ideas(`Any plans ${suffix}?`);
+  expect(messages.find(reply => reply.meta.type === "concierge")?.body).toContain("Central Park, Sheep Meadow");
+  expect(messages.some(reply => reply.meta.type === "question")).toBe(false);
+});
