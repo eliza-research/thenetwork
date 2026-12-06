@@ -113,6 +113,8 @@ describe("dietary red-line addition by an active member", () => {
       "My brother is vegetarian",
       "Is there a vegetarian place near me?",
       "I'm not vegetarian",
+      "I love that vegetarian place",
+      "Alex is vegetarian, I love steak",
     ]) {
       const w = world();
       await w.onboard("a1");
