@@ -55,3 +55,36 @@ test("a deferred waiting notice does not go out after the arrival phase ends", a
   await w.net.tick(w.clock.now());
   expect(waitingSends(w, beforeTick)).toEqual([]);
 });
+
+test.each([
+  { start: "10:00", meetingAt: Date.UTC(2026, 9, 7, 14), tickFrom: Date.UTC(2026, 9, 7, 12, 20), briefs: [["b", "2026-10-07T12:30:00.000Z"], ["a", "2026-10-07T13:00:00.000Z"]] },
+  { start: "9:15", meetingAt: Date.UTC(2026, 9, 7, 13, 15), tickFrom: Date.UTC(2026, 9, 7, 11, 35), briefs: [["b", "2026-10-07T12:00:00.000Z"], ["a", "2026-10-07T13:00:00.000Z"]] },
+  { start: "8:50", meetingAt: Date.UTC(2026, 9, 7, 12, 50), tickFrom: Date.UTC(2026, 9, 7, 11, 10), briefs: [["b", "2026-10-07T12:00:00.000Z"]] },
+  { start: "10:00, first tick 25 minutes before", meetingAt: Date.UTC(2026, 9, 7, 14), tickFrom: Date.UTC(2026, 9, 7, 13, 35), briefs: [] },
+  { start: "9:15, a says I'm here", meetingAt: Date.UTC(2026, 9, 7, 13, 15), tickFrom: Date.UTC(2026, 9, 7, 11, 35), texts: [["a", Date.UTC(2026, 9, 7, 12, 58), "I'm here"]], briefs: [["b", "2026-10-07T12:00:00.000Z"]] },
+  { start: "9:15, a says on my way", meetingAt: Date.UTC(2026, 9, 7, 13, 15), tickFrom: Date.UTC(2026, 9, 7, 11, 35), texts: [["a", Date.UTC(2026, 9, 7, 12, 50), "on my way"]], briefs: [["b", "2026-10-07T12:00:00.000Z"]] },
+  { start: "9:15, a says running late", meetingAt: Date.UTC(2026, 9, 7, 13, 15), tickFrom: Date.UTC(2026, 9, 7, 11, 35), texts: [["a", Date.UTC(2026, 9, 7, 12, 50), "running 10 min late"]], briefs: [["b", "2026-10-07T12:00:00.000Z"]] },
+  { start: "9:15, a says the place is closed", meetingAt: Date.UTC(2026, 9, 7, 13, 15), tickFrom: Date.UTC(2026, 9, 7, 11, 35), texts: [["a", Date.UTC(2026, 9, 7, 12, 58), "it's closed"]], briefs: [["b", "2026-10-07T12:00:00.000Z"]] },
+  { start: "9:15, b says on my way", meetingAt: Date.UTC(2026, 9, 7, 13, 15), tickFrom: Date.UTC(2026, 9, 7, 11, 35), texts: [["b", Date.UTC(2026, 9, 7, 12, 50), "on my way"]], briefs: [["b", "2026-10-07T12:00:00.000Z"], ["a", "2026-10-07T13:00:00.000Z"]] },
+] as { start: string; meetingAt: number; tickFrom: number; texts?: [string, number, string][]; briefs: string[][] }[])("a pre-brief held by quiet hours goes out when they end, once per member (start $start)", async ({ meetingAt, tickFrom, texts = [], briefs: expected }) => {
+  const w = new Mini([
+    { id: "a", name: "Anton Q", age: 30, area: "Greenpoint", quietHours: [21, 9] as [number, number], interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find climbing partners", category: "hobby" as const }] },
+    { id: "b", name: "Bnton Q", age: 30, area: "Greenpoint", quietHours: [21, 8] as [number, number], interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find climbing partners", category: "hobby" as const }] },
+  ], { plans: false, arrivalBriefs: true });
+  await w.onboard("a", "b");
+  const id = w.propose(["a", "b"]);
+  await w.answerProbes(["a", "b"]);
+  const state = w.net.exportState();
+  state.opps.find(item => item.id === id)!.meetingAt = meetingAt;
+  state.meetups!.meetups.find(item => item.meetupId === id)!.startMs = meetingAt;
+  w.net.importState(state);
+  w.clock.set(tickFrom);
+  const from = w.mark();
+  while (w.clock.now() < meetingAt + 15 * 60_000) {
+    w.clock.advance(60_000);
+    for (const [member, at, body] of texts) if (at === w.clock.now()) await w.say(member, body);
+    await w.net.tick(w.clock.now());
+  }
+  const briefs = w.sent.slice(from).filter(message => message.meta.proposalId === id && /Heads up for/.test(message.body));
+  expect(briefs.map(message => [message.to, new Date(message.t).toISOString()])).toEqual(expected);
+});
