@@ -141,7 +141,8 @@ const KIN_AFTER = /^\s*(?:son|daughter|kid|kids|boy|girl|child|dog|cat|nephew|ni
 const readNumericPhrase = (value: string) => /^\d/.test(value) ? Number(value) : wordNum(value);
 const LETTER_FIRST_AGE = /(?:^|[\s,(])(f|m)\s*\/?\s*(\d{2})(?![\d'])(?!\s*(?:mi|miles|km|min))/;
 const AGE_RANGE_TAIL = /^\s*(?:-|to)\s*\d/;
-const SEEK_BEFORE_SHORTHAND = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to)[\s,(]*$/;
+const DIGIT_FIRST_AGE = /(?:^|[\s,(\/])(\d{2})\s*\/?\s*(?:f|m|nb|enby|w)(?![a-z0-9'])/;
+const SEEK_BEFORE_SHORTHAND = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to)[\s,(]*(?:an?\s+)?$/;
 
 function selfLetterAge(text: string, match: RegExpExecArray): boolean {
   return slopSelfShorthandAllowed(
@@ -166,7 +167,7 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   { rx: new RegExp(`\\b(?:${ME}\\s+)?(?:almost|nearly|turning|about to (?:be|turn))\\s+(\\d{1,2}|${NUM_WORD_RX})\\b${NOT_DISTANT_BIRTHDAY}(?!\\s*(?:minutes|mins?|hours|hrs|blocks|miles|mi\\b|km|percent|%|feet|ft|times))`), age: m => precedingBirthdayAge(readNumericPhrase(m[1] ?? "")), strict: false },
   { rx: new RegExp(`\\bi(?:(?:'ll| will) be| turn)\\s+(\\d{1,2}|${NUM_WORD_RX})\\b${NOT_DISTANT_BIRTHDAY}\\s+(?:in|on|next|this|soon)\\b`), age: m => precedingBirthdayAge(readNumericPhrase(m[1] ?? "")), strict: false },
   // Shorthand "27f", "27 m", "27/nb", "f27", "m 31": an age and a gender together.
-  { rx: /(?:^|[\s,(\/])(\d{2})\s*\/?\s*(?:f|m|nb|enby|w)(?![a-z0-9'])/, age: m => Number(m[1]), strict: false },
+  { rx: DIGIT_FIRST_AGE, age: m => Number(m[1]), strict: false },
   { rx: LETTER_FIRST_AGE, age: m => Number(m[2]), strict: false },
   // "straight guy here, 34", "woman, 29", "29, woman", "m4w 31".
   { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`), age: m => Number(m[1]), strict: false },
@@ -192,7 +193,7 @@ function readAge(t: string): { age?: Cand<number>; strict?: boolean; minor?: Can
   const out: { age?: Cand<number>; strict?: boolean; minor?: Cand<true> } = {};
   for (const s of sentences(normalizeAgeInitialism(t))) {
     for (const r of AGE_RULES) for (const m of all(r.rx, s.text)) {
-      if (r.rx === LETTER_FIRST_AGE && !selfLetterAge(s.text, m)) continue;
+      if ((r.rx === LETTER_FIRST_AGE || r.rx === DIGIT_FIRST_AGE) && !selfLetterAge(s.text, m)) continue;
       const lead = m[0].length - m[0].trimStart().length;
       const start = s.start + m.index;
       if (!unquotedOwnAgeEvidence(t, start + lead, start + m[0].length)
@@ -281,7 +282,7 @@ function readGender(t: string, asked?: OnboardField): GenderReading {
       if (o) out.orientation = cand(ORIENT_WORDS[o]!, s, m, 0.95, { at: m.index + lead, len: m[0].length - lead });
       if (/^(?:mom|mother|mum|dad|father)$/.test(w) && /\bsingle\b/.test(adj)) out.hasKids = cand("yes" as const, s, m, 0.9);
     }
-    for (const m of all(/(?:^|[\s,(\/])\d{2}\s*\/?\s*(f|m|nb|enby)(?![a-z0-9'])/, s.text)) out.gender = cand(m[1] === "f" ? "woman" : m[1] === "m" ? "man" : "nonbinary", s, m, 0.9);
+    for (const m of all(/(?:^|[\s,(\/])\d{2}\s*\/?\s*(f|m|nb|enby)(?![a-z0-9'])/, s.text)) if (selfLetterAge(s.text, m)) out.gender = cand(m[1] === "f" ? "woman" : m[1] === "m" ? "man" : "nonbinary", s, m, 0.9);
     for (const m of all(LETTER_FIRST_AGE, s.text)) {
       if (selfLetterAge(s.text, m)) out.gender = cand(m[1] === "f" ? "woman" : "man", s, m, 0.9);
     }
