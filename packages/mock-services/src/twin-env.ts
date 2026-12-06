@@ -97,6 +97,7 @@ export function buildMockServicesEnv(
     MOCK_SERVICES_URL: base,
     MARKETING_MOCK_BASE_URL: base,
     MARKETING_MOCK_LLM: "1",
+    NETWORK_EXTERNAL_FALLBACK: "1",
 
     // LLMs (Surplus Intelligence + OpenAI fallback)
     SURPLUS_BASE_URL: `${base}/llm/surplus/v1`,
