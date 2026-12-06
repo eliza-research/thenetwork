@@ -920,6 +920,15 @@ const OBJECTION_READY_RE =
 const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
 const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
 
+const SOCIAL_REFUSAL_RE =
+  /\b(?:not\s+interested|no\s+thanks?(?!\s+(?:needed|necessary))|no\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email|message))\b/i;
+
+function isSocialRefusal(text: string): boolean {
+  const normalized = text.replace(/\u2019/g, "'");
+  if (/\bbut\b[^.!?]*\byes\b/i.test(normalized)) return false;
+  return SOCIAL_REFUSAL_RE.test(normalized.replace(/[^.!?]*\?/g, " "));
+}
+
 export function matchSocialObjection(inboundText: string): SocialObjectionKey | null {
   const trimmed = inboundText.trim();
   if (!trimmed) return null;
@@ -927,9 +936,10 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
   const optOut = parseOptOut(trimmed);
   if (
     optOut.match !== "none" ||
-    /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me|not\s+interested)\b/i.test(
+    /\b(unsubscribe|leave\s+me\s+alone|do\s+not\s+contact|don't\s+message|stop\s+messaging|remove\s+me)\b/i.test(
       trimmed,
-    )
+    ) ||
+    isSocialRefusal(trimmed)
   ) {
     return "opt_out_stop";
   }
