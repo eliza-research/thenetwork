@@ -38,7 +38,7 @@ import { cofounderIntentObjective } from "../../core/src/generated/cofounderInte
 import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "../../core/src/generated/groupLateArrival.ts";
 import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { isLateArrivalPairBooking, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
-import { rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
+import { bookedUpdateKey, rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { standingEvidenceKey } from "@thenetwork/engine/src/match/standing.ts";
 import { buildWorld, localEmbed, resolveConfig, type EngineConfigInput } from "@thenetwork/engine";
@@ -1482,7 +1482,7 @@ export class NetworkRuntime {
         const oppId = meta.proposalId ?? meta.probe?.key;
         const cofounderContact = !!oppId && this.net.opps.get(oppId)?.lane === "Cofounder"
           && (meta.type === "probe" || meta.type === "scheduling" || meta.type === "proposal");
-        const id = cofounderContact ? (meta.type === "proposal" || baseId.startsWith(RESCHEDULE_QUEUE_PREFIX)
+        const id = cofounderContact ? (meta.type === "proposal" || bookedUpdateKey(baseId)
           ? cofounderRevealDeliveryId(baseId) : `${cofounderDeliveryIdPrefix}probe:${baseId}`)
           : meta.privateInviteVouch && !meta.approvedInviteLink ? `invite-vouch:${baseId}` : baseId;
         const turn = this.host.inboundTurn?.();

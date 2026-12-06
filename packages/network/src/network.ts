@@ -70,7 +70,7 @@ import { bookReplacementPlan, canTryGroupReplacement, mayOfferReviewedAlternate,
 import { bookingNoticeRosterCurrent, rescheduleAnswerAfterReceipt, rescheduleBookingSelected, rescheduleDeadline, rescheduleDraftCurrent, rescheduleTimeEligible, rescheduleVote } from "../../core/src/generated/meetingReschedule.ts";
 import {
   describeBookingStart, localBookingStart, parseNamedRescheduleRequest, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
-  rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
+  rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, venueSwapUpdateKey, bookedUpdateKey, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
 } from "./rescheduling.ts";
 import {
   bookedGroupCanContinue, bookedReplyCurrent, closesForBlock, closesForMinor, initial as initialOpportunity, minorCloseTellsAcceptor, recurrenceAllowed, releasesOnRequesterClose, releasesPartialAcceptance, step as stepOpportunity,
@@ -11070,7 +11070,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return this.refuse(m.id, kind, "peon_search_changed", this.hookFns(m, o.hook));
     }
     if (opportunity?.lane === "Cofounder" && (meta.type === "probe" || meta.type === "scheduling" || meta.type === "proposal")) {
-      const revealing = meta.type === "proposal" || o.key?.startsWith(RESCHEDULE_QUEUE_PREFIX) === true;
+      const revealing = meta.type === "proposal" || (o.key !== undefined && bookedUpdateKey(o.key));
       const accepted = opportunity.participants.every(id => opportunity.status.get(id) === "yes" && opportunity.contacted.has(id));
       if (!cofounderDeliveryAllowed(this.cofounderCurrent(opportunity), reviewApproved(opportunity.review), revealing, accepted)) {
         return this.refuse(m.id, kind, "cofounder_intent_changed", this.hookFns(m, o.hook));
@@ -13894,13 +13894,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       this.ctx.log("venue_pivoted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: nextSuggestion.pivotsUsed, fromVenueId: oldVenueId ?? null, toVenueId: next.id, revision: o.scheduleRevision });
       this.ctx.log("venue_swapped", { oppId: o.id, memberId: m.id, fromVenueId: oldVenueId ?? null, toVenueId: next.id, reason: pivoted.reason, revision: o.scheduleRevision });
-      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: nextSuggestion.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
+      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: nextSuggestion.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going, key: venueSwapUpdateKey(o.id, o.scheduleRevision, m.id) });
       m.awaiting = { kind: "booked", oppId: o.id, at: now };
       for (const peerId of going) {
         if (peerId === m.id) continue;
         const peer = this.members.get(peerId);
         if (!peer) continue;
-        this.send(peer, this.copy.silentPartnerVenueSwap(when, next.name, { area: next.neighborhood }), { type: "scheduling", proposalId: o.id }, "scheduling", { about: going, hook: { t: "venue_swap", oppId: o.id, venueId: next.id, meetingAt: o.meetingAt } });
+        this.send(peer, this.copy.silentPartnerVenueSwap(when, next.name, { area: next.neighborhood }), { type: "scheduling", proposalId: o.id }, "scheduling", { about: going, key: venueSwapUpdateKey(o.id, o.scheduleRevision, peerId), hook: { t: "venue_swap", oppId: o.id, venueId: next.id, meetingAt: o.meetingAt } });
         peer.awaiting = { kind: "booked", oppId: o.id, at: now };
       }
       return true;
