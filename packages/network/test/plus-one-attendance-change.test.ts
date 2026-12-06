@@ -64,6 +64,9 @@ test.each([
   "My friend can't come anymore",
   "I don't want to bring my friend anymore",
   "My friend Maya can't make it",
+  "My friend Mary Jane can't come anymore",
+  "My friends can't come anymore",
+  "I don't want to bring my friends anymore",
   "My friend can't come, but I'll still be there",
   "I can't bring my friend",
 ])("withdrawing the +1 (%s) keeps the member's own booking", async text => {
@@ -82,6 +85,7 @@ test.each([
   "My friend can't come and I won't be there",
   "My friend can't come and I can't be there either",
   "My friend can't come, neither can I",
+  "My friends can't come and I can't make it either",
   "I can't make it",
 ])("declining own attendance alongside the guest (%s) still cancels the booking", async text => {
   const { x, opp } = await bookedPair();
