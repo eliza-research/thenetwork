@@ -429,7 +429,7 @@ export type InboundOutcome =
   | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
-  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange",
+  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "bounded_home_help", "member_invitation_delivery",
 ]);
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
