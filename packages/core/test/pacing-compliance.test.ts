@@ -260,6 +260,16 @@ describe("Deterministic Jitter & Pacing", () => {
     expect(p1).toBeGreaterThanOrEqual(4_000);
     expect(p1).toBeLessThanOrEqual(25_000);
   });
+  test("non-finite jitter inputs fall back instead of returning NaN delays", () => {
+    for (const delay of [
+      fullJitterDelayMs("msg-1", Number.NaN, Number.NaN, Number.POSITIVE_INFINITY),
+      decorrelatedJitterDelayMs("msg-1", Number.NaN, Number.NaN, Number.NaN),
+      poissonSpacingMs(new Rng(42), Number.NaN, Number.NaN, Number.NaN),
+    ]) {
+      expect(Number.isFinite(delay)).toBe(true);
+      expect(delay).toBeGreaterThanOrEqual(0);
+    }
+  });
 });
 
 describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
