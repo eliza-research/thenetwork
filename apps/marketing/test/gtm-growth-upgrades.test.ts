@@ -778,6 +778,67 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
 
     const playbookDraft = actions.find((a) => a.kind === "draft_playbook_reply" && a.executed);
     expect(playbookDraft?.details?.platform).toBe("reddit");
+
+    const phoneShapedUuid = "6c74fe63-414b-42d7-a1dd-d3ed0261454b";
+    const vipWithDigitRun = await store.createVipProspect({
+      id: phoneShapedUuid,
+      campaignId: campaign.id,
+      city: "nyc",
+      desireLane: "elite_serendipity",
+      name: "Dr. Samira Cho",
+      archetype: "scientist_academic",
+      publicSource: "openalex",
+      prestigeScore: 90,
+      status: "discovered",
+    });
+    const digitRunPayload = JSON.stringify({
+      actions: [{ action: "triage_vip", vipId: vipWithDigitRun.id, status: "drafted" }],
+      summary: "Triaged VIP with phone-shaped UUID.",
+    });
+    const digitRunMgr = new AgentLifecycleManager({
+      store,
+      clock,
+      dryRun: false,
+      surplusClientFactory: () => ({ chat: () => Promise.resolve(digitRunPayload) }),
+      env: { NODE_ENV: "test", SURPLUS_API_KEY: "test-key" },
+    });
+    const digitRunTick = await digitRunMgr.runAutopilotTick(campaign.id, { forceIdle: true });
+    const digitRunAction = (digitRunTick.executedActions ?? []).find(
+      (a) => a.kind === "triage_vip" && a.entityId === phoneShapedUuid && a.executed,
+    );
+    expect(digitRunAction?.details?.status).toBe("drafted");
+
+    const directTurn = await digitRunMgr.dispatchTurn("agent-operator", "Return JSON.", {
+      campaignId: campaign.id,
+      skipCache: true,
+    });
+    expect(directTurn.ok).toBe(false);
+    expect(directTurn.leakReasons).toContain("contact:phone");
+
+    const bodyLeakMgr = new AgentLifecycleManager({
+      store,
+      clock,
+      dryRun: false,
+      surplusClientFactory: () => ({
+        chat: () =>
+          Promise.resolve(
+            JSON.stringify({
+              actions: [
+                {
+                  action: "draft_bd_pitch",
+                  dealId: deal.id,
+                  subject: "Quick note",
+                  body: `Text me at ${phoneShapedUuid} tonight.`,
+                },
+              ],
+              summary: "Drafted pitch.",
+            }),
+          ),
+      }),
+      env: { NODE_ENV: "test", SURPLUS_API_KEY: "test-key" },
+    });
+    const bodyLeakTick = await bodyLeakMgr.runAutopilotTick(campaign.id, { forceIdle: true });
+    expect(bodyLeakTick.dispatched.every((d) => !d.ok && d.leakReasons.includes("contact:phone"))).toBe(true);
   });
 
   test("10. daemon gates bandit rebalance cadence, scopes fallback stop stats to campaign humans, and invokes fiat/discovery/bdAudit hooks", async () => {
