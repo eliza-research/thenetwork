@@ -329,6 +329,10 @@ test.each([
   ["a direct disclosure after a closing quote", "+17185550187", "She said 'we are friends' and I'm underage.", 17, true],
   ["reported speech beginning with an elision", "+17185550188", "She said 'cause I'm underage'", 29, false],
   ["a direct disclosure after a comma and elision", "+17185550189", "I replied late, ’cause I’m underage.", 17, true],
+  ["a school year after an unfinished casual quote", "+17185550190", 'ugh "so tired. I\'m in high school', 29, true],
+  ["a grade after an unfinished casual quote", "+17185550191", 'I love "the office. anyway i\'m in 10th grade', 29, true],
+  ["a time after an unfinished casual quote", "+17185550192", 'ugh "so tired. I\'ll be 5 in a minute', 29, false],
+  ["an adult birthday after an unfinished casual quote", "+17185550193", 'I love "the office. I\'m turning 30 next month', 29, false],
 ])("a signed review attributes age evidence for %s", async (scenario, phone, text, floor, minor) => {
   const app = APPS.friends;
   await service.accounts.invite(app, phone);
