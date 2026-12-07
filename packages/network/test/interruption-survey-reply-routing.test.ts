@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import { interruptionFeedbackCode, interruptionFeedbackKey } from "../src/interruption-feedback.ts";
+import { interruptionFeedbackAnswer, interruptionFeedbackCode, interruptionFeedbackKey } from "../src/interruption-feedback.ts";
 import { localBookingStart, rescheduleMemberRef, rescheduleOfferKey } from "../src/rescheduling.ts";
 import { Mini } from "./mini.ts";
 
@@ -215,4 +215,10 @@ test("current delivered interruption survey records a polite coded answer", asyn
   expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([false]);
   expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
   expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
+});
+
+test("coded interruption answer reads leading thanks and thank you so much", () => {
+  const code = interruptionFeedbackCode("friends", "r2", "opp1");
+  expect(interruptionFeedbackAnswer(`thanks, WORTH NO friends ${code}`)).toEqual({ worthwhile: false, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`WORTH NO friends ${code} thank you so much`)).toEqual({ worthwhile: false, app: "friends", code });
 });
