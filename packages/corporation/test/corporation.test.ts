@@ -475,6 +475,78 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F66 SponsorshipEngine: re-proposing an existing deal id does not erase the settled deal", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new SponsorshipEngine({ clock });
+
+    const cohortRes = engine.createCohortCard({
+      city: "nyc",
+      category: "SponsorAdultGeneral",
+      venueTier: "VenueAdult18",
+      cohortSize: 40,
+      minMemberAge: 24,
+      summary: "40 verified adult builders in SoHo",
+      tags: ["builders", "nyc"],
+    });
+    expect(cohortRes.ok).toBe(true);
+    if (!cohortRes.ok) return;
+
+    const dealRes = engine.proposeDeal({
+      dealId: "deal_reuse",
+      cohortId: cohortRes.cohort.cohortId,
+      sponsorName: "Harbor Espresso",
+      eventName: "Builders Breakfast",
+      escrowCents: 50_000,
+      pitchText: "Sponsoring our anonymous adult builders breakfast with full disclosure.",
+    });
+    expect(dealRes.ok).toBe(true);
+    if (!dealRes.ok) return;
+
+    expect(
+      engine.recordNegotiationMessage(dealRes.deal.dealId, {
+        from: "sponsor",
+        kind: "counter_offer",
+        amountCents: 45_000,
+        text: "We can fund $450 for coffee and pastries.",
+      }).ok,
+    ).toBe(true);
+    expect(engine.activateDeal(dealRes.deal.dealId, { contractSigned: true, escrowDepositedCents: 50_000 }).ok).toBe(true);
+    expect(
+      engine.verifyFulfillment(dealRes.deal.dealId, {
+        attendanceCount: 38,
+        mediaHashes: ["sha256_event_photo"],
+        disclosureConfirmed: true,
+      }).ok,
+    ).toBe(true);
+    const settled = engine.settleDeal(dealRes.deal.dealId);
+    expect(settled.ok).toBe(true);
+    if (settled.ok) {
+      expect(settled.settledCents).toBe(45_000);
+      expect(settled.refundCents).toBe(5_000);
+    }
+
+    const again = engine.proposeDeal({
+      dealId: "deal_reuse",
+      cohortId: cohortRes.cohort.cohortId,
+      sponsorName: "Other Sponsor",
+      eventName: "Other Event",
+      escrowCents: 10_000,
+      pitchText: "A second proposal reusing the settled deal id.",
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("DEAL_ALREADY_EXISTS");
+
+    const kept = engine.getDeal("deal_reuse");
+    expect(kept?.state.phase).toBe("SponsorSettled");
+    expect(kept?.sponsorName).toBe("Harbor Espresso");
+    expect(kept?.escrowFunded).toBe(true);
+    expect(kept?.escrowDepositedCents).toBe(50_000);
+    expect(kept?.refundCents).toBe(5_000);
+    expect(kept?.negotiatedAmountCents).toBe(45_000);
+    expect(kept?.messages).toHaveLength(2);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F67 DemandExchangeEngine: 10% permanent organic holdout, bid-blind Stage 1, multi-offer tracking, and auto-quarantine", () => {
     const clock = new SimClock(START_MS);
     const engine = new DemandExchangeEngine({ clock, rng: new Rng("dex-seed-42") });

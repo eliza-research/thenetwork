@@ -353,6 +353,14 @@ export class SponsorshipEngine {
       };
     }
 
+    if (input.dealId !== undefined && this.deals.has(input.dealId)) {
+      return {
+        ok: false,
+        code: "DEAL_ALREADY_EXISTS",
+        reason: `Deal '${input.dealId}' already exists; re-proposing it would erase its escrow and settlement record.`,
+      };
+    }
+
     if (input.sponsorContactEvidence) {
       const minAge = cohort.category === "SponsorAlcoholRestricted" ? ALCOHOL_VENUE_MIN_AGE : ADULT_AGE;
       const contactCheck = this.ageAuthority.assertAdult(
