@@ -448,10 +448,14 @@ describe("invite vouch confirm and cancel accept a final mark", () => {
     await w.say("rae", "Invite my friend Sam");
     await w.say("rae", "1 year, well");
     const cancelFrom = w.mark();
-    await w.say("rae", "CANCEL INVITE, thanks");
+    await w.say("rae", "CANCEL INVITE thanks a lot");
     expect(w.to("rae", cancelFrom).some(message => message.body === "I cleared your invitation request.")).toBe(true);
     await w.say("rae", "please CONFIRM INVITE");
     expect(requests).toHaveLength(1);
+    await w.say("rae", "Invite my friend Sam");
+    await w.say("rae", "1 year, well");
+    await w.say("rae", "CONFIRM INVITE, thank you so much");
+    expect(requests).toHaveLength(2);
   });
 
   test("two final marks and a question stay unconfirmed", async () => {
