@@ -988,8 +988,14 @@ export function normalizeLinkedinSlug(raw: string | null | undefined): string | 
   if (!trimmed) return null;
   const urlMatch = /^(?:https?:\/\/)?(?:[\w-]+\.)?linkedin\.com\/in\/([^/?#]+)/i.exec(trimmed);
   if (urlMatch?.[1]) {
-    const slug = decodeURIComponent(urlMatch[1]).trim().toLowerCase().replace(/^@+/, "");
-    return slug.length > 0 ? slug : null;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(urlMatch[1]);
+    } catch {
+      return null;
+    }
+    const slug = decoded.trim().toLowerCase().replace(/^@+/, "");
+    return slug.length > 0 && !/[\s/?#]/.test(slug) ? slug : null;
   }
   const urnMatch = /^urn:li:person:([^/?#\s]+)$/i.exec(trimmed);
   if (urnMatch?.[1]) {
