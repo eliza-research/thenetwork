@@ -118,10 +118,14 @@ const FILLED_POSTING = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
 
-function updatePosting(t: string): RegExpExecArray | undefined {
+const POLITE_TAIL = /^\s+(?:please|thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much|a\s+lot))?\s*[.!]*\s*$/i;
+
+function updatePosting(t: string, postings: readonly PostingRef[] = []): RegExpExecArray | undefined {
   if (/\?\s*$/.test(t.trim())) return undefined;
   const update = UPDATE_POSTING.exec(t) ?? undefined;
   if (!update) return undefined;
+  if (update[2]!.toLowerCase() === "post" && update[1]!.trim() && POLITE_TAIL.test(t.slice(update[0].length))
+    && !namedPostings(update[1]!, postings.filter(p => p.active)).length) return undefined;
   if (/^\s*(?:please\s+)?update\b/i.test(t) || UPDATE_POSTING_FIELD.test(t)) return update;
   const noun = update[2]!.toLowerCase();
   const hasTitle = !!update[1]!.trim();
@@ -154,9 +158,9 @@ function isBareHiringPost(t: string): boolean {
 }
 
 /** A text that starts, updates or closes a job post (a posting command). */
-export function isPostingCommand(body: string): boolean {
+export function isPostingCommand(body: string, postings: readonly PostingRef[] = []): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
+  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t, postings) !== undefined || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -405,7 +409,7 @@ export function readPostingText(body: string, ctx: {
   storedPosting: (id: string) => JobPosting | undefined;
 }): IntakeStep | undefined {
   const t = commandText(body);
-  const update = updatePosting(t);
+  const update = updatePosting(t, ctx.postings);
   const close = CLOSE_POSTING.exec(t);
   let filled = filledPosting(t);
   if (filled && !close && !/^\s*we\s+/i.test(t)) {

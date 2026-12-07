@@ -22,8 +22,9 @@ describe("job posting update with a polite tail", () => {
       "Update the pay on my data analyst posting please",
       "Update my job post thank you",
       "Update my job post thanks so much",
+      "Update my data analyst post please",
     ]) {
-      expect(isPostingCommand(text), text).toBe(true);
+      expect(isPostingCommand(text, ctx.postings), text).toBe(true);
       const step = readPostingText(text, ctx);
       expect(step?.ready, text).toBe(true);
       expect(step?.draft, text).toMatchObject({ id: "job-1", title: "data analyst", payMin: 90, payMax: 120 });
@@ -32,6 +33,7 @@ describe("job posting update with a polite tail", () => {
 
   test("non-job posts and idioms with a polite tail stay unhandled", () => {
     for (const text of [
+      "Update my blog post please",
       "edit my blog post thanks",
       "edit my instagram post please",
       "change my mind please",
@@ -41,5 +43,7 @@ describe("job posting update with a polite tail", () => {
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
+    expect(isPostingCommand("Update my blog post please")).toBe(false);
+    expect(readPostingText("Update my blog post please", { postings: [], newId: "job-new", storedPosting: () => undefined })).toBeUndefined();
   });
 });

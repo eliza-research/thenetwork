@@ -12670,7 +12670,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const reply = (text: string) => { this.send(m, text, { type: "info" }, "reply"); return true; };
     // The read-back used the slot: a probe or booked plan that still waits for this member's answer gets it back.
     const clear = () => { m.posting = undefined; if (m.awaiting?.kind === "posting") m.awaiting = this.owedAnswer(m); };
-    if (waiting && !isPostingCommand(body)) {
+    if (waiting && !isPostingCommand(body, postingsOf(this.snapshotCached(), m.id))) {
       const yn = this.yesNoOf(body);
       const open = postingsOf(this.snapshotCached(), m.id).filter(p => p.active);
       const ready = !!waiting.ready, affirmative = yn === "yes" && !postingReplyQualified(body, waiting, open);
