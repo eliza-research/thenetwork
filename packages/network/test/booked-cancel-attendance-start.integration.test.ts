@@ -56,6 +56,52 @@ test("an attendance refusal naming a time that cannot be read leaves the booking
   expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
 });
 
+test("a thanks-headed cancellation reads the same as the bare form", () => {
+  expect(explicitBookingCancellation("thanks, I can't make it to my meeting on 2026-12-10 at 18:00")).toEqual({ localStart: "2026-12-10 18:00" });
+  expect(explicitBookingCancellation("thanks, cancel my meeting on 2026-12-10 at 18:00")).toEqual({ localStart: "2026-12-10 18:00" });
+  expect(explicitBookingCancellation("thanks, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
+  expect(explicitBookingCancellation("thank you, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
+  expect(explicitBookingCancellation("thanks so much, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
+  expect(explicitBookingCancellation("thanks, I need to cancel")).toEqual({});
+  expect(explicitBookingCancellation("thanks, I have to bail")).toEqual({});
+  expect(explicitBookingCancellation("thanks, cancel my meeting on Saturday")).toEqual({ day: "saturday" });
+  expect(explicitBookingCancellation("thanks, I can't make it Saturday at 7:00")).toEqual({ day: "saturday", time: "07:00", altTime: "19:00" });
+  expect(explicitBookingCancellation("thanks, sorry, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
+  expect(explicitBookingCancellation("thx, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
+});
+
+test("a thanks-headed non-cancellation stays unread", () => {
+  expect(explicitBookingCancellation("thanks, I'm not cancelling")).toBeUndefined();
+  expect(explicitBookingCancellation("thanks, tell them I can't make it")).toBeUndefined();
+  expect(explicitBookingCancellation("thanks, if I can't make it, start without me")).toBeUndefined();
+  expect(explicitBookingCancellation("thanks, can you cancel it for someone else")).toBeUndefined();
+});
+
+test("a thanks-headed attendance refusal naming the booked start cancels the meeting", async () => {
+  const { x, oppId } = await bookedPair();
+  await x.say("a", "Thanks, I can't make it Saturday at 10:00");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
+  expect(x.sent.filter(s => s.to === "b").map(s => s.body)).toContain("Quick update: this one is off now, sorry about that. I'll look for another time.");
+});
+
+test("a thanks-headed refusal naming a start with no matching booking reports none and leaves the booking", async () => {
+  const { x, oppId } = await bookedPair();
+  const before = x.sent.length;
+  await x.say("a", "Thanks, I can't come Sunday 10 AM");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+  expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
+});
+
+test("a thanks-headed refusal sent after confirming cancels the meeting on its own", async () => {
+  const { x, oppId } = await bookedPair();
+  await x.say("a", "Sounds good, see you then!");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  await x.say("a", "Thanks, I can't make it Saturday at 10:00");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
+  expect(x.sent.filter(s => s.to === "b").map(s => s.body)).toContain("Quick update: this one is off now, sorry about that. I'll look for another time.");
+});
+
 test("a bare clock time matches the booked start at either reading", async () => {
   expect(explicitBookingCancellation("I can't make it Saturday at 7:00")).toEqual({ day: "saturday", time: "07:00", altTime: "19:00" });
   expect(explicitBookingCancellation("I can't make it Saturday at 19:00")).toEqual({ day: "saturday", time: "19:00" });
