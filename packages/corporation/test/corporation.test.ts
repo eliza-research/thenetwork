@@ -580,6 +580,103 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F67 DemandExchangeEngine: re-admitting an existing offer id does not erase its delivered record", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new DemandExchangeEngine({ clock, rng: new Rng("dex-reuse") });
+    engine.registerMerchant("m_reuse", "Reuse Roasters");
+
+    const first = engine.admitStage1({
+      offerId: "dex_reuse",
+      merchantId: "m_reuse",
+      memberId: "mem_a",
+      memberAge: 28,
+      expectedUtility: 88,
+      holdoutBucket: 55,
+      offerSummary: "Complimentary pour-over tasting",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    const delivered = engine.deliverOffer({
+      offerId: "dex_reuse",
+      merchantId: "m_reuse",
+      memberId: "mem_a",
+      memberAge: 28,
+      bidCents: 5_000,
+      conciergeText: "Your neighborhood cafe is hosting a tasting.",
+    });
+    expect(delivered.ok).toBe(true);
+    expect(engine.getOffer("dex_reuse")?.status).toBe("delivered");
+    expect(engine.getOffer("dex_reuse")?.clearedBidCents).toBe(5_000);
+
+    const again = engine.admitStage1({
+      offerId: "dex_reuse",
+      merchantId: "m_reuse",
+      memberId: "mem_b",
+      memberAge: 31,
+      expectedUtility: 90,
+      holdoutBucket: 65,
+      offerSummary: "A second admission reusing the delivered offer id.",
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("OFFER_ALREADY_EXISTS");
+
+    const kept = engine.getOffer("dex_reuse");
+    expect(kept?.status).toBe("delivered");
+    expect(kept?.clearedBidCents).toBe(5_000);
+    expect(kept?.memberId).toBe("mem_a");
+    expect(engine.getMerchant("m_reuse")?.activeOfferIds.filter((id) => id === "dex_reuse")).toHaveLength(1);
+    expect(engine.getMerchant("m_reuse")?.totalBidsClearedCents).toBe(5_000);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F67 DemandExchangeEngine: an auto-generated offer id never overwrites an existing offer", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new DemandExchangeEngine({ clock, rng: new Rng("dex-reuse-auto") });
+    engine.registerMerchant("m_auto", "Auto Roasters");
+
+    const explicit = engine.admitStage1({
+      offerId: "dex_off_2",
+      merchantId: "m_auto",
+      memberId: "mem_a",
+      memberAge: 28,
+      expectedUtility: 88,
+      holdoutBucket: 55,
+      offerSummary: "Complimentary pour-over tasting",
+    });
+    expect(explicit.ok).toBe(true);
+    if (!explicit.ok) return;
+    expect(explicit.offer.offerId).toBe("dex_off_2");
+
+    const firstAuto = engine.admitStage1({
+      merchantId: "m_auto",
+      memberId: "mem_b",
+      memberAge: 31,
+      expectedUtility: 90,
+      holdoutBucket: 65,
+    });
+    expect(firstAuto.ok).toBe(true);
+    if (!firstAuto.ok) return;
+    expect(firstAuto.offer.offerId).toBe("dex_off_1");
+
+    const secondAuto = engine.admitStage1({
+      merchantId: "m_auto",
+      memberId: "mem_c",
+      memberAge: 29,
+      expectedUtility: 92,
+      holdoutBucket: 70,
+    });
+    expect(secondAuto.ok).toBe(true);
+    if (!secondAuto.ok) return;
+    expect(secondAuto.offer.offerId).toBe("dex_off_3");
+
+    const kept = engine.getOffer("dex_off_2");
+    expect(kept?.memberId).toBe("mem_a");
+    expect(kept?.status).toBe("stage1_admitted");
+    expect(engine.getMerchant("m_auto")?.activeOfferIds).toHaveLength(3);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F68 ComputePoolEngine: minimal-crypto tiers, deterministic PoW HMAC digest, zero hash leak, and no retry after reject", () => {
     const clock = new SimClock(START_MS);
     const engine = new ComputePoolEngine({ clock, rng: new Rng("cmp-seed") });

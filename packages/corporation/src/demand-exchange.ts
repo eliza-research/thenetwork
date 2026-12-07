@@ -311,7 +311,19 @@ export class DemandExchangeEngine {
     }
 
     const nowMs = this.clock.now();
-    const offerId = input.offerId ?? this.nextId("dex_off");
+    let offerId = input.offerId;
+    if (offerId === undefined) {
+      do {
+        offerId = this.nextId("dex_off");
+      } while (this.offers.has(offerId));
+    } else if (this.offers.has(offerId)) {
+      return {
+        ok: false,
+        code: "OFFER_ALREADY_EXISTS",
+        reason: `Offer '${offerId}' already exists; re-admitting it would erase its delivery and cleared-bid record.`,
+        state: { ...merchant.state },
+      };
+    }
     let offerState = stepDemandExchange(baseOfferState, ev);
     const isPrimary = !this.primaryOfferByMerchant.has(merchant.merchantId) && canAdmitStage1(merchant.state, ageCheck.age, u, holdoutBucket);
     if (isPrimary) {
