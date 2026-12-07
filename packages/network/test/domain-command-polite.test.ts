@@ -8,11 +8,13 @@ describe("domain enable/disable command with a polite frame", () => {
     expect(smsDomainCommand("turn off dating, thanks so much!")).toEqual({ action: "disable", domains: ["dating"] });
     expect(smsDomainCommand("disable social thanks")).toEqual({ action: "disable", domains: ["friendship"] });
     expect(smsDomainCommand("disable dating please")).toEqual({ action: "disable", domains: ["dating"] });
+    expect(smsDomainCommand("disable dating pls")).toEqual({ action: "disable", domains: ["dating"] });
   });
 
   test("a thanks lead still reads as that domain command", () => {
     expect(smsDomainCommand("thanks, disable dating")).toEqual({ action: "disable", domains: ["dating"] });
     expect(smsDomainCommand("thank you, enable business please")).toEqual({ action: "enable", domains: ["business"] });
+    expect(smsDomainCommand("thx, disable dating")).toEqual({ action: "disable", domains: ["dating"] });
   });
 
   test("quoted, reported, conditional, and category texts stay unread", () => {

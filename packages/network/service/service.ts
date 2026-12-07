@@ -570,8 +570,8 @@ export function smsDomainCommand(text: string): DomainCommand | null {
   let norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'").replace(/\s+/g, " ");
   for (;;) {
     const framed = norm
-      .replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")
-      .replace(/[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]*)$/i, "$1");
+      .replace(/^(?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")
+      .replace(/[, ]+(?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]*)$/i, "$1");
     if (framed === norm) break;
     norm = framed;
   }
