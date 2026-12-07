@@ -145,8 +145,10 @@ export class MultiSignalCircuitBreaker {
     this.throttled = init?.throttled ?? false;
     this.consecutive5xx = init?.consecutive5xx ?? 0;
     this.halfOpenSuccesses = init?.halfOpenSuccesses ?? 0;
-    this.halfOpenProbeInFlight = init?.halfOpenProbeInFlight ?? false;
-    this.halfOpenProbeGrantedAtMs = init?.halfOpenProbeInFlight ? (init?.halfOpenProbeGrantedAtMs ?? null) : null;
+    const restoredProbeGrantedAtMs =
+      init?.halfOpenProbeInFlight === true ? (init?.halfOpenProbeGrantedAtMs ?? null) : null;
+    this.halfOpenProbeInFlight = restoredProbeGrantedAtMs !== null;
+    this.halfOpenProbeGrantedAtMs = restoredProbeGrantedAtMs;
     this.activeSafetySignals = new Set(init?.activeSafetySignals ?? []);
     this.window = {
       attempts: init?.window.attempts ?? 0,

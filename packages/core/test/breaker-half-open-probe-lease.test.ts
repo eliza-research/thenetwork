@@ -71,4 +71,27 @@ describe("MultiSignalCircuitBreaker half-open probe lease", () => {
     breaker.recordDelivery({ ok: true, status: 200 });
     expect(breaker.snapshot().state).toBe("closed");
   });
+
+  test("a restored pre-lease snapshot with an in-flight probe and no grant timestamp starts a fresh lease", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = trippedBreaker(clock);
+
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    const legacy = { ...breaker.snapshot(), halfOpenProbeGrantedAtMs: null };
+
+    const restored = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:probe-lease-legacy",
+      thresholds: {
+        consecutiveServerErrors: 2,
+        baseCooldownMs: 30_000,
+        halfOpenProbesRequired: 1,
+        halfOpenProbeTimeoutMs: 5_000,
+      },
+      initial: legacy,
+    });
+    expect(restored.snapshot().state).toBe("half_open");
+    expect(restored.snapshot().halfOpenProbeInFlight).toBe(false);
+    expect(restored.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+  });
 });
