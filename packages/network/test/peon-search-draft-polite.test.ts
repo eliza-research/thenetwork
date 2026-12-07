@@ -7,7 +7,7 @@ describe("Peon search draft command with a polite tail", () => {
     const base = "PEON GIG SEARCH photography; rate $75/hr; mode onsite; areas manhattan, brooklyn; skills portraits";
     const expected = peonGigSearchCommand(base);
     expect(expected?.kind).toBe("draft");
-    for (const tail of [" please", ", please", " thanks", ", thank you", " thank you so much", " please."]) {
+    for (const tail of [" please", ", please", " thanks", ", thank you", " thank you so much", " please.", " pls", ", thx"]) {
       const text = `${base}${tail}`;
       expect(peonGigSearchCommand(text), text).toEqual(expected);
       expect(namesPeonGigSearch(text), text).toBe(true);
@@ -21,7 +21,7 @@ describe("Peon search draft command with a polite tail", () => {
     const base = "PEON JOB SEARCH data analyst; level 2; minimum $85k; mode remote; skills sql=3";
     const expected = peonSearchCommand(base);
     expect(expected?.kind).toBe("draft");
-    for (const tail of [" please", ", please", " thanks", ", thank you", " thank you so much", " please."]) {
+    for (const tail of [" please", ", please", " thanks", ", thank you", " thank you so much", " please.", " pls", ", thx"]) {
       const text = `${base}${tail}`;
       expect(peonSearchCommand(text), text).toEqual(expected);
       expect(namesPeonSearch(text), text).toBe(true);

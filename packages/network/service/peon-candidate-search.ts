@@ -142,7 +142,7 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
   const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
   const draftText = normalized.replace(/[.!]$/, "")
-    .replace(/^(job search\b.*?)(?:,?\s+(?:please|thanks|thank you)(?:\s+(?:so much|very much|a lot))?)$/, "$1")
+    .replace(/^(job search\b.*?)(?:,?\s+(?:please|pls|thanks|thx|thank you)(?:\s+(?:so much|very much|a lot))?)$/, "$1")
     .replace(/^peon job search(?=\s|$)/, "job search");
   if (draftText === "job search") return { kind: "draft" };
   if (draftText.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(draftText.slice("job search ".length)) };
