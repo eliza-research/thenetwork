@@ -39,7 +39,7 @@ import {
   type MemberGender,
   type MemberId,
 } from "@thenetwork/core";
-import { isProduction } from "../../platform/src/env.ts";
+import { isProduction, platformEnv } from "../../platform/src/env.ts";
 import type { PgMeetupStore, SuppressionReason } from "./meetup-store.ts";
 
 export type { ExternalRecruitingChannel };
@@ -71,6 +71,27 @@ export function isAutonomousExternalMatchmakerEnabled(
 ): boolean {
   const raw = env.NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS?.trim().toLowerCase();
   return raw === "1" || raw === "true";
+}
+
+export class SyntheticProspectSimulationForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SyntheticProspectSimulationForbiddenError";
+  }
+}
+
+/**
+ * Fail-closed guard governing whether `allowSyntheticProspectSimulation: true` may
+ * synthesize prospect qualification replies, member approvals/meetups, or `conv_*`
+ * conversions when external hooks are omitted. Strictly requires `SIMULATION_MODE === "1"`
+ * and always refuses `production` / `staging` environments.
+ */
+export function isSyntheticProspectSimulationAllowed(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (isProduction(env)) return false;
+  if (platformEnv(env) === "staging") return false;
+  return env.SIMULATION_MODE === "1";
 }
 
 export interface SparseMemberSourcingRequest {
@@ -271,6 +292,13 @@ export interface ExternalMatchmakerTickOptions {
   readonly requests: readonly SparseMemberSourcingRequest[];
   /** Explicit override allowing direct programmatic ticks when `NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS` is unset. */
   readonly force?: boolean;
+  /**
+   * Explicit simulation-only opt-in permitting synthetic prospect replies, synthetic member
+   * reviews/meetups, and synthetic `conv_*` conversions when external hooks are omitted.
+   * Requires `env.SIMULATION_MODE === "1"` (and never `production`/`staging`); otherwise throws
+   * `SyntheticProspectSimulationForbiddenError`. Defaults to `false` (fail-closed).
+   */
+  readonly allowSyntheticProspectSimulation?: boolean;
   /** Maximum tickets processed in this tick (defaults to all requests up to 50). */
   readonly maxTickets?: number;
   /** Optional custom outreach script builder (still strictly validated for disclosure & zero link spam). */
@@ -352,6 +380,10 @@ function normalizeGender(raw: unknown): MemberGender {
 function extractFirstName(raw: string, fallback: string): string {
   const first = raw.trim().split(/\s+/)[0] ?? "";
   return first || fallback;
+}
+
+function utcDayKey(nowMs: number): string {
+  return new Date(nowMs).toISOString().slice(0, 10);
 }
 
 // ============================================================================
@@ -1148,6 +1180,7 @@ export class ExternalMatchmakerRunner {
 
   private readonly platformSendTimestamps = new Map<ExternalRecruitingChannel, number[]>();
   private readonly totalSendTimestamps: number[] = [];
+  private readonly dailyOutboundDayKeys = new Map<string, string>();
   private readonly contactedDedupeHashes = new Set<string>();
   private readonly ticketStore = new Map<string, RunnerSourcingTicketRecord>();
   private readonly attributionLog: ExternalMatchmakerAttributionRecord[] = [];
@@ -1302,12 +1335,26 @@ export class ExternalMatchmakerRunner {
     }
   }
 
+  private syncPersonaDailyOutboundWindow(persona: MatchmakerPersona, now: number): void {
+    const dayKey = utcDayKey(now);
+    const prevDayKey = this.dailyOutboundDayKeys.get(persona.id);
+    if (prevDayKey === undefined) {
+      this.dailyOutboundDayKeys.set(persona.id, dayKey);
+      return;
+    }
+    if (dayKey > prevDayKey) {
+      persona.dailyOutboundCount = 0;
+      this.dailyOutboundDayKeys.set(persona.id, dayKey);
+    }
+  }
+
   private checkPlatformRateAndCap(
     channel: ExternalRecruitingChannel,
     persona: MatchmakerPersona,
     now: number,
   ): ExternalMatchmakerBlockReason | null {
     if (persona.status === "suspended") return "persona_suspended";
+    this.syncPersonaDailyOutboundWindow(persona, now);
     const effectiveCap = this.registry.effectiveOutboundCap(persona.id);
     if (effectiveCap <= 0 || persona.dailyOutboundCount >= effectiveCap) {
       return "daily_cap_exceeded";
@@ -1328,6 +1375,7 @@ export class ExternalMatchmakerRunner {
   }
 
   private recordOutboundSend(channel: ExternalRecruitingChannel, persona: MatchmakerPersona, now: number): void {
+    this.syncPersonaDailyOutboundWindow(persona, now);
     this.totalSendTimestamps.push(now);
     const stamps = this.platformSendTimestamps.get(channel) ?? [];
     stamps.push(now);
@@ -1458,6 +1506,12 @@ export class ExternalMatchmakerRunner {
    */
   async runTick(opts: ExternalMatchmakerTickOptions): Promise<ExternalMatchmakerTickResult> {
     const now = this.clock.now();
+    const syntheticSim = opts.allowSyntheticProspectSimulation === true;
+    if (syntheticSim && !isSyntheticProspectSimulationAllowed(this.env)) {
+      throw new SyntheticProspectSimulationForbiddenError(
+        `Refusing allowSyntheticProspectSimulation outside SIMULATION_MODE="1" (SIMULATION_MODE=${this.env.SIMULATION_MODE ?? "unset"}, PLATFORM_ENV=${this.env.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${this.env.NODE_ENV ?? "undeclared"}). Supply real external hooks (onQualifyProspect / onMemberReview / onProspectConvert) or omit allowSyntheticProspectSimulation to fail closed.`,
+      );
+    }
     const enabled = this.isEnabled() || opts.force === true;
     if (!enabled) {
       return {
@@ -1783,6 +1837,7 @@ export class ExternalMatchmakerRunner {
         continue;
       }
 
+      this.syncPersonaDailyOutboundWindow(persona, this.clock.now());
       const contactAllowed = evaluateContactExternalProspect({
         statedAge: selectedCandidate.statedAge ?? 25,
         reviewApproved: true,
@@ -1843,6 +1898,44 @@ export class ExternalMatchmakerRunner {
       this.recordOutboundSend(selectedCandidate.channel, persona, this.clock.now());
       this.contactedDedupeHashes.add(selectedDedupeHash);
       outreachSent += 1;
+
+      // Fail closed when no qualification hook is supplied (unless explicit simulation-mode opt-in):
+      // stop cleanly in `scouting` awaiting a real prospect reply — NEVER fabricate a consenting
+      // reply, age confirmation, member approval, or synthetic conversion.
+      if (!opts.onQualifyProspect && !syntheticSim) {
+        coreTicket = {
+          ...coreTicket,
+          prospectDedupeHash: selectedDedupeHash,
+          updatedAtMs: this.clock.now(),
+        };
+        await this.persistTicketStep(coreTicket, req.appId, {
+          prospectId: storedProspectId,
+          nowMs: coreTicket.updatedAtMs,
+        });
+        const awaitingReplyRec: RunnerSourcingTicketRecord = {
+          ticketId,
+          appId: req.appId,
+          city: req.city,
+          memberId: req.memberId,
+          personaId: persona.id,
+          channel: selectedCandidate.channel,
+          candidateId: selectedCandidate.platformCandidateId,
+          candidateFirstName: selectedCandidate.firstName,
+          dedupeHash: selectedDedupeHash,
+          state: coreTicket.state,
+          stateHistory: [...stateHistory],
+          outreachMessage: draft,
+          externalThreadId: sendRes.externalThreadId,
+          offAppSmsOptedIn: coreTicket.offAppSmsOptedIn,
+          converted: false,
+          createdAtMs: coreTicket.createdAtMs,
+          updatedAtMs: coreTicket.updatedAtMs,
+        };
+        this.ticketStore.set(ticketId, awaitingReplyRec);
+        processedTickets.push(awaitingReplyRec);
+        continue;
+      }
+
       await advance("prospect_qualifying", { prospectDedupeHash: selectedDedupeHash });
 
       const interimTicket: RunnerSourcingTicketRecord = {
@@ -1865,9 +1958,8 @@ export class ExternalMatchmakerRunner {
         updatedAtMs: coreTicket.updatedAtMs,
       };
 
-      // Qualify prospect reply (fail-closed parsing through `parseExternalProspectReply`)
-      const defaultReplyText = sendRes.replyText
-        ?? `Yes, I'm 18+ and open to a real intro in ${cityLabel}!`;
+      // Qualify prospect reply (fail-closed parsing through `parseExternalProspectReply`).
+      // Synthetic fallback only executes when `allowSyntheticProspectSimulation: true` under `SIMULATION_MODE="1"`.
       const qualDecision: ProspectQualificationDecision = opts.onQualifyProspect
         ? await opts.onQualifyProspect({
             ticket: interimTicket,
@@ -1876,7 +1968,9 @@ export class ExternalMatchmakerRunner {
             platformReplyText: sendRes.replyText,
           })
         : {
-            replyText: defaultReplyText,
+            replyText:
+              sendRes.replyText
+              ?? `Yes, I'm 18+ and open to a real intro in ${cityLabel}!`,
             confirmedAge: selectedCandidate.statedAge ?? 29,
             acceptsNetworkSignup: true,
           };
@@ -2117,6 +2211,35 @@ export class ExternalMatchmakerRunner {
       await advance("prospect_soft_yes", { prospectDedupeHash: selectedDedupeHash });
       await advance("pair_review_desk");
 
+      // Fail closed when no member-review hook is supplied (unless explicit simulation-mode opt-in):
+      // stop cleanly in `pair_review_desk` awaiting real pair review & member approval — NEVER
+      // fabricate member approval, meetup completion, attendance, or vouching.
+      if (!opts.onMemberReview && !syntheticSim) {
+        const attr = this.recordAttribution({
+          ticketId,
+          appId: req.appId,
+          city: req.city,
+          channel: selectedCandidate.channel,
+          referrerMemberId: req.memberId,
+          personaId: persona.id,
+          prospectDedupeHash: selectedDedupeHash,
+          outcome: "qualified",
+        });
+        tickAttributions.push(attr);
+        await opts.onAttribution?.(attr);
+        const awaitingReviewRec: RunnerSourcingTicketRecord = {
+          ...interimTicket,
+          state: coreTicket.state,
+          stateHistory: [...stateHistory],
+          replyText: qualDecision.replyText,
+          attribution: attr,
+          updatedAtMs: coreTicket.updatedAtMs,
+        };
+        this.ticketStore.set(ticketId, awaitingReviewRec);
+        processedTickets.push(awaitingReviewRec);
+        continue;
+      }
+
       // Build anonymized member probe and check LeakGuard
       const probeText = buildMemberExternalProbeScript({
         activity: req.appId === "peon" ? "a quick coffee or intro call" : req.appId === "ntwrk" ? "a daytime public handoff" : "coffee",
@@ -2192,7 +2315,7 @@ export class ExternalMatchmakerRunner {
       await advance("pre_brief");
       await advance("active_arrival");
 
-      if (memberReview.meetupCompleted === false) {
+      if (memberReview.meetupCompleted !== true) {
         const attr = this.recordAttribution({
           ticketId,
           appId: req.appId,
@@ -2229,7 +2352,7 @@ export class ExternalMatchmakerRunner {
         prospectAttended: true,
         safetyOrRedFlag: Boolean(memberReview.safetyOrRedFlag),
         catfishOrAgeMismatch: Boolean(memberReview.catfishOrAgeMismatch),
-        memberQualityPositive: memberReview.memberQualityPositive !== false,
+        memberQualityPositive: memberReview.memberQualityPositive === true,
         memberVouchedForOthers: Boolean(memberReview.memberVouchedForOthers),
         statedAge: effectiveAge,
         optedOut: false,
@@ -2297,13 +2420,21 @@ export class ExternalMatchmakerRunner {
             warmInviteMessage: warmInvite.text,
             phoneE164: effectivePhone,
           })
-        : {
-            converted: qualDecision.acceptsNetworkSignup !== false,
-            memberId: `conv_${req.appId}_${selectedCandidate.platformCandidateId}`,
-          };
+        : syntheticSim
+          ? {
+              converted: qualDecision.acceptsNetworkSignup !== false,
+              memberId: `conv_${req.appId}_${selectedCandidate.platformCandidateId}`,
+            }
+          : {
+              // Fail closed when no conversion hook is supplied: keep ticket in `warm_invite`
+              // awaiting a real signup — NEVER fabricate a synthetic `conv_*` conversion.
+              converted: false,
+            };
 
-      if (conversionDecision.converted) {
-        const convertedMemberId = conversionDecision.memberId ?? `conv_${req.appId}_${selectedCandidate.platformCandidateId}`;
+      const convertedMemberId = conversionDecision.memberId?.trim()
+        || (syntheticSim ? `conv_${req.appId}_${selectedCandidate.platformCandidateId}` : undefined);
+
+      if (conversionDecision.converted && convertedMemberId) {
         await advance("closed", { closedReason: "converted" });
         conversionsRecorded += 1;
 

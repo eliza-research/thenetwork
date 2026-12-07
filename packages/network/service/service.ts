@@ -61,6 +61,8 @@ import {
 import {
   ExternalMatchmakerRunner,
   isAutonomousExternalMatchmakerEnabled,
+  isSyntheticProspectSimulationAllowed,
+  SyntheticProspectSimulationForbiddenError,
   type ExternalMatchmakerTickOptions,
   type ExternalMatchmakerTickResult,
   type SparseMemberSourcingRequest,
@@ -1919,6 +1921,11 @@ export class NetworkService implements RuntimeHost {
   async runExternalMatchmakerTick(
     opts: RunNetworkExternalMatchmakerTickOptions = {},
   ): Promise<ExternalMatchmakerTickResult> {
+    if (opts.allowSyntheticProspectSimulation === true && !isSyntheticProspectSimulationAllowed(this.env)) {
+      throw new SyntheticProspectSimulationForbiddenError(
+        `Refusing allowSyntheticProspectSimulation outside SIMULATION_MODE="1" (SIMULATION_MODE=${this.env.SIMULATION_MODE ?? "unset"}, PLATFORM_ENV=${this.env.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${this.env.NODE_ENV ?? "undeclared"}).`,
+      );
+    }
     if (!this.externalMatchmaker.isEnabled() && opts.force !== true) {
       return this.externalMatchmaker.runTick({ ...opts, requests: opts.requests ?? [] });
     }

@@ -16,7 +16,10 @@ import {
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import {
   ExternalMatchmakerRunner,
+  isSyntheticProspectSimulationAllowed,
+  SyntheticProspectSimulationForbiddenError,
   type ExternalMatchmakerAttributionRecord,
+  type ExternalPlatformAdapter,
   type SparseMemberSourcingRequest,
 } from "../service/external-matchmaker-runner.ts";
 import {
@@ -272,6 +275,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
 
     const res = await runner.runTick({
       requests,
+      allowSyntheticProspectSimulation: true,
       onAttribution: (attr) => {
         recordedAttributions.push(attr);
       },
@@ -361,6 +365,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     };
     const runner = new ExternalMatchmakerRunner({ clock, env: strippedEnv });
     const res = await runner.runTick({
+      allowSyntheticProspectSimulation: true,
       requests: [
         {
           ticketId: "tkt_tf_upwork",
@@ -537,6 +542,349 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     expect(rlRes.outreachSent).toBe(1);
     expect(rlRes.blocked.some((b) => b.reason === "daily_cap_exceeded" || b.reason === "rate_limit_exceeded")).toBe(true);
   });
+
+  test("fails closed when external hooks are omitted: stops in scouting (no reply hook), pair_review_desk (no review hook), and warm_invite (no conversion hook) without fabricating consent", async () => {
+    const clock = new SimClock(START_MS);
+    sim = await bootSimulationMode({ clock });
+
+    // 1. Default / production-like mode with NO hooks and an adapter returning no prospect reply:
+    //    sends outreach and STOPS cleanly in `scouting` with 0 fabricated replies, 0 warm invites, 0 conversions!
+    const noReplyAdapter: ExternalPlatformAdapter = {
+      channel: "hinge",
+      supportedApps: ["slop"],
+      async scout() {
+        return [
+          {
+            channel: "hinge",
+            platformCandidateId: "prod_cand_1",
+            externalHandle: "hinge:prod_cand_1",
+            firstName: "Maya",
+            statedAge: 28,
+            gender: "woman",
+            city: "nyc",
+            neighborhood: "West Village",
+            bioText: "Coffee, running, and museums in Manhattan.",
+            promptDetail: "coffee",
+            interests: ["coffee", "running"],
+            mutualLike: true,
+          },
+        ];
+      },
+      async sendOutreach() {
+        return {
+          ok: true,
+          channel: "hinge",
+          externalThreadId: "thr_prod_1",
+          externalMessageId: "msg_prod_1",
+          matched: true,
+        };
+      },
+    };
+    const prodRunner = new ExternalMatchmakerRunner({
+      clock,
+      env: {
+        PLATFORM_ENV: "production",
+        PLATFORM_HASH_KEY: STRONG_KEY,
+        NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1",
+      },
+      adapters: [noReplyAdapter],
+    });
+    const prodRes = await prodRunner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_prod_no_hooks",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-prod-no-hooks" as MemberId,
+          memberFirstName: "Alex",
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          interests: ["coffee"],
+          channels: ["hinge"],
+        },
+      ],
+    });
+    expect(prodRes.enabled).toBe(true);
+    expect(prodRes.outreachSent).toBe(1);
+    expect(prodRes.qualifiedCount).toBe(0);
+    expect(prodRes.memberProbedCount).toBe(0);
+    expect(prodRes.warmInvitesSent).toBe(0);
+    expect(prodRes.conversionsRecorded).toBe(0);
+    expect(prodRes.attributions).toHaveLength(0);
+    expect(prodRes.tickets).toHaveLength(1);
+    expect(prodRes.tickets[0]?.state).toBe("scouting");
+    expect(prodRes.tickets[0]?.stateHistory).toEqual(["member_sparse", "brief_review", "scouting"]);
+    expect(prodRes.tickets[0]?.outreachMessage).toBeDefined();
+    expect(prodRes.tickets[0]?.replyText).toBeUndefined();
+    expect(prodRes.tickets[0]?.memberProbeMessage).toBeUndefined();
+    expect(prodRes.tickets[0]?.warmInviteMessage).toBeUndefined();
+    expect(prodRes.tickets[0]?.converted).toBe(false);
+    expect(prodRes.tickets[0]?.convertedMemberId).toBeUndefined();
+
+    // 2. Even in SIMULATION_MODE="1" against mock twins, omitting `allowSyntheticProspectSimulation`
+    //    AND omitting hooks STILL stops in `scouting` with 0 fabricated replies/invites/conversions.
+    const simNoOptInRunner = new ExternalMatchmakerRunner({
+      clock,
+      env: { ...sim.env, NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1" },
+    });
+    const simDefaultRes = await simNoOptInRunner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_sim_default_no_hooks",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-sim-default" as MemberId,
+          memberFirstName: "Alex",
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          channels: ["hinge"],
+        },
+      ],
+    });
+    expect(simDefaultRes.outreachSent).toBe(1);
+    expect(simDefaultRes.qualifiedCount).toBe(0);
+    expect(simDefaultRes.warmInvitesSent).toBe(0);
+    expect(simDefaultRes.conversionsRecorded).toBe(0);
+    expect(simDefaultRes.tickets[0]?.state).toBe("scouting");
+    expect(simDefaultRes.tickets[0]?.replyText).toBeUndefined();
+    expect(simDefaultRes.tickets[0]?.warmInviteMessage).toBeUndefined();
+    expect(simDefaultRes.tickets[0]?.converted).toBe(false);
+
+    // 3. Partial hooks: `onQualifyProspect` provided without `onMemberReview` -> stops in `pair_review_desk`
+    const reviewStopRunner = new ExternalMatchmakerRunner({
+      clock,
+      env: { ...sim.env, NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1" },
+    });
+    const reviewStopRes = await reviewStopRunner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_stop_pair_review",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-stop-review" as MemberId,
+          memberFirstName: "Alex",
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          channels: ["hinge"],
+        },
+      ],
+      onQualifyProspect: () => ({
+        replyText: "Yes, I'm 29 and open to grabbing coffee in Manhattan.",
+        confirmedAge: 29,
+      }),
+    });
+    expect(reviewStopRes.outreachSent).toBe(1);
+    expect(reviewStopRes.qualifiedCount).toBe(1);
+    expect(reviewStopRes.memberProbedCount).toBe(0);
+    expect(reviewStopRes.warmInvitesSent).toBe(0);
+    expect(reviewStopRes.conversionsRecorded).toBe(0);
+    expect(reviewStopRes.tickets[0]?.state).toBe("pair_review_desk");
+    expect(reviewStopRes.tickets[0]?.warmInviteMessage).toBeUndefined();
+    expect(reviewStopRes.tickets[0]?.converted).toBe(false);
+    expect(reviewStopRes.tickets[0]?.attribution?.outcome).toBe("qualified");
+
+    // 4. Partial hooks: `onQualifyProspect` + `onMemberReview` provided without `onProspectConvert`
+    //    -> sends warm invite and stops in `warm_invite` with 0 synthetic `conv_*` conversions!
+    const convertStopRunner = new ExternalMatchmakerRunner({
+      clock,
+      env: { ...sim.env, NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1" },
+    });
+    const convertStopRes = await convertStopRunner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_stop_warm_invite",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-stop-convert" as MemberId,
+          memberFirstName: "Alex",
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          channels: ["hinge"],
+        },
+      ],
+      onQualifyProspect: () => ({
+        replyText: "Yes, I'm 29 and open to grabbing coffee in Manhattan.",
+        confirmedAge: 29,
+        acceptsNetworkSignup: true,
+      }),
+      onMemberReview: () => ({
+        approved: true,
+        meetupCompleted: true,
+        memberQualityPositive: true,
+        memberVouchedForOthers: true,
+      }),
+    });
+    expect(convertStopRes.outreachSent).toBe(1);
+    expect(convertStopRes.qualifiedCount).toBe(1);
+    expect(convertStopRes.memberProbedCount).toBe(1);
+    expect(convertStopRes.warmInvitesSent).toBe(1);
+    expect(convertStopRes.conversionsRecorded).toBe(0);
+    expect(convertStopRes.tickets[0]?.state).toBe("warm_invite");
+    expect(convertStopRes.tickets[0]?.warmInviteMessage).toBeDefined();
+    expect(convertStopRes.tickets[0]?.converted).toBe(false);
+    expect(convertStopRes.tickets[0]?.convertedMemberId).toBeUndefined();
+    expect(convertStopRes.tickets[0]?.attribution?.outcome).toBe("warm_invited");
+  });
+
+  test("refuses allowSyntheticProspectSimulation: true whenever SIMULATION_MODE !== '1' or in production/staging", async () => {
+    const clock = new SimClock(START_MS);
+    sim = await bootSimulationMode({ clock });
+
+    expect(isSyntheticProspectSimulationAllowed({})).toBe(false);
+    expect(isSyntheticProspectSimulationAllowed({ PLATFORM_ENV: "dev" })).toBe(false);
+    expect(isSyntheticProspectSimulationAllowed({ PLATFORM_ENV: "dev", SIMULATION_MODE: "0" })).toBe(false);
+    expect(isSyntheticProspectSimulationAllowed({ PLATFORM_ENV: "dev", SIMULATION_MODE: "true" })).toBe(false);
+    expect(isSyntheticProspectSimulationAllowed({ PLATFORM_ENV: "production", SIMULATION_MODE: "1" })).toBe(false);
+    expect(isSyntheticProspectSimulationAllowed({ PLATFORM_ENV: "dev", NODE_ENV: "production", SIMULATION_MODE: "1" })).toBe(false);
+    expect(isSyntheticProspectSimulationAllowed({ PLATFORM_ENV: "staging", SIMULATION_MODE: "1" })).toBe(false);
+    expect(isSyntheticProspectSimulationAllowed({ PLATFORM_ENV: "dev", SIMULATION_MODE: "1" })).toBe(true);
+    expect(isSyntheticProspectSimulationAllowed({ SIMULATION_MODE: "1" })).toBe(true);
+
+    const sampleReq: SparseMemberSourcingRequest = {
+      ticketId: "tkt_forbidden_sim",
+      appId: "slop",
+      city: "nyc",
+      memberId: "m-forbidden-sim" as MemberId,
+      memberAge: 30,
+      channels: ["hinge"],
+    };
+
+    const forbiddenEnvs: Array<Record<string, string | undefined>> = [
+      { ...sim.env, SIMULATION_MODE: undefined, NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1" },
+      { ...sim.env, SIMULATION_MODE: "0", NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1" },
+      {
+        ...sim.env,
+        PLATFORM_ENV: "production",
+        PLATFORM_HASH_KEY: STRONG_KEY,
+        SIMULATION_MODE: "1",
+        NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1",
+      },
+      {
+        ...sim.env,
+        PLATFORM_ENV: "staging",
+        PLATFORM_HASH_KEY: STRONG_KEY,
+        SIMULATION_MODE: "1",
+        NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1",
+      },
+    ];
+
+    const reqCountBefore = sim.mock.requests.list().length;
+    for (const badEnv of forbiddenEnvs) {
+      const runner = new ExternalMatchmakerRunner({ clock, env: badEnv });
+      await expect(
+        runner.runTick({
+          requests: [sampleReq],
+          allowSyntheticProspectSimulation: true,
+        }),
+      ).rejects.toThrow(SyntheticProspectSimulationForbiddenError);
+    }
+    // Fail-closed before any platform requests are sent
+    expect(sim.mock.requests.list().length).toBe(reqCountBefore);
+  });
+
+  test("caps persona.dailyOutboundCount on UTC Day 1 and cleanly resets on UTC Day 2 rollover", async () => {
+    const day1LateMs = Date.UTC(2026, 11, 6, 22, 0, 0); // 2026-12-06T22:00:00Z
+    const clock = new SimClock(day1LateMs);
+    sim = await bootSimulationMode({ clock });
+
+    const runner = new ExternalMatchmakerRunner({
+      clock,
+      env: { ...sim.env, NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1" },
+      perPlatformHourlyLimit: 10,
+      perPlatformDailyCap: 10,
+      totalDailyCap: 30,
+    });
+
+    const persona = runner.registry.getPersonaById("nyc-f")!;
+    expect(persona).toBeDefined();
+    persona.dailyOutboundCap = 1;
+    expect(persona.dailyOutboundCount).toBe(0);
+
+    // Day 1 Send #1 (22:00 UTC) -> succeeds and hits persona daily cap of 1
+    const day1Tick1 = await runner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_utc_day1_1",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-utc-1" as MemberId,
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          assignedPersonaId: "nyc-f",
+          channels: ["hinge"],
+        },
+      ],
+    });
+    expect(day1Tick1.outreachSent).toBe(1);
+    expect(persona.dailyOutboundCount).toBe(1);
+
+    // Day 1 Send #2 (23:00 UTC, still 2026-12-06, different platform so only persona cap applies) -> blocked!
+    clock.advance(1 * HOUR);
+    const day1Tick2 = await runner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_utc_day1_2",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-utc-2" as MemberId,
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          assignedPersonaId: "nyc-f",
+          channels: ["bumble"],
+        },
+      ],
+    });
+    expect(day1Tick2.outreachSent).toBe(0);
+    expect(day1Tick2.blocked.some((b) => b.reason === "daily_cap_exceeded")).toBe(true);
+    expect(persona.dailyOutboundCount).toBe(1);
+
+    // Advance across UTC midnight to 2026-12-07T01:00:00Z (only 3h after Day 1 send -> UTC day rollover resets persona cap!)
+    clock.advance(2 * HOUR);
+    const day2Tick1 = await runner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_utc_day2_1",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-utc-3" as MemberId,
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          assignedPersonaId: "nyc-f",
+          channels: ["bumble"],
+        },
+      ],
+    });
+    expect(day2Tick1.outreachSent).toBe(1);
+    expect(day2Tick1.blocked.some((b) => b.reason === "daily_cap_exceeded")).toBe(false);
+    expect(persona.dailyOutboundCount).toBe(1);
+
+    // Day 2 Send #2 (still 2026-12-07) -> capped again at 1!
+    const day2Tick2 = await runner.runTick({
+      requests: [
+        {
+          ticketId: "tkt_utc_day2_2",
+          appId: "slop",
+          city: "nyc",
+          memberId: "m-utc-4" as MemberId,
+          memberAge: 30,
+          memberGender: "man",
+          memberSeeks: ["woman"],
+          assignedPersonaId: "nyc-f",
+          channels: ["tinder"],
+        },
+      ],
+    });
+    expect(day2Tick2.outreachSent).toBe(0);
+    expect(day2Tick2.blocked.some((b) => b.reason === "daily_cap_exceeded")).toBe(true);
+    expect(persona.dailyOutboundCount).toBe(1);
+  });
 });
 
 describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomous Matchmaker Integration (PostgreSQL)", () => {
@@ -635,6 +983,15 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     expect(blockedFetch.triggered).toBe(false);
     expect(blockedFetch.blockedReason).toBe("live_providers_required");
     expect(blockedFetch.recs).toHaveLength(0);
+
+    // Production NetworkService also refuses allowSyntheticProspectSimulation: true
+    await expect(
+      prodOff.runExternalMatchmakerTick({
+        force: true,
+        allowSyntheticProspectSimulation: true,
+        requests: [],
+      }),
+    ).rejects.toThrow(SyntheticProspectSimulationForbiddenError);
   });
 
   test("proactiveColdStartFallbackTick fires organically in Simulation Mode and emits supply-gap signals, then runExternalMatchmakerTick recruits across all 4 apps while upholding Peon firewall", async () => {
@@ -694,19 +1051,65 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     }
 
     // 1. Run organic svc.tick() -> proactiveColdStartFallbackTick activates automatically because twin-env sets NETWORK_EXTERNAL_FALLBACK=1,
-    //    AND autonomous ExternalMatchmakerRunner runs organically because NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS=1!
+    //    AND autonomous ExternalMatchmakerRunner scouts & sends outreach organically because NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS=1,
+    //    stopping fail-closed in `scouting` (0 fabricated replies, 0 synthetic conversions) since afterTick supplies no hooks!
     await svc.tick();
     expect(supplyGaps.length).toBeGreaterThanOrEqual(1);
     expect(supplyGaps.some((g) => g.city === "nyc" && g.domain === "friendship" && g.explicitColdStart === true)).toBe(true);
-    expect(svc.externalMatchmaker.listTickets().length).toBeGreaterThanOrEqual(4);
-    expect(svc.externalMatchmaker.listAttributions().filter((a) => a.outcome === "converted").length).toBeGreaterThanOrEqual(4);
-    expect(new Set(svc.externalMatchmaker.listTickets().map((t) => t.appId))).toEqual(
+    const organicTickets = svc.externalMatchmaker.listTickets();
+    expect(organicTickets.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(organicTickets.map((t) => t.appId))).toEqual(
       new Set(["friends", "slop", "peon", "ntwrk"]),
     );
+    for (const t of organicTickets) {
+      expect(t.state).toBe("scouting");
+      expect(t.outreachMessage).toBeDefined();
+      expect(t.replyText).toBeUndefined();
+      expect(t.warmInviteMessage).toBeUndefined();
+      expect(t.converted).toBe(false);
+      expect(t.convertedMemberId).toBeUndefined();
+    }
+    expect(svc.externalMatchmaker.listAttributions().filter((a) => a.outcome === "converted")).toHaveLength(0);
+
+    // Verify Postgres persistence after organic fail-closed pass: slop ticket is open in `scouting`
+    const slopTicketsAfterOrganic = await svc.meetup.listSourcingTickets("slop", { city: "nyc" });
+    expect(slopTicketsAfterOrganic.some((t) => t.memberId === "sp-slop-1" && t.state === "scouting")).toBe(true);
+
+    // 2. Verify explicit simulation-mode runExternalMatchmakerTick({ force: true, allowSyntheticProspectSimulation: true })
+    //    progresses full lifecycle & upholds Peon firewall in Postgres
+    const explicitRes = await svc.runExternalMatchmakerTick({
+      force: true,
+      allowSyntheticProspectSimulation: true,
+      requests: [
+        {
+          ticketId: "tkt_explicit_slop_bumble",
+          appId: "slop",
+          city: "nyc",
+          memberId: "sp-slop-1" as MemberId,
+          memberFirstName: "Alex",
+          memberAge: 29,
+          channels: ["bumble"],
+        },
+        {
+          ticketId: "tkt_explicit_peon_upwork",
+          appId: "peon",
+          city: "nyc",
+          memberId: "sp-peon-1" as MemberId,
+          memberFirstName: "Jordan",
+          memberAge: 29,
+          interests: ["typescript"],
+          channels: ["upwork"],
+        },
+      ],
+    });
+    expect(explicitRes.enabled).toBe(true);
+    expect(explicitRes.conversionsRecorded).toBe(2);
+    expect(explicitRes.tickets.some((t) => t.channel === "bumble" && t.converted)).toBe(true);
+    expect(explicitRes.tickets.some((t) => t.channel === "upwork" && t.converted)).toBe(true);
 
     // Verify Postgres persistence: slop ticket converted & closed, peon strictly firewalled in peon_external_referrals
     const slopTickets = await svc.meetup.listSourcingTickets("slop", { city: "nyc" });
-    expect(slopTickets.some((t) => t.memberId === "sp-slop-1" && t.state === "closed" && t.closedReason === "converted")).toBe(true);
+    expect(slopTickets.some((t) => t.id === "tkt_explicit_slop_bumble" && t.memberId === "sp-slop-1" && t.state === "closed" && t.closedReason === "converted")).toBe(true);
 
     const peonReferrals = await sql.begin(async (tx) => {
       await tx`select set_config('app.app_id', 'peon', true), set_config('app.current_app', 'peon', true)`;
@@ -721,24 +1124,5 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     // Formal Dafny firewall check: ZERO peon rows in platform.external_sourcing_tickets
     const peonTickets = await svc.meetup.listSourcingTickets("peon", { city: "nyc" });
     expect(peonTickets).toHaveLength(0);
-
-    // 2. Also verify explicit runExternalMatchmakerTick({ requests, force: true }) returns structured counts cleanly
-    const explicitRes = await svc.runExternalMatchmakerTick({
-      force: true,
-      requests: [
-        {
-          ticketId: "tkt_explicit_slop_bumble",
-          appId: "slop",
-          city: "nyc",
-          memberId: "sp-slop-1" as MemberId,
-          memberFirstName: "Alex",
-          memberAge: 29,
-          channels: ["bumble"],
-        },
-      ],
-    });
-    expect(explicitRes.enabled).toBe(true);
-    expect(explicitRes.conversionsRecorded).toBe(1);
-    expect(explicitRes.tickets[0]?.channel).toBe("bumble");
   }, 60_000);
 });
