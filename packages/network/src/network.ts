@@ -110,7 +110,7 @@ import { emptyIntentFollowupReady, emptyIntentFollowupReasonAllowed } from "../.
 import { canSaveCofounderIntent, cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
 import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderIntentEligible, cofounderPairCurrent } from "../../core/src/generated/cofounderDispatch.ts";
 import { closedPublicEventIsUnsent, publicBookedEventLinkAllowed, publicEventMemberAllowsMatch, publicEventRevisionMatches } from "../../core/src/generated/publicEventCatalog.ts";
-import { approvedVenueBookingLink, venueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "./venue-booking-link.ts";
+import { approvedVenueBookingLink, bookingNoticeKey, bookingNoticeRevision, venueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "./venue-booking-link.ts";
 import { chooseFriendsPlanWindow, friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions, parseFriendsPlanTimeReply, validFriendsPlanTimeWindows } from "./friends-plan-time-choice.ts";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import { publicEventRevision } from "./public-event-revision.ts";
@@ -1295,7 +1295,7 @@ interface SendOpts {
 type SendHook =
   | { t: "interview" } | { t: "age"; birthChoice?: BirthChoice } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
   | { t: "none_yet"; requestId: string; growth?: boolean }
-  | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId } | { t: "times"; oppId: string; id: MemberId }
+  | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId; revision?: number } | { t: "times"; oppId: string; id: MemberId }
   | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string } | { t: "work_bounce"; oppId: string }
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string; venueId?: string }
   | { t: "venue_swap"; oppId: string; venueId: string; meetingAt?: number }
@@ -6983,7 +6983,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       booked: { proposalId: o.id, at: o.meetingAt, optOutHours: OPT_OUT_HOURS }, proactive,
     }, "reveal", { about: going, fallback: fallback + calSuffix + source,
       ...(calLink ? { calendarLink: calLink } : {}),
-      hook: { t: "reveal", oppId: o.id, id }, ...(curatedLink && o.venueId ? { key: venueBookingNoticeKey(o.id, id, o.venueId) } : {}) });
+      hook: { t: "reveal", oppId: o.id, id, revision: o.scheduleRevision ?? 0 }, key: curatedLink && o.venueId ? venueBookingNoticeKey(o.id, id, o.venueId, o.scheduleRevision ?? 0) : bookingNoticeKey(o.id, id, o.scheduleRevision ?? 0, ++this.seq) });
   }
 
   private revealCopy(o: Opp, id: MemberId, others: string[], where: string, when: string, unchangedRoster = true, fallbackWhere = where): { text: string; fallback: string } {
@@ -9215,8 +9215,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.send(m, this.planRevealText(o, id, others) + (link ? `\n${link}` : ""), {
       type: "proposal", proposalId: o.id, participants: [...going], meetingAt: plan.window.start,
       booked: { proposalId: o.id, at: plan.window.start, optOutHours: OPT_OUT_HOURS }, proactive: false,
-    }, "reveal", { about: going, hook: { t: "reveal", oppId: o.id, id },
-      ...(curatedLink && plan.venueId ? { key: venueBookingNoticeKey(o.id, id, plan.venueId) } : {}) });
+    }, "reveal", { about: going, hook: { t: "reveal", oppId: o.id, id, revision: o.scheduleRevision ?? 0 },
+      key: curatedLink && plan.venueId ? venueBookingNoticeKey(o.id, id, plan.venueId, o.scheduleRevision ?? 0) : bookingNoticeKey(o.id, id, o.scheduleRevision ?? 0, ++this.seq) });
   }
 
   private planRevealText(o: Opp, id: MemberId, others: string[]): string {
@@ -10698,8 +10698,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     add(this.approvedPublicEventLink(oppId, recipient, text));
     const opportunity = oppId ? this.opps.get(oppId) : undefined;
     if (opportunity?.venueId && recipient && messageId) {
-      const exactMessage = venueBookingNoticeBase(messageId) === venueBookingNoticeKey(opportunity.id, recipient, opportunity.venueId);
-      add(approvedVenueBookingLink(opportunity, recipient, opportunity.status.get(recipient) === "yes", this.now(), text, exactMessage, this.networkCity()));
+      const noticeRevision = bookingNoticeRevision(messageId);
+      const exactMessage = venueBookingNoticeBase(messageId) === venueBookingNoticeKey(opportunity.id, recipient, opportunity.venueId, noticeRevision);
+      add(approvedVenueBookingLink(opportunity, recipient, opportunity.status.get(recipient) === "yes", this.now(), text, exactMessage, this.networkCity(), noticeRevision));
     }
     add(this.approvedWorkVideoLink(oppId, recipient, text));
     add(this.approvedCalendarLink(oppId, recipient, text));
@@ -11694,7 +11695,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         },
       };
       case "reveal": return {
-        valid: () => !!o && o.stage === "scheduled" && (o.scheduleRevision ?? 0) === 0 && o.status.get(h.id) === "yes"
+        valid: () => !!o && o.stage === "scheduled" && (o.scheduleRevision ?? 0) === (h.revision ?? 0) && o.status.get(h.id) === "yes"
           && (o.workIntro
             ? (o.workIntro.videoSlotAt !== undefined
               ? now() < o.workIntro.videoSlotAt
