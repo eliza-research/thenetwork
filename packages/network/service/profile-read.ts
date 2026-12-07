@@ -35,10 +35,12 @@ export function profileReadRequest(
     /^what(?: is|'s|s) (.+)$/u.exec(t);
   const raw = read?.[1] ?? "";
   const subjectPhrase = raw.replace(/^(?:saved\s+)?(?:on|in)\s+/u, "");
-  const wholeRead = !!read && /^(?:my|the|his|her|their|your|ur|[\p{L}][\p{L}'-]*'s)\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
+  const otherPossessive = /^my (?:[\p{L}][\p{L}'-]*\s+)*[\p{L}][\p{L}-]*(?:'s|s')\s+(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
+  const wholeRead = !!read && (otherPossessive || /^(?:my|the|his|her|their|your|ur|[\p{L}][\p{L}'-]*'s)\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase));
   const ownSubject =
-    subjectPhrase.startsWith("my ") ||
-    (subjectPhrase.startsWith("the ") && /\s(?:i saved|you saved|you have saved)$/u.test(subjectPhrase));
+    !otherPossessive &&
+    (subjectPhrase.startsWith("my ") ||
+      (subjectPhrase.startsWith("the ") && /\s(?:i saved|you saved|you have saved)$/u.test(subjectPhrase)));
   const subject = subjectPhrase.replace(/^(?:my|the) /u, "").replace(/ (?:i saved|you saved|you have saved)$/u, "");
   const appText = subject
     .replace(/\bprofiles?$/u, "")
