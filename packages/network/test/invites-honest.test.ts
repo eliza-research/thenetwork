@@ -489,3 +489,29 @@ test("directInviteVouch reads coworker and roommate synonyms as the same relatio
   expect(directInviteVouch("My colleague Alex would love this.")).toBeUndefined();
   expect(directInviteVouch("Should I invite my colleague Alex?")).toBeUndefined();
 });
+
+test("a direct vouch with a lowercase first name starts the same invite draft", async () => {
+  expect(directInviteVouch("can you invite my friend maya?")).toEqual({ firstName: "Maya", relationship: "friend" });
+  expect(directInviteVouch("invite my colleague alex")).toEqual({ firstName: "Alex", relationship: "coworker" });
+  expect(directInviteVouch("my friend maya, can you invite them")).toEqual({ firstName: "Maya", relationship: "friend" });
+  expect(directInviteVouch("invite my friend please")).toBeUndefined();
+  expect(directInviteVouch("invite my friend over")).toBeUndefined();
+  expect(directInviteVouch("invite my friend tomorrow")).toBeUndefined();
+  expect(directInviteVouch("don't invite my friend maya.")).toBeUndefined();
+  expect(directInviteVouch("my friend maya would love this.")).toBeUndefined();
+  const requests: MemberInviteRequest[] = [];
+  const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30 }], {
+    memberInviteTurnAllowed: () => true,
+    issueMemberInvite: request => {
+      requests.push(request);
+      return { status: "issued", url: memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, "A".repeat(43)) };
+    },
+  });
+  await w.onboard("rae");
+  await w.say("rae", "can you invite my friend maya?");
+  expect(w.to("rae").some(message => /How long and how well have you known Maya/.test(message.body))).toBe(true);
+  await w.say("rae", "2 years, well");
+  await w.say("rae", "CONFIRM INVITE");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ inviterId: "rae", firstName: "Maya", relationship: "friend", durationMonths: 24, depth: "well", disposition: "issue" });
+});

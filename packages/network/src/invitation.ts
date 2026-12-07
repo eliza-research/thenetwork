@@ -31,7 +31,10 @@ const personalRelationships = {
   "flat mate": "roommate", workmate: "coworker", "work mate": "coworker", "work-mate": "coworker",
 } as const satisfies Record<string, InviteRelationship>;
 
-const namedVouch = /\b[Mm]y (best friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
+const namedVouch = /\b[Mm]y (best friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse) (\p{Lu}[\p{L}\p{M}'’-]{0,39}|\p{Ll}[\p{L}\p{M}'’-]{1,39})(?=$|[^\p{L}\p{M}'’-])/u;
+const notAFirstName = /^(?:please|pls|thanks|thank|thx|over|tomorrow|today|tonight|later|now|again|too|also|here|there|home|out|along|sometime|someday|soon|next|this|that|it|them|her|him|is|was|are|to|join|back|around|with|for|and|or|but|if|when|then|more|very|really|just|only|even|still|already|always|never|maybe|yes|no|ok|okay|sure|hi|hey|hello|sorry|lol|nobody|none|done|perfect|awesome|great|nice|cool|good|fine|friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|mother|father|wife|husband|spouse)$/i;
+const vouchFirstName = (raw: string): string =>
+  raw === raw.toLowerCase() || raw === raw.toUpperCase() ? raw[0]!.toUpperCase() + raw.slice(1).toLowerCase() : raw;
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
 const restOfRequest = /^\s*(?:to (?:the network|join))?\s*(?:please)?\s*$/i;
@@ -45,8 +48,8 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
     const trimmed = clause.trim();
     const before = trimmed.slice(0, vouch.index);
     const after = trimmed.slice(vouch.index + whole.length);
-    if ((requestBeforeVouch.test(before) && restOfRequest.test(after)) || (vouch.index === 0 && requestAfterVouch.test(after))) {
-      return { firstName: firstName!, relationship: personalRelationships[relationship as keyof typeof personalRelationships] };
+    if (!notAFirstName.test(firstName!) && ((requestBeforeVouch.test(before) && restOfRequest.test(after)) || (vouch.index === 0 && requestAfterVouch.test(after)))) {
+      return { firstName: vouchFirstName(firstName!), relationship: personalRelationships[relationship as keyof typeof personalRelationships] };
     }
   }
   return undefined;
