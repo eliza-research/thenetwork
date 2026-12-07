@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { QueueRow } from "../../blooio/src/outbound-queue.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -7,7 +8,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
-import { monthlyGatheringInvitePrefix } from "../service/monthly-gathering-delivery.ts";
+import { gatheringInvitationAdmission, monthlyGatheringInvitePrefix } from "../service/monthly-gathering-delivery.ts";
 import { gatheringFollowupCommand } from "../service/monthly-gathering-followup.ts";
 import { monthlyGatheringNoticePrefix } from "../service/monthly-gathering-notices.ts";
 import { gatheringRsvpCommand } from "../service/monthly-gathering-rsvp.ts";
@@ -101,6 +102,22 @@ test.skipIf(!pgAvailable)("the tick delivers only current staff-approved gatheri
     // the invitation also offers the grouping choice it lets the member make.
     const grouping = invites()[0]!.text.split("\n").find(line => gatheringRsvpCommand(line)?.choice === "grouping");
     expect(gatheringRsvpCommand(grouping ?? "")).toMatchObject({ id, revision: 1, choice: "grouping" });
+    // An invitation queued with the pre-grouping card still admits after deployment:
+    // its stored message blocks a replacement, so admission honors the exact legacy text.
+    const memberId = memberIds[1]!;
+    const [queued] = await sql<{ id: string }[]>`select id from platform.outbound where id like ${`${monthlyGatheringInvitePrefix}%`} and member_id=${memberId}`;
+    expect(queued).toBeDefined();
+    const legacyText = invites()[0]!.text
+      .replace("Reply with the first line below to reserve a place. Reply with the second line to also let staff consider you for a small conversation group.", "Reply with the line below to reserve a place.")
+      .split("\n").filter(line => !line.endsWith(" YES WITH GROUPING")).join("\n");
+    const replay: QueueRow = {
+      id: queued!.id, app: "ntwrk", memberId, to: recipient, kind: "proactive",
+      text: legacyText, mediaUrls: [], line: "test", timeZone: "America/New_York",
+      status: "queued", attempts: 0, createdAt: clock.now(), inDoubt: false,
+      personCap: false, newConversation: false, reengagement: false, quietHeld: false,
+    };
+    await sql`update network.messages set body=${legacyText} where app_id='ntwrk' and id=${replay.id}`;
+    expect(await gatheringInvitationAdmission(sql, APPS.ntwrk, "ntwrk:nyc", service.accountsFor(sql), replay, clock.now())).toEqual({ ok: true });
     const rsvp = await send(recipient, "gathering-approved-invitation-rsvp", command!);
     expect(await rsvp.json()).toMatchObject({ outcome: "handled", reason: "gathering_rsvp", replies: [expect.any(String)] });
     expect(await (await staff(reviewPath, { revision: 1, memberIds })).json()).toMatchObject({ replayed: true });
