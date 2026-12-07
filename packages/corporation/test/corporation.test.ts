@@ -759,6 +759,36 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F69b MissionsEngine: auto-generated campaign id skips an earlier explicit id", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new MissionsEngine({
+      clock,
+      rng: new Rng("msn-autoid"),
+      dailyBoostCapCents: 5_000,
+    });
+
+    const explicit = engine.createCampaign({
+      campaignId: "msn_cmp_1",
+      title: "Explicit Id Mission",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      microBoostCapCents: 1_000,
+    });
+    expect(explicit.ok).toBe(true);
+
+    const auto = engine.createCampaign({
+      title: "Auto Id Mission",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      microBoostCapCents: 1_000,
+    });
+    expect(auto.ok).toBe(true);
+    if (!auto.ok) return;
+    expect(auto.campaign.campaignId).toBe("msn_cmp_2");
+    expect(engine.listCampaigns().length).toBe(2);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F70 VideoOutreachEngine: disclosure validation, pre-buffer recordingBufferActive, accredited 506(c), and budget cap", () => {
     const clock = new SimClock(START_MS);
     const engine = new VideoOutreachEngine({ clock });

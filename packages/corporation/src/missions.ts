@@ -295,13 +295,20 @@ export class MissionsEngine {
       };
     }
 
-    const campaignId = input.campaignId ?? this.nextId("msn_cmp");
-    if (this.campaigns.has(campaignId)) {
-      return {
-        ok: false,
-        code: "CAMPAIGN_EXISTS",
-        reason: `Mission campaign '${campaignId}' already exists.`,
-      };
+    let campaignId: string;
+    if (input.campaignId !== undefined) {
+      campaignId = input.campaignId;
+      if (this.campaigns.has(campaignId)) {
+        return {
+          ok: false,
+          code: "CAMPAIGN_EXISTS",
+          reason: `Mission campaign '${campaignId}' already exists.`,
+        };
+      }
+    } else {
+      do {
+        campaignId = this.nextId("msn_cmp");
+      } while (this.campaigns.has(campaignId));
     }
     const campaign: MissionCampaign = {
       campaignId,
