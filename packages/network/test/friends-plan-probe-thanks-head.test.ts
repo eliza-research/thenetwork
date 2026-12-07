@@ -36,6 +36,13 @@ describe("friends plan probe thanks-head reply", () => {
     expect(parseFriendsPlanTimeReply("thanks, a works", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("a")] });
   });
 
+  test.each(["either", "both", "any of those"])("courtesy preserves offered choices for %s", (choice) => {
+    const options = offered.slice(0, 2);
+    const expected = { answer: "yes", picks: [windowOf("a"), windowOf("b")] };
+    expect(parseFriendsPlanTimeReply(choice, options, ctx)).toEqual(expected);
+    expect(parseFriendsPlanTimeReply("thanks, " + choice, options, ctx)).toEqual(expected);
+  });
+
   test("bare thanks, refusals, reports and hedges keep their reading", () => {
     expect(parseFriendsPlanTimeReply("thanks", offered, ctx)).toEqual({ answer: "unclear", picks: [] });
     expect(parseFriendsPlanTimeReply("thanks, none of those work", offered, ctx)).toEqual({ answer: "no", picks: [] });
