@@ -893,20 +893,23 @@ export function parseBringAFriendCommand(body: string): BringAFriendCommand | un
   return undefined;
 }
 
+const growthReplyName = (raw: string): string =>
+  raw === raw.toLowerCase() || raw === raw.toUpperCase() ? raw[0]!.toUpperCase() + raw.slice(1).toLowerCase() : raw;
+
 /** Extract a friend's first name (and relationship) when replying to a growth ask. */
 function growthFriendFromReply(body: string): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
   const trimmed = body.trim();
   if (!trimmed || BRING_A_FRIEND_NEG_RE.test(trimmed)) return undefined;
-  const relMatch = /\b[Mm]y\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Z][a-z]{1,24})\b/.exec(trimmed);
+  const relMatch = /\b[Mm]y\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Za-z]{2,25})\b/.exec(trimmed);
   if (relMatch) {
     const first = relMatch[2]!;
     if (!NOT_A_NAME.test(first)) {
-      return { firstName: first, relationship: relationshipForKinWord(relMatch[1]) };
+      return { firstName: growthReplyName(first), relationship: relationshipForKinWord(relMatch[1]) };
     }
   }
-  const lone = /^\W*([A-Z][a-z]{1,24})\W*$/.exec(trimmed)?.[1];
+  const lone = /^\W*([A-Za-z]{2,25})\W*$/.exec(trimmed)?.[1];
   if (lone && !NOT_A_NAME.test(lone) && consentOf(lone).answer === "unclear") {
-    return { firstName: lone, relationship: "friend" };
+    return { firstName: growthReplyName(lone), relationship: "friend" };
   }
   return undefined;
 }
@@ -2470,9 +2473,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (late) return this.onAskAnswer(m, late, c, body);
     // A growth ask's answer can be just the friend's name ("My friend Maya!", "Maya").
     // A one-word answer is a name only when it is not an answer word: "Yes!" invites nobody called "Yes".
-    const lone = /^\W*([A-Z][a-z]+)\W*$/.exec(body)?.[1];
-    const loneName = lone && !NOT_A_NAME.test(lone) && consentOf(lone).answer === "unclear" ? lone : undefined;
-    const friend = c.friendName ?? (aw?.kind === "growth" && !isRequest ? (/\b[Mm]y (?:friend|buddy|pal|coworker|roommate|cousin) ([A-Z][a-z]+)\b/.exec(body)?.[1] ?? loneName) : undefined);
+    const lone = /^\W*([A-Za-z]{2,})\W*$/.exec(body)?.[1];
+    const loneName = lone && !NOT_A_NAME.test(lone) && consentOf(lone).answer === "unclear" ? growthReplyName(lone) : undefined;
+    const namedFriend = aw?.kind === "growth" && !isRequest ? /\b[Mm]y (?:friend|buddy|pal|coworker|roommate|cousin) ([A-Za-z]{2,})\b/.exec(body)?.[1] : undefined;
+    const friend = c.friendName ?? (aw?.kind === "growth" && !isRequest ? (namedFriend ? growthReplyName(namedFriend) : loneName) : undefined);
     if (friend && (c.kind === "invite_friend" || aw?.kind === "growth") && !this.opts.issueMemberInvite) {
       m.awaiting = undefined;
       return this.invite(m, friend);
