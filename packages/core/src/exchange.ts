@@ -98,6 +98,32 @@ export interface ExchangeItem {
 }
 
 /** Minimum plausible monthly rent/sublet price in cents per city to block advance-fee housing scams. */
+const EXCHANGE_SUB_CATEGORIES_BY_CATEGORY: Readonly<
+  Record<string, ReadonlySet<string>>
+> = {
+  housing: new Set([
+    "housing_apt",
+    "housing_room_shared",
+    "housing_roommate_search",
+    "housing_sublet",
+    "housing_swap",
+    "housing_parking",
+  ]),
+  items: new Set(["items_general", "items_free", "items_tickets"]),
+  services: new Set(["services_general"]),
+  rentals: new Set(["rentals_gear", "rentals_space"]),
+  community_adult: new Set(["community_adult"]),
+};
+
+export function exchangeCategoryMatchesSubCategory(
+  category: string,
+  subCategory: string,
+): boolean {
+  return (
+    EXCHANGE_SUB_CATEGORIES_BY_CATEGORY[category]?.has(subCategory) ?? false
+  );
+}
+
 export const EXCHANGE_HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<string, number>> = {
   nyc: 70_000,
   sf: 65_000,
