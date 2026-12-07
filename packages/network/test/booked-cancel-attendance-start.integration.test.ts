@@ -93,6 +93,13 @@ test("a thanks-headed refusal naming a start with no matching booking reports no
   expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
 });
 
+test("an exclamation after thanks still selects the named start", async () => {
+  const { x, oppId } = await bookedPair();
+  await x.say("a", "Thanks! I can't come Sunday 10 AM");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  expect(x.sent.filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+});
+
 test("a thanks-headed refusal sent after confirming cancels the meeting on its own", async () => {
   const { x, oppId } = await bookedPair();
   await x.say("a", "Sounds good, see you then!");
