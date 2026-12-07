@@ -898,6 +898,60 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.routeInference("MinorSafetyReviewJudge")).toBe("FrontierApiRoute");
     expect(engine.verifyInvariants()).toBe(true);
   });
+
+  it("F72 ModelFlywheelEngine: ingesting a span under another member's key id is rejected, so shredding that key cannot purge the wrong member's records", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-key-mismatch") });
+
+    const keyA = await engine.registerAdultKey("adult_a", 29, "key_a");
+    expect(keyA.ok).toBe(true);
+    const keyB = await engine.registerAdultKey("adult_b", 33, "key_b");
+    expect(keyB.ok).toBe(true);
+
+    const makeSpan = (personId: string, traceId: string): TrajectorySpan => ({
+      schemaVersion: 1,
+      traceId,
+      spanId: `sp_${traceId}`,
+      app: "ntwrk",
+      city: "nyc",
+      kind: "turn",
+      name: "coordination_outcome",
+      startedAt: clock.now(),
+      durationMs: 120,
+      personId,
+      isMinor: false,
+      status: "ok",
+    });
+
+    const ownIngest = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_b", "t_own"),
+      memberAge: 33,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_b",
+    });
+    expect(ownIngest.ok).toBe(true);
+
+    const foreignIngest = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_b", "t_foreign"),
+      memberAge: 33,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_a",
+    });
+    expect(foreignIngest.ok).toBe(false);
+    if (!foreignIngest.ok) expect(foreignIngest.code).toBe("KEY_MEMBER_MISMATCH");
+
+    expect(engine.listRecords()).toHaveLength(1);
+    expect(engine.listRecords()[0]?.traceId).toBe("t_own");
+
+    const shredded = await engine.shredKey("key_a");
+    expect(shredded.ok).toBe(true);
+    expect(shredded.purgedRecords).toBe(0);
+    expect(engine.listRecords()).toHaveLength(1);
+    expect((await engine.decryptRecord(engine.listRecords()[0]!.recordId))?.traceId).toBe("t_own");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
 });
 
 describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrator", () => {
