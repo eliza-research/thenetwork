@@ -27,8 +27,8 @@ const CATEGORY_LABELS: Record<Category, string> = {
 };
 
 function hourOf(text: string): number | undefined {
-  if (text === "midnight") return 0;
-  if (text === "noon") return 12;
+  if (/^(?:12 )?midnight$/.test(text)) return 0;
+  if (/^(?:12 )?noon$/.test(text)) return 12;
   const military = /^(\d{1,2}):(00|30)$/.exec(text);
   if (military) {
     const h = Number(military[1]);
