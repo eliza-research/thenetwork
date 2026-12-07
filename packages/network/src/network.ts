@@ -8665,7 +8665,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const member = this.members.get(id), friend = info.get(id), record = world.get(id)?.m;
       return !!member && !!friend?.home && !!record && this.planSeatOk(member, exceptOpp) && record.homeCity === plan.city
         && record.age >= Math.max(activity.ageMin, venue.ageMin) && record.prefs.categoriesOptIn.includes(plan.category)
-        && record.prefs.formats.includes("small_group") && plans.planMemberReason(world, id) === null
+        && record.prefs.formats.includes(plan.partner ? "one_to_one" : "small_group") && plans.planMemberReason(world, id) === null
         && friendsKit.transitMinutesInCity(planCity, friend.home, dest) <= friend.tolerance * DEFAULT_FRIENDS_POLICY.toleranceSlack
         && this.planFriendSeatFits(world, id, plan.invited.filter(peer => peer !== id), "existingPlan");
     });

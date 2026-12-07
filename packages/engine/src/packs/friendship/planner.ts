@@ -231,7 +231,10 @@ export function friendshipPartnerEligible(
 ): boolean {
   const check = { category, role: "peer", format: "one_to_one", timeSensitive: false } as const;
   if (opts?.requireGroupAttendance && (!attendedGroup(w, first) || !attendedGroup(w, second))) return false;
-  return friendsRosterVerified(w, [first, second]) && memberReason(w, first, check) === null && memberReason(w, second, check) === null
+  // spec/friendsPlanningSeats.md, "Check the final format and meeting availability"
+  const allowsPair = (id: MemberId) => w.get(id)?.m.prefs.formats.includes("one_to_one") === true;
+  return allowsPair(first) && allowsPair(second)
+    && friendsRosterVerified(w, [first, second]) && memberReason(w, first, check) === null && memberReason(w, second, check) === null
     && pairReason(w, first, second, category) === null;
 }
 
@@ -612,6 +615,10 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       // The same table again for the largest set of them (in order) in which every pair has a pair value.
       const ids = valuedSubset(pos.slice(0, 6).sort());
       if (ids.length < 2) continue;
+      // spec/friendsPlanningSeats.md, "Check the final format and meeting availability":
+      // screening a group down to two members makes it a one-to-one meeting.
+      const format = ids.length === 2 ? "one_to_one" : "small_group";
+      if (!ids.every(id => w.get(id)?.m.prefs.formats.includes(format) === true)) continue;
       const circle = familiarCircle(w, ids);
       if (!circle) continue;
       const a = activityById.get(o.activityId);
