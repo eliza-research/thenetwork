@@ -331,6 +331,17 @@ describe("Wave 1-B supporting core extensions", () => {
     expect(listedEventMinimumAge({ title: "Saturday Park Run", description: "All-ages 5k along the river" })).toBe(0);
   });
 
+  test("listedEventMinimumAge reads a headcount followed by expected as a count, not an age", () => {
+    expect(listedEventMinimumAge({ title: "Street Fair with 21+ guests expected" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "21+ people expected at the picnic" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "18+ attendees expected" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "21 plus attendees expected" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "21+ members expected" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "21+ guests only" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Open to 21+ guests" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "18+ guests welcome" })).toBe(18);
+  });
+
   test("validateExternalUrl blocks percent-encoded contact smuggling, path traversal, and malformed escapes", () => {
     expect(validateExternalUrl("https://www.meetup.com/find?q=alice%40gmail.com")).toBeNull();
     expect(validateExternalUrl("https://www.meetup.com/find?q=alice%2540gmail.com")).toBeNull();
