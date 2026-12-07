@@ -127,12 +127,37 @@ describe("posting close command", () => {
     expect(saved.at(-1)).toMatchObject({ title: "data analyst", status: "closed", closedReason: "filled" });
   });
 
+  test("a close text with a polite frame still reads back the close for a yes", () => {
+    for (const text of [
+      "can you close my data analyst post",
+      "can you please close my data analyst post",
+      "could you close my data analyst post",
+      "would you please close my data analyst post",
+      "I want to close my data analyst post",
+      "I'd like to close my data analyst post",
+      "I need to close my data analyst post",
+      "we want to close my data analyst post",
+      "thanks, close my data analyst post",
+      "thank you, close my data analyst post",
+    ]) {
+      const step = readPostingText(text, ctx);
+      expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
+      expect(step?.ready, text).toBe(true);
+      expect(step?.draft, text).toMatchObject({ close: true, id: "job-1" });
+    }
+  });
+
   test("a refusal or a question about closing does not start a close", () => {
     for (const text of [
       "don't close my data analyst post",
       "please don't close my data analyst post",
       "close my data analyst post please don't",
       "can you close my data analyst post?",
+      "can you please close my data analyst post?",
+      "would you like to close my data analyst post",
+      "I don't want to close my data analyst post",
+      "how do I close my data analyst post",
+      "can you close my data analyst post tomorrow",
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
