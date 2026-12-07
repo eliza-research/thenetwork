@@ -562,6 +562,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if (l.subCategory !== undefined) {
         const sc = typeof l.subCategory === "string" ? l.subCategory.trim() : "";
         if (!sc || !allowedSubCategories.has(sc as ExchangeSubCategory)) return { ok: false, message: "listing.subCategory must be an allowed canonical slug." };
+        if (!exchangeCategoryMatchesSubCategory(l.category, sc)) return { ok: false, message: "listing.subCategory must belong to listing.category." };
         subCategory = sc;
       }
       let neighborhood: string | undefined;
