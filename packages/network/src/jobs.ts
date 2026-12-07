@@ -118,7 +118,7 @@ const FILLED_POSTING = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
 
-const POLITE_TAIL = /^\s+(?:please|thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much|a\s+lot))?\s*[.!]*\s*$/i;
+const POLITE_TAIL = /^(?:\s*,\s*|\s+)(?:please|thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much|a\s+lot))?\s*[.!]*\s*$/i;
 
 function updatePosting(t: string, postings: readonly PostingRef[] = []): RegExpExecArray | undefined {
   if (/\?\s*$/.test(t.trim())) return undefined;
