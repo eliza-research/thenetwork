@@ -289,6 +289,8 @@ describe("first-person block requests", () => {
     ["thank you so much, report Ben", true],
     ["thanks, can you block my match?", false],
     ["thanks, I want to report Ben", true],
+    ["Thanks. Block my date.", false],
+    ["Thank you. Report that guy.", true],
   ])("a courtesy head acts on the booked counterpart: %s", async (text, reported) => {
     const { w, opp } = await bookedPair();
     await w.say("a", text);
