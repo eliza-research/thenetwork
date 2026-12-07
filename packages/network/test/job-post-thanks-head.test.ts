@@ -20,6 +20,13 @@ describe("job post thanks head", () => {
       expect(step?.draft?.id, text).toBe("job-new");
     }
     for (const text of [
+      "thanks, update my barista job post",
+      "thanks, update the pay on my barista job post",
+      "Thanks, hiring a data analyst, $90k-$120k, remote",
+    ]) {
+      expect(isPostingCommand(text), text).toBe(true);
+    }
+    for (const text of [
       "thanks for posting a job",
       "thanks, don't post a new job",
       "she said thanks, post a new job",
