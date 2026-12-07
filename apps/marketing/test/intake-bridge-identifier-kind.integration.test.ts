@@ -162,6 +162,55 @@ describe("IntakeBridge contactIdentifier kind inference and canonical suppressio
       expect(promoted.allowed).toBe(false);
       expect(promoted.inviteText).toBeNull();
     }
+
+    // 3. Pre-existing raw-digest suppressions stored under old misclassified digests
+    //    (email:@prior_handle, handle:+1415..., raw trailing-slash LinkedIn URL) remain honored.
+    for (const [legacyKind, legacyRaw] of [
+      ["email", "@legacy_stopped_handle"],
+      ["handle", "+14155550188"],
+      ["handle", "https://www.linkedin.com/in/legacy-li/"],
+    ] as const) {
+      await store.recordContactSuppression({
+        contactHash: keyedContactHash(legacyKind, legacyRaw, env)!,
+        reason: "intake_opt_out",
+        sourceChannel: "luma",
+        isMinor: false,
+      });
+    }
+    for (const legacyIdentifier of [
+      "@legacy_stopped_handle",
+      "+14155550188",
+      "https://www.linkedin.com/in/legacy-li/",
+    ]) {
+      const legacyRes = await fetch(`${srv.url}/api/intake/score`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          campaignId: campaign.id,
+          city: "nyc",
+          targetAppId: "ntwrk",
+          sourcePlatform: "luma",
+          contactIdentifier: legacyIdentifier,
+          statedAge: 30,
+          replyOrBioText: HIGH_SIGNAL_REPLY,
+          tier1PublicProof: true,
+          attendedIrlEvent: true,
+          confirmedTimeWithin24h: true,
+          memberOrAnchorVouched: true,
+          valueDelivered: true,
+          explicitPositiveSignal: true,
+        }),
+      });
+      expect(legacyRes.status).toBe(200);
+      const legacyScored = (await legacyRes.json()) as {
+        qualified: boolean;
+        recommendedStatus: string;
+        candidate: { id: string; status: string };
+      };
+      expect(legacyScored.recommendedStatus).toBe("suppressed");
+      expect(legacyScored.qualified).toBe(false);
+      expect(legacyScored.candidate.status).toBe("suppressed");
+    }
   });
 
   test("enforces Twilio SMS STOP and minor phone/handle suppressions without explicit identifierKind over live HTTP + Postgres 16", async () => {

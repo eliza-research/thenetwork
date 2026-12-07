@@ -407,6 +407,14 @@ export class IntakeBridge {
         ...canonicalContactHashes(idKind, hashInput, this.env, handleInfo?.platform ?? null),
       ]),
     );
+    const legacyIdKind =
+      input.identifierKind ?? (input.contactIdentifier.includes("@") ? "email" : "handle");
+    const legacyContactHash =
+      keyedContactHash(legacyIdKind, input.contactIdentifier, this.env) ??
+      createHash("sha256")
+        .update(`${legacyIdKind}:${input.contactIdentifier.trim().toLowerCase()}`)
+        .digest("hex");
+    const lookupSuppressionHashes = Array.from(new Set([...suppressionHashes, legacyContactHash]));
     const scored = scoreIntakeCandidate(input);
     const phone = idKind === "phone" ? normalizeE164Phone(input.contactIdentifier) : null;
 
@@ -425,7 +433,7 @@ export class IntakeBridge {
 
     let fencedStatus: IntakeCandidateStatus = scored.recommendedStatus;
     let existingSuppression = null;
-    for (const hash of suppressionHashes) {
+    for (const hash of lookupSuppressionHashes) {
       existingSuppression = await this.store.isContactSuppressed(hash);
       if (existingSuppression) break;
     }
