@@ -7,6 +7,7 @@ import {
 import { parseProbeReply } from "./classify.ts";
 
 const KEYS = ["a", "b", "c"] as const;
+const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|interested|i'?d love to|i would love to)[, ]+(?:but )?)?(?:neither(?: of (?:those|these|them)(?: (?:times|options))?| (?:one|option|time|slot))?(?: (?:really )?(?:works?|does)(?: for me)?| for me)?|none work|those (?:times )?don'?t work|not those times)(?:[, ]+(?:sorry|thanks|thank you))?[.! ]*$/;
 const exactTimes = (window: FriendsPlanWindow) => Number.isSafeInteger(window.start) && Number.isSafeInteger(window.end);
 
 export function friendsPlanProbeDeliveryKey(oppId: string, revision: number, memberId: string): string {
@@ -41,6 +42,10 @@ export function parseFriendsPlanTimeReply(body: string, offered: readonly TimeOp
     && offered.every(option => KEYS.some(key => key === option.key) && exactTimes(option) && option.start >= 0 && option.start < option.end);
   if (!validOffer) return { answer: "unclear", picks: [] };
   const parsed = parseProbeReply(body, offered, true, ctx);
+  const wholeOfferRefused = parsed.answer === "yes" && parsed.keys.length === 0
+    && (offered.every(option => parsed.refusedKeys?.includes(option.key))
+      || WHOLE_OFFER_REJECTION.test(body.trim().toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ")));
+  if (wholeOfferRefused) return { answer: "no", picks: [] };
   const singleOfferedSlot = offered.length === 1;
   let picks = offered.filter(option => parsed.keys.includes(option.key)).map(({ start, end }) => ({ start, end }));
   let affirmative = parsed.answer === "yes";
