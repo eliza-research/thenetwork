@@ -580,6 +580,81 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F67b DemandExchangeEngine: delivering or recording an offer through another merchant must be rejected", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new DemandExchangeEngine({ clock, rng: new Rng("dex-seed-43") });
+    engine.registerMerchant("m_a", "Merchant A");
+    engine.registerMerchant("m_b", "Merchant B");
+
+    const adm = engine.admitStage1({
+      merchantId: "m_a",
+      memberId: "mem_a",
+      memberAge: 30,
+      expectedUtility: 90,
+      holdoutBucket: 25,
+    });
+    expect(adm.ok).toBe(true);
+    if (!adm.ok) return;
+    const offerId = adm.offer.offerId;
+
+    const foreignDeliver = engine.deliverOffer({
+      offerId,
+      merchantId: "m_b",
+      memberId: "mem_a",
+      memberAge: 30,
+      bidCents: 5000,
+      conciergeText: "Tasting this Friday.",
+    });
+    expect(foreignDeliver.ok).toBe(false);
+    if (!foreignDeliver.ok) expect(foreignDeliver.code).toBe("OFFER_MERCHANT_MISMATCH");
+    expect(engine.getMerchant("m_a")?.totalBidsClearedCents).toBe(0);
+    expect(engine.getMerchant("m_b")?.totalBidsClearedCents).toBe(0);
+    expect(engine.getOffer(offerId)?.status).toBe("stage1_admitted");
+    expect(engine.getMerchant("m_a")?.state.stage).toBe("OfferStage1Passed");
+    expect(engine.verifyInvariants()).toBe(true);
+
+    const ownDeliver = engine.deliverOffer({
+      offerId,
+      merchantId: "m_a",
+      memberId: "mem_a",
+      memberAge: 30,
+      bidCents: 400,
+      conciergeText: "Tasting this Friday.",
+    });
+    expect(ownDeliver.ok).toBe(true);
+    if (ownDeliver.ok) expect(ownDeliver.clearedBidCents).toBe(400);
+    expect(engine.getMerchant("m_a")?.totalBidsClearedCents).toBe(400);
+    expect(engine.getMerchant("m_b")?.totalBidsClearedCents).toBe(0);
+
+    const foreignOutcome = engine.recordOutcome({
+      offerId,
+      merchantId: "m_b",
+      satisfied: true,
+      disputed: false,
+      simPct: 90,
+      actualPct: 88,
+    });
+    expect(foreignOutcome.ok).toBe(false);
+    if (!foreignOutcome.ok) expect(foreignOutcome.code).toBe("OFFER_MERCHANT_MISMATCH");
+    expect(engine.getMerchant("m_a")?.calibrationSamples.length).toBe(0);
+    expect(engine.getMerchant("m_b")?.calibrationSamples.length).toBe(0);
+    expect(engine.getOffer(offerId)?.status).toBe("delivered");
+
+    const ownOutcome = engine.recordOutcome({
+      offerId,
+      merchantId: "m_a",
+      satisfied: true,
+      disputed: false,
+      simPct: 90,
+      actualPct: 88,
+    });
+    expect(ownOutcome.ok).toBe(true);
+    expect(engine.getMerchant("m_a")?.calibrationSamples.length).toBe(1);
+    expect(engine.getMerchant("m_b")?.calibrationSamples.length).toBe(0);
+    expect(engine.getOffer(offerId)?.status).toBe("outcome_recorded");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F68 ComputePoolEngine: minimal-crypto tiers, deterministic PoW HMAC digest, zero hash leak, and no retry after reject", () => {
     const clock = new SimClock(START_MS);
     const engine = new ComputePoolEngine({ clock, rng: new Rng("cmp-seed") });
