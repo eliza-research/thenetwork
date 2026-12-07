@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { travelPresenceCommand } from "../service/travel-presence.ts";
+import { travelCancellationCommand, travelPresenceCommand } from "../service/travel-presence.ts";
 
 describe("travelPresenceCommand cross-year natural dates with explicit end year", () => {
   const nov2026 = Date.UTC(2026, 10, 30, 16, 0, 0);
@@ -58,5 +58,21 @@ describe("travelPresenceCommand cross-year natural dates with explicit end year"
 
     const reversedMonths = travelPresenceCommand("I'm in NYC Aug 28 to Jul 3", Date.UTC(2027, 6, 1, 17, 0, 0));
     expect(reversedMonths?.dates?.from).toBe("2027-08-28");
+  });
+});
+
+describe("travelCancellationCommand polite tail", () => {
+  it("reads a direct cancellation with a trailing please or thanks", () => {
+    expect(travelCancellationCommand("cancel my trip to Chicago please")).toEqual({ city: "chicago" });
+    expect(travelCancellationCommand("cancel my Chicago trip, thanks")).toEqual({ city: "chicago" });
+    expect(travelCancellationCommand("please cancel my trip to Los Angeles thank you")).toEqual({ city: "la" });
+    expect(travelCancellationCommand("my trip to Chicago is cancelled, thanks")).toEqual({ city: "chicago" });
+  });
+
+  it("still rejects questions, negations, and other people's trips with a polite tail", () => {
+    expect(travelCancellationCommand("should I cancel my trip to Chicago please?")).toBeUndefined();
+    expect(travelCancellationCommand("don't cancel my trip to Chicago please")).toBeUndefined();
+    expect(travelCancellationCommand("she cancelled her trip to Chicago, thanks")).toBeUndefined();
+    expect(travelCancellationCommand("cancel my trip to Chicago and book Miami please")).toBeUndefined();
   });
 });

@@ -144,7 +144,8 @@ const TRAVEL_CANCEL_RX = new RegExp(
 );
 
 export function travelCancellationCommand(text: string): { city: City } | undefined {
-  const line = text.trim().replace(/[.!]$/, "").replace(/[^\S\n]+/g, " ");
+  const line = text.trim().replace(/[.!]$/, "").replace(/[^\S\n]+/g, " ")
+    .replace(/,? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/i, "");
   const match = TRAVEL_CANCEL_RX.exec(line);
   if (!match) return;
   const named = match.slice(1).find(part => part !== undefined)!.toLowerCase();
