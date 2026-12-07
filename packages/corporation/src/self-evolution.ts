@@ -549,7 +549,8 @@ export class SelfEvolutionEngine {
     }
     const trimmedReviewer = reviewer.trim();
     if (reviewerAgeEvidence) {
-      const ageCheck = this.ageAuthority.assertAdult(
+      const ageCheck = this.ageAuthority.assertNamedAdult(
+        trimmedReviewer,
         { personId: trimmedReviewer, ...reviewerAgeEvidence },
         "Self-evolution human maintainer sign-off",
       );

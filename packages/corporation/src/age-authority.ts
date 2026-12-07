@@ -124,10 +124,16 @@ export interface AgeEvidence {
   barred?: boolean;
 }
 
-export function actorAgeEvidence(personId: string | undefined, statedAge: number, evidence?: AgeEvidence): AgeEvidence {
+export function actorAgeEvidence(
+  personId: string | undefined,
+  statedAge: number | undefined,
+  evidence?: AgeEvidence,
+): AgeEvidence {
+  const pinnedId = personId?.trim() || evidence?.personId;
+  if (statedAge === undefined) return { ...evidence, personId: pinnedId };
   const priorReadings = [...(evidence?.priorReadings ?? [])];
   if (evidence?.statedAge !== undefined) priorReadings.push(evidence.statedAge);
-  return { ...evidence, personId: personId?.trim() || evidence?.personId, statedAge, priorReadings };
+  return { ...evidence, personId: pinnedId, statedAge, priorReadings };
 }
 
 export interface StoredAgeRecord {
@@ -378,6 +384,23 @@ export class AgeAuthority {
       barred,
       ...(blockCode ? { blockCode, blockReason } : {}),
     };
+  }
+
+  /**
+   * Like `assertAdult` for a named actor whose evidence may name another verified person (a
+   * reviewer label and the reviewer's age record). The actor's own stored record is still
+   * consulted, so a known minor or barred actor cannot pass on evidence for another person id.
+   */
+  assertNamedAdult(
+    actorId: string | undefined,
+    evidence: AgeEvidence,
+    domainLabel: string,
+  ): ReturnType<AgeAuthority["assertAdult"]> {
+    const check = this.assertAdult(evidence, domainLabel);
+    const id = actorId?.trim();
+    if (!check.ok || !id || id === evidence.personId?.trim() || !this.records.has(id)) return check;
+    const own = this.assertAdult({ personId: id }, domainLabel);
+    return own.ok ? check : own;
   }
 
   /**

@@ -4,6 +4,7 @@ import {
   DEFAULT_AI_DISCLOSURE_TEXT,
   DEFAULT_PURPOSE_TRUST_CLAUSES,
   MAX_DP_EPSILON,
+  actorAgeEvidence,
   ageFromBirthDate,
   d14RetentionDays,
   d30RetentionDays,
@@ -888,7 +889,7 @@ export class ObservatoryCorporationRuntime {
     const evidence: AgeEvidence = input.reviewerAgeEvidence
       ? { personId: reviewer, ...input.reviewerAgeEvidence }
       : { personId: reviewer, statedAge: 30 };
-    const ageCheck = this.corporation.ageAuthority.assertAdult(evidence, "Self-evolution Tier-2 admin sign-off");
+    const ageCheck = this.corporation.ageAuthority.assertNamedAdult(reviewer, evidence, "Self-evolution Tier-2 admin sign-off");
     if (!ageCheck.ok) {
       return { ok: false, status: 400, code: ageCheck.code, reason: ageCheck.reason };
     }
@@ -955,11 +956,7 @@ export class ObservatoryCorporationRuntime {
 
     if (input.memberAge !== undefined || input.ageEvidence !== undefined) {
       const ageCheck = this.corporation.ageAuthority.assertAdult(
-        {
-          personId: rawMemberId || undefined,
-          statedAge: input.memberAge,
-          ...input.ageEvidence,
-        },
+        actorAgeEvidence(rawMemberId || undefined, input.memberAge, input.ageEvidence),
         "Model flywheel GDPR key-erasure shred",
       );
       if (!ageCheck.ok) {
