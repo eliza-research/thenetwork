@@ -86,6 +86,25 @@ describe("Inbound classifier bounce context, Exchange X-Auto-Response-Suppress, 
     });
     expect(bounceSenderQuotedSoftDsn.kind).toBe("soft_bounce");
     expect(bounceSenderQuotedSoftDsn.isSoftBounce).toBe(true);
+
+    // Explicit hard bounceType / 5.x.y dsnCode must not be downgraded to soft_bounce by soft-bounce text or quoted phrases.
+    const explicitPermanentMailboxFull = classifyInboundMessage({
+      channel: "email",
+      eventType: "bounce",
+      bounceType: "permanent",
+      text: "The recipient's mailbox is full",
+    });
+    expect(explicitPermanentMailboxFull.kind).toBe("hard_bounce");
+    expect(explicitPermanentMailboxFull.isHardBounce).toBe(true);
+
+    const explicitHardQuotedSoftPhrase = classifyInboundMessage({
+      channel: "email",
+      eventType: "bounce",
+      bounceType: "hard",
+      text: "Delivery failed permanently.\n-----Original Message-----\nPlease try again later.",
+    });
+    expect(explicitHardQuotedSoftPhrase.kind).toBe("hard_bounce");
+    expect(explicitHardQuotedSoftPhrase.isHardBounce).toBe(true);
   });
 
   test("ignores Exchange X-Auto-Response-Suppress on human replies while preserving RFC 3834 Auto-Submitted OOO detection", () => {

@@ -318,7 +318,9 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     (STRONG_SOFT_BOUNCE_TEXT_RE.test(bounceScanText) ||
       (hasDsnContext && CONTEXT_SOFT_BOUNCE_TEXT_RE.test(bounceScanText)));
 
-  const isSoftBounceEvent = isStructuredSoftBounce || (hasSoftBounceText && !hasHardBounceText);
+  const isExplicitHardBounce = isHardBounceType || /^5\.\d+\.\d+$/.test(dsnCode);
+  const isSoftBounceEvent =
+    isStructuredSoftBounce || (!isExplicitHardBounce && hasSoftBounceText && !hasHardBounceText);
 
   const isHardBounceEvent =
     (!isSoftBounceEvent &&
