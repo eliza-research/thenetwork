@@ -314,6 +314,66 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     }
   });
 
+  it("4b. Blocks non-canonical dot-segment, duplicate-slash, trailing-slash, and root-escaping Tier-2 path bypasses", () => {
+    const engine = new SelfEvolutionEngine({ clock: new SimClock(START_MS) });
+
+    const bypassTargets = [
+      "./.github/workflows/deploy.yml",
+      "packages/ui/../../.github/workflows/ci.yml",
+      ".\\.github\\workflows\\release.yml",
+      "./AGENTS.md",
+      "docs/../CLAUDE.md",
+      "./spec/corpMissions.md",
+      "spec//corpDemandExchange.md",
+      "./packages/core/src/generated/corpMissions.ts",
+      "packages/core/src//generated/corpMissions.ts",
+      "./emulators/manifest.json",
+      "packages/../emulators/manifest.json",
+      "packages/core/src/policy.ts/",
+      "../outside.ts",
+      "packages/ui/../../../outside.ts",
+      "   ",
+      "packages/ui/src/a.ts\0.txt",
+    ];
+
+    for (const target of bypassTargets) {
+      const cls = classifyAffectedPaths([target]);
+      expect(cls.tier, `Expected ${JSON.stringify(target)} to be Tier2Protected`).toBe("Tier2Protected");
+      expect(cls.protectedPaths.length).toBeGreaterThan(0);
+
+      const p = engine.clusterDemand({
+        topic: `bypass_${bypassTargets.indexOf(target)}`,
+        summary: "Attempt path-obfuscated routine patch",
+        clusterSize: 20,
+        changedPaths: [target],
+      });
+      expect(p.ok).toBe(true);
+      if (!p.ok) continue;
+
+      expect(engine.synthesizeSpecPatch(p.proposal.proposalId, "diff").ok).toBe(true);
+      expect(
+        engine.verifyGates(p.proposal.proposalId, {
+          quintPassed: true,
+          dafnyPassed: true,
+          simPassed: true,
+          securityPassed: true,
+        }).ok,
+      ).toBe(true);
+      expect(engine.deployCanary(p.proposal.proposalId).ok).toBe(true);
+      for (let i = 0; i < 3; i += 1) {
+        engine.advanceCanary(p.proposal.proposalId, { errorRate: 0, invariantViolations: 0 });
+      }
+
+      const autoMerge = engine.autoMergeTier1(p.proposal.proposalId);
+      expect(autoMerge.ok).toBe(false);
+      if (!autoMerge.ok) expect(autoMerge.code).toBe("HUMAN_SIGNOFF_REQUIRED");
+    }
+
+    const routineNormalized = classifyAffectedPaths(["./packages/ui/src/calendar-button.tsx"]);
+    expect(routineNormalized.tier).toBe("Tier1Routine");
+    expect(routineNormalized.protectedPaths).toEqual([]);
+  });
+
   it("5. Fences prompt-injection attacks including Unicode homoglyphs and Base64-encoded payloads", () => {
     const engine = new SelfEvolutionEngine({ clock: new SimClock(START_MS) });
 

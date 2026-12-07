@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { MINUTE, RealClock, type Clock } from "../../core/src/clock.ts";
 import {
   canAutoMergeTier1,
@@ -102,9 +103,32 @@ const PROTECTED_PRIORITY: Record<AffectedPathClass, number> = {
   AgePolicy: 6,
 };
 
+function normalizeRepoPath(rawPath: string): { canonical: string; invalid: boolean } {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    return { canonical: trimmed, invalid: true };
+  }
+  const slashed = trimmed.replace(/\\/g, "/");
+  if (/^[a-zA-Z]:/.test(slashed)) {
+    return { canonical: slashed, invalid: true };
+  }
+  const noLead = slashed.replace(/^\/+/, "");
+  if (!noLead) {
+    return { canonical: slashed, invalid: true };
+  }
+  const canonical = posix.normalize(noLead).replace(/\/+$/, "");
+  if (!canonical || canonical === "." || canonical === ".." || canonical.startsWith("../")) {
+    return { canonical, invalid: true };
+  }
+  return { canonical, invalid: false };
+}
+
 function classifySinglePath(rawPath: string): AffectedPathClass {
-  const normalized = rawPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-  const lower = normalized.toLowerCase();
+  const { canonical, invalid } = normalizeRepoPath(rawPath);
+  if (invalid) {
+    return "SelfEvolutionSpec";
+  }
+  const lower = canonical.toLowerCase();
 
   // 1. AgePolicy
   if (
@@ -148,6 +172,7 @@ function classifySinglePath(rawPath: string): AffectedPathClass {
 
   // 5. CiOrLockfile
   if (
+    lower === ".github" ||
     lower.startsWith(".github/workflows/") ||
     lower.startsWith(".github/") ||
     lower === "pnpm-lock.yaml" ||
@@ -198,10 +223,10 @@ export function classifyAffectedPaths(changedPaths: readonly string[]): {
   let pathClass: AffectedPathClass = "RoutineFeature";
 
   for (const raw of changedPaths) {
-    const normalized = raw.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-    const cls = classifySinglePath(normalized);
+    const { canonical, invalid } = normalizeRepoPath(raw);
+    const cls = invalid ? "SelfEvolutionSpec" : classifySinglePath(canonical);
     if (cls !== "RoutineFeature") {
-      protectedPaths.push(normalized);
+      protectedPaths.push(canonical || raw);
       categorySet.add(cls);
       if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
         pathClass = cls;
