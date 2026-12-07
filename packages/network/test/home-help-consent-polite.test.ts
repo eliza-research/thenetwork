@@ -19,6 +19,15 @@ describe("home-help consent answer", () => {
     expect(boundedHomeHelpConsentCommand(`please yes home help ${code} 2`)).toEqual({
       kind: "answer", id, revision: 2, decision: "accept",
     });
+    expect(boundedHomeHelpConsentCommand(`Thank you very much, NO HOME HELP ${code} 2`)).toEqual({
+      kind: "answer", id, revision: 2, decision: "decline",
+    });
+    expect(boundedHomeHelpConsentCommand(`HOME HELP ADDRESS ${code} 2 please`)).toEqual({
+      kind: "address", id, revision: 2,
+    });
+    expect(boundedHomeHelpConsentCommand(`Please home help address ${code} 2`)).toEqual({
+      kind: "address", id, revision: 2,
+    });
   });
 
   test("a quote, a condition or extra words do not answer", () => {
