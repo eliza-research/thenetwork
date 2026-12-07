@@ -51,8 +51,19 @@ function load(src: string): Promise<TurnstileApi | null> {
       const script = document.createElement("script");
       script.src = src;
       script.async = true;
-      script.onload = () => resolve((window as unknown as { turnstile?: TurnstileApi }).turnstile ?? null);
-      script.onerror = () => resolve(null);
+      script.onload = () => {
+        const api = (window as unknown as { turnstile?: TurnstileApi }).turnstile ?? null;
+        if (!api) {
+          script.remove();
+          if (loadingBySrc.get(src) === pending) loadingBySrc.delete(src);
+        }
+        resolve(api);
+      };
+      script.onerror = () => {
+        script.remove();
+        if (loadingBySrc.get(src) === pending) loadingBySrc.delete(src);
+        resolve(null);
+      };
       document.head.append(script);
     });
     loadingBySrc.set(src, pending);
