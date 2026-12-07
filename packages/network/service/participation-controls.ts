@@ -49,7 +49,7 @@ function durationDaysOf(text: string | undefined): number | undefined {
 }
 
 export function participationCommand(text: string): ParticipationCommand | undefined {
-  const line = text.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "").replace(/\s+/g, " ").replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/, "").replace(/,? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
+  const line = text.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "").replace(/\s+/g, " ").replace(/^(?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/, "").replace(/,? (?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
   const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
   const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
@@ -69,7 +69,7 @@ export function participationCommand(text: string): ParticipationCommand | undef
     const end = range ? hourOf(range[2]!.trim()) : undefined;
     return { kind: "quiet", hours: quietHoursCommandComplete(start !== undefined, end !== undefined, start ?? 0, end ?? 0) ? [start!, end!] : undefined };
   }
-  const bounded = readClockBoundedRefusal(text);
+  const bounded = readClockBoundedRefusal(text.replace(/^\s*(?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, ""));
   if (bounded) {
     if (bounded.kind === "ask") return { kind: "quiet", ask: bounded.scoped ? "scoped" : "whole" };
     return { kind: "quiet", ...(bounded.start !== undefined ? { start: bounded.start } : {}), ...(bounded.end !== undefined ? { end: bounded.end } : {}) };

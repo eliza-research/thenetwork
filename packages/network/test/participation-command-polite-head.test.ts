@@ -9,6 +9,17 @@ describe("participation command with a polite head", () => {
     expect(participationCommand("please turn off dating suggestions")).toEqual({ kind: "category", category: "romance", enable: false });
   });
 
+  test("short polite forms read the same", () => {
+    expect(participationCommand("pls pause matching")).toEqual({ kind: "mode", pause: true });
+    expect(participationCommand("thx, pause matching")).toEqual({ kind: "mode", pause: true });
+    expect(participationCommand("pause matching pls")).toEqual({ kind: "mode", pause: true });
+  });
+
+  test("a courtesy head without a comma still reaches the clock-bounded command", () => {
+    expect(participationCommand("Thank you don't text me after 10pm")).toEqual({ kind: "quiet", start: 22 });
+    expect(participationCommand("thx don't text me after 10pm")).toEqual({ kind: "quiet", start: 22 });
+  });
+
   test("the forms that already worked read the same", () => {
     expect(participationCommand("pause matching")).toEqual({ kind: "mode", pause: true });
     expect(participationCommand("please pause matching")).toEqual({ kind: "mode", pause: true });
@@ -20,5 +31,7 @@ describe("participation command with a polite head", () => {
     expect(participationCommand("if I say please, pause matching")).toBeUndefined();
     expect(participationCommand("thanks, she paused matching")).toBeUndefined();
     expect(participationCommand("no thanks")).toBeUndefined();
+    expect(participationCommand("Thank you don't text me after 10pm?")).toBeUndefined();
+    expect(participationCommand("\"Thank you don't text me after 10pm\"")).toBeUndefined();
   });
 });
