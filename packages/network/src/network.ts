@@ -867,7 +867,10 @@ export interface BringAFriendCommand {
 }
 
 const BRING_A_FRIEND_NEG_RE = /\b(?:don'?t|do\s+not|not|can'?t|cannot|won'?t|no)\s+(?:want\s+to\s+)?(?:bring(?:ing)?|add(?:ing)?)\b/i;
-const BRING_A_FRIEND_NAMED_RE = /\b(?:(?:[Cc]an|[Cc]ould|[Mm]ay)\s+[Ii]|[Ii](?:'d|\s+would)\s+like\s+to|[Ii]\s+want\s+to|[Ww]anna)?\s*(?:[Bb]ring|[Aa]dd)\s+(?:my\s+)?(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Z][a-z]{1,24})\b|\B\+1\s+(?:my\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+)?([A-Z][a-z]{1,24})\b/;
+const BRING_A_FRIEND_NAMED_RE = /\b(?:(?:[Cc]an|[Cc]ould|[Mm]ay)\s+[Ii]|[Ii](?:'d|\s+would)\s+like\s+to|[Ii]\s+want\s+to|[Ww]anna)?\s*(?:[Bb]ring|[Aa]dd)\s+(?:my\s+)?(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Za-z][a-z]{1,24})\b|\B\+1\s+(?:my\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+)?([A-Za-z][a-z]{1,24})\b/;
+const BRING_A_FRIEND_NOT_A_NAME = /^(?:please|pls|tomorrow|today|tonight|later|over|home|along|here|there|too|also|again|back|out|with|to|for|and|or|but|if|when|instead|sometime|someday|soon|now|next|this|that|it|them|her|him|is|was|are|join|around|more|very|really|just|only|even|still|already|always|never|some|any|anything|something|food|dinner|lunch|drinks|dog|cat|car|phone|bag|book|wine|beer|coffee|snacks|dessert|flowers|gift|camera|dancing|swimming|hiking|running|shopping|drinking|eating|singing|bowling|skating|skiing|surfing|climbing|camping|fishing|golfing|working|studying|traveling|travelling|visiting|staying|coming|going|leaving|arriving|waiting|looking|playing|watching|listening|reading|writing|cooking|driving|walking|jogging|training|partying|clubbing|hungry|tired|sick|late|early|ready|busy|free|available|interested|single|married|new|old|young|best|friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)$/i;
+const BRING_A_FRIEND_BEFORE = /^(?:(?:hey|hi|hello|please|pls|ok|okay|sorry|thanks|thank\s+you)[,\s]+)*$/i;
+const BRING_A_FRIEND_AFTER = /^[\s,.!?]*(?:please|pls|thanks|thank\s+you)?[\s,.!?]*$/i;
 const BRING_A_FRIEND_ASK_RE = /^\s*bring\s+my\s+(?:\+1|plus[- ]?one|friend\b(?!['’]s))|\b(?:(?:can|could|may)\s+i\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|bring\s+(?:a\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i(?:'d|\s+would)\s+like\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i\s+want\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|add\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one)\b)/i;
 
 function relationshipForKinWord(raw?: string): MemberInviteRequest["relationship"] {
@@ -885,8 +888,11 @@ export function parseBringAFriendCommand(body: string): BringAFriendCommand | un
   if (named) {
     const kin = named[1] ?? named[3];
     const first = named[2] ?? named[4];
-    if (first && !NOT_A_NAME.test(first)) {
-      return { friendName: first, relationship: relationshipForKinWord(kin) };
+    const directFrame = BRING_A_FRIEND_BEFORE.test(trimmed.slice(0, named.index))
+      && BRING_A_FRIEND_AFTER.test(trimmed.slice(named.index + named[0].length));
+    if (first && !NOT_A_NAME.test(first) && !BRING_A_FRIEND_NOT_A_NAME.test(first)
+      && (/^[A-Z]/.test(first) || directFrame)) {
+      return { friendName: first[0]!.toUpperCase() + first.slice(1), relationship: relationshipForKinWord(kin) };
     }
   }
   if (BRING_A_FRIEND_ASK_RE.test(trimmed)) return {};
