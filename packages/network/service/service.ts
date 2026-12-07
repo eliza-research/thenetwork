@@ -12,7 +12,7 @@ import {
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
-import { isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
+import { isProtectedCulturalFacet, maxActiveTagsPerMember, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
 import { isValidWorkVideoLink, pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
@@ -4557,9 +4557,9 @@ export class NetworkService implements RuntimeHost {
           const nowDate = new Date(this.clock.now());
           let body: string;
           if (tagCmd.kind === "list") {
-            const rows = await tx<{ tag_id: string }[]>`select tag_id from network.entity_tags
+            const rows = await tx<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags
               where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and privacy_scope <> 'agent_private'
-              order by tag_id limit 25`;
+              order by tag_id limit ${maxActiveTagsPerMember}`;
             body = rows.length
               ? `Your tags: ${rows.map(r => TAG_BY_ID.get(r.tag_id)?.label ?? r.tag_id).join(", ")}. Reply naturally (e.g. "stopped climbing, into running") or "add tag <name>" / "remove tag <name>".`
               : 'You have no saved tags yet. Tell me what you are into or reply "add tag <name>".';
