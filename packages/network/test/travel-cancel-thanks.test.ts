@@ -8,6 +8,7 @@ describe("travel cancellation with a thanks head", () => {
       "cancel my trip to Chicago",
       "please cancel my Chicago trip",
       "thanks, cancel my trip to Chicago",
+      "thanks,cancel my trip to Chicago",
       "thx, cancel my trip to Chicago",
       "ty, cancel my trip to Chicago",
       "thank you, cancel my Chicago trip",
