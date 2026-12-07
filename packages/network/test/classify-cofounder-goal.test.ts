@@ -60,4 +60,36 @@ describe("cofounder goal affirmation", () => {
       expect(classify(sample).cofounderAffirmed, sample).toBe(false);
     }
   });
+
+  test("affirms an own goal with a polite frame", () => {
+    for (const sample of [
+      "Find me a cofounder please",
+      "Find me a cofounder, please",
+      "Can you find me a cofounder please?",
+      "Could you please find me a cofounder, thanks",
+      "Help me find a cofounder please",
+      "Find me a technical cofounder please",
+      "Find me a cofounder thank you",
+      "I'm looking for a cofounder, thanks",
+      "I want a cofounder please",
+      "I want a cofounder, thanks so much",
+      "Please, I'm looking for a cofounder",
+      "Thanks, find me a cofounder",
+    ]) {
+      expect(classify(sample).cofounderAffirmed, sample).toBe(true);
+    }
+  });
+
+  test("a polite frame does not affirm a negated, conditional, quoted, or third-person goal", () => {
+    for (const sample of [
+      "I'm not looking for a cofounder, thanks",
+      "Find me a cofounder if we launch please",
+      "My friend is looking for a cofounder, thanks",
+      '"Find me a cofounder please"',
+      "Find me a cofounder, never mind",
+      "Find me a cofounder, or not, thanks",
+    ]) {
+      expect(classify(sample).cofounderAffirmed, sample).toBe(false);
+    }
+  });
 });
