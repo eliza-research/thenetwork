@@ -335,7 +335,7 @@ test.skipIf(!pgAvailable)("a signed Peon gig read-back reaches the member, rejec
   const staleReplay = await turn("gig-draft", candidate, `${baseDraft}.`);
   expect(staleReplay).toMatchObject({ status: 409, body: { error: "turn_peon_search_changed", retryable: false } });
 
-  const saved = await turn("gig-confirm", candidate, confirmation);
+  const saved = await turn("gig-confirm", candidate, `${confirmation} please`);
   expect(saved.body.replies).toEqual(["I saved your Peon gig search. I'll ask you before any introduction."]);
 });
 

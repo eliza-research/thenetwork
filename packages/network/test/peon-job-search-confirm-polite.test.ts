@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { namesPeonSearch, peonSearchCommand } from "../service/peon-candidate-search.ts";
+import { namesPeonGigSearch, peonGigSearchCommand } from "../service/peon-gig-search.ts";
 
 const reference = "search_abcdefghijklmnop";
 
@@ -21,6 +22,30 @@ describe("Peon job search confirmation with a polite tail", () => {
     ]) {
       expect(peonSearchCommand(text), text).toBeUndefined();
       expect(namesPeonSearch(text), text).toBe(false);
+    }
+  });
+});
+
+describe("Peon gig search confirmation with a polite tail", () => {
+  const gigReference = "gig_abcdefghijklmnop";
+
+  test("reads a direct confirmation that quotes the exact draft reference", () => {
+    for (const tail of ["", " please", ", please", " thanks", ", thank you", " thank you so much", " please."]) {
+      const text = `CONFIRM PEON GIG SEARCH ${gigReference}${tail}`;
+      expect(peonGigSearchCommand(text), text).toEqual({ kind: "confirm", reference: gigReference });
+      expect(namesPeonGigSearch(text), text).toBe(true);
+    }
+  });
+
+  test("keeps quoted, conditional, and question forms unread", () => {
+    for (const text of [
+      `she said CONFIRM PEON GIG SEARCH ${gigReference} please`,
+      `CONFIRM PEON GIG SEARCH ${gigReference} please tomorrow`,
+      `CONFIRM PEON GIG SEARCH ${gigReference} please?`,
+      `do not CONFIRM PEON GIG SEARCH ${gigReference} please`,
+    ]) {
+      expect(peonGigSearchCommand(text), text).toBeUndefined();
+      expect(namesPeonGigSearch(text), text).toBe(false);
     }
   });
 });
