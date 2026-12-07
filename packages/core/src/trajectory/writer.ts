@@ -360,6 +360,8 @@ export class BufferedTrajectoryWriter {
       spansWritten += appSpans.length;
 
       for (const [traceId, acc] of traceAccs) {
+        const shredded = acc.personId !== null && this.shreddedPeople.has(acc.personId);
+        if (shredded) acc.flags.add("shredded");
         manifestRows.push({
           traceId,
           appId,
@@ -367,7 +369,7 @@ export class BufferedTrajectoryWriter {
           kind: acc.first.kind,
           entityType: acc.first.entityType ?? null,
           entityId: acc.first.entityId ?? null,
-          personId: acc.personId,
+          personId: shredded ? null : acc.personId,
           status: acc.status,
           model: acc.model,
           spanCount: acc.spanCount,
@@ -395,8 +397,10 @@ export class BufferedTrajectoryWriter {
   private async encodeSpan(span: TrajectorySpan, dayKey: string): Promise<StoredTrajectoryRecord> {
     const { payload, personId, isMinor, ...rest } = span;
     const base: StoredTrajectoryRecord = { ...rest };
-    if (isMinor) {
+    const shredded = Boolean(personId && this.shreddedPeople.has(personId));
+    if (isMinor || shredded) {
       base.dekRef = "redacted";
+      if (shredded) base.flags = [...new Set([...(base.flags ?? []), "shredded"])].sort();
       return base;
     }
     if (!payload) return base;
@@ -409,6 +413,12 @@ export class BufferedTrajectoryWriter {
       const dek = await this.keyRing.getOrCreateDek({ personId, isMinor, dayKey });
       if (dek === "redacted") {
         base.dekRef = "redacted";
+        return base;
+      }
+      if (personId && this.shreddedPeople.has(personId)) {
+        dek.key.fill(0);
+        base.dekRef = "redacted";
+        base.flags = [...new Set([...(base.flags ?? []), "shredded"])].sort();
         return base;
       }
       base.dekRef = dek.dekRef;
