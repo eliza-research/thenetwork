@@ -7,6 +7,9 @@ describe("thanks-headed domain list request", () => {
     expect(parseDomainCommand("thank you, list my domains")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("thanks so much, my domains")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("my domains")).toEqual({ action: "list", domains: [] });
+    expect(parseDomainCommand("thx, show my domains")).toEqual({ action: "list", domains: [] });
+    expect(parseDomainCommand("ty, list my domains")).toEqual({ action: "list", domains: [] });
+    expect(parseDomainCommand("thx, what domains do I have")).toEqual({ action: "list", domains: [] });
   });
 
   test("keeps quoted, refused, conditional and other-person forms unread", () => {
