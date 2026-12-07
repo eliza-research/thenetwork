@@ -57,7 +57,21 @@ export function wrapDek(dek: Buffer, kek: Buffer, personId: string): Buffer {
 }
 
 export function unwrapDek(wrapped: Buffer, kek: Buffer, personId: string): Buffer {
-  return aesGcmDecrypt(wrapped, kek, Buffer.from(normalizePersonId(personId), "utf8"));
+  const normalized = normalizePersonId(personId);
+  const candidates = [normalized];
+  if (personId !== normalized) candidates.push(personId);
+  const upper = normalized.toUpperCase();
+  if (upper !== normalized && upper !== personId) candidates.push(upper);
+  let lastError: unknown;
+  for (const aad of candidates) {
+    try {
+      return aesGcmDecrypt(wrapped, kek, Buffer.from(aad, "utf8"));
+    } catch (err) {
+      if (wrapped.length < IV_BYTES + TAG_BYTES) throw err;
+      lastError = err;
+    }
+  }
+  throw lastError;
 }
 
 export function encryptTrajectoryPayload(payload: Record<string, unknown>, key: Buffer, dekRef: string): string {
@@ -71,18 +85,19 @@ export function decryptTrajectoryPayload(encoded: string, key: Buffer, dekRef: s
   return JSON.parse(plaintext.toString("utf8")) as Record<string, unknown>;
 }
 
-function parsePersonRef(dekRef: string): { personId: string; version: number } | undefined {
+function parsePersonRef(dekRef: string): { personId: string; rawPersonId: string; version: number } | undefined {
   const normalizedRef = dekRef.trim();
   if (!normalizedRef.startsWith(PERSON_KEY_PREFIX)) return undefined;
   const rest = normalizedRef.slice(PERSON_KEY_PREFIX.length);
   const sep = rest.lastIndexOf(":v");
   if (sep <= 0) return undefined;
-  const personId = normalizePersonId(rest.slice(0, sep));
+  const rawPersonId = rest.slice(0, sep);
+  const personId = normalizePersonId(rawPersonId);
   const versionText = rest.slice(sep + 2);
   if (!personId || !/^[1-9]\d*$/.test(versionText)) return undefined;
   const version = Number(versionText);
   if (!Number.isSafeInteger(version) || version < 1) return undefined;
-  return { personId, version };
+  return { personId, rawPersonId, version };
 }
 
 export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
@@ -113,7 +128,7 @@ export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
     }
     return {
       dekRef: `${PERSON_KEY_PREFIX}${personId}:v${entry.version}`,
-      key: unwrapDek(entry.wrapped, this.kek, personId),
+      key: unwrapDek(entry.wrapped, this.kek, subject.personId ?? personId),
     };
   }
 
@@ -128,7 +143,7 @@ export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
     if (!parsed || this.shredded.has(trajectoryTombstoneHash(parsed.personId))) return undefined;
     const entry = this.wrappedDeks.get(parsed.personId);
     if (!entry || entry.version !== parsed.version) return undefined;
-    return unwrapDek(entry.wrapped, this.kek, parsed.personId);
+    return unwrapDek(entry.wrapped, this.kek, parsed.rawPersonId);
   }
 
   async shredPerson(personId: string): Promise<void> {
@@ -202,7 +217,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     const found = existing[0];
     if (found) {
       const version = Number(found.key_version);
-      const key = unwrapDek(Buffer.from(found.wrapped_dek), this.kek, personId);
+      const key = unwrapDek(Buffer.from(found.wrapped_dek), this.kek, subject.personId ?? personId);
       return { dekRef: `${PERSON_KEY_PREFIX}${personId}:v${version}`, key };
     }
     const freshDek = randomBytes(DEK_BYTES);
@@ -229,7 +244,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     const row = raced[0];
     if (!row) return "redacted";
     const version = Number(row.key_version);
-    const key = unwrapDek(Buffer.from(row.wrapped_dek), this.kek, personId);
+    const key = unwrapDek(Buffer.from(row.wrapped_dek), this.kek, subject.personId ?? personId);
     return { dekRef: `${PERSON_KEY_PREFIX}${personId}:v${version}`, key };
   }
 
@@ -248,7 +263,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
       where person_id = ${parsed.personId}::uuid and key_version = ${parsed.version}`;
     const row = rows[0];
     if (!row) return undefined;
-    return unwrapDek(Buffer.from(row.wrapped_dek), this.kek, parsed.personId);
+    return unwrapDek(Buffer.from(row.wrapped_dek), this.kek, parsed.rawPersonId);
   }
 
   async shredPerson(personId: string): Promise<void> {

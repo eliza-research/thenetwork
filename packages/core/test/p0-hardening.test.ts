@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -971,6 +972,26 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(unwrapDek(wrappedDirect, kek, canonicalMemId).equals(rawDek)).toBe(true);
     expect(() => unwrapDek(wrappedDirect, kek, otherId)).toThrow();
 
+    const wrapLegacyRawAad = (dek: Buffer, rawAad: string): Buffer => {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", kek, iv);
+      cipher.setAAD(Buffer.from(rawAad, "utf8"));
+      const encrypted = Buffer.concat([cipher.update(dek), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
+    };
+
+    const legacyPaddedDek = Buffer.alloc(32, 9);
+    const legacyPaddedWrapped = wrapLegacyRawAad(legacyPaddedDek, paddedUpperMemId);
+    expect(unwrapDek(legacyPaddedWrapped, kek, paddedUpperMemId).equals(legacyPaddedDek)).toBe(true);
+    expect(() => unwrapDek(legacyPaddedWrapped, kek, otherId)).toThrow();
+
+    const legacyUpperId = canonicalMemId.toUpperCase();
+    const legacyUpperDek = Buffer.alloc(32, 11);
+    const legacyUpperWrapped = wrapLegacyRawAad(legacyUpperDek, legacyUpperId);
+    expect(unwrapDek(legacyUpperWrapped, kek, canonicalMemId).equals(legacyUpperDek)).toBe(true);
+    expect(unwrapDek(legacyUpperWrapped, kek, paddedUpperMemId).equals(legacyUpperDek)).toBe(true);
+    expect(() => unwrapDek(legacyUpperWrapped, kek, otherId)).toThrow();
+
     const memRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
     const memCreated = await memRing.getOrCreateDek({ personId: paddedUpperMemId, dayKey: "2026-12-07" });
     expect(memCreated).not.toBe("redacted");
@@ -1107,6 +1128,30 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const pgResolvedUpper = await pgB.resolveDek(`person:${paddedUpperPgId.trim()}:v1`);
     expect(pgResolvedUpper?.equals(pgCreated.key)).toBe(true);
 
+    const legacyPgCanonicalId = "77777777-7777-4777-8777-7777777777cc";
+    const legacyPgDek = Buffer.alloc(32, 13);
+    pgDeks.set(legacyPgCanonicalId, {
+      key_version: 1,
+      wrapped_dek: wrapLegacyRawAad(legacyPgDek, legacyPgCanonicalId.toUpperCase()),
+    });
+    const pgLegacyLookup = await pgA.getOrCreateDek({ personId: legacyPgCanonicalId, dayKey: "2026-12-07" });
+    expect(pgLegacyLookup).not.toBe("redacted");
+    if (pgLegacyLookup === "redacted") throw new Error("expected legacy PG DEK");
+    expect(pgLegacyLookup.key.equals(legacyPgDek)).toBe(true);
+    expect((await pgB.resolveDek(`person:${legacyPgCanonicalId}:v1`))?.equals(legacyPgDek)).toBe(true);
+
+    const legacyPgMixedId = "  77777777-7777-4777-8777-7777777777Dd  ";
+    const legacyPgMixedDek = Buffer.alloc(32, 15);
+    pgDeks.set(legacyPgMixedId.trim().toLowerCase(), {
+      key_version: 1,
+      wrapped_dek: wrapLegacyRawAad(legacyPgMixedDek, legacyPgMixedId),
+    });
+    const pgLegacyMixedLookup = await pgA.getOrCreateDek({ personId: legacyPgMixedId, dayKey: "2026-12-07" });
+    expect(pgLegacyMixedLookup).not.toBe("redacted");
+    if (pgLegacyMixedLookup === "redacted") throw new Error("expected legacy mixed PG DEK");
+    expect(pgLegacyMixedLookup.key.equals(legacyPgMixedDek)).toBe(true);
+    expect((await pgB.resolveDek(`person:${legacyPgMixedId}:v1`))?.equals(legacyPgMixedDek)).toBe(true);
+
     const pgBlankDek = await pgA.getOrCreateDek({ personId: "   ", dayKey: "2026-12-07" });
     expect(pgBlankDek).not.toBe("redacted");
     if (pgBlankDek === "redacted") throw new Error("expected system day key");
@@ -1119,13 +1164,19 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(await pgB.resolveDek("sys:   ")).toBeUndefined();
 
     await pgB.shredPerson(`  ${canonicalPgId.toUpperCase()}  `);
-    expect(pgDeks.size).toBe(0);
+    expect(pgDeks.has(canonicalPgId)).toBe(false);
     expect(pgTombstones.has(trajectoryTombstoneHash(canonicalPgId))).toBe(true);
     expect(await pgA.isShredded(canonicalPgId)).toBe(true);
     expect(await pgA.isShredded(paddedUpperPgId)).toBe(true);
     expect(await pgA.resolveDek(pgCreated.dekRef)).toBeUndefined();
     expect(await pgA.getOrCreateDek({ personId: paddedUpperPgId, dayKey: "2026-12-07" })).toBe("redacted");
     expect(await pgB.getOrCreateDek({ personId: canonicalPgId, dayKey: "2026-12-07" })).toBe("redacted");
+
+    await pgB.shredPerson(legacyPgCanonicalId);
+    await pgB.shredPerson(legacyPgMixedId);
+    expect(pgDeks.size).toBe(0);
+    expect(await pgA.resolveDek(`person:${legacyPgCanonicalId}:v1`)).toBeUndefined();
+    expect(await pgA.resolveDek(`person:${legacyPgMixedId}:v1`)).toBeUndefined();
 
     await writer.shutdown();
   });
