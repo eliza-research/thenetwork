@@ -764,6 +764,122 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F70 VideoOutreachEngine: re-scheduling an existing call id does not erase its disclosure and transcript", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new VideoOutreachEngine({ clock });
+
+    const first = engine.scheduleCall({
+      callId: "vid_reuse",
+      provider: "livekit",
+      counterpartyName: "Beacon Seed Partners",
+      counterpartyId: "cp_beacon",
+      kind: "OutreachInvestor506c",
+      relationship: "ColdContact",
+      accreditedVerified: true,
+      recipientAge: 38,
+      isB2BContact: true,
+      hasExplicitOptIn: true,
+      onSuppressionList: false,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    expect(engine.deliverDisclosure("vid_reuse", DEFAULT_AI_DISCLOSURE_TEXT).ok).toBe(true);
+    expect(engine.connectCall("vid_reuse", 200).ok).toBe(true);
+    const rec = engine.startRecording("vid_reuse", { hostConsented: true, recipientConsented: true });
+    expect(rec.ok).toBe(true);
+    expect(engine.appendTranscript("vid_reuse", "participant", "Thanks, send the deck.").ok).toBe(true);
+
+    const before = engine.getCall("vid_reuse");
+    expect(before?.state.aiDisclosed).toBe(true);
+    expect(before?.state.recordingBufferActive).toBe(true);
+    expect(before?.transcript).toHaveLength(2);
+
+    const again = engine.scheduleCall({
+      callId: "vid_reuse",
+      provider: "livekit",
+      counterpartyName: "Other Fund",
+      counterpartyId: "cp_other",
+      kind: "OutreachInvestor506c",
+      relationship: "ColdContact",
+      accreditedVerified: true,
+      recipientAge: 41,
+      isB2BContact: true,
+      hasExplicitOptIn: true,
+      onSuppressionList: false,
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("CALL_ALREADY_EXISTS");
+
+    const kept = engine.getCall("vid_reuse");
+    expect(kept?.counterpartyName).toBe("Beacon Seed Partners");
+    expect(kept?.state.phase).toBe(before?.state.phase);
+    expect(kept?.state.aiDisclosed).toBe(true);
+    expect(kept?.state.recordingBufferActive).toBe(true);
+    expect(kept?.disclosureText).toBe(DEFAULT_AI_DISCLOSURE_TEXT);
+    expect(kept?.transcript).toHaveLength(2);
+    expect(engine.listCalls()).toHaveLength(1);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F70 VideoOutreachEngine: an auto-generated call id never overwrites an existing call", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new VideoOutreachEngine({ clock });
+
+    const explicit = engine.scheduleCall({
+      callId: "vid_call_2",
+      provider: "livekit",
+      counterpartyName: "Beacon Seed Partners",
+      counterpartyId: "cp_beacon",
+      kind: "OutreachInvestor506c",
+      relationship: "ColdContact",
+      accreditedVerified: true,
+      recipientAge: 38,
+      isB2BContact: true,
+      hasExplicitOptIn: true,
+      onSuppressionList: false,
+    });
+    expect(explicit.ok).toBe(true);
+    if (!explicit.ok) return;
+    expect(explicit.call.callId).toBe("vid_call_2");
+
+    const firstAuto = engine.scheduleCall({
+      provider: "livekit",
+      counterpartyName: "Second Fund",
+      counterpartyId: "cp_second",
+      kind: "OutreachInvestor506c",
+      relationship: "ColdContact",
+      accreditedVerified: true,
+      recipientAge: 41,
+      isB2BContact: true,
+      hasExplicitOptIn: true,
+      onSuppressionList: false,
+    });
+    expect(firstAuto.ok).toBe(true);
+    if (!firstAuto.ok) return;
+    expect(firstAuto.call.callId).toBe("vid_call_1");
+
+    const secondAuto = engine.scheduleCall({
+      provider: "livekit",
+      counterpartyName: "Third Fund",
+      counterpartyId: "cp_third",
+      kind: "OutreachInvestor506c",
+      relationship: "ColdContact",
+      accreditedVerified: true,
+      recipientAge: 44,
+      isB2BContact: true,
+      hasExplicitOptIn: true,
+      onSuppressionList: false,
+    });
+    expect(secondAuto.ok).toBe(true);
+    if (!secondAuto.ok) return;
+    expect(secondAuto.call.callId).toBe("vid_call_3");
+
+    expect(engine.getCall("vid_call_2")?.counterpartyName).toBe("Beacon Seed Partners");
+    expect(engine.listCalls()).toHaveLength(3);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F71 SelfEvolutionEngine: classifies all 6 protected categories as Tier2Protected, requires 4 gates, and measures honest Clock rollback latency", () => {
     const clock = new SimClock(START_MS);
     const engine = new SelfEvolutionEngine({ clock });

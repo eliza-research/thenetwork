@@ -249,7 +249,18 @@ export class VideoOutreachEngine {
     }
 
     const nowMs = this.clock.now();
-    const callId = input.callId ?? this.nextId("vid_call");
+    let callId = input.callId;
+    if (callId === undefined) {
+      do {
+        callId = this.nextId("vid_call");
+      } while (this.calls.has(callId));
+    } else if (this.calls.has(callId)) {
+      return {
+        ok: false,
+        code: "CALL_ALREADY_EXISTS",
+        reason: `Video call '${callId}' already exists; re-scheduling it would erase its disclosure, transcript, and recording record.`,
+      };
+    }
     const call: ManagedVideoCall = {
       callId,
       provider: input.provider ?? "simli",
