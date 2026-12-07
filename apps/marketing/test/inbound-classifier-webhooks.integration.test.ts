@@ -107,6 +107,37 @@ describe("Inbound classifier bounce context, Exchange X-Auto-Response-Suppress, 
     expect(explicitHardQuotedSoftPhrase.isHardBounce).toBe(true);
   });
 
+  test.each(["mailbox is full", "MAILBOX IS FULL"])(
+    "preserves Gmail replies that say %s while classifying genuine delivery deferrals as soft_bounce",
+    (phrase) => {
+      const humanReply = classifyPolledGmailMessage(
+        {
+          threadId: "thread",
+          fromEmail: "someone@example.test",
+          subject: "Re: Event invite",
+          snippet: `Count me in! My ${phrase}, so please text me the link.`,
+          receivedLabel: "10:15",
+        },
+        null,
+      );
+      expect(humanReply.kind).toBe("reply");
+      expect(humanReply.isSoftBounce).not.toBe(true);
+
+      const dsnDeferral = classifyPolledGmailMessage(
+        {
+          threadId: "thread-dsn-deferral",
+          fromEmail: "mailer-daemon@googlemail.com",
+          subject: "Mail notice",
+          snippet: `The recipient's ${phrase} right now.`,
+          receivedLabel: "10:16",
+        },
+        null,
+      );
+      expect(dsnDeferral.kind).toBe("soft_bounce");
+      expect(dsnDeferral.isSoftBounce).toBe(true);
+    },
+  );
+
   test("ignores Exchange X-Auto-Response-Suppress on human replies while preserving RFC 3834 Auto-Submitted OOO detection", () => {
     expect(
       isOutOfOfficeMessage({
@@ -187,6 +218,28 @@ describe("Inbound classifier bounce context, Exchange X-Auto-Response-Suppress, 
       "Unsubscribe: https://ops.ntwrk.party/api/unsubscribe?token=abc",
     ].join("\n");
     expect(stripQuotedInboundText(owaSeparatorReply)).toBe("Count me in!");
+
+    const outlookCcHeaderReply = [
+      "Sounds great, count me in!",
+      "",
+      "From: The Network AI Assistant <intros@ntwrk.party>",
+      "Sent: Monday, December 7, 2026 2:20 PM",
+      "To: jordan@studio.test",
+      "Cc: ops@studio.test",
+      "Subject: NYC Salon Invite",
+      "",
+      "Hi Jordan, we are hosting a salon in Soho.",
+      "Reply STOP or opt out: https://ops.ntwrk.party/api/unsubscribe?token=abc",
+    ].join("\n");
+    expect(stripQuotedInboundText(outlookCcHeaderReply)).toBe("Sounds great, count me in!");
+    const classifiedOutlookCc = classifyInboundMessage({
+      channel: "email",
+      eventType: "email.replied",
+      subject: "Re: NYC Salon Invite",
+      text: outlookCcHeaderReply,
+    });
+    expect(classifiedOutlookCc.kind).toBe("positive");
+    expect(classifiedOutlookCc.isHardStop).toBe(false);
 
     const longGmailHeaderReply =
       "Yes, let's connect! On Monday, December 7, 2026 at 2:30:00 PM Eastern Standard Time, The Network NYC Community Coordinator <community-coordinator-nyc-ops@mail.ntwrk.party> wrote: Hi there! Reply STOP to opt out.";
