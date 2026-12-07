@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import { interruptionFeedbackCode, interruptionFeedbackKey } from "../src/interruption-feedback.ts";
+import { interruptionFeedbackAnswer, interruptionFeedbackCode, interruptionFeedbackKey } from "../src/interruption-feedback.ts";
 import { localBookingStart, rescheduleMemberRef, rescheduleOfferKey } from "../src/rescheduling.ts";
 import { Mini } from "./mini.ts";
 
@@ -197,6 +197,49 @@ test("current delivered interruption survey still accepts bare YES when no resch
     channel: "sms",
   });
   expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([true]);
+  expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
+  expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
+});
+
+test("a polite WORTH reply still parses as a direct survey answer", () => {
+  const code = "abcdefghijklmnop";
+  expect(interruptionFeedbackAnswer(`WORTH YES FRIENDS ${code}`)).toEqual({ worthwhile: true, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`thanks, WORTH YES FRIENDS ${code}`)).toEqual({ worthwhile: true, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`thank you, WORTH NO FRIENDS ${code}`)).toEqual({ worthwhile: false, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`WORTH YES FRIENDS ${code} please`)).toEqual({ worthwhile: true, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`WORTH NO FRIENDS ${code}, thanks`)).toEqual({ worthwhile: false, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`he said WORTH YES FRIENDS ${code}`)).toBeUndefined();
+  expect(interruptionFeedbackAnswer(`WORTH YES FRIENDS ${code} if it was worth it`)).toBeUndefined();
+});
+
+test("current delivered interruption survey accepts a thanks-headed WORTH YES reply", async () => {
+  const { sim, oppId } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    deliverSurvey: true,
+    deliverReschedule: true,
+  });
+  const code = interruptionFeedbackCode("friends", "r2", oppId);
+
+  const mark = sim.mark();
+  await sim.say("r2", `thanks, WORTH YES FRIENDS ${code}`);
+
+  expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([true]);
+  expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
+  expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
+});
+
+test("current delivered interruption survey accepts a please-tailed WORTH NO reply", async () => {
+  const { sim, oppId } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    deliverSurvey: true,
+    deliverReschedule: true,
+  });
+  const code = interruptionFeedbackCode("friends", "r2", oppId);
+
+  const mark = sim.mark();
+  await sim.say("r2", `WORTH NO FRIENDS ${code} please`);
+
+  expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([false]);
   expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
   expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
 });

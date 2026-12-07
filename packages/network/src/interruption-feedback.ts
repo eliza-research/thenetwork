@@ -20,7 +20,11 @@ export function interruptionFeedbackKey(app: string, memberId: string, opportuni
   return `${interruptionFeedbackPrefix}${interruptionFeedbackCode(app, memberId, opportunityId)}:${memberId}`;
 }
 
+const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
+const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
+
 export function interruptionFeedbackAnswer(line: string): { worthwhile: boolean; app: string; code: string } | undefined {
-  const match = /^WORTH (YES|NO) ([a-z]+) ([a-p]{16})[.!]?$/i.exec(line.trim().replace(/\s+/g, " "));
+  const body = line.trim().replace(/\s+/g, " ").replace(POLITE_HEAD, "").replace(POLITE_TAIL, "$1");
+  const match = /^WORTH (YES|NO) ([a-z]+) ([a-p]{16})[.!]?$/i.exec(body);
   if (match) return { worthwhile: match[1]!.toLowerCase() === "yes", app: match[2]!.toLowerCase(), code: match[3]!.toLowerCase() };
 }
