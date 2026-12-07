@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
@@ -104,6 +107,23 @@ describe("CI performance tooling", () => {
     expect(net1).toBe(net2);
     expect(match).toMatch(/^[0-9a-f]{24}$/);
     expect(match).not.toBe(net1);
+
+    const tree = mkdtempSync(join(tmpdir(), "ci-hash-"));
+    try {
+      const write = (rel: string, text: string) => {
+        mkdirSync(dirname(join(tree, rel)), { recursive: true });
+        writeFileSync(join(tree, rel), text);
+      };
+      for (const [block, started] of [["network", "scripts/synthetic/validate.ts"], ["network", "scripts/synthetic/generate.ts"], ["network", "packages/sim/src/cli.ts"], ["clef", "scripts/clef-fit.ts"]] as const) {
+        write(`scripts/sim/${block}.ts`, "");
+        write(started, "a");
+        const before = simBlockHash(block, tree);
+        write(started, "b");
+        expect([block, started, simBlockHash(block, tree)]).not.toEqual([block, started, before]);
+      }
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
 
     const quint = allQuintShardHashes();
     expect(Object.keys(quint).sort()).toEqual(["candidate_pool", "oauth_mcp", "opportunity", "other"]);
