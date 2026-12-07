@@ -687,6 +687,16 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(profileReadRequest("show my Friends profile, change my job")).toBeUndefined();
     expect(profileReadRequest("show me the profile you saved")?.decision.intent).toBe("OwnRead");
     expect(profileReadRequest("show me the profile you have saved")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("show me the profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("show the profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("check the profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("what's the profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("show me the saved profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("show me the current profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("let me see the profile")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("show me his profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show me the friends profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show me the friend profile")?.decision.intent).toBe("OtherProfile");
     expect(profileReadRequest("show me the friends profile you saved")?.decision.intent).toBe("NamedRead");
     expect(profileReadRequest("show me his profile")?.decision.intent).toBe("OtherProfile");
     expect(profileReadRequest("let me see my profile")?.decision.intent).toBe("OwnRead");
