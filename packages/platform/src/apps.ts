@@ -74,7 +74,7 @@ export interface DomainCommand {
 }
 
 const DOMAIN_LIST_PATTERNS = [
-  /^(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?domains$/,
+  /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:(?:show|list|view|check|get)\s+)?(?:my\s+)?(?:active\s+|enabled\s+)?domains(?:\s+(?:please|thanks|thank\s+you))?$/,
   /^(?:what|which)\s+domains\b/,
 ];
 
