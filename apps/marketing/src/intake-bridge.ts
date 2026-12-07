@@ -25,23 +25,86 @@ import {
   type NetworkCoreBridge,
 } from "./network-bridge.ts";
 import {
+  canonicalContactHashes,
   createMarketingLeakGuard,
   evaluateOutOfNetworkPromotion,
   isGlobalOptOutText,
   keyedContactHash,
   MIN_INTAKE_QUALITY_SCORE,
   normalizeE164Phone,
+  normalizeLinkedinSlug,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
-import type {
-  BrandAppId,
-  CanonicalOutreachPlatform,
-  Clock,
-  DesireLaneId,
-  IntakeCandidateRecord,
-  IntakeCandidateStatus,
-  IntakeScoreBreakdown,
+import {
+  CANONICAL_OUTREACH_PLATFORMS,
+  type BrandAppId,
+  type CanonicalOutreachPlatform,
+  type Clock,
+  type DesireLaneId,
+  type IntakeCandidateRecord,
+  type IntakeCandidateStatus,
+  type IntakeScoreBreakdown,
 } from "./types.ts";
+
+const HANDLE_PLATFORM_PREFIXES = new Set<string>([
+  ...CANONICAL_OUTREACH_PLATFORMS,
+  "twitter",
+  "instagram",
+  "tiktok",
+  "discord",
+  "hn",
+  "github",
+  "yc",
+]);
+
+export function isEmailIdentifier(raw: string): boolean {
+  return /^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$/.test(raw.trim());
+}
+
+export function isPhoneIdentifier(raw: string): boolean {
+  const trimmed = raw.trim();
+  return /^\+?[\d\s().-]+$/.test(trimmed) && normalizeE164Phone(trimmed) !== null;
+}
+
+export function inferContactIdentifierKind(raw: string): "email" | "phone" | "handle" {
+  if (isEmailIdentifier(raw)) return "email";
+  if (isPhoneIdentifier(raw)) return "phone";
+  return "handle";
+}
+
+function normalizeIntakeHandle(
+  raw: string,
+  sourcePlatform?: string,
+): { readonly handle: string; readonly platform: string | null } {
+  const trimmed = raw.trim();
+  const cleanSource = sourcePlatform?.trim().toLowerCase() ?? "";
+  const sourceHint = HANDLE_PLATFORM_PREFIXES.has(cleanSource)
+    ? (cleanSource === "twitter" ? "x" : cleanSource)
+    : null;
+  if (
+    sourceHint === "linkedin" ||
+    /linkedin\.com\/in\//i.test(trimmed) ||
+    /^urn:li:person:/i.test(trimmed) ||
+    /^linkedin:/i.test(trimmed)
+  ) {
+    const slug = normalizeLinkedinSlug(trimmed);
+    if (slug) {
+      return { handle: slug, platform: "linkedin" };
+    }
+  }
+  const prefixed = /^([a-z0-9_-]+):(.*)$/i.exec(trimmed);
+  if (prefixed?.[1] && prefixed[2] !== undefined) {
+    const p = prefixed[1].toLowerCase();
+    if (HANDLE_PLATFORM_PREFIXES.has(p)) {
+      const canonicalPlatform = p === "twitter" ? "x" : p;
+      const bare = prefixed[2].trim().toLowerCase().replace(/^@+/, "");
+      if (bare) {
+        return { handle: bare, platform: canonicalPlatform };
+      }
+    }
+  }
+  return { handle: trimmed.toLowerCase().replace(/^@+/, ""), platform: sourceHint };
+}
 
 const MINOR_CUE_RE =
   /\b(high\s*school(?:er)?s?|middle\s*school|under\s*18|1[0-7]\s*(?:y\/?o|yr|year[\s-]old)|teenager|minor|prom\s+date)\b/i;
@@ -331,27 +394,41 @@ export class IntakeBridge {
   }
 
   async scoreAndRecordCandidate(input: IntakeScoreInput): Promise<IntakeScoreResult> {
-    const idKind =
-      input.identifierKind ??
-      (input.contactIdentifier.includes("@") ? "email" : "handle");
+    const idKind = input.identifierKind ?? inferContactIdentifierKind(input.contactIdentifier);
+    const handleInfo =
+      idKind === "handle" ? normalizeIntakeHandle(input.contactIdentifier, input.sourcePlatform) : null;
+    const hashInput = idKind === "handle" ? (handleInfo?.handle || input.contactIdentifier) : input.contactIdentifier;
     const contactHash =
-      keyedContactHash(idKind, input.contactIdentifier, this.env) ??
-      createHash("sha256").update(`${idKind}:${input.contactIdentifier.trim().toLowerCase()}`).digest("hex");
+      keyedContactHash(idKind, hashInput, this.env) ??
+      createHash("sha256").update(`${idKind}:${hashInput.trim().toLowerCase()}`).digest("hex");
+    const suppressionHashes = Array.from(
+      new Set([
+        contactHash,
+        ...canonicalContactHashes(idKind, hashInput, this.env, handleInfo?.platform ?? null),
+      ]),
+    );
     const scored = scoreIntakeCandidate(input);
     const phone = idKind === "phone" ? normalizeE164Phone(input.contactIdentifier) : null;
 
     if (scored.isMinorSignal || scored.isOptOut) {
-      await this.store.recordContactSuppression({
-        contactHash,
-        reason: scored.isMinorSignal ? "intake_minor_signal" : "intake_opt_out",
-        sourceChannel: input.sourcePlatform,
-        isMinor: scored.isMinorSignal,
-        minorPhoneE164: phone,
-      });
+      const reason = scored.isMinorSignal ? "intake_minor_signal" : "intake_opt_out";
+      for (const hash of suppressionHashes) {
+        await this.store.recordContactSuppression({
+          contactHash: hash,
+          reason,
+          sourceChannel: input.sourcePlatform,
+          isMinor: scored.isMinorSignal,
+          minorPhoneE164: phone,
+        });
+      }
     }
 
     let fencedStatus: IntakeCandidateStatus = scored.recommendedStatus;
-    const existingSuppression = await this.store.isContactSuppressed(contactHash);
+    let existingSuppression = null;
+    for (const hash of suppressionHashes) {
+      existingSuppression = await this.store.isContactSuppressed(hash);
+      if (existingSuppression) break;
+    }
     if (existingSuppression) {
       fencedStatus = "suppressed";
     } else if (this.bridge) {
@@ -359,18 +436,20 @@ export class IntakeBridge {
         idKind === "email"
           ? await checkContactEmailFence(this.bridge, this.store, contactHash, input.contactIdentifier)
           : await this.bridge.checkContactFence({
-              phone: idKind === "phone" ? input.contactIdentifier : null,
+              phone: idKind === "phone" ? (phone ?? input.contactIdentifier) : null,
               handleHash: contactHash,
             });
       if (!fence.allowed) {
         fencedStatus = "suppressed";
-        await this.store.recordContactSuppression({
-          contactHash,
-          reason: fence.reason ?? "contact_fence_blocked",
-          sourceChannel: input.sourcePlatform,
-          isMinor: fence.knownMinor,
-          minorPhoneE164: phone,
-        });
+        for (const hash of suppressionHashes) {
+          await this.store.recordContactSuppression({
+            contactHash: hash,
+            reason: fence.reason ?? "contact_fence_blocked",
+            sourceChannel: input.sourcePlatform,
+            isMinor: fence.knownMinor,
+            minorPhoneE164: phone,
+          });
+        }
       }
     }
 
@@ -577,6 +656,7 @@ export class IntakeBridge {
     const replyOrBioText = noteText
       ? `${noteText} (Confirmed for ${input.eventTitle} in ${input.city})`
       : `Confirmed RSVP and attended ${input.eventTitle} in ${input.city} this week.`;
+    const idKind = input.identifierKind ?? inferContactIdentifierKind(input.contactIdentifier);
     return this.scoreAndRecordCandidate({
       campaignId: input.campaignId ?? null,
       city: input.city,
@@ -584,10 +664,11 @@ export class IntakeBridge {
       desireLane: input.desireLane ?? (targetAppId === "friends" ? "ideal_friends" : "elite_serendipity"),
       sourcePlatform: input.sourcePlatform ?? "luma",
       contactIdentifier: input.contactIdentifier,
-      identifierKind: input.identifierKind ?? (input.contactIdentifier.includes("@") ? "email" : "handle"),
+      identifierKind: idKind,
       statedAge: input.statedAge,
       replyOrBioText,
-      verifiedWorkEmail: input.verifiedWorkEmail ?? input.contactIdentifier.includes("@"),
+      verifiedWorkEmail:
+        input.verifiedWorkEmail ?? (idKind === "email" && isEmailIdentifier(input.contactIdentifier)),
       attendedIrlEvent: input.checkedIn !== false,
       confirmedTimeWithin24h: true,
       valueDelivered: true,
@@ -618,7 +699,13 @@ export class IntakeBridge {
         },
       };
     }
-    const channel = input.channel ?? (input.recipientAddress.includes("@") ? "gmail_local" : "luma");
+    const defaultSocialChannel: IntakePromoteInput["channel"] =
+      promoted.candidate.sourcePlatform === "discord" ||
+      (CANONICAL_OUTREACH_PLATFORMS as readonly string[]).includes(promoted.candidate.sourcePlatform)
+        ? (promoted.candidate.sourcePlatform as CanonicalOutreachPlatform | "discord")
+        : "luma";
+    const channel =
+      input.channel ?? (isEmailIdentifier(input.recipientAddress) ? "gmail_local" : defaultSocialChannel);
     if ((channel === "email" || channel === "gmail_local") && input.gmailLocal) {
       const res = await input.gmailLocal.dispatch({
         to: input.recipientAddress,
