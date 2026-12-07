@@ -1056,6 +1056,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(listing.text).toMatch(/Interests[\s\S]*Competitive chess[\s\S]*Source: You[\s\S]*Scope: matchable/);
     expect(listing.text).not.toMatch(/Birdwatching|Street photography/);
     expect(listing.text).not.toContain(owner);
+    expect((await command(turn("fact-owner-polite-question", "Show my facts, please?"))).text).toContain(original);
     const factCode = (text: string) => text.match(/pfr_[a-p]{32}/)?.[0];
     const reference = factCode(listing.text);
     if (!reference) throw new Error("The fact list has no opaque reference");
