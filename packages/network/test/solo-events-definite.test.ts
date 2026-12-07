@@ -5,6 +5,8 @@ describe("definite-article solo events request", () => {
   test("reads the events like events and some events", () => {
     expect(soloConciergeRequest("show me the events")).toEqual({ period: "next seven days" });
     expect(soloConciergeRequest("show me the fun events tonight")).toEqual({ period: "tonight" });
+    expect(soloConciergeRequest("show the events")).toEqual({ period: "next seven days" });
+    expect(soloConciergeRequest("show the fun events tonight")).toEqual({ period: "tonight" });
     expect(soloConciergeRequest("find the events today")).toEqual({ period: "today" });
     expect(soloConciergeRequest("recommend the local events this weekend")).toEqual({ period: "this weekend" });
     expect(soloConciergeRequest("suggest the public events")).toEqual({ period: "next seven days" });
