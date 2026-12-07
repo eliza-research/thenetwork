@@ -305,6 +305,8 @@ export class BufferedTrajectoryWriter {
 
     const objectKeys: string[] = [];
     const manifestRows: TrajectoryManifestRow[] = [];
+    const manifestRowByTrace = new Map<string, TrajectoryManifestRow>();
+    const writtenSpans: { appId: TrajectoryApp; span: TrajectorySpan; hadDek: boolean }[] = [];
     let spansWritten = 0;
 
     for (const [appId, appSpans] of byApp) {
@@ -335,9 +337,41 @@ export class BufferedTrajectoryWriter {
       }
 
       const traceAccs = new Map<string, TraceAcc>();
+      const encodedSpans: { span: TrajectorySpan; stored: StoredTrajectoryRecord }[] = [];
 
       for (const span of appSpans) {
         const stored = await this.encodeSpan(span, day);
+        encodedSpans.push({ span, stored });
+      }
+
+      const shreddedMinorDeks = new Set<string>();
+      for (;;) {
+        const pendingShreds: string[] = [];
+        for (const { span, stored } of encodedSpans) {
+          if (!span.personId || !this.minorPeople.has(span.personId)) continue;
+          if (stored.dekRef && stored.dekRef !== "redacted" && !shreddedMinorDeks.has(span.personId)) {
+            shreddedMinorDeks.add(span.personId);
+            pendingShreds.push(span.personId);
+          }
+          delete stored.payloadEnc;
+          delete stored.payloadPlain;
+          delete stored.leakDetected;
+          stored.dekRef = "redacted";
+          stored.flags = [...new Set([...(stored.flags ?? []), "minor_redacted"])].sort();
+        }
+        if (!this.keyRing || pendingShreds.length === 0) break;
+        for (const pid of pendingShreds) {
+          await this.keyRing.shredPerson(pid);
+        }
+      }
+
+      for (const { span, stored } of encodedSpans) {
+        writtenSpans.push({
+          appId,
+          span,
+          hadDek: Boolean(stored.dekRef && stored.dekRef !== "redacted"),
+        });
+        const isMinorSpan = Boolean(span.isMinor || (span.personId && this.minorPeople.has(span.personId)));
         const line = Buffer.from(`${JSON.stringify(stored)}\n`, "utf8");
         const startOffset = currentOffset;
         currentOffset += line.length;
@@ -363,7 +397,7 @@ export class BufferedTrajectoryWriter {
           };
           traceAccs.set(span.traceId, acc);
         }
-        const shreddedInKeyRing = Boolean(this.keyRing && !span.isMinor && span.payload && stored.dekRef === "redacted");
+        const shreddedInKeyRing = Boolean(this.keyRing && !isMinorSpan && span.payload && stored.dekRef === "redacted");
         acc.spanCount += 1;
         acc.byteLength = currentOffset - acc.byteOffset;
         if (STATUS_SEVERITY[span.status] > STATUS_SEVERITY[acc.status]) acc.status = span.status;
@@ -379,7 +413,7 @@ export class BufferedTrajectoryWriter {
           acc.flags.add("shredded");
           if (acc.personId === span.personId) acc.personId = null;
         }
-        if (span.isMinor) {
+        if (isMinorSpan) {
           acc.hasMinor = true;
           acc.personId = null;
           acc.flags.add("minor_redacted");
@@ -397,7 +431,7 @@ export class BufferedTrajectoryWriter {
       spansWritten += appSpans.length;
 
       for (const [traceId, acc] of traceAccs) {
-        manifestRows.push({
+        const row: TrajectoryManifestRow = {
           traceId,
           appId,
           city: acc.first.city ?? null,
@@ -418,7 +452,30 @@ export class BufferedTrajectoryWriter {
           byteOffset: acc.byteOffset,
           byteLength: acc.byteLength,
           startedAt: acc.minStart,
-        });
+        };
+        manifestRows.push(row);
+        manifestRowByTrace.set(`${appId}\0${traceId}`, row);
+      }
+    }
+
+    const postPutShredded = new Set<string>();
+    for (;;) {
+      const pendingPostShreds: string[] = [];
+      for (const { appId, span, hadDek } of writtenSpans) {
+        if (!span.personId || !this.minorPeople.has(span.personId)) continue;
+        if (hadDek && this.keyRing && !postPutShredded.has(span.personId)) {
+          postPutShredded.add(span.personId);
+          pendingPostShreds.push(span.personId);
+        }
+        const row = manifestRowByTrace.get(`${appId}\0${span.traceId}`);
+        if (row) {
+          row.personId = null;
+          row.flags = [...new Set([...row.flags, "minor_redacted"])].sort();
+        }
+      }
+      if (!this.keyRing || pendingPostShreds.length === 0) break;
+      for (const pid of pendingPostShreds) {
+        await this.keyRing.shredPerson(pid);
       }
     }
 
@@ -432,7 +489,9 @@ export class BufferedTrajectoryWriter {
   private async encodeSpan(span: TrajectorySpan, dayKey: string): Promise<StoredTrajectoryRecord> {
     const { payload, personId, isMinor, ...rest } = span;
     const base: StoredTrajectoryRecord = { ...rest };
-    if (isMinor) {
+    const effectiveMinor = Boolean(isMinor || (personId && this.minorPeople.has(personId)));
+    if (effectiveMinor) {
+      base.flags = [...new Set([...(base.flags ?? []), "minor_redacted"])].sort();
       base.dekRef = "redacted";
       return base;
     }
@@ -443,8 +502,15 @@ export class BufferedTrajectoryWriter {
     if (scrubbed.leakDetected) base.leakDetected = true;
 
     if (this.keyRing) {
-      const dek = await this.keyRing.getOrCreateDek({ personId, isMinor, dayKey });
+      const dek = await this.keyRing.getOrCreateDek({ personId, isMinor: effectiveMinor, dayKey });
       if (dek === "redacted") {
+        base.dekRef = "redacted";
+        return base;
+      }
+      if (personId && this.minorPeople.has(personId)) {
+        dek.key.fill(0);
+        await this.keyRing.shredPerson(personId);
+        base.flags = [...new Set([...(base.flags ?? []), "minor_redacted"])].sort();
         base.dekRef = "redacted";
         return base;
       }
