@@ -36,9 +36,11 @@ export function profileReadRequest(
   const raw = read?.[1] ?? "";
   const subjectPhrase = raw.replace(/^(?:saved\s+)?(?:on|in)\s+/u, "");
   const wholeRead = !!read && /^(?:my|the|his|her|their|your|ur|[\p{L}][\p{L}'-]*'s)\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
+  const otherPerson = /^my (?:friend|partner|brother|sister|mom|dad|mother|father|boyfriend|girlfriend|husband|wife|fiance|fiancee|coworker|colleague|teacher|boss|neighbor|roommate|classmate|cousin|uncle|aunt|nephew|niece|son|daughter|kid|child|grandma|grandpa) (?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
   const ownSubject =
-    subjectPhrase.startsWith("my ") ||
-    (subjectPhrase.startsWith("the ") && /\s(?:i saved|you saved|you have saved)$/u.test(subjectPhrase));
+    !otherPerson &&
+    (subjectPhrase.startsWith("my ") ||
+      (subjectPhrase.startsWith("the ") && /\s(?:i saved|you saved|you have saved)$/u.test(subjectPhrase)));
   const subject = subjectPhrase.replace(/^(?:my|the) /u, "").replace(/ (?:i saved|you saved|you have saved)$/u, "");
   const appText = subject
     .replace(/\bprofiles?$/u, "")
