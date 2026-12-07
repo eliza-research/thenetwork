@@ -39,7 +39,9 @@ function namePattern(members: Iterable<ObsMember>): RegExp | undefined {
     if (first && first.length >= 2) names.add(first);
   }
   if (!names.size) return undefined;
-  return new RegExp(`\\b(${[...names].sort((a, b) => b.length - a.length).map(escapeRe).join("|")})\\b`, "g");
+  // Unicode letter boundaries, not ASCII \b: a name that starts or ends with a
+  // non-ASCII letter (José, Álvaro, Zoë) has no \b at that edge and would leak.
+  return new RegExp(`(?<![\\p{L}\\p{N}_])(${[...names].sort((a, b) => b.length - a.length).map(escapeRe).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
 }
 
 function countsFeed(items: ObsFeedItem[], names: RegExp | undefined): ObsFeedItem[] {
