@@ -186,6 +186,7 @@ export interface DayFlywheelEvent {
 }
 
 export interface DayTreasuryPayoutEvent {
+  payoutId?: string;
   recipientId: string;
   recipientAge: number;
   ageEvidence?: AgeEvidence;
@@ -198,6 +199,7 @@ export interface DayTreasuryPayoutEvent {
 }
 
 export interface DayAssemblyVoteEvent {
+  voteId?: string;
   proposalId: string;
   voterId: string;
   voterAge: number;

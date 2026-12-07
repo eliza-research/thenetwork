@@ -378,6 +378,304 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(treasury.verifyInvariants()).toBe(true);
   });
 
+  it("F65 TreasuryEngine: rejects duplicate or blank payoutId/voteId and prevents auto-id collisions across runAutonomousDay persistence", async () => {
+    const clock = new SimClock(START_MS);
+    const corp = new AutonomousCorporation({ clock, seed: "treasury-id-dedup" });
+
+    const day1 = await corp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 500,
+      baseRevenueCents: 100_000,
+      infraCostCents: 0,
+      treasuryPayouts: [
+        {
+          payoutId: "pay_dup_1",
+          recipientId: "contrib_1",
+          recipientAge: 30,
+          amountCents: 15_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+          memo: "Initial disbursement",
+        },
+      ],
+      assemblyVotes: [
+        {
+          voteId: "vote_dup_1",
+          proposalId: "prop_1",
+          voterId: "voter_alice",
+          voterAge: 30,
+          tenureDays: 120,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 20,
+          choice: "for",
+        },
+      ],
+    });
+    expect(day1.treasuryPayoutsCents).toBe(15_000);
+    expect(day1.assemblyVotesCast).toBe(1);
+    expect(corp.treasury.getState().cashCents).toBe(85_000);
+
+    clock.advance(DAY);
+    const day2 = await corp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 500,
+      baseRevenueCents: 0,
+      infraCostCents: 0,
+      treasuryPayouts: [
+        {
+          payoutId: "pay_dup_1",
+          recipientId: "contrib_1",
+          recipientAge: 30,
+          amountCents: 15_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+          memo: "Replayed disbursement",
+        },
+      ],
+      assemblyVotes: [
+        {
+          voteId: "vote_dup_1",
+          proposalId: "prop_1",
+          voterId: "voter_bob",
+          voterAge: 32,
+          tenureDays: 120,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 15,
+          choice: "against",
+        },
+        {
+          voteId: "vote_dup_1",
+          proposalId: "prop_2",
+          voterId: "voter_alice",
+          voterAge: 30,
+          tenureDays: 120,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 20,
+          choice: "abstain",
+        },
+      ],
+    });
+    expect(day2.treasuryPayoutsCents).toBe(0);
+    expect(day2.assemblyVotesCast).toBe(0);
+    expect(corp.treasury.getState().cashCents).toBe(85_000);
+    expect(corp.treasury.getState().fiatPayoutsCount).toBe(1);
+    expect(corp.treasury.getState().assemblyVotesRecorded).toBe(1);
+    expect(corp.treasury.getPayouts()).toHaveLength(1);
+    expect(corp.treasury.getAssemblyVotes()).toHaveLength(1);
+
+    const persistedLedger = (await corp.repository.listTreasuryLedger()).filter((r) => r.entryType === "member_distribution");
+    expect(persistedLedger).toHaveLength(1);
+    expect(persistedLedger[0]?.id).toBe("pay_dup_1");
+    expect(persistedLedger[0]?.balanceAfterCents).toBe(85_000);
+
+    const persistedVotes = await corp.repository.listAssemblyVotes();
+    expect(persistedVotes).toHaveLength(1);
+    expect(persistedVotes[0]?.id).toBe("vote_dup_1");
+    expect(persistedVotes[0]?.voterId).toBe("voter_alice");
+    expect(persistedVotes[0]?.proposalId).toBe("prop_1");
+
+    const dupPayoutTrim = corp.treasury.disbursePayout({
+      payoutId: " pay_dup_1 ",
+      recipientId: "contrib_2",
+      recipientAge: 29,
+      amountCents: 1_000,
+      rail: "ACH",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(dupPayoutTrim.ok).toBe(false);
+    if (!dupPayoutTrim.ok) expect(dupPayoutTrim.code).toBe("DUPLICATE_PAYOUT_ID");
+
+    const blankPayout = corp.treasury.disbursePayout({
+      payoutId: "   ",
+      recipientId: "contrib_2",
+      recipientAge: 29,
+      amountCents: 1_000,
+      rail: "ACH",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(blankPayout.ok).toBe(false);
+    if (!blankPayout.ok) expect(blankPayout.code).toBe("INVALID_PAYOUT_ID");
+
+    const dupVoteTrim = corp.treasury.castAssemblyVote({
+      voteId: " vote_dup_1 ",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 90,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(dupVoteTrim.ok).toBe(false);
+    if (!dupVoteTrim.ok) expect(dupVoteTrim.code).toBe("DUPLICATE_VOTE_ID");
+
+    const blankVote = corp.treasury.castAssemblyVote({
+      voteId: "   ",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 90,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(blankVote.ok).toBe(false);
+    if (!blankVote.ok) expect(blankVote.code).toBe("INVALID_VOTE_ID");
+
+    const failedPayout = corp.treasury.disbursePayout({
+      payoutId: "pay_retry_ok",
+      recipientId: "us_dev",
+      recipientAge: 30,
+      amountCents: 5_000,
+      rail: "IntlOssStablecoinOptIn",
+      isUsResident: true,
+      isOssContractor: true,
+      explicitOptIn: true,
+    });
+    expect(failedPayout.ok).toBe(false);
+    const retriedPayout = corp.treasury.disbursePayout({
+      payoutId: "pay_retry_ok",
+      recipientId: "us_dev",
+      recipientAge: 30,
+      amountCents: 5_000,
+      rail: "ACH",
+      isUsResident: true,
+      isOssContractor: true,
+      explicitOptIn: false,
+    });
+    expect(retriedPayout.ok).toBe(true);
+
+    const failedVote = corp.treasury.castAssemblyVote({
+      voteId: "vote_retry_ok",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 10,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(failedVote.ok).toBe(false);
+    const retriedVote = corp.treasury.castAssemblyVote({
+      voteId: "vote_retry_ok",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 90,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(retriedVote.ok).toBe(true);
+
+    const autoCorp = new AutonomousCorporation({ clock: new SimClock(START_MS), seed: "treasury-auto-id" });
+    const autoDay = await autoCorp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 200,
+      baseRevenueCents: 50_000,
+      infraCostCents: 0,
+      treasuryPayouts: [
+        {
+          payoutId: "tr_pay_3",
+          recipientId: "auto_1",
+          recipientAge: 28,
+          amountCents: 2_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+        },
+        {
+          recipientId: "auto_2",
+          recipientAge: 28,
+          amountCents: 3_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+        },
+      ],
+      assemblyVotes: [
+        {
+          voteId: "asm_vote_5",
+          proposalId: "prop_auto",
+          voterId: "auto_v1",
+          voterAge: 28,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "for",
+        },
+        {
+          proposalId: "prop_auto",
+          voterId: "auto_v2",
+          voterAge: 29,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "against",
+        },
+      ],
+    });
+    expect(autoDay.treasuryPayoutsCents).toBe(5_000);
+    expect(autoDay.assemblyVotesCast).toBe(2);
+    const autoPayoutIds = autoCorp.treasury.getPayouts().map((p) => p.payoutId);
+    expect(autoPayoutIds).toEqual(["tr_pay_3", "tr_pay_4"]);
+    const autoVoteIds = autoCorp.treasury.getAssemblyVotes().map((v) => v.voteId);
+    expect(new Set(autoVoteIds).size).toBe(2);
+    const autoLedger = (await autoCorp.repository.listTreasuryLedger()).filter((r) => r.entryType === "member_distribution");
+    expect(autoLedger).toHaveLength(2);
+    const autoVotes = await autoCorp.repository.listAssemblyVotes("prop_auto");
+    expect(autoVotes).toHaveLength(2);
+
+    const autoVoteCorp = new AutonomousCorporation({ clock: new SimClock(START_MS), seed: "treasury-auto-vote-id" });
+    const autoVoteDay = await autoVoteCorp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 200,
+      baseRevenueCents: 0,
+      infraCostCents: 0,
+      assemblyVotes: [
+        {
+          voteId: "asm_vote_1",
+          proposalId: "prop_auto_seq",
+          voterId: "seq_v1",
+          voterAge: 28,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "for",
+        },
+        {
+          proposalId: "prop_auto_seq",
+          voterId: "seq_v2",
+          voterAge: 29,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "against",
+        },
+      ],
+    });
+    expect(autoVoteDay.assemblyVotesCast).toBe(2);
+    expect(autoVoteCorp.treasury.getAssemblyVotes().map((v) => v.voteId)).toEqual(["asm_vote_1", "asm_vote_2"]);
+    expect(await autoVoteCorp.repository.listAssemblyVotes("prop_auto_seq")).toHaveLength(2);
+    expect(corp.verifyAllInvariants()).toBe(true);
+    expect(autoCorp.verifyAllInvariants()).toBe(true);
+    expect(autoVoteCorp.verifyAllInvariants()).toBe(true);
+  });
+
   it("F66 SponsorshipEngine: fixes counter-offer settlement bug, enforces 21+ alcohol gate, and screens all outbound comms", () => {
     const clock = new SimClock(START_MS);
     const engine = new SponsorshipEngine({ clock });
