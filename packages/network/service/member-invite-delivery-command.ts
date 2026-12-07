@@ -6,10 +6,12 @@ export type MemberInviteDeliveryCommand =
   | { kind: "decline" }
   | { kind: "invalid" };
 
-const REQUEST_PREFIX = /^send[ \t]+invite\b/i;
+const POLITE_HEAD = "(?:(?:please|(?:thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)[ \\t]*,?[ \\t]+)?";
+const POLITE_TAIL = "(?:[ \\t]*,?[ \\t]+(?:please|thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)?";
+const REQUEST_PREFIX = new RegExp(`^${POLITE_HEAD}send[ \\t]+invite\\b`, "i");
 const CONFIRM_PREFIX = /^confirm[ \t]+expected[ \t]+invite\b/i;
 const DECLINE_PREFIX = /^decline[ \t]+invite\b/i;
-const REQUEST = /^send[ \t]+invite[ \t]+(https:\/\/[a-z0-9.-]{1,80}\/(?:SKILL\.md|join)#invite=[A-Za-z0-9_-]{43})[ \t]+to[ \t]+([0-9+(). -]{1,40})$/i;
+const REQUEST = new RegExp(`^${POLITE_HEAD}send[ \\t]+invite[ \\t]+(https:\\/\\/[a-z0-9.-]{1,80}\\/(?:SKILL\\.md|join)#invite=[A-Za-z0-9_-]{43})[ \\t]+to[ \\t]+([0-9+(). -]{1,40}?)${POLITE_TAIL}[.!]?$`, "i");
 const CONFIRM = /^confirm[ \t]+expected[ \t]+invite[ \t]+(mit_[a-p]{32})$/i;
 const DECLINE = /^decline[ \t]+invite$/i;
 const REFERENCE = /^mit_[a-p]{32}$/;
