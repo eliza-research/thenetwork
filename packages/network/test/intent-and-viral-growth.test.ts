@@ -140,6 +140,8 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
       "thanks, show me fun events tonight",
       "show me fun events tonight, thanks",
       "please, anything fun tonight?",
+      "Please,anything fun this weekend?",
+      "thanks. show me fun events tonight",
       "anything fun tonight please?",
       "thanks so much, anything fun tonight?",
       "anything fun tonight, thank you so much",
@@ -157,6 +159,7 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(soloConciergeRequest("anything fun tonight but I'm 16 please")).toBeUndefined();
     expect(soloConciergeRequest("please stop, anything fun tonight")).toBeUndefined();
     expect(soloConciergeRequest("if anything fun tonight please")).toBeUndefined();
+    expect(soloConciergeRequest("pleaseanything fun tonight")).toBeUndefined();
   });
 });
 

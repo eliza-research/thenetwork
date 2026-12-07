@@ -65,7 +65,7 @@ const like = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\
 
 const SOLO_COMPOUND_BLOCK_RE = /\b(?:but|though|however|i'?m\s+\d+|i\s+am\s+\d+|years?\s+old|stop|block|report)\b/i;
 
-const SOLO_POLITE_HEAD_RE = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[,!]?\s+/i;
+const SOLO_POLITE_HEAD_RE = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)(?:[,.!]\s*|\s+)/i;
 const SOLO_POLITE_TAIL_RE = /,?\s+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)(?=[.!?]?$)/i;
 
 export function soloConciergeRequest(text: string, city?: CityId): SoloRequest | undefined {
