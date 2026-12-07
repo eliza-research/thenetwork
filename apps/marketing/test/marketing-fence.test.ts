@@ -8,7 +8,6 @@ import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import {
   AgentLifecycleManager,
   buildFencedAgentPrompt,
-  type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
 import {
   applyCityDensitySnapshot,

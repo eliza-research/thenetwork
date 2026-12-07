@@ -599,7 +599,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
 
       const lumaBefore = extUrls.length;
       await new LumaEventsProvider().fetchCandidates(baseQuery, extCtx);
-      expect(extUrls[lumaBefore]?.startsWith(`${LUMA_API_BASE}/v1/calendar/list-events`)).toBe(true);
+      expect(extUrls[lumaBefore]?.startsWith(`${LUMA_API_BASE}/v1/calendars/events/list`)).toBe(true);
       expect(extUrls[lumaBefore + 1]).toBe("https://lu.ma/nyc");
 
       const ebBefore = extUrls.length;
@@ -616,7 +616,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         { system: "lever", slug: "plaid" },
         { system: "ashby", slug: "ramp" },
       ]).fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
-      expect(extUrls[atsBefore]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs");
+      expect(extUrls[atsBefore]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
       expect(extUrls[atsBefore + 1]).toBe("https://api.lever.co/v0/postings/plaid?mode=json");
       expect(extUrls[atsBefore + 2]).toBe("https://api.ashbyhq.com/posting-api/job-board/ramp?includeCompensation=true");
 
@@ -640,7 +640,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
       })).toBe(false);
 
       await new MunicipalOpenDataProvider().fetchCandidates({ ...baseQuery, kind: "ExtPublicMunicipalEvent" }, extCtx);
-      expect(extUrls.at(-1)?.startsWith("https://data.cityofnewyork.us/resource/fudw-fenu.json")).toBe(true);
+      expect(extUrls.at(-1)?.startsWith("https://data.cityofnewyork.us/resource/w3wp-dpdi.json")).toBe(true);
 
       expect(extUrls.every((u) => !u.includes("127.0.0.1"))).toBe(true);
 

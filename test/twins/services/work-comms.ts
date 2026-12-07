@@ -41,6 +41,16 @@ export interface VideoMeetingRecord {
   updatedAtMs: number;
 }
 
+export interface DailyRoomRecord {
+  id: string;
+  name: string;
+  api_created: boolean;
+  privacy: "public" | "private";
+  url: string;
+  created_at: string;
+  config: Record<string, unknown>;
+}
+
 interface WorkCommsNamespaceState {
   seq: number;
   emails: WorkEmailRecord[];
@@ -49,6 +59,8 @@ interface WorkCommsNamespaceState {
   bouncedRecipients: Set<string>;
   meetings: Map<string, VideoMeetingRecord>;
   meetingsByIdempotency: Map<string, VideoMeetingRecord>;
+  dailyRooms: Map<string, DailyRoomRecord>;
+  meetingTokens: Array<{ token: string; room_name: string; properties: Record<string, unknown>; createdAtMs: number }>;
 }
 
 export interface WorkCommsTwinOptions {
@@ -87,6 +99,8 @@ function createEmptyState(): WorkCommsNamespaceState {
     bouncedRecipients: new Set(),
     meetings: new Map(),
     meetingsByIdempotency: new Map(),
+    dailyRooms: new Map(),
+    meetingTokens: [],
   };
 }
 
@@ -143,6 +157,8 @@ export async function createWorkCommsTwin(opts: WorkCommsTwinOptions = {}): Prom
       defaultState.bouncedRecipients.clear();
       defaultState.meetings.clear();
       defaultState.meetingsByIdempotency.clear();
+      defaultState.dailyRooms.clear();
+      defaultState.meetingTokens.length = 0;
       states.set("default", defaultState);
       return;
     }
@@ -154,6 +170,8 @@ export async function createWorkCommsTwin(opts: WorkCommsTwinOptions = {}): Prom
       defaultState.bouncedRecipients.clear();
       defaultState.meetings.clear();
       defaultState.meetingsByIdempotency.clear();
+      defaultState.dailyRooms.clear();
+      defaultState.meetingTokens.length = 0;
       return;
     }
     states.delete(namespace);
@@ -174,6 +192,8 @@ export async function createWorkCommsTwin(opts: WorkCommsTwinOptions = {}): Prom
         emails: st.emails.length,
         bouncedRecipients: [...st.bouncedRecipients],
         meetings: st.meetings.size,
+        dailyRooms: st.dailyRooms.size,
+        meetingTokens: st.meetingTokens.length,
       };
     },
     handler: async ({ req, url, bodyText, namespace }) => {
@@ -264,31 +284,72 @@ export async function createWorkCommsTwin(opts: WorkCommsTwinOptions = {}): Prom
           });
         }
 
-        if (req.method === "POST" && pathname === "/work-email/bounce") {
+        if (
+          req.method === "POST" &&
+          (pathname === "/work-email/bounce" || pathname === "/work-email/delay" || pathname === "/work-email/delivery-delayed")
+        ) {
           const body = parseJsonBody(bodyText);
           if (!body) return jsonResponse({ ok: false, error: "invalid_json" }, 400);
           const id = typeof body.id === "string" ? body.id : typeof body.messageId === "string" ? body.messageId : undefined;
           const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : typeof body.to === "string" ? body.to.trim().toLowerCase() : undefined;
-          const reason = typeof body.reason === "string" && body.reason.trim() ? body.reason.trim() : "hard_bounce";
+          const isDelayed =
+            pathname === "/work-email/delay" ||
+            pathname === "/work-email/delivery-delayed" ||
+            body.eventType === "email.delivery_delayed" ||
+            body.type === "email.delivery_delayed" ||
+            body.delayed === true;
+          const reason =
+            typeof body.reason === "string" && body.reason.trim()
+              ? body.reason.trim()
+              : isDelayed
+                ? "delivery_delayed"
+                : "hard_bounce";
+          const rawBounceType =
+            (typeof body.bounceType === "string" ? body.bounceType : undefined) ??
+            (typeof body.bounce_type === "string" ? body.bounce_type : undefined) ??
+            "";
+          const isTransient =
+            isDelayed ||
+            rawBounceType.toLowerCase().includes("trans") ||
+            rawBounceType.toLowerCase().includes("soft") ||
+            reason.toLowerCase().includes("soft") ||
+            reason.toLowerCase().includes("mailbox_full") ||
+            reason.toLowerCase().includes("delay");
+          const bounceType: "Permanent" | "Transient" = isTransient ? "Transient" : "Permanent";
+          const bounceSubType =
+            typeof body.subType === "string" && body.subType.trim()
+              ? body.subType.trim()
+              : isDelayed
+                ? "MailboxFull"
+                : "General";
           const nowMs = clock.now();
           let bouncedCount = 0;
+          let matchedRecord: WorkEmailRecord | undefined;
 
           if (id) {
             const rec = st.emailsById.get(id);
             if (!rec) return jsonResponse({ ok: false, error: "not_found" }, 404);
-            rec.status = "bounced";
-            rec.bouncedAtMs = nowMs;
-            rec.bounceReason = reason;
+            matchedRecord = rec;
+            if (!isDelayed) {
+              rec.status = "bounced";
+              rec.bouncedAtMs = nowMs;
+              rec.bounceReason = reason;
+            }
             bouncedCount = 1;
           }
           if (email) {
-            st.bouncedRecipients.add(email);
+            if (!isDelayed && bounceType === "Permanent") {
+              st.bouncedRecipients.add(email);
+            }
             if (!id) {
               for (const rec of st.emails) {
                 if (rec.to.some((addr) => addr.toLowerCase() === email)) {
-                  rec.status = "bounced";
-                  rec.bouncedAtMs = nowMs;
-                  rec.bounceReason = reason;
+                  if (!matchedRecord) matchedRecord = rec;
+                  if (!isDelayed) {
+                    rec.status = "bounced";
+                    rec.bouncedAtMs = nowMs;
+                    rec.bounceReason = reason;
+                  }
                   bouncedCount += 1;
                 }
               }
@@ -298,11 +359,25 @@ export async function createWorkCommsTwin(opts: WorkCommsTwinOptions = {}): Prom
             return jsonResponse({ ok: false, error: "missing_id_or_email" }, 400);
           }
 
+          const toList = email ? [email] : matchedRecord?.to ?? [];
+          const eventType = isDelayed ? "email.delivery_delayed" : "email.bounced";
           return jsonResponse({
             ok: true,
             bouncedCount,
             event: {
-              type: "email.bounced",
+              type: eventType,
+              created_at: new Date(nowMs).toISOString(),
+              data: {
+                email_id: id ?? matchedRecord?.id ?? `wem_${st.seq++}`,
+                from: matchedRecord?.from ?? "intros@peon.biz",
+                to: toList,
+                subject: matchedRecord?.subject ?? "Work introduction",
+                bounce: {
+                  type: bounceType,
+                  subType: bounceSubType,
+                  message: reason,
+                },
+              },
               ...(id ? { id } : {}),
               ...(email ? { email } : {}),
               reason,
@@ -327,9 +402,100 @@ export async function createWorkCommsTwin(opts: WorkCommsTwinOptions = {}): Prom
         return jsonResponse({ ok: false, error: `Unknown work-email path: ${req.method} ${pathname}` }, 404);
       }
 
-      if (pathname.startsWith("/video")) {
+      if (pathname.startsWith("/video") || pathname.startsWith("/v1/rooms") || pathname === "/v1/meeting-tokens" || pathname.startsWith("/rooms")) {
         if (auth !== `Bearer ${videoMeetingApiKey}`) {
-          return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+          return jsonResponse(
+            { ok: false, error: "authentication-error", info: "Invalid authorization header" },
+            401,
+          );
+        }
+
+        const dailySubPath = pathname.startsWith("/video/") ? pathname.slice("/video".length) : pathname;
+
+        if (req.method === "POST" && (dailySubPath === "/v1/rooms" || dailySubPath === "/rooms")) {
+          const body = parseJsonBody(bodyText);
+          if (!body) return jsonResponse({ error: "invalid-request-error", info: "Invalid JSON body" }, 400);
+          const rawName = typeof body.name === "string" ? body.name.trim() : "";
+          const name = rawName || `ntwrk-room-${st.seq++}`;
+          if (name.length > 41 || !/^[A-Za-z0-9_-]{1,41}$/.test(name)) {
+            return jsonResponse(
+              { error: "invalid-request-error", info: "Room name must be 1-41 characters matching [A-Za-z0-9_-]" },
+              400,
+            );
+          }
+          if (st.dailyRooms.has(name)) {
+            return jsonResponse(
+              { error: "invalid-request-error", info: `a room named ${name} already exists` },
+              400,
+            );
+          }
+          const privacy = body.privacy === "public" ? "public" : "private";
+          const props =
+            body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)
+              ? (body.properties as Record<string, unknown>)
+              : {};
+          const room: DailyRoomRecord = {
+            id: `daily_rm_${st.seq++}`,
+            name,
+            api_created: true,
+            privacy,
+            url: `https://ntwrk.daily.co/${name}`,
+            created_at: new Date(clock.now()).toISOString(),
+            config: { ...props },
+          };
+          st.dailyRooms.set(name, room);
+          return jsonResponse(room, 200);
+        }
+
+        if (req.method === "GET" && (dailySubPath === "/v1/rooms" || dailySubPath === "/rooms")) {
+          const rooms = [...st.dailyRooms.values()];
+          return jsonResponse({ total_count: rooms.length, data: rooms }, 200);
+        }
+
+        const dailyRoomMatch = /^\/(?:v1\/)?rooms\/([^/]+)$/.exec(dailySubPath);
+        if (dailyRoomMatch) {
+          const roomName = decodeURIComponent(dailyRoomMatch[1]!);
+          const existing = st.dailyRooms.get(roomName);
+          if (!existing) {
+            return jsonResponse({ error: "not-found", info: `Room ${roomName} not found` }, 404);
+          }
+          if (req.method === "GET") {
+            return jsonResponse(existing, 200);
+          }
+          if (req.method === "POST") {
+            const body = parseJsonBody(bodyText);
+            if (!body) return jsonResponse({ error: "invalid-request-error", info: "Invalid JSON body" }, 400);
+            if (body.privacy === "public" || body.privacy === "private") {
+              existing.privacy = body.privacy;
+            }
+            if (body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)) {
+              existing.config = { ...existing.config, ...(body.properties as Record<string, unknown>) };
+            }
+            return jsonResponse(existing, 200);
+          }
+          if (req.method === "DELETE") {
+            st.dailyRooms.delete(roomName);
+            return jsonResponse({ deleted: true, name: roomName }, 200);
+          }
+        }
+
+        if (req.method === "POST" && (dailySubPath === "/v1/meeting-tokens" || dailySubPath === "/meeting-tokens")) {
+          const body = parseJsonBody(bodyText);
+          if (!body) return jsonResponse({ error: "invalid-request-error", info: "Invalid JSON body" }, 400);
+          const props =
+            body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)
+              ? (body.properties as Record<string, unknown>)
+              : {};
+          const roomName = typeof props.room_name === "string" ? props.room_name.trim() : "";
+          if (!roomName) {
+            return jsonResponse({ error: "invalid-request-error", info: "properties.room_name is required" }, 400);
+          }
+          const payloadB64 = Buffer.from(
+            JSON.stringify({ r: roomName, iat: Math.floor(clock.now() / 1000), ...props }),
+          ).toString("base64url");
+          const token = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${payloadB64}.twin_daily_sig_${st.seq++}`;
+          st.meetingTokens.push({ token, room_name: roomName, properties: { ...props }, createdAtMs: clock.now() });
+          return jsonResponse({ token }, 200);
         }
 
         if (req.method === "POST" && pathname === "/video/meetings") {

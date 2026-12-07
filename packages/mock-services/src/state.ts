@@ -35,6 +35,15 @@ export type MockServiceName =
   | "llm"
   | "wda"
   | "ops"
+  | "elevenlabs"
+  | "hedra"
+  | "heygen"
+  | "kling"
+  | "runway"
+  | "lob"
+  | "printful"
+  | "fourover"
+  | "tremendous"
   | "discovery"
   | "public_events"
   | "turnstile"
@@ -90,10 +99,26 @@ export function normalizeMockServiceTag(raw: string): string {
   return raw.trim().toLowerCase().replaceAll("-", "_");
 }
 
+const OPS_SUBSERVICE_NAMES: readonly MockServiceName[] = [
+  "ops",
+  "elevenlabs",
+  "hedra",
+  "heygen",
+  "kling",
+  "runway",
+  "lob",
+  "printful",
+  "fourover",
+  "tremendous",
+];
+
 export function expandMockServiceFilter(service: string): ReadonlySet<string> {
   const norm = normalizeMockServiceTag(service);
   if (norm in MOCK_SERVICE_GROUPS) {
     return new Set<string>([norm, ...MOCK_SERVICE_GROUPS[norm as MockServiceGroupName]]);
+  }
+  if (norm === "ops") {
+    return new Set<string>(OPS_SUBSERVICE_NAMES);
   }
   return new Set<string>([norm]);
 }
@@ -103,6 +128,9 @@ export function mockServiceMatches(filter: string, target: string): boolean {
   if (normFilter === "*") return true;
   const normTarget = normalizeMockServiceTag(target);
   if (normFilter === normTarget) return true;
+  if (normFilter === "ops") {
+    return (OPS_SUBSERVICE_NAMES as readonly string[]).includes(normTarget);
+  }
   if (normFilter in MOCK_SERVICE_GROUPS) {
     return (MOCK_SERVICE_GROUPS[normFilter as MockServiceGroupName] as readonly string[]).includes(normTarget);
   }
@@ -420,6 +448,7 @@ export interface StripeTransferRecord {
   destination: string;
   reversed: boolean;
   description?: string;
+  transfer_group?: string;
   metadata: Record<string, string>;
   created: number;
   reversals: StripeTransferReversalRecord[];

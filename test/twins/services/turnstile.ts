@@ -12,6 +12,10 @@ export interface TurnstileSiteConfig {
   hostname: string;
   /** Optional: reject replay of the same token. */
   singleUse?: boolean;
+  /** Optional default action echoed on siteverify responses. */
+  action?: string;
+  /** Optional default cdata echoed on siteverify responses. */
+  cdata?: string;
 }
 
 export interface TurnstileTwinOptions {
@@ -34,8 +38,11 @@ export interface TurnstileTwin {
   clearFaults(): void;
   /** Register or update a Turnstile site secret -> configured hostname mapping. */
   registerSite(secret: string, config: TurnstileSiteConfig): void;
-  /** Program a specific token to return a custom hostname or failure. */
-  configureToken(token: string, result: { success: boolean; hostname?: string; errorCodes?: string[] }): void;
+  /** Program a specific token to return a custom hostname, action, cdata, or failure. */
+  configureToken(
+    token: string,
+    result: { success: boolean; hostname?: string; action?: string; cdata?: string; errorCodes?: string[] },
+  ): void;
   /** Switch global verification mode: pass (default), fail, or timeout. */
   setMode(mode: "pass" | "fail" | "timeout"): void;
   reset(): void;
@@ -59,8 +66,12 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
 
   interface TurnstileState {
     sites: Map<string, TurnstileSiteConfig>;
-    tokenOverrides: Map<string, { success: boolean; hostname?: string; errorCodes?: string[] }>;
+    tokenOverrides: Map<
+      string,
+      { success: boolean; hostname?: string; action?: string; cdata?: string; errorCodes?: string[] }
+    >;
     usedTokens: Set<string>;
+    idempotentResponses: Map<string, { token: string; body: Record<string, unknown> }>;
     mode: "pass" | "fail" | "timeout";
   }
 
@@ -68,6 +79,7 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
     sites: makeDefaultSites(),
     tokenOverrides: new Map(),
     usedTokens: new Set(),
+    idempotentResponses: new Map(),
     mode: "pass",
   }));
 
@@ -146,11 +158,20 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
       const ct = (req.headers.get("content-type") ?? "").toLowerCase();
       let secret = "";
       let token = "";
+      let reqAction: string | undefined;
+      let reqCdata: string | undefined;
+      let idempotencyKey: string | undefined;
       if (ct.includes("application/json")) {
         try {
           const parsed = JSON.parse(bodyText) as Record<string, unknown>;
           secret = typeof parsed.secret === "string" ? parsed.secret : "";
           token = typeof parsed.response === "string" ? parsed.response : "";
+          reqAction = typeof parsed.action === "string" && parsed.action.trim() ? parsed.action.trim() : undefined;
+          reqCdata = typeof parsed.cdata === "string" && parsed.cdata.trim() ? parsed.cdata.trim() : undefined;
+          idempotencyKey =
+            typeof parsed.idempotency_key === "string" && parsed.idempotency_key.trim()
+              ? parsed.idempotency_key.trim()
+              : undefined;
         } catch {
           return jsonResponse({ success: false, "error-codes": ["bad-request"] }, 400);
         }
@@ -158,6 +179,9 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
         const params = new URLSearchParams(bodyText);
         secret = params.get("secret") ?? "";
         token = params.get("response") ?? "";
+        reqAction = params.get("action")?.trim() || undefined;
+        reqCdata = params.get("cdata")?.trim() || undefined;
+        idempotencyKey = params.get("idempotency_key")?.trim() || undefined;
       }
 
       if (!secret) {
@@ -171,24 +195,50 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
         return jsonResponse({ success: false, "error-codes": ["missing-input-response"] }, 200);
       }
 
-      if (st.mode === "fail" || token.startsWith("fail-")) {
-        return jsonResponse({ success: false, "error-codes": ["invalid-input-response"] }, 200);
+      if (idempotencyKey) {
+        const idemCacheKey = `${secret}:${idempotencyKey}`;
+        const prior = st.idempotentResponses.get(idemCacheKey);
+        if (prior && prior.token === token) {
+          return jsonResponse(prior.body, 200);
+        }
       }
 
+      if (st.mode === "fail" || token.startsWith("fail-")) {
+        const failBody = { success: false, "error-codes": ["invalid-input-response"] };
+        if (idempotencyKey) {
+          st.idempotentResponses.set(`${secret}:${idempotencyKey}`, { token, body: failBody });
+        }
+        return jsonResponse(failBody, 200);
+      }
+
+      const testingKey =
+        secret.startsWith("1x0000") ||
+        secret.startsWith("2x0000") ||
+        secret.startsWith("3x0000") ||
+        secret.startsWith("twin-") ||
+        secret === defaultSecret;
       const override = st.tokenOverrides.get(token);
       if (override) {
-        return jsonResponse(
-          {
-            success: override.success,
-            ...(override.success
-              ? {
-                  hostname: override.hostname ?? site.hostname,
-                  challenge_ts: new Date(clock.now()).toISOString(),
-                }
-              : { "error-codes": override.errorCodes ?? ["invalid-input-response"] }),
-          },
-          200,
-        );
+        const action = override.action ?? reqAction ?? site.action;
+        const cdata = override.cdata ?? reqCdata ?? site.cdata;
+        const overrideBody: Record<string, unknown> = override.success
+          ? {
+              success: true,
+              hostname: override.hostname ?? site.hostname,
+              challenge_ts: new Date(clock.now()).toISOString(),
+              "error-codes": [],
+              ...(action !== undefined ? { action } : {}),
+              ...(cdata !== undefined ? { cdata } : {}),
+              metadata: { result_with_testing_key: testingKey },
+            }
+          : {
+              success: false,
+              "error-codes": override.errorCodes ?? ["invalid-input-response"],
+            };
+        if (idempotencyKey) {
+          st.idempotentResponses.set(`${secret}:${idempotencyKey}`, { token, body: overrideBody });
+        }
+        return jsonResponse(overrideBody, 200);
       }
 
       if (site.singleUse !== false) {
@@ -199,15 +249,21 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
         st.usedTokens.add(key);
       }
 
-      return jsonResponse(
-        {
-          success: true,
-          hostname: site.hostname,
-          challenge_ts: new Date(clock.now()).toISOString(),
-          "error-codes": [],
-        },
-        200,
-      );
+      const action = reqAction ?? site.action;
+      const cdata = reqCdata ?? site.cdata;
+      const okBody: Record<string, unknown> = {
+        success: true,
+        hostname: site.hostname,
+        challenge_ts: new Date(clock.now()).toISOString(),
+        "error-codes": [],
+        ...(action !== undefined ? { action } : {}),
+        ...(cdata !== undefined ? { cdata } : {}),
+        metadata: { result_with_testing_key: testingKey },
+      };
+      if (idempotencyKey) {
+        st.idempotentResponses.set(`${secret}:${idempotencyKey}`, { token, body: okBody });
+      }
+      return jsonResponse(okBody, 200);
     },
   });
 

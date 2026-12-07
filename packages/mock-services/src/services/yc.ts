@@ -84,7 +84,14 @@ export async function handleYcRequest(
       .filter((c) => (!city || c.city === city))
       .filter((c) => (!role || c.role === role || c.lookingFor === role))
       .filter((c) => matchesQuery(`${c.name} ${c.domain} ${c.bio} ${c.skills.join(" ")}`, q))
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((c) => ({
+        ...c,
+        title: `${c.role} co-founder (${c.domain})`,
+        headline: `${c.name} — ${c.role} seeking ${c.lookingFor}`,
+        summary: c.bio,
+        location: c.city,
+      }));
 
     return {
       service: "yc",

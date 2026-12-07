@@ -21,7 +21,6 @@ import { spawnProcess } from "../../../packages/core/src/runtime/process.ts";
 import { evaluateComplianceGate } from "../../../packages/core/src/pacing/compliance.ts";
 import type { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import {
-  isDeployedEnvironment,
   resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "./compliance-runtime.ts";

@@ -1,6 +1,25 @@
 import { escapeXml, jsonResponse, parseJsonBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
 
+function matchesHnNumericFilters(item: { createdAtMs: number; points: number }, rawFilters: string): boolean {
+  if (!rawFilters.trim()) return true;
+  const clauses = rawFilters.split(",").map((s) => s.trim()).filter(Boolean);
+  for (const clause of clauses) {
+    const m = /^(created_at_i|points)\s*(>=|<=|>|<|=)\s*(\d+(?:\.\d+)?)$/.exec(clause);
+    if (!m) continue;
+    const field = m[1]!;
+    const op = m[2]!;
+    const target = Number(m[3]!);
+    const val = field === "created_at_i" ? Math.floor(item.createdAtMs / 1000) : item.points;
+    if (op === ">" && !(val > target)) return false;
+    if (op === ">=" && !(val >= target)) return false;
+    if (op === "<" && !(val < target)) return false;
+    if (op === "<=" && !(val <= target)) return false;
+    if (op === "=" && !(val === target)) return false;
+  }
+  return true;
+}
+
 const DISCOVERY_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 
 interface PaginationWindow {
@@ -874,6 +893,7 @@ export async function handleDiscoveryRequest(
   ) {
     const query = (url.searchParams.get("query") ?? "").trim();
     const tagsParam = (url.searchParams.get("tags") ?? "").trim().toLowerCase();
+    const numericFilters = (url.searchParams.get("numericFilters") ?? "").trim();
     const paging = parsePaginationWindow(url, {
       defaultLimit: limit,
       zeroIndexedPage: true,
@@ -882,10 +902,19 @@ export async function handleDiscoveryRequest(
       pageParams: ["page"],
     });
     const qLower = query.toLowerCase();
+    const isByDate = path.includes("search_by_date");
     const l2 = getLayer2State(ctx.state);
     const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
     const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
-    const wantsStory = tagsParam.includes("story") && !wantsHiring && !wantsSeeking;
+    const wantsStoryOnly =
+      tagsParam.length > 0 &&
+      tagsParam.includes("story") &&
+      !tagsParam.includes("comment") &&
+      !/story_\d+/.test(tagsParam) &&
+      !wantsHiring &&
+      !wantsSeeking;
+    const storyTagMatch = /story_(\d+)/.exec(tagsParam);
+    const filterStoryId = storyTagMatch ? Number(storyTagMatch[1]) : null;
     const explicitCity = (url.searchParams.get("city") ?? "").trim().toLowerCase() || inferDiscoveryCity(query) || "";
     const tokens = qLower
       .replace(/who(?:'s| is)? hiring|who wants to be hired|\bor\b|\band\b/g, " ")
@@ -912,13 +941,93 @@ export async function handleDiscoveryRequest(
       ...enrichedEntries.filter((e) => !seenIds.has(e.objectID)),
     ];
 
-    const byKind = wantsSeeking
-      ? combined.filter((c) => c.threadKind === "seeking")
-      : wantsHiring
-        ? combined.filter((c) => c.threadKind === "hiring")
-        : wantsStory
-          ? combined.filter((c) => c.threadKind === "story")
-          : combined;
+    const algoliaEnvelope = (
+      hits: Array<Record<string, unknown>>,
+      total: number,
+    ) => ({
+      hits,
+      nbHits: total,
+      page: paging.page,
+      nbPages: Math.max(1, Math.ceil(total / paging.limit)),
+      hitsPerPage: paging.limit,
+      exhaustiveNbHits: true,
+      exhaustiveTypo: true,
+      exhaustive: { nbHits: true, typo: true },
+      query,
+      params: url.search.replace(/^\?/, ""),
+      processingTimeMS: 1,
+      serverTimeMS: 1,
+      processingTimingsMS: { _request: { roundTrip: 1 }, fetch: { query: 1, scanning: 0, total: 1 }, total: 1 },
+    });
+
+    if (wantsStoryOnly) {
+      const storiesById = new Map<
+        number,
+        { storyId: number; storyTitle: string; author: string; url: string; city: string; createdAtMs: number; points: number; count: number }
+      >();
+      for (const c of combined) {
+        const prev = storiesById.get(c.storyId);
+        if (!prev) {
+          storiesById.set(c.storyId, {
+            storyId: c.storyId,
+            storyTitle: c.threadKind === "story" ? c.title : c.storyTitle,
+            author: c.threadKind === "story" ? c.author : "whoishiring",
+            url: c.threadKind === "story" ? c.url : `https://news.ycombinator.com/item?id=${c.storyId}`,
+            city: c.city,
+            createdAtMs: c.createdAtMs,
+            points: c.threadKind === "story" ? c.points : Math.max(100, c.points * 10),
+            count: 1,
+          });
+        } else {
+          prev.count += 1;
+          if (c.createdAtMs > prev.createdAtMs) prev.createdAtMs = c.createdAtMs;
+        }
+      }
+      const numericFiltered = [...storiesById.values()].filter((s) => matchesHnNumericFilters(s, numericFilters));
+      const cityScoped = explicitCity ? numericFiltered.filter((s) => s.city === explicitCity) : numericFiltered;
+      const baseStories = cityScoped.length > 0 ? cityScoped : numericFiltered;
+      const matchedStories = baseStories.filter((s) =>
+        tokens.length === 0 ? true : tokens.some((tok) => `${s.city} ${s.storyTitle} ${s.author}`.toLowerCase().includes(tok)),
+      );
+      const stories = [...(matchedStories.length > 0 ? matchedStories : baseStories)].sort((a, b) =>
+        isByDate ? b.createdAtMs - a.createdAtMs : b.points - a.points,
+      );
+      const slice = stories.slice(paging.offset, paging.offset + paging.limit);
+      const hits = slice.map((s) => {
+        const iso = new Date(s.createdAtMs).toISOString();
+        return {
+          objectID: String(s.storyId),
+          story_id: s.storyId,
+          title: s.storyTitle,
+          author: s.author,
+          url: s.url,
+          points: s.points,
+          num_comments: s.count,
+          created_at_i: Math.floor(s.createdAtMs / 1000),
+          created_at: iso,
+          updated_at: iso,
+          _tags: ["story", "ask_hn", `author_${s.author}`, `story_${s.storyId}`],
+          _highlightResult: {
+            title: { value: s.storyTitle, matchLevel: "full", matchedWords: [] },
+            author: { value: s.author, matchLevel: "none", matchedWords: [] },
+          },
+        };
+      });
+      return {
+        service: "discovery",
+        response: jsonResponse(algoliaEnvelope(hits, stories.length), 200, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
+
+    const numericPool = combined.filter((c) => matchesHnNumericFilters(c, numericFilters));
+    const byKind = filterStoryId !== null
+      ? numericPool.filter((c) => c.storyId === filterStoryId)
+      : wantsSeeking
+        ? numericPool.filter((c) => c.threadKind === "seeking")
+        : wantsHiring
+          ? numericPool.filter((c) => c.threadKind === "hiring")
+          : numericPool;
     const byCity = explicitCity ? byKind.filter((c) => c.city === explicitCity) : byKind;
     const basePool = byCity.length > 0 ? byCity : byKind;
     const matched = basePool.filter((c) => {
@@ -926,28 +1035,42 @@ export async function handleDiscoveryRequest(
       const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
       return tokens.some((t) => hay.includes(t));
     });
-    const fullList = matched.length > 0 ? matched : basePool;
+    const fullList = [...(matched.length > 0 ? matched : basePool)].sort((a, b) => {
+      if (isByDate) return b.createdAtMs - a.createdAtMs;
+      const aSeeded = seenIds.has(a.objectID) ? 1 : 0;
+      const bSeeded = seenIds.has(b.objectID) ? 1 : 0;
+      if (aSeeded !== bSeeded) return bSeeded - aSeeded;
+      return b.points - a.points;
+    });
     const chosen = fullList.slice(paging.offset, paging.offset + paging.limit);
-    const hits = chosen.map((c) => ({
-      objectID: c.objectID,
-      story_id: c.storyId,
-      story_title: c.storyTitle,
-      title: c.title,
-      author: c.author,
-      comment_text: c.commentText,
-      url: c.url,
-      points: c.points,
-      created_at_i: Math.floor(c.createdAtMs / 1000),
-      created_at: new Date(c.createdAtMs).toISOString(),
-    }));
-    const nbPages = Math.max(1, Math.ceil(fullList.length / paging.limit));
+    const hits = chosen.map((c) => {
+      const iso = new Date(c.createdAtMs).toISOString();
+      return {
+        objectID: c.objectID,
+        story_id: c.storyId,
+        story_title: c.storyTitle,
+        title: c.title,
+        author: c.author,
+        comment_text: c.commentText,
+        url: c.url,
+        points: c.points,
+        num_comments: 1,
+        children: [c.storyId],
+        created_at_i: Math.floor(c.createdAtMs / 1000),
+        created_at: iso,
+        updated_at: iso,
+        _tags: ["comment", `author_${c.author}`, `story_${c.storyId}`],
+        _highlightResult: {
+          author: { value: c.author, matchLevel: "none", matchedWords: [] },
+          title: { value: c.title, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
+          story_text: { value: c.commentText, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
+          url: { value: c.url, matchLevel: "none", matchedWords: [] },
+        },
+      };
+    });
     return {
       service: "discovery",
-      response: jsonResponse(
-        { hits, nbHits: fullList.length, page: paging.page, nbPages, hitsPerPage: paging.limit },
-        200,
-        rateHeaders,
-      ),
+      response: jsonResponse(algoliaEnvelope(hits, fullList.length), 200, rateHeaders),
       rateLimit: rateMeta,
     };
   }
@@ -956,6 +1079,7 @@ export async function handleDiscoveryRequest(
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
     const paging = parsePaginationWindow(url, {
       defaultLimit: limit,
+      maxLimit: 100,
       zeroIndexedPage: false,
       limitParams: ["per_page", "limit"],
       offsetParams: ["offset"],
@@ -987,7 +1111,7 @@ export async function handleDiscoveryRequest(
     const followersMatch = /followers:>?(\d+)/.exec(q);
     const minFollowers = followersMatch ? Number(followersMatch[1]) : 0;
     const cleaned = q
-      .replace(/location:|language:|is:|type:|followers:>?\d+/g, " ")
+      .replace(/location:|language:|is:|type:|in:|followers:>?\d+/g, " ")
       .replace(/["']/g, " ")
       .split(/[\s,+]+/)
       .filter((t) => t.length >= 2);
@@ -1002,16 +1126,13 @@ export async function handleDiscoveryRequest(
     const fullList = matched.length > 0 ? matched : nonEmptyBase;
     const chosen = fullList.slice(paging.offset, paging.offset + paging.limit);
     const items = chosen.map((u) => ({
+      login: u.login,
       id: u.id,
       node_id: `MDQ6VXNlcj${u.id}`,
-      login: u.login,
-      name: u.name,
-      location: u.location,
-      hireable: u.hireable,
-      html_url: u.html_url,
-      url: `https://api.github.com/users/${u.login}`,
       avatar_url: `https://avatars.githubusercontent.com/u/${u.id}?v=4`,
       gravatar_id: "",
+      url: `https://api.github.com/users/${u.login}`,
+      html_url: u.html_url,
       followers_url: `https://api.github.com/users/${u.login}/followers`,
       following_url: `https://api.github.com/users/${u.login}/following{/other_user}`,
       gists_url: `https://api.github.com/users/${u.login}/gists{/gist_id}`,
@@ -1025,10 +1146,6 @@ export async function handleDiscoveryRequest(
       user_view_type: "public",
       site_admin: false,
       score: 1,
-      bio: u.bio,
-      followers: u.followers,
-      public_repos: u.public_repos,
-      skills: [...u.skills],
     }));
     return {
       service: "discovery",
@@ -1040,29 +1157,22 @@ export async function handleDiscoveryRequest(
   const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(path);
   if (ghUserMatch) {
     const login = decodeURIComponent(ghUserMatch[1]!);
+    const loginLower = login.toLowerCase();
     const l2 = getLayer2State(ctx.state);
     const found =
       l2.githubUsers.get(login) ??
-      buildEnrichedGithubRoster(ctx.state.seed).find((u) => u.login === login);
-    if (found) {
+      [...l2.githubUsers.values()].find((u) => u.login.toLowerCase() === loginLower) ??
+      buildEnrichedGithubRoster(ctx.state.seed).find((u) => u.login.toLowerCase() === loginLower);
+    if (!found) {
       return {
         service: "discovery",
         response: jsonResponse(
           {
-            id: found.id,
-            login: found.login,
-            name: found.name,
-            company: found.company,
-            blog: found.blog,
-            location: found.location,
-            email: found.email,
-            bio: found.bio,
-            hireable: found.hireable,
-            followers: found.followers,
-            public_repos: found.public_repos,
-            html_url: found.html_url,
+            message: "Not Found",
+            documentation_url: "https://docs.github.com/rest/users/users#get-a-user",
+            status: "404",
           },
-          200,
+          404,
           rateHeaders,
         ),
         rateLimit: rateMeta,
@@ -1072,18 +1182,22 @@ export async function handleDiscoveryRequest(
       service: "discovery",
       response: jsonResponse(
         {
-          id: 9001,
-          login,
-          name: login.replace(/[_-]+/g, " "),
-          company: "@meridian-systems",
-          blog: `https://${login}.example`,
-          location: "New York, NY",
-          email: `${login}@meridian.example`,
-          bio: "Open-source maintainer and local NYC builder.",
-          hireable: true,
-          followers: 420,
-          public_repos: 34,
-          html_url: `https://github.com/${login}`,
+          id: found.id,
+          node_id: `MDQ6VXNlcj${found.id}`,
+          login: found.login,
+          name: found.name,
+          company: found.company,
+          blog: found.blog,
+          location: found.location,
+          email: found.email,
+          bio: found.bio,
+          hireable: found.hireable,
+          followers: found.followers,
+          public_repos: found.public_repos,
+          html_url: found.html_url,
+          url: `https://api.github.com/users/${found.login}`,
+          avatar_url: `https://avatars.githubusercontent.com/u/${found.id}?v=4`,
+          type: "User",
         },
         200,
         rateHeaders,
@@ -1150,12 +1264,15 @@ export async function handleDiscoveryRequest(
     });
     const fullList = matched.length > 0 ? matched : basePool;
     const slice = fullList.slice(paging.offset, paging.offset + paging.limit);
+    const feedUpdated = new Date(nowMs).toISOString();
     const entries = slice.map((p) => {
       const entryIso = new Date(p.publishedMs).toISOString();
       const entryUrl = `http://arxiv.org/abs/${p.idNum}`;
-      return `<entry><id>${entryUrl}</id><updated>${entryIso}</updated><published>${entryIso}</published><title>${escapeXml(p.title)}</title><author><name>${escapeXml(p.author)}</name></author><summary>${escapeXml(p.summary)}</summary><category term="${escapeXml(p.category)}"/><link href="${entryUrl}" rel="alternate" type="text/html"/></entry>`;
+      const pdfUrl = `https://arxiv.org/pdf/${p.idNum}v1`;
+      const cat = escapeXml(p.category);
+      return `<entry><id>${entryUrl}</id><updated>${entryIso}</updated><published>${entryIso}</published><title>${escapeXml(p.title)}</title><author><name>${escapeXml(p.author)}</name></author><summary>${escapeXml(p.summary)}</summary><link href="${entryUrl}" rel="alternate" type="text/html"/><link title="pdf" href="${pdfUrl}" rel="related" type="application/pdf"/><arxiv:primary_category xmlns:arxiv="http://arxiv.org/schemas/atom" term="${cat}" scheme="http://arxiv.org/schemas/atom"/><category term="${cat}" scheme="http://arxiv.org/schemas/atom"/></entry>`;
     }).join("");
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/"><opensearch:totalResults>${fullList.length}</opensearch:totalResults><opensearch:startIndex>${paging.offset}</opensearch:startIndex><opensearch:itemsPerPage>${paging.limit}</opensearch:itemsPerPage>${entries}</feed>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom"><id>http://arxiv.org/api/query</id><title>ArXiv Query: ${escapeXml(q)}</title><updated>${feedUpdated}</updated><opensearch:totalResults>${fullList.length}</opensearch:totalResults><opensearch:startIndex>${paging.offset}</opensearch:startIndex><opensearch:itemsPerPage>${paging.limit}</opensearch:itemsPerPage>${entries}</feed>`;
     return {
       service: "discovery",
       response: new Response(xml, {
@@ -1378,6 +1495,7 @@ export async function handleDiscoveryRequest(
     const filterParam = (url.searchParams.get("filter") ?? "").trim();
     const searchParam = (url.searchParams.get("search") ?? url.searchParams.get("q") ?? "").trim();
     const effectiveSearch = searchParam || "jordan";
+    const hasKey = Boolean(url.searchParams.get("api_key") || req.headers.get("authorization"));
     const today = new Date(nowMs).toISOString().slice(0, 10);
     const updatedIso = new Date(nowMs).toISOString();
     const paging = parsePaginationWindow(url, {
@@ -1530,8 +1648,8 @@ export async function handleDiscoveryRequest(
             page: paging.page,
             per_page: paging.limit,
             groups_count: null,
-            cost_usd: 0,
-            notice: "OpenAlex API",
+            cost_usd: 0.001,
+            notice: hasKey ? "OpenAlex API" : "OpenAlex API (anonymous pool)",
             x_query: {
               oql: `get authors where text has ${effectiveSearch}`,
               x_new_oql: `get authors where text has ${effectiveSearch}`,
@@ -1548,13 +1666,38 @@ export async function handleDiscoveryRequest(
           group_by: [],
         },
         200,
-        rateHeaders,
+        {
+          ...rateHeaders,
+          "x-ratelimit-cost-usd": "0.001",
+          "x-ratelimit-limit-usd": hasKey ? "1.0" : "0.1",
+          "x-ratelimit-remaining-usd": hasKey ? "0.999" : "0.099",
+        },
       ),
       rateLimit: rateMeta,
     };
   }
 
   if (path === "/discovery/sec") {
+    const rawUa = req.headers.get("user-agent");
+    if (rawUa !== null) {
+      const trimmedUa = rawUa.trim();
+      const lowerUa = trimmedUa.toLowerCase();
+      const isDefaultRuntimeUa = lowerUa === "node" || lowerUa === "undici";
+      if (!isDefaultRuntimeUa && (!trimmedUa || !trimmedUa.includes("@"))) {
+        return {
+          service: "discovery",
+          response: jsonResponse(
+            {
+              error: "sec_fair_access_user_agent_required",
+              message: "SEC EDGAR requires a User-Agent header with application name and contact email (e.g. AppName contact@domain.com).",
+            },
+            403,
+            rateHeaders,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
     const q = (url.searchParams.get("q") ?? "").trim();
     const effectiveQ = q || "robotics";
     const formsParam = (url.searchParams.get("forms") ?? "D").trim().toUpperCase() || "D";
@@ -1570,13 +1713,13 @@ export async function handleDiscoveryRequest(
     const catalog: Array<{
       readonly city: string;
       readonly state: string;
+      readonly entityName: string;
       readonly _index: string;
       readonly _id: string;
       readonly _score: number;
       readonly _source: {
         readonly ciks: readonly string[];
         readonly display_names: readonly string[];
-        readonly entity_name: string;
         readonly biz_locations: readonly string[];
         readonly biz_states: readonly string[];
         readonly inc_states: readonly string[];
@@ -1588,8 +1731,11 @@ export async function handleDiscoveryRequest(
         readonly adsh: string;
         readonly items: readonly string[];
         readonly sics: readonly string[];
-        readonly sequence: string;
+        readonly sequence: number;
         readonly file_date: string;
+        readonly period_ending: string;
+        readonly xsl: null;
+        readonly file_description: string;
       };
     }> = [];
     let seq = 0;
@@ -1599,16 +1745,17 @@ export async function handleDiscoveryRequest(
         const company = `${STARTUP_PREFIXES[i]} ${STARTUP_DOMAINS[(i + seq) % STARTUP_DOMAINS.length]} Inc.`;
         const cik = `00019${String(10000 + seq).padStart(5, "0")}`;
         const adsh = `00019${String(10000 + seq).padStart(5, "0")}-26-${String(seq).padStart(6, "0")}`;
+        const fileDate = new Date(nowMs - (i + 1) * 86_400_000).toISOString().slice(0, 10);
         catalog.push({
           city: city.code,
           state: city.state,
+          entityName: company,
           _index: "edgar_file",
           _id: `formd_${ctx.state.seed}_${city.code}_${i + 1}`,
           _score: Math.max(1, 10 - (i % 8)),
           _source: {
             ciks: [cik],
-            display_names: [`${company} (CIK ${cik})`],
-            entity_name: company,
+            display_names: [`${company}  (CIK ${cik})`],
             biz_locations: [`${city.neighborhoods[i % city.neighborhoods.length]}, ${city.locationLabel}`],
             biz_states: [city.state],
             inc_states: ["DE"],
@@ -1620,8 +1767,11 @@ export async function handleDiscoveryRequest(
             adsh,
             items: [],
             sics: ["7372"],
-            sequence: String(i + 1),
-            file_date: new Date(nowMs - (i + 1) * 86_400_000).toISOString().slice(0, 10),
+            sequence: i + 1,
+            file_date: fileDate,
+            period_ending: fileDate,
+            xsl: null,
+            file_description: "Form D Notice of Exempt Offering of Securities",
           },
         });
       }
@@ -1630,7 +1780,7 @@ export async function handleDiscoveryRequest(
     const basePool = byCity.length > 0 ? byCity : catalog;
     const matched = basePool.filter((f) => {
       if (tokens.length === 0) return true;
-      const hay = `${f.city} ${f.state} ${f._source.entity_name} ${f._source.biz_locations.join(" ")}`.toLowerCase();
+      const hay = `${f.city} ${f.state} ${f.entityName} ${f._source.biz_locations.join(" ")}`.toLowerCase();
       return tokens.some((tok) => hay.includes(tok));
     });
     const fullList = matched.length > 0 ? matched : basePool;
@@ -1665,7 +1815,7 @@ export async function handleDiscoveryRequest(
               },
             },
             from: paging.offset,
-            size: hits.length,
+            size: paging.limit,
             _source: { exclude: [] },
             aggregations: {
               form_filter: { terms: { field: "root_forms", size: 10 } },
@@ -1706,8 +1856,13 @@ export async function handleDiscoveryRequest(
       readonly sub_name: string;
       readonly city: string;
       readonly state: string;
+      readonly ntee_code: string;
+      readonly raw_ntee_code: string;
       readonly subseccd: number;
       readonly has_subseccd: boolean;
+      readonly have_filings: boolean;
+      readonly have_extracts: boolean;
+      readonly have_pdfs: boolean;
       readonly score: number;
     }> = [];
     let seq = 0;
@@ -1725,8 +1880,13 @@ export async function handleDiscoveryRequest(
           sub_name: name,
           city: city.label,
           state: city.state,
+          ntee_code: "A20",
+          raw_ntee_code: "A20",
           subseccd: 3,
           has_subseccd: true,
+          have_filings: true,
+          have_extracts: true,
+          have_pdfs: true,
           score: Math.max(1, 10 - i),
         });
       }

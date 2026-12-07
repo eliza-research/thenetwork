@@ -1,7 +1,32 @@
 import { createHmac } from "node:crypto";
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { getLayer2State } from "../seeds/index.ts";
 import type { MockSessionState, RentAHumanBountyRecord } from "../state.ts";
 import { getCitizensRegistry } from "./citizens.ts";
+
+export const RENTAHUMAN_BUYER_FEE_RATE = 0.18;
+
+export function ensureSeededRentAHumanBounties(state: MockSessionState, nowMs = state.startMs): void {
+  if (state.rentahumanBounties.size > 0) return;
+  const l2 = getLayer2State(state);
+  for (const gig of l2.gigs.values()) {
+    if (gig.platform !== "rentahuman") continue;
+    const bountyId = gig.id.startsWith("rah_") ? gig.id : `rah_${gig.id}`;
+    if (state.rentahumanBounties.has(bountyId)) continue;
+    const totalEscrowCents = Math.round(gig.rateCents * (1 + RENTAHUMAN_BUYER_FEE_RATE));
+    state.rentahumanBounties.set(bountyId, {
+      bountyId,
+      title: gig.title,
+      brief: gig.summary,
+      city: gig.city,
+      neighborhood: gig.neighborhood,
+      budgetCents: totalEscrowCents,
+      status: "open",
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    });
+  }
+}
 
 export type RentAHumanBountyStatus =
   | "open"
@@ -109,7 +134,7 @@ export function getRentAHumanTwinState(state: MockSessionState): RentAHumanTwinS
     if (!st.bounties.has(rec.bountyId) || st.bounties.get(rec.bountyId)?.status !== rec.status) {
       const existing = st.bounties.get(rec.bountyId);
       const totalEscrowUsd = Number((rec.budgetCents / 100).toFixed(2));
-      const payoutUsd = Number((totalEscrowUsd / 1.1).toFixed(2));
+      const payoutUsd = Number((totalEscrowUsd / (1 + RENTAHUMAN_BUYER_FEE_RATE)).toFixed(2));
       const buyerFeeUsd = Number((totalEscrowUsd - payoutUsd).toFixed(2));
       const proofUrls = existing?.proofUrls ? [...existing.proofUrls] : [];
       if (rec.proofUrl && !proofUrls.includes(rec.proofUrl)) proofUrls.push(rec.proofUrl);
@@ -165,7 +190,7 @@ export function syncRentAHumanBountyState(
   const st = getRentAHumanTwinState(state);
   const existing = st.bounties.get(record.bountyId);
   const totalEscrowUsd = Number((record.budgetCents / 100).toFixed(2));
-  const payoutUsd = Number((totalEscrowUsd / 1.1).toFixed(2));
+  const payoutUsd = Number((totalEscrowUsd / (1 + RENTAHUMAN_BUYER_FEE_RATE)).toFixed(2));
   const buyerFeeUsd = Number((totalEscrowUsd - payoutUsd).toFixed(2));
   const proofUrls = existing?.proofUrls ? [...existing.proofUrls] : [];
   if (record.proofUrl && !proofUrls.includes(record.proofUrl)) {
@@ -256,15 +281,68 @@ export async function handleRentAHumanRequest(
     return { service: "rentahuman", response: jsonResponse({ ok: true, id, url: targetUrl }, 201) };
   }
 
-  if (path === "/ops/rentahuman/bounties" && req.method === "GET") {
+  if ((path === "/ops/rentahuman/bounties" || path === "/ops/rentahuman/api/bounties") && req.method === "GET") {
+    ensureSeededRentAHumanBounties(ctx.state, ctx.registry.clock.now());
     const cityFilter = (url.searchParams.get("city") ?? "").trim().toLowerCase();
-    const bounties = [...ctx.state.rentahumanBounties.values()].filter(
-      (b) => !cityFilter || b.city.toLowerCase() === cityFilter,
-    );
+    const qFilter = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("keywords") ?? "").trim().toLowerCase();
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? "50") || 50));
+    const bounties = [...ctx.state.rentahumanBounties.values()]
+      .filter((b) => !cityFilter || b.city.toLowerCase() === cityFilter)
+      .filter((b) => !qFilter || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(qFilter))
+      .slice(0, limit);
     return {
       service: "rentahuman",
       response: jsonResponse({ bounties, total: bounties.length }, 200),
       responseSummary: { count: bounties.length },
+    };
+  }
+
+  if ((path === "/ops/rentahuman/bounties" || path === "/ops/rentahuman/api/bounties") && req.method === "POST") {
+    const body = await parseJsonBody(req);
+    const nowMs = ctx.registry.clock.now();
+    const bountyId = ctx.registry.nextId(ctx.state, "rah");
+    const payObj = body.pay && typeof body.pay === "object" && !Array.isArray(body.pay)
+      ? (body.pay as Record<string, unknown>)
+      : {};
+    const locObj = body.location && typeof body.location === "object" && !Array.isArray(body.location)
+      ? (body.location as Record<string, unknown>)
+      : {};
+    const payAmt = typeof payObj.amount === "number" ? payObj.amount : 0;
+    const totalEscrowUsd = typeof body.total_escrow_usd === "number" ? body.total_escrow_usd : 0;
+    const explicitCents = typeof body.budgetCents === "number" ? body.budgetCents : typeof body.budget_cents === "number" ? body.budget_cents : 0;
+    const budgetCents = Math.max(
+      0,
+      explicitCents > 0
+        ? Math.round(explicitCents)
+        : payAmt > 0
+          ? Math.round(payAmt + Math.round(payAmt * RENTAHUMAN_BUYER_FEE_RATE))
+          : totalEscrowUsd > 0
+            ? Math.round(totalEscrowUsd * 100)
+            : 5000,
+    );
+    const record: RentAHumanBountyRecord = {
+      bountyId,
+      title: strField(body, "title", "Field Task"),
+      brief: strField(body, "description") || strField(body, "brief"),
+      city: strField(locObj, "city") || strField(body, "city", "nyc"),
+      neighborhood: strField(locObj, "neighborhood") || strField(body, "neighborhood", "West Village"),
+      budgetCents,
+      status: "open",
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    ctx.state.rentahumanBounties.set(bountyId, record);
+    const synced = syncRentAHumanBountyState(ctx.state, record);
+    const deliveries = await dispatchRentAHumanWebhook(ctx, "bounty.created", {
+      bounty_id: bountyId,
+      status: "open",
+      budget_cents: record.budgetCents,
+    });
+    return {
+      service: "rentahuman",
+      response: jsonResponse({ bounty_id: bountyId, bounty: synced, status: "open" }, 201),
+      responseSummary: { bounty_id: bountyId },
+      ...(deliveries.length ? { webhookTriggered: deliveries } : {}),
     };
   }
 

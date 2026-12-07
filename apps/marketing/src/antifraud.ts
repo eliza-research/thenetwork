@@ -183,6 +183,7 @@ export function classifyTwilioLookupLineType(
     Number.isFinite(pumping["sms_pumping_risk_score"])
       ? pumping["sms_pumping_risk_score"]
       : null;
+  const numberBlocked = pumping?.["number_blocked"] === true;
 
   let phoneLineType: PhoneLineType = "unknown";
   if (rawType === "voip" || rawType === "nonfixedvoip" || rawType === "fixedvoip") {
@@ -201,7 +202,7 @@ export function classifyTwilioLookupLineType(
     phoneLineType,
     carrierName,
     smsPumpingRiskScore: riskScore,
-    blocked: phoneLineType === "voip" || (riskScore !== null && riskScore >= 75),
+    blocked: phoneLineType === "voip" || numberBlocked || (riskScore !== null && riskScore >= 75),
   };
 }
 

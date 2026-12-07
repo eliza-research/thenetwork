@@ -1,4 +1,4 @@
-import { createHash, createHmac, createVerify, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, createPublicKey, createVerify, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -467,6 +467,7 @@ export function createEmulatedFiatPayoutTransport(
                 value: { denomination: Number((claim.amountCents / 100).toFixed(2)), currency_code: "USD" },
                 delivery: { method: "EMAIL" },
                 recipient: { email: claim.destinationRef, name: claim.workerId },
+                products: ["Q24BD9EZ332JT"],
               },
             }),
           });
@@ -486,6 +487,7 @@ export function createEmulatedFiatPayoutTransport(
         transfer_group: claim.taskId,
         "metadata[taskId]": claim.taskId,
         "metadata[workerId]": claim.workerId,
+        "metadata[correlation]": claim.correlation,
       });
       let res: Response;
       try {
@@ -749,6 +751,105 @@ function verifyWebhookHmac(
   return false;
 }
 
+function tryWrapSpkiPublicKeyPem(cleanSecret: string): string | null {
+  if (cleanSecret.includes("BEGIN PUBLIC KEY")) return cleanSecret;
+  const compact = cleanSecret.replace(/\s+/g, "");
+  if (compact.length < 64 || !/^[A-Za-z0-9+/=]+$/.test(compact)) return null;
+  const wrapped = compact.match(/.{1,64}/g)?.join("\n") ?? compact;
+  const pem = `-----BEGIN PUBLIC KEY-----\n${wrapped}\n-----END PUBLIC KEY-----`;
+  try {
+    createPublicKey(pem);
+    return pem;
+  } catch {
+    return null;
+  }
+}
+
+function timingSafeStringMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const aBuf = Buffer.from(a, "utf8");
+  const bBuf = Buffer.from(b, "utf8");
+  return aBuf.length === bBuf.length && timingSafeEqual(aBuf, bBuf);
+}
+
+function verifyPostmarkWebhook(
+  rawBody: string,
+  headers: Headers,
+  env: Record<string, string | undefined>,
+  secret: string | undefined,
+  failClosedWithoutSecret: boolean,
+  nowMs: number,
+): boolean {
+  const basicUser = env.POSTMARK_WEBHOOK_BASIC_USER?.trim() ?? "";
+  const basicPass = env.POSTMARK_WEBHOOK_BASIC_PASS?.trim() ?? "";
+  const cleanSecret = secret?.trim() ?? "";
+  if (!cleanSecret && !(basicUser && basicPass)) {
+    return !failClosedWithoutSecret;
+  }
+
+  // 1. Official Postmark HTTP Basic Auth
+  const authHeader = headers.get("authorization")?.trim() ?? "";
+  if (/^basic\s+/i.test(authHeader)) {
+    const encoded = authHeader.replace(/^basic\s+/i, "").trim();
+    const decoded = Buffer.from(encoded, "base64").toString("utf8");
+    if (basicUser && basicPass && timingSafeStringMatch(decoded, `${basicUser}:${basicPass}`)) {
+      return true;
+    }
+    if (cleanSecret) {
+      if (timingSafeStringMatch(decoded, cleanSecret)) return true;
+      const colonIdx = decoded.indexOf(":");
+      if (colonIdx >= 0) {
+        const passPart = decoded.slice(colonIdx + 1);
+        const userPart = decoded.slice(0, colonIdx);
+        if (!cleanSecret.includes(":") && (timingSafeStringMatch(passPart, cleanSecret) || timingSafeStringMatch(userPart, cleanSecret))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // 2. Official Postmark custom static webhook token header
+  const tokenHeader =
+    headers.get("x-postmark-webhook-token")?.trim() ??
+    headers.get("x-webhook-token")?.trim() ??
+    "";
+  if (tokenHeader && cleanSecret) {
+    return timingSafeStringMatch(tokenHeader, cleanSecret);
+  }
+
+  // 3. Backward-compatible HMAC verification (existing tests / custom proxies)
+  if (cleanSecret) {
+    return verifySvixOrHmacWebhook(rawBody, headers, cleanSecret, failClosedWithoutSecret, nowMs);
+  }
+  return false;
+}
+
+function verifyLumaWebhook(
+  rawBody: string,
+  headers: Headers,
+  secret: string | undefined,
+  failClosedWithoutSecret: boolean,
+  nowMs: number,
+): boolean {
+  const cleanSecret = secret?.trim();
+  if (!cleanSecret) return !failClosedWithoutSecret;
+  const sigHeader =
+    headers.get("webhook-signature")?.trim() ??
+    headers.get("x-luma-signature")?.trim() ??
+    headers.get("x-webhook-signature")?.trim() ??
+    "";
+  if (!sigHeader) return false;
+  if (sigHeader.includes("t=") && sigHeader.includes("v1=")) {
+    return verifyStripeWebhookSignature(rawBody, sigHeader, cleanSecret, failClosedWithoutSecret, nowMs);
+  }
+  const tsHeader = headers.get("webhook-timestamp")?.trim() ?? "";
+  if (tsHeader && sigHeader.includes("v1=")) {
+    return verifyStripeWebhookSignature(rawBody, `t=${tsHeader},${sigHeader}`, cleanSecret, failClosedWithoutSecret, nowMs);
+  }
+  return verifyWebhookHmac(rawBody, sigHeader, cleanSecret, failClosedWithoutSecret);
+}
+
 function verifySvixOrHmacWebhook(
   rawBody: string,
   headers: Headers,
@@ -758,10 +859,10 @@ function verifySvixOrHmacWebhook(
 ): boolean {
   const cleanSecret = secret?.trim();
   if (!cleanSecret) return !failClosedWithoutSecret;
-  const isPemPublicKey = cleanSecret.includes("BEGIN PUBLIC KEY");
+  const spkiPublicKeyPem = tryWrapSpkiPublicKeyPem(cleanSecret);
   const isSvixSecret = cleanSecret.startsWith("whsec_");
 
-  if (isPemPublicKey) {
+  if (spkiPublicKeyPem) {
     const sgTs = headers.get("x-twilio-email-event-webhook-timestamp")?.trim() ?? "";
     const sgSig = headers.get("x-twilio-email-event-webhook-signature")?.trim() ?? "";
     if (!sgTs || !sgSig) return false;
@@ -774,7 +875,7 @@ function verifySvixOrHmacWebhook(
       const verifier = createVerify("sha256");
       verifier.update(`${sgTs}${rawBody}`, "utf8");
       verifier.end();
-      return verifier.verify(cleanSecret, sgSig, "base64");
+      return verifier.verify(spkiPublicKeyPem, sgSig, "base64");
     } catch {
       return false;
     }
@@ -3352,15 +3453,24 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 : provider === "postmark"
                   ? env.POSTMARK_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET
                   : env.RESEND_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET;
-            if (
-              !verifySvixOrHmacWebhook(
-                rawText,
-                request.headers,
-                emailWebhookSecret,
-                deployedEnv,
-                clock.now(),
-              )
-            ) {
+            const emailWebhookOk =
+              provider === "postmark"
+                ? verifyPostmarkWebhook(
+                    rawText,
+                    request.headers,
+                    env,
+                    emailWebhookSecret,
+                    deployedEnv,
+                    clock.now(),
+                  )
+                : verifySvixOrHmacWebhook(
+                    rawText,
+                    request.headers,
+                    emailWebhookSecret,
+                    deployedEnv,
+                    clock.now(),
+                  );
+            if (!emailWebhookOk) {
               return jsonResponse({ error: "Invalid webhook signature" }, 401);
             }
             const rawEvents: Record<string, unknown>[] = Array.isArray(payload.events)
@@ -3450,18 +3560,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 ignoredCount += 1;
                 continue;
               }
+              const bounceObj =
+                dataObj.bounce && typeof dataObj.bounce === "object" && !Array.isArray(dataObj.bounce)
+                  ? (dataObj.bounce as Record<string, unknown>)
+                  : null;
               const rawBounceSubType =
-                typeof dataObj.Type === "string"
-                  ? dataObj.Type
-                  : typeof dataObj.bounce_type === "string"
-                    ? dataObj.bounce_type
-                    : typeof dataObj.bounceType === "string"
-                      ? dataObj.bounceType
-                      : typeof ev.bounce_type === "string"
-                        ? ev.bounce_type
-                        : typeof dataObj.type === "string"
-                          ? dataObj.type
-                          : "";
+                (typeof bounceObj?.type === "string" && bounceObj.type.trim() ? bounceObj.type : "") ||
+                (typeof dataObj.Type === "string" && dataObj.Type.trim() ? dataObj.Type : "") ||
+                (typeof dataObj.bounce_type === "string" && dataObj.bounce_type.trim() ? dataObj.bounce_type : "") ||
+                (typeof dataObj.bounceType === "string" && dataObj.bounceType.trim() ? dataObj.bounceType : "") ||
+                (typeof ev.bounce_type === "string" && ev.bounce_type.trim() ? ev.bounce_type : "") ||
+                (typeof dataObj.type === "string" && dataObj.type.trim() ? dataObj.type : "");
+              const bounceDetailSubType =
+                typeof bounceObj?.subType === "string" ? bounceObj.subType.trim().toLowerCase() : "";
               const bounceSubType = rawBounceSubType.trim().toLowerCase();
               const bounceType = rawBounceSubType.trim() || null;
               const dsnCode =
@@ -3488,11 +3599,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               const isOoo = emailClassified.isOoo;
               const isSoftBounce =
                 emailClassified.isSoftBounce ||
+                eventType === "email.delivery_delayed" ||
+                eventType.includes("delivery_delayed") ||
                 eventType.includes("soft") ||
                 eventType === "deferred" ||
                 eventType === "email.deferred" ||
                 bounceSubType.includes("soft") ||
-                bounceSubType === "transient";
+                bounceSubType === "transient" ||
+                bounceSubType === "temporary" ||
+                bounceDetailSubType === "mailboxfull";
               const isHardBounce =
                 !isSoftBounce &&
                 (emailClassified.isHardBounce ||
@@ -3524,7 +3639,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 (eventType.includes("repl") || emailClassified.isPositive);
               const isClick = eventType.includes("click");
               const isDelivered =
-                eventType.includes("deliver") &&
+                (eventType === "email.delivered" || eventType === "delivered" || eventType === "delivery") &&
                 !isHardBounce &&
                 !isSoftBounce &&
                 !isComplaint &&
@@ -4522,8 +4637,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           }
 
           if (path === "/api/webhooks/luma") {
-            const sigHeader = request.headers.get("x-luma-signature") ?? request.headers.get("x-webhook-signature");
-            if (!verifyWebhookHmac(rawText, sigHeader, env.LUMA_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {
+            if (!verifyLumaWebhook(rawText, request.headers, env.LUMA_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET, deployedEnv, clock.now())) {
               return jsonResponse({ error: "Invalid webhook signature" }, 401);
             }
             const dataObj =
@@ -4572,9 +4686,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const rawGuestEmail =
               typeof dataObj.user_email === "string" && dataObj.user_email.trim()
                 ? dataObj.user_email.trim()
-                : rawGuestId.includes("@")
-                  ? rawGuestId
-                  : "";
+                : typeof dataObj.email === "string" && dataObj.email.trim()
+                  ? dataObj.email.trim()
+                  : typeof guestObj?.user_email === "string" && guestObj.user_email.trim()
+                    ? guestObj.user_email.trim()
+                    : typeof guestObj?.email === "string" && guestObj.email.trim()
+                      ? guestObj.email.trim()
+                      : rawGuestId.includes("@")
+                        ? rawGuestId
+                        : "";
             const guestId = rawGuestEmail
               ? `guest:${(keyedContactHash("email", rawGuestEmail, env) ?? createHash("sha256").update(rawGuestEmail.toLowerCase()).digest("hex")).slice(0, 24)}`
               : rawGuestId || `luma-${clock.now()}`;
@@ -4682,10 +4802,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               (typeof payload.type === "string" && payload.type) ||
               "message.received"
             ).toLowerCase();
+            const contactObj =
+              dataObj.contact && typeof dataObj.contact === "object" && !Array.isArray(dataObj.contact)
+                ? (dataObj.contact as Record<string, unknown>)
+                : null;
             const fromRaw =
-              (typeof dataObj.from === "string" && dataObj.from.trim()) ||
               (typeof dataObj.sender === "string" && dataObj.sender.trim()) ||
+              (typeof contactObj?.identifier === "string" && contactObj.identifier.trim()) ||
+              (typeof dataObj.external_id === "string" && dataObj.external_id.trim()) ||
+              (typeof dataObj.from === "string" && dataObj.from.trim()) ||
               (typeof payload.from === "string" && payload.from.trim()) ||
+              (typeof payload.external_id === "string" && payload.external_id.trim()) ||
               "";
             const normalizedFrom = fromRaw ? normalizeE164Phone(fromRaw) : null;
             const text =
@@ -4872,14 +4999,71 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               (typeof resource.id === "string" && resource.id) ||
               (typeof inner.order_id === "string" && inner.order_id) ||
               `tremendous-${clock.now()}`;
-            const taskRefId =
+            let resolvedOrderId =
+              (typeof resource.order_id === "string" && resource.order_id.trim()) ||
+              (typeof inner.order_id === "string" && inner.order_id.trim()) ||
+              null;
+            let taskRefId =
               (typeof resource.external_id === "string" && resource.external_id.trim()) ||
               (typeof inner.external_id === "string" && inner.external_id.trim()) ||
               (typeof payload.taskId === "string" && payload.taskId.trim()) ||
               null;
             const upperEvent = eventType.toUpperCase();
+            const isFailureEvent =
+              upperEvent === "REWARDS.DELIVERY.FAILED" ||
+              upperEvent.includes("FAIL") ||
+              upperEvent.includes("CANCEL");
+            const isSuccessEvent =
+              upperEvent === "REWARDS.DELIVERY.SUCCEEDED" ||
+              upperEvent === "REWARDS.DELIVERED";
+            if (
+              (isFailureEvent || isSuccessEvent) &&
+              !taskRefId &&
+              !resolvedOrderId &&
+              typeof resource.id === "string" &&
+              resource.id.trim().length > 0 &&
+              (activeMockBase || env.TREMENDOUS_API_KEY?.trim())
+            ) {
+              const trmKey = env.TREMENDOUS_API_KEY?.trim() || "mock-tremendous-key";
+              const isSandboxKey =
+                env.TREMENDOUS_ENV?.trim().toLowerCase() === "sandbox" ||
+                trmKey.startsWith("TEST_");
+              const rewardLookupBase = activeMockBase
+                ? `${activeMockBase}/ops/tremendous/api/v2/rewards`
+                : isSandboxKey
+                  ? "https://testflight.tremendous.com/api/v2/rewards"
+                  : "https://api.tremendous.com/api/v2/rewards";
+              try {
+                const lookupRes = await (opts.discoveryFetch ?? fetch)(
+                  `${rewardLookupBase}/${encodeURIComponent(resource.id.trim())}`,
+                  {
+                    headers: {
+                      authorization: `Bearer ${trmKey}`,
+                      accept: "application/json",
+                    },
+                    signal: AbortSignal.timeout(5_000),
+                  },
+                );
+                if (lookupRes.ok) {
+                  const lookupJson = (await lookupRes.json().catch(() => ({}))) as {
+                    reward?: { order_id?: string; external_id?: string };
+                    order_id?: string;
+                    external_id?: string;
+                  };
+                  const rObj = lookupJson.reward ?? lookupJson;
+                  if (typeof rObj.order_id === "string" && rObj.order_id.trim()) {
+                    resolvedOrderId = rObj.order_id.trim();
+                  }
+                  if (typeof rObj.external_id === "string" && rObj.external_id.trim()) {
+                    taskRefId = rObj.external_id.trim();
+                  }
+                }
+              } catch {
+                // Best-effort reward lookup; fall through to direct budget entry reconciliation.
+              }
+            }
             let reconciled = false;
-            if (upperEvent.includes("FAIL") || upperEvent.includes("CANCEL")) {
+            if (isFailureEvent) {
               if (taskRefId) {
                 const pendingClaim = await opts.store.readPendingFiatPayout(taskRefId).catch(() => null);
                 if (pendingClaim) {
@@ -4898,6 +5082,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 const matched = entries.find(
                   (e) =>
                     e.externalRef === rewardId ||
+                    (resolvedOrderId !== null && e.externalRef === resolvedOrderId) ||
                     (taskRefId !== null && (e.taskId === taskRefId || e.idempotencyKey === taskRefId)),
                 );
                 if (matched) {
@@ -4922,10 +5107,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               action: "tremendous_webhook",
               targetType: "payout",
               targetId: rewardId,
-              detail: { eventType, taskRefId, reconciled },
+              detail: { eventType, taskRefId, resolvedOrderId, reconciled },
             });
-            eventHub.publish("campaign", { action: "webhook_tremendous", eventType, rewardId, reconciled });
-            return jsonResponse({ ok: true, provider: "tremendous", eventType, rewardId, reconciled });
+            eventHub.publish("campaign", { action: "webhook_tremendous", eventType, rewardId, resolvedOrderId, reconciled });
+            return jsonResponse({
+              ok: true,
+              provider: "tremendous",
+              eventType,
+              rewardId,
+              ...(resolvedOrderId ? { orderId: resolvedOrderId } : {}),
+              reconciled,
+            });
           }
 
           if (path === "/api/webhooks/rentahuman") {
@@ -7875,10 +8067,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 preferredProvider: "dub",
               },
             );
-            const dubId =
-              dubReceipt.ok && dubReceipt.externalRef
-                ? dubReceipt.externalRef
+            const rawDataId =
+              dubReceipt.data && typeof dubReceipt.data === "object"
+                ? (dubReceipt.data).id ??
+                  (dubReceipt.data).linkId
                 : null;
+            const dubId = dubReceipt.ok
+              ? typeof rawDataId === "string" && rawDataId.trim()
+                ? rawDataId.trim()
+                : typeof dubReceipt.externalRef === "string" &&
+                    dubReceipt.externalRef.trim() &&
+                    !/^https?:\/\//i.test(dubReceipt.externalRef.trim())
+                  ? dubReceipt.externalRef.trim()
+                  : null
+              : null;
             if (dubId && !batch.dubLinkId) {
               batch = await opts.store.updateQrBatch(batch.id, { dubLinkId: dubId });
             }
@@ -9137,13 +9339,22 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               );
             }
             const receiptData = mediaReceipt.data as Record<string, unknown> | undefined;
+            const inlineAudioBase64 =
+              typeof receiptData?.audioBase64 === "string" && receiptData.audioBase64.trim()
+                ? receiptData.audioBase64.trim()
+                : "";
+            const inlineAudioMime =
+              typeof receiptData?.mimeType === "string" && receiptData.mimeType.trim()
+                ? receiptData.mimeType.trim()
+                : "audio/mpeg";
             const candidateUrl =
               (typeof receiptData?.videoUrl === "string" && receiptData.videoUrl.trim()) ||
               (typeof receiptData?.audioUrl === "string" && receiptData.audioUrl.trim()) ||
               (typeof receiptData?.url === "string" && receiptData.url.trim()) ||
               (typeof mediaReceipt.externalRef === "string" && mediaReceipt.externalRef.startsWith("http")
                 ? mediaReceipt.externalRef
-                : "");
+                : "") ||
+              (inlineAudioBase64 ? `data:${inlineAudioMime};base64,${inlineAudioBase64}` : "");
             if (candidateUrl) {
               renderedVideoUrl = candidateUrl;
             }

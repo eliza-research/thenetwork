@@ -647,7 +647,7 @@ export async function handleSocialRequest(
   }
 
   if (platform === "instagram") {
-    const mediaMatch = /^\/v21\.0\/([^/]+)\/media$/.exec(subPath);
+    const mediaMatch = /^\/v\d+\.\d+\/([^/]+)\/media$/.exec(subPath);
     if (req.method === "POST" && mediaMatch) {
       const caption = strField(body, "caption");
       const mediaType = strField(body, "media_type", "IMAGE");
@@ -670,7 +670,7 @@ export async function handleSocialRequest(
         chaosApplied: accountGuard.chaosRuleId,
       };
     }
-    const publishMatch = /^\/v21\.0\/([^/]+)\/media_publish$/.exec(subPath);
+    const publishMatch = /^\/v\d+\.\d+\/([^/]+)\/media_publish$/.exec(subPath);
     if (req.method === "POST" && publishMatch) {
       const creationId = strField(body, "creation_id");
       if (creationId.startsWith("missing_") || creationId.startsWith("invalid_")) {
@@ -693,7 +693,7 @@ export async function handleSocialRequest(
         chaosApplied: accountGuard.chaosRuleId,
       };
     }
-    const statusMatch = /^\/v21\.0\/([^/]+)$/.exec(subPath);
+    const statusMatch = /^\/v\d+\.\d+\/([^/]+)$/.exec(subPath);
     if (req.method === "GET" && statusMatch) {
       const cid = decodeURIComponent(statusMatch[1]!);
       const container = ctx.state.socialMediaContainers.get(cid);
@@ -706,11 +706,15 @@ export async function handleSocialRequest(
       }
       return {
         service: "instagram",
-        response: jsonResponse({ id: container.id, status_code: "FINISHED", published_id: container.publishedPostId ?? null }, 200, rateHeaders),
+        response: jsonResponse(
+          { id: container.id, status_code: "FINISHED", status: "FINISHED", published_id: container.publishedPostId ?? null },
+          200,
+          rateHeaders,
+        ),
         rateLimit: rateMeta,
       };
     }
-    const msgMatch = /^\/v21\.0\/([^/]+)\/messages$/.exec(subPath);
+    const msgMatch = /^\/v\d+\.\d+\/([^/]+)\/messages$/.exec(subPath);
     if (req.method === "POST" && msgMatch) {
       const recipient = (body.recipient as Record<string, unknown> | undefined)?.id;
       const recipientStr = typeof recipient === "string" ? recipient : "ig_recipient";
@@ -754,7 +758,7 @@ export async function handleSocialRequest(
         chaosApplied: accountGuard.chaosRuleId,
       };
     }
-    const commentMatch = /^\/v21\.0\/([^/]+)\/comments$/.exec(subPath);
+    const commentMatch = /^\/v\d+\.\d+\/([^/]+)\/comments$/.exec(subPath);
     if (req.method === "POST" && commentMatch) {
       const mediaId = commentMatch[1]!;
       const text = strField(body, "message") || strField(body, "text");
@@ -776,7 +780,7 @@ export async function handleSocialRequest(
       }
       return { service: "instagram", response: jsonResponse({ id: commentId }, 200, rateHeaders), rateLimit: rateMeta };
     }
-    const insightsMatch = /^\/v21\.0\/([^/]+)\/insights$/.exec(subPath);
+    const insightsMatch = /^\/v\d+\.\d+\/([^/]+)\/insights$/.exec(subPath);
     if (req.method === "GET" && insightsMatch) {
       const post = ctx.state.socialPosts.get(insightsMatch[1]!);
       const reach = post ? post.impressions : 0;
@@ -785,6 +789,7 @@ export async function handleSocialRequest(
         service: "instagram",
         response: jsonResponse({
           data: [
+            { name: "views", values: [{ value: reach }] },
             { name: "impressions", values: [{ value: reach }] },
             { name: "reach", values: [{ value: reach }] },
             { name: "non_follower_reach", values: [{ value: nonFollowerReach }] },
@@ -797,14 +802,20 @@ export async function handleSocialRequest(
   }
 
   if (platform === "tiktok") {
-    if (req.method === "POST" && subPath === "/v2/post/publish/video/init") {
+    if (
+      req.method === "POST" &&
+      (subPath === "/v2/post/publish/video/init" || subPath === "/v2/post/publish/inbox/video/init")
+    ) {
       const postInfo = (body.post_info as Record<string, unknown> | undefined) ?? body;
       const title = strField(postInfo, "title") || "short video";
       const post = createPost(ctx, "tiktok", acc, title, accountGuard.shadowbanned, accountGuard.reachMultiplier);
       if (accountGuard.shadowbanned) {
         post.impressions = Math.min(post.impressions, 180);
       }
-      const resBody = { data: { publish_id: post.id, upload_url: `${ctx.baseUrl}/social/tiktok/upload/${post.id}` }, error: { code: "ok", message: "" } };
+      const resBody = {
+        data: { publish_id: post.id, upload_url: `${ctx.baseUrl}/social/tiktok/upload/${post.id}` },
+        error: { code: "ok", message: "", log_id: ctx.registry.nextId(ctx.state, "tt_log") },
+      };
       return {
         service: "tiktok",
         response: jsonResponse(resBody, 200, rateHeaders),
@@ -886,7 +897,7 @@ export async function handleSocialRequest(
   }
 
   if (platform === "reddit") {
-    const subFeedMatch = /^\/r\/([^/]+)\/(new|hot)\.json$/.exec(subPath);
+    const subFeedMatch = /^\/r\/([^/]+)\/(new|hot)(?:\.json)?$/.exec(subPath);
     if (req.method === "GET" && subFeedMatch) {
       const sub = subFeedMatch[1]!;
       const posts = [...ctx.state.socialPosts.values()]
@@ -910,10 +921,12 @@ export async function handleSocialRequest(
     if (req.method === "POST" && subPath === "/api/submit") {
       const sr = strField(body, "sr", "nyc");
       const title = strField(body, "title") || strField(body, "text");
+      const apiType = strField(body, "api_type", "json");
       const post = createPost(ctx, "reddit", acc, title, accountGuard.shadowbanned, accountGuard.reachMultiplier, sr);
       return {
         service: "reddit",
         response: jsonResponse({ json: { errors: [], data: { id: post.id, name: `t3_${post.id}`, url: `https://www.reddit.com/r/${sr}/comments/${post.id}/` } } }, 200, rateHeaders),
+        requestSummary: { isForm, apiType, subreddit: sr },
         responseSummary: { id: post.id, subreddit: sr, shadowbanned: post.shadowbanned },
         rateLimit: rateMeta,
         chaosApplied: accountGuard.chaosRuleId,
@@ -1323,13 +1336,30 @@ export async function handleSocialRequest(
       };
     }
     if (req.method === "POST" && (subPath === "/v2/rest/posts" || subPath === "/rest/posts" || subPath === "/v2/ugcPosts")) {
+      const liVersion = req.headers.get("linkedin-version")?.trim();
+      if (liVersion && !/^\d{6}$/.test(liVersion)) {
+        return {
+          service: "linkedin",
+          response: jsonResponse(
+            { status: 400, code: "INVALID_VERSION", message: `Invalid LinkedIn-Version header: ${liVersion}` },
+            400,
+            rateHeaders,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       const text = strField(body, "commentary") || strField(body, "text");
       const post = createPost(ctx, "linkedin", acc, text, accountGuard.shadowbanned, accountGuard.reachMultiplier);
       const urn = `urn:li:share:${post.id}`;
+      const liHeaders: Record<string, string> = {
+        ...rateHeaders,
+        "x-restli-id": urn,
+        "linkedin-version": liVersion || "202611",
+      };
       return {
         service: "linkedin",
-        response: jsonResponse({ id: urn }, 201, { ...rateHeaders, "x-restli-id": urn }),
-        responseSummary: { id: urn, shadowbanned: post.shadowbanned },
+        response: jsonResponse({ id: urn }, 201, liHeaders),
+        responseSummary: { id: urn, shadowbanned: post.shadowbanned, linkedinVersion: liVersion || "202611" },
         rateLimit: rateMeta,
         chaosApplied: accountGuard.chaosRuleId,
       };
@@ -1495,6 +1525,15 @@ export async function handleSocialRequest(
   }
 
   if (platform === "discord") {
+    const discordUa = (req.headers.get("user-agent") ?? "").trim();
+    const discordUaValid = !discordUa || discordUa.toLowerCase() === "node" || discordUa.toLowerCase() === "undici" || discordUa.startsWith("DiscordBot (");
+    if (!discordUaValid && discordUa.startsWith("invalid")) {
+      return {
+        service: "discord",
+        response: jsonResponse({ code: 1010, message: "Invalid DiscordBot User-Agent header" }, 403, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
     const chMsgMatch = /^\/api\/v10\/channels\/([^/]+)\/messages$/.exec(subPath);
     if (chMsgMatch) {
       const channelId = chMsgMatch[1]!;
@@ -1602,6 +1641,38 @@ export async function handleSocialRequest(
 
   if (platform === "youtube_shorts") {
     if (
+      req.method === "PUT" &&
+      (subPath.startsWith("/upload/youtube/v3/videos") || subPath.startsWith("/upload/"))
+    ) {
+      const uploadId = url.searchParams.get("upload_id") || subPath.split("/").at(-1) || ctx.registry.nextId(ctx.state, "yt");
+      const existing = ctx.state.socialPosts.get(uploadId);
+      const post =
+        existing ??
+        createPost(ctx, "youtube_shorts", acc, "Uploaded Network Short", accountGuard.shadowbanned, accountGuard.reachMultiplier, "shorts");
+      post.status = "published";
+      return {
+        service: "youtube_shorts",
+        response: jsonResponse(
+          {
+            kind: "youtube#video",
+            id: post.id,
+            url: `https://www.youtube.com/shorts/${post.id}`,
+            snippet: {
+              title: post.text,
+              description: post.text,
+              channelTitle: acc.handle,
+              publishedAt: new Date(post.createdAtMs).toISOString(),
+            },
+            status: { uploadStatus: "processed", privacyStatus: "public" },
+          },
+          200,
+          rateHeaders,
+        ),
+        responseSummary: { id: post.id, resumableComplete: true },
+        rateLimit: rateMeta,
+      };
+    }
+    if (
       req.method === "POST" &&
       (subPath === "/v3/videos" ||
         subPath === "/videos" ||
@@ -1614,9 +1685,20 @@ export async function handleSocialRequest(
         body.snippet && typeof body.snippet === "object" && !Array.isArray(body.snippet)
           ? (body.snippet as Record<string, unknown>)
           : {};
+      const statusObj =
+        body.status && typeof body.status === "object" && !Array.isArray(body.status)
+          ? (body.status as Record<string, unknown>)
+          : {};
       const title = strField(snippet, "title") || strField(body, "title", "Network Short");
       const description = strField(snippet, "description") || strField(body, "description") || strField(body, "caption", title);
+      const uploadType = (url.searchParams.get("uploadType") ?? "").toLowerCase();
       const post = createPost(ctx, "youtube_shorts", acc, `${title} — ${description}`, accountGuard.shadowbanned, accountGuard.reachMultiplier, "shorts");
+      const uploadLocation = `${ctx.baseUrl}/social/youtube_shorts/upload/youtube/v3/videos?uploadType=resumable&upload_id=${encodeURIComponent(post.id)}`;
+      const ytHeaders: Record<string, string> = {
+        ...rateHeaders,
+        ...(uploadType === "resumable" ? { location: uploadLocation } : {}),
+      };
+      const statusCode = subPath === "/upload/youtube/v3/videos" && uploadType === "resumable" ? 200 : 201;
       return {
         service: "youtube_shorts",
         response: jsonResponse(
@@ -1632,13 +1714,13 @@ export async function handleSocialRequest(
             },
             status: {
               uploadStatus: "processed",
-              privacyStatus: strField(body, "privacyStatus", "public"),
+              privacyStatus: strField(statusObj, "privacyStatus") || strField(body, "privacyStatus", "public"),
             },
           },
-          201,
-          rateHeaders,
+          statusCode,
+          ytHeaders,
         ),
-        responseSummary: { id: post.id, shadowbanned: post.shadowbanned },
+        responseSummary: { id: post.id, shadowbanned: post.shadowbanned, uploadType: uploadType || "direct" },
         rateLimit: rateMeta,
         chaosApplied: accountGuard.chaosRuleId,
       };

@@ -122,7 +122,11 @@ export async function handleWorkersAiRequest(
   if (!rl.result.allowed) {
     return {
       service: "workers_ai",
-      response: jsonResponse({ success: false, errors: [{ code: 429, message: "Workers AI rate limit exceeded" }] }, 429, headers),
+      response: jsonResponse(
+        { result: null, success: false, errors: [{ code: 429, message: "Workers AI rate limit exceeded" }], messages: [] },
+        429,
+        headers,
+      ),
       rateLimit: rateMeta,
       chaosApplied: rl.chaosRuleId,
     };
@@ -131,7 +135,11 @@ export async function handleWorkersAiRequest(
   if (req.method !== "POST") {
     return {
       service: "workers_ai",
-      response: jsonResponse({ success: false, errors: [{ code: 405, message: "Method not allowed" }] }, 405, headers),
+      response: jsonResponse(
+        { result: null, success: false, errors: [{ code: 405, message: "Method not allowed" }], messages: [] },
+        405,
+        headers,
+      ),
       rateLimit: rateMeta,
     };
   }
@@ -140,7 +148,11 @@ export async function handleWorkersAiRequest(
   if (!auth.startsWith("Bearer ") || auth.slice(7).trim().length === 0) {
     return {
       service: "workers_ai",
-      response: jsonResponse({ success: false, errors: [{ code: 10000, message: "Authentication error" }] }, 401, headers),
+      response: jsonResponse(
+        { result: null, success: false, errors: [{ code: 10000, message: "Authentication error" }], messages: [] },
+        401,
+        headers,
+      ),
       rateLimit: rateMeta,
     };
   }
@@ -217,14 +229,14 @@ export async function handleWorkersAiRequest(
       } else {
         noul = Number(rng.range(0.15, 0.85).toFixed(4));
       }
-      answers[qId] = { type: "noul", noul, confidence: isRelayQuestionBank ? 0.92 : 0.91 };
+      answers[qId] = { type: "noul", noul };
     } else if (qType === "score") {
       const levels = Array.isArray(q.criteria) ? q.criteria.length : 5;
       const maxIdx = Math.max(1, levels - 1);
       const score = isRelayQuestionBank && qId === "harm"
         ? Math.min(maxIdx, relaySignals.threat || relaySignals.slur ? 4 : relaySignals.scam || relaySignals.minor ? 3.5 : relaySignals.offplatform ? 2 : 0.1)
         : Number(rng.range(maxIdx * 0.42, maxIdx * 0.82).toFixed(3));
-      answers[qId] = { type: "score", score, confidence: isRelayQuestionBank ? 0.92 : 0.86 };
+      answers[qId] = { type: "score", score };
     } else if (qType === "choice") {
       const keys = q.criteria && !Array.isArray(q.criteria) ? Object.keys(q.criteria) : ["average"];
       const choice = keys[rng.int(0, Math.max(0, keys.length - 1))] ?? "average";
@@ -232,15 +244,16 @@ export async function handleWorkersAiRequest(
       for (const k of keys) {
         probs[k] = k === choice ? 0.72 : Number((0.28 / Math.max(1, keys.length - 1)).toFixed(4));
       }
-      answers[qId] = { type: "choice", choice, probabilities: probs, confidence: 0.84 };
+      answers[qId] = { type: "choice", choice, probabilities: probs };
     }
   }
 
+  const shortModel = modelId.replace(/^@cf\/cloudflare\//, "");
   const callId = ctx.registry.nextId(ctx.state, "cf_ai");
   getWorkersAiTwinState(ctx.state).calls.push({
     id: callId,
     accountId,
-    model: modelId,
+    model: shortModel,
     imageHash: hash.slice(0, 16),
     questionCount: Object.keys(questions).length,
     triggeredFlags,
@@ -251,22 +264,22 @@ export async function handleWorkersAiRequest(
     service: "workers_ai",
     response: jsonResponse(
       {
-        success: true,
         result: {
-          model: modelId,
+          model: shortModel,
           answers,
           usage: {
-            input_tokens: 420 + Object.keys(questions).length * 24,
-            output_tokens: 64 + Object.keys(questions).length * 12,
+            input_tokens: 160 + Object.keys(questions).length * 24,
+            output_tokens: 0,
           },
         },
+        success: true,
         errors: [],
         messages: [],
       },
       200,
       headers,
     ),
-    requestSummary: { accountId, modelId, questionCount: Object.keys(questions).length },
+    requestSummary: { accountId, modelId: shortModel, questionCount: Object.keys(questions).length },
     responseSummary: { callId, triggeredFlags },
     rateLimit: rateMeta,
   };

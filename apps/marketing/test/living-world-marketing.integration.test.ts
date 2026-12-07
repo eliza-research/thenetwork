@@ -433,7 +433,11 @@ describe("Living World Marketing Engine Local Emulation & Edge Cases", () => {
         asset: vid,
         store,
         paidAdapters: {
-          execute: async (tool, payload, opts) => {
+          execute: async (
+            tool: "media_video" | "elevenlabs",
+            payload: Record<string, unknown>,
+            opts?: { dryRun?: boolean; preferredProvider?: string },
+          ) => {
             expect(tool).toBe("media_video");
             expect(opts?.preferredProvider).toBe("elevenlabs");
             const r = await paid.execute(

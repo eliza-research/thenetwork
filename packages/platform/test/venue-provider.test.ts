@@ -21,10 +21,12 @@ import {
   GOOGLE_PLACES_NEW_FIELD_MASK,
   GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
   GooglePlacesNewVenueProvider,
+  YelpFusionProvider,
   YelpMcpVenueProvider,
   applyYelpTiebreakSignals,
   buildVenueReservationDeepLink,
   checkVenueLiveOpenStatus,
+  parseGoogleHours,
   toPermanentPlaceIdRef,
 } from "../src/venue-provider.ts";
 
@@ -199,8 +201,21 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
         }
 
         if (u.pathname === "/mcp/yelp" && req.method === "POST") {
+          const body = (await req.json()) as { id?: number; method?: string; params?: { arguments?: { venueId?: string } } };
+          if (body.method === "initialize") {
+            return Response.json(
+              {
+                jsonrpc: "2.0",
+                id: body.id ?? 1,
+                result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "yelp-twin", version: "1.0" } },
+              },
+              { headers: { "mcp-session-id": "yelp-sess-1" } },
+            );
+          }
+          if (body.method === "notifications/initialized") {
+            return new Response(null, { status: 202 });
+          }
           yelpCalls += 1;
-          const body = (await req.json()) as { id?: number; params?: { arguments?: { venueId?: string } } };
           const venueId = body.params?.arguments?.venueId ?? "";
           if (venueId === "bar-tighten") {
             return Response.json({
@@ -457,6 +472,84 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     expect(tightened.isAlcoholCentric).toBe(true);
     expect(tightened.allAges).toBe(false);
     expect(tightened.ageMin).toBeGreaterThanOrEqual(21);
+  });
+
+  test("parseGoogleHours expands 24/7 single-period across all 7 days; YelpFusion handles missing search hours & errors; YelpMcp works with public HTTPS in prod + yelp_agent SSE fallback", async () => {
+    const slots = parseGoogleHours({ periods: [{ open: { day: 0, hour: 0, minute: 0 } }] });
+    expect(slots).toHaveLength(7);
+    expect(slots.map(s => s.weekday)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(slots.every(s => s.openMin === 0 && s.closeMin === 1440)).toBe(true);
+
+    // YelpFusionProvider: real /businesses/search omits `hours`; verifyVenueOpen safely handles network/JSON errors
+    const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
+    const yelp = new YelpFusionProvider({
+      apiKey: "y-key",
+      fetchImpl: async (input) => {
+        if (String(input).includes("/businesses/search")) {
+          return Response.json({
+            businesses: [{
+              id: "b-no-hours",
+              name: "Parkside Coffee",
+              is_closed: false,
+              coordinates: { latitude: 40.72, longitude: -73.99 },
+              categories: [{ alias: "coffee", title: "Coffee & Tea" }],
+              location: { display_address: ["10 Main St", "New York, NY"] },
+              rating: 4.5,
+            }],
+          });
+        }
+        return new Response("not-json{", { status: 200 });
+      },
+    });
+    const searched = await yelp.searchVenues({ city: "nyc", lat: 40.72, lng: -73.99 }, nowMs);
+    expect(searched).toHaveLength(1);
+    expect(searched[0]!.hours).toEqual([]);
+    expect(searched[0]!.lastVerifiedAt).toBe(0);
+    const verified = await yelp.verifyVenueOpen(searched[0]!, nowMs);
+    expect(verified.status).toBe("unknown");
+
+    // YelpMcpVenueProvider: allows public HTTPS in production, sends initialize + Accept SSE, falls back to yelp_agent
+    const seenMethods: string[] = [];
+    const seenTools: string[] = [];
+    const prodMcp = new YelpMcpVenueProvider({
+      env: { PLATFORM_ENV: "production", YELP_MCP_URL: "https://yelp-mcp.example.com/mcp" },
+      clock: new SimClock(nowMs),
+      fetchImpl: async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        expect(headers.get("accept")).toBe("application/json, text/event-stream");
+        const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string; params?: { name?: string } };
+        seenMethods.push(body.method ?? "");
+        if (body.method === "initialize") {
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+            { status: 200, headers: { "content-type": "application/json", "mcp-session-id": "prod-sess-7" } },
+          );
+        }
+        if (body.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
+        expect(headers.get("mcp-session-id")).toBe("prod-sess-7");
+        seenTools.push(body.params?.name ?? "");
+        if (body.params?.name === "yelp_venue_tiebreak") {
+          return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "Tool not found" } });
+        }
+        return new Response(
+          `event: message\ndata: ${JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { content: [{ type: "text", text: "This cafe has a quiet atmosphere with vegetarian and gluten-free options." }] },
+          })}\n\n`,
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    expect(prodMcp.isConfigured()).toBe(true);
+    const sig = await prodMcp.getVenueTiebreakSignals(ALL_SEED_VENUES[0]!);
+    expect(seenMethods).toEqual(["initialize", "notifications/initialized", "tools/call", "tools/call"]);
+    expect(seenTools).toEqual(["yelp_venue_tiebreak", "yelp_agent"]);
+    expect(sig?.noiseLevel).toBe("quiet");
+    expect(sig?.servesVegetarian).toBe(true);
+    expect(sig?.glutenFreeFriendly).toBe(true);
   });
 });
 

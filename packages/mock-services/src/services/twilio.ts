@@ -81,18 +81,21 @@ function deterministicOtpCode(seed: number, seq: number): string {
   return String(100_000 + raw).padStart(6, "0");
 }
 
-function classifyPhoneLine(phone: string): { lineType: string; carrierName: string; riskScore: number } {
+function classifyPhoneLine(phone: string): { lineType: string; carrierName: string; riskScore: number; numberBlocked: boolean } {
   const digits = phone.replace(/\D/g, "");
   if (digits.endsWith("0000") || digits.includes("55509")) {
-    return { lineType: "nonFixedVoip", carrierName: "TextNow / VoIP", riskScore: 92 };
+    return { lineType: "nonFixedVoip", carrierName: "TextNow / VoIP", riskScore: 92, numberBlocked: true };
+  }
+  if (digits.endsWith("9999")) {
+    return { lineType: "mobile", carrierName: "AT&T Mobility", riskScore: 45, numberBlocked: true };
   }
   if (digits.endsWith("0001") || digits.includes("55508")) {
-    return { lineType: "mobile", carrierName: "Mint Mobile MVNO", riskScore: 38 };
+    return { lineType: "mobile", carrierName: "Mint Mobile MVNO", riskScore: 38, numberBlocked: false };
   }
   if (digits.endsWith("0002")) {
-    return { lineType: "landline", carrierName: "Verizon Wireline", riskScore: 15 };
+    return { lineType: "landline", carrierName: "Verizon Wireline", riskScore: 15, numberBlocked: false };
   }
-  return { lineType: "mobile", carrierName: "AT&T Mobility", riskScore: 8 };
+  return { lineType: "mobile", carrierName: "AT&T Mobility", riskScore: 8, numberBlocked: false };
 }
 
 function parseGatherTwiml(twiml: string): { action?: string; numDigits?: number } {
@@ -372,8 +375,20 @@ export async function handleTwilioRequest(
             channel: record.channel,
             status: record.status,
             valid: false,
+            amount: null,
+            payee: null,
+            sna_attempts_error_codes: [],
+            send_code_attempts: [
+              {
+                attempt_sid: `VL${record.sid.slice(2)}`,
+                channel: record.channel,
+                time: new Date(record.createdAtMs).toISOString(),
+              },
+            ],
+            lookup: { carrier: null },
             date_created: new Date(record.createdAtMs).toISOString(),
             date_updated: new Date(record.updatedAtMs).toISOString(),
+            url: `https://verify.twilio.com/v2/Services/${encodeURIComponent(record.serviceSid)}/Verifications/${encodeURIComponent(record.sid)}`,
           },
           201,
           headers,
@@ -475,6 +490,9 @@ export async function handleTwilioRequest(
           channel: record.channel,
           status: record.status,
           valid: matched,
+          amount: null,
+          payee: null,
+          sna_attempts_error_codes: [],
           date_created: new Date(record.createdAtMs).toISOString(),
           date_updated: new Date(record.updatedAtMs).toISOString(),
         },
@@ -489,6 +507,31 @@ export async function handleTwilioRequest(
 
   const lookupMatch = /^\/twilio\/lookups\/v2\/PhoneNumbers\/([^/]+)$/.exec(path);
   if (req.method === "GET" && lookupMatch) {
+    const authHeader = req.headers.get("authorization");
+    if (authHeader !== null) {
+      const parsedAuth = parseBasicAuth(authHeader);
+      const vs = ctx.state.twilioVerify;
+      const authOk =
+        parsedAuth !== null &&
+        (vs.accountSid === undefined || parsedAuth.accountSid === vs.accountSid) &&
+        (vs.authToken === undefined || parsedAuth.authToken === vs.authToken);
+      if (!authOk) {
+        return {
+          service: "twilio",
+          response: jsonResponse(
+            {
+              code: 20003,
+              message: "Authenticate",
+              more_info: "https://www.twilio.com/docs/errors/20003",
+              status: 401,
+            },
+            401,
+            { ...headers, "www-authenticate": 'Basic realm="Twilio API"' },
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
     const phone = decodeURIComponent(lookupMatch[1]!);
     const worldPerson = ctx.state.livingWorld.getPopulation().resolveByAnyIdentifier(phone);
     const info = worldPerson
@@ -496,34 +539,81 @@ export async function handleTwilioRequest(
           lineType: worldPerson.apollo.phoneLineType,
           carrierName: worldPerson.apollo.carrierName,
           riskScore: worldPerson.apollo.smsPumpingRiskScore,
+          numberBlocked: worldPerson.apollo.smsPumpingRiskScore >= 90,
         }
       : classifyPhoneLine(phone);
+    const fieldsParam = url.searchParams.get("Fields") ?? url.searchParams.get("fields");
+    const requestedFields =
+      fieldsParam !== null && fieldsParam.trim().length > 0
+        ? new Set(
+            fieldsParam
+              .split(",")
+              .map((f) => f.trim().toLowerCase())
+              .filter(Boolean),
+          )
+        : null;
+    const includeLineType = requestedFields === null || requestedFields.has("line_type_intelligence");
+    const includePumpingRisk = requestedFields === null || requestedFields.has("sms_pumping_risk");
+    const numberBlocked = info.numberBlocked || info.riskScore >= 90;
     const body = {
-      phone_number: phone,
-      valid: /^\+[1-9]\d{6,14}$/.test(phone),
+      calling_country_code: "1",
       country_code: "US",
-      line_type_intelligence: {
-        type: info.lineType,
-        carrier_name: info.carrierName,
-        error_code: null,
-      },
-      sms_pumping_risk: {
-        carrier_risk_category: info.riskScore >= 70 ? "high" : info.riskScore >= 30 ? "medium" : "low",
-        sms_pumping_risk_score: info.riskScore,
-        number_blocked: info.riskScore >= 90,
-      },
+      phone_number: phone,
+      national_format: phone,
+      valid: /^\+[1-9]\d{6,14}$/.test(phone),
+      validation_errors: [],
+      line_type_intelligence: includeLineType
+        ? {
+            type: info.lineType,
+            carrier_name: info.carrierName,
+            mobile_country_code: info.lineType === "landline" ? null : "310",
+            mobile_network_code: info.lineType === "landline" ? null : "410",
+            error_code: null,
+          }
+        : null,
+      sms_pumping_risk: includePumpingRisk
+        ? {
+            carrier_risk_category: info.riskScore >= 70 ? "high" : info.riskScore >= 30 ? "moderate" : "low",
+            sms_pumping_risk_score: info.riskScore,
+            number_blocked: numberBlocked,
+            number_blocked_date: numberBlocked ? new Date(nowMs - 86_400_000).toISOString() : null,
+            number_blocked_last_3_months: numberBlocked,
+            error_code: null,
+          }
+        : null,
+      url: `https://lookups.twilio.com/v2/PhoneNumbers/${encodeURIComponent(phone)}`,
     };
     return {
       service: "twilio",
       response: jsonResponse(body, 200, headers),
-      requestSummary: { phone },
-      responseSummary: { lineType: info.lineType, riskScore: info.riskScore },
+      requestSummary: { phone, ...(fieldsParam ? { fields: fieldsParam } : {}) },
+      responseSummary: { lineType: info.lineType, riskScore: info.riskScore, numberBlocked },
       rateLimit: rateMeta,
     };
   }
 
   const msgMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Messages\.json$/.exec(path);
   if (req.method === "POST" && msgMatch) {
+    const authHeader = req.headers.get("authorization");
+    if (authHeader !== null) {
+      const parsedAuth = parseBasicAuth(authHeader);
+      const vs = ctx.state.twilioVerify;
+      const authOk =
+        parsedAuth !== null &&
+        (vs.accountSid === undefined || parsedAuth.accountSid === vs.accountSid) &&
+        (vs.authToken === undefined || parsedAuth.authToken === vs.authToken);
+      if (!authOk) {
+        return {
+          service: "twilio",
+          response: jsonResponse(
+            { code: 20003, message: "Authenticate", more_info: "https://www.twilio.com/docs/errors/20003", status: 401 },
+            401,
+            { ...headers, "www-authenticate": 'Basic realm="Twilio API"' },
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
     const form = await parseFormBody(req);
     const to = form.To ?? "";
     const from = form.From ?? "";
@@ -557,10 +647,11 @@ export async function handleTwilioRequest(
       from,
       body: bodyText,
       direction: "outbound-api",
-      status: form.StatusCallback ? "delivered" : "queued",
+      status: "queued",
       ...(form.StatusCallback ? { status_callback: form.StatusCallback } : {}),
       date_created: new Date(nowMs).toUTCString(),
     };
+    const responseSnapshot = { ...rec };
     ctx.state.twilioMessages.push(rec);
     const webhookIds: string[] = [];
     if (form.StatusCallback) {
@@ -578,6 +669,9 @@ export async function handleTwilioRequest(
         },
         form.StatusCallback,
       );
+      if (deliveries.length > 0) {
+        rec.status = "delivered";
+      }
       for (const d of deliveries) webhookIds.push(d.deliveryId);
     }
     if (ctx.state.livingWorld.isEnabled()) {
@@ -596,9 +690,9 @@ export async function handleTwilioRequest(
     });
     return {
       service: "twilio",
-      response: jsonResponse(rec, 201, headers),
+      response: jsonResponse(responseSnapshot, 201, headers),
       requestSummary: { to, from, bodyLen: bodyText.length },
-      responseSummary: { sid, status: rec.status },
+      responseSummary: { sid, status: responseSnapshot.status },
       rateLimit: rateMeta,
       ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
     };

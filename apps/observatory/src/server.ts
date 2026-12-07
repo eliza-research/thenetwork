@@ -526,10 +526,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     const baseIndex = rawWebRoutes["/"];
     const escapedTile = resolvedTileTemplate.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
     const metaTag = `<meta name="observatory-tile-url" content="${escapedTile}">`;
+    let loopbackTileOrigin: string | undefined;
+    try {
+      const parsed = new URL(resolvedTileTemplate.replace(/\{[zxy]\}/g, "0"));
+      if (parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname)) {
+        loopbackTileOrigin = parsed.origin;
+      }
+    } catch {
+      loopbackTileOrigin = undefined;
+    }
     webRoutes["/"] = async () => {
       const res = baseIndex();
       const html = await res.text();
-      const patched = html.includes("</head>") ? html.replace("</head>", `  ${metaTag}\n</head>`) : `${metaTag}${html}`;
+      let patched = html.includes("</head>") ? html.replace("</head>", `  ${metaTag}\n</head>`) : `${metaTag}${html}`;
+      if (loopbackTileOrigin) {
+        patched = patched.replace("img-src 'self' blob: data: https:;", `img-src 'self' blob: data: https: ${loopbackTileOrigin};`);
+      }
       return new Response(patched, { status: res.status, headers: res.headers });
     };
   }

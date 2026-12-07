@@ -232,6 +232,10 @@ export class WebhookDispatcher {
       headers["svix-timestamp"] = String(tsSec);
       headers["svix-signature"] = signSvixPayload(sub.secret, deliveryId, tsSec, wireBody);
     } else if (service === "luma") {
+      const lumaV1 = createHmac("sha256", sub.secret).update(`${tsSec}.${wireBody}`).digest("hex");
+      headers["webhook-signature"] = `t=${tsSec},v1=${lumaV1}`;
+      headers["webhook-id"] = deliveryId;
+      headers["webhook-timestamp"] = String(tsSec);
       headers["x-luma-signature"] = signLumaPayload(sub.secret, wireBody);
       headers["x-luma-timestamp"] = String(tsSec);
     } else if (service === "dub") {

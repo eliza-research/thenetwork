@@ -170,9 +170,11 @@ export const PUBLIC_DISCOVERY_ENDPOINTS = {
   nysSlaNamedPrincipals:
     "https://data.ny.gov/resource/hrvs-fxs2.json?$limit=40&$where=county_name_desc='NEW%20YORK'%20OR%20county_name_desc='KINGS'",
   hnAlgoliaBase: "https://hn.algolia.com/api/v1/search",
+  hnAlgoliaByDateBase: "https://hn.algolia.com/api/v1/search_by_date",
   githubUsersBase: "https://api.github.com/search/users",
   arxivApiBase: "https://export.arxiv.org/api/query",
   redditBase: "https://www.reddit.com",
+  redditOauthBase: "https://oauth.reddit.com",
   youtubeRssBase: "https://www.youtube.com/feeds/videos.xml",
   lumaNycUrl: "https://lu.ma/nyc",
   eventbriteNycUrl: "https://www.eventbrite.com/d/ny--new-york/events/",
@@ -483,12 +485,38 @@ function sanitizeHttpUrl(raw: unknown, fallback: string): string {
   }
 }
 
-export function readClockIso(clock: ClockInput): string {
+function readClockMs(clock: ClockInput): number {
   const ms = typeof clock === "function" ? clock() : clock.now();
   if (typeof ms !== "number" || !Number.isFinite(ms)) {
     throw new Error(`discovery clock must return a finite epoch ms, got ${String(ms)}`);
   }
-  return new Date(ms).toISOString();
+  return ms;
+}
+
+export function readClockIso(clock: ClockInput): string {
+  return new Date(readClockMs(clock)).toISOString();
+}
+
+function sanitizeAlgoliaQuery(query: string): string {
+  return query.replace(/\bOR\b/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function buildSecUserAgent(customUa: string | undefined, opsEmail: string): string {
+  const cleanEmail = opsEmail.trim() || "ops@ntwrk.party";
+  const raw = (customUa ?? "").replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  if (!raw) return `TheNetworkMarketing/1.0 ${cleanEmail}`;
+  if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(raw)) return raw;
+  return `${raw} ${cleanEmail}`;
+}
+
+function buildRedditDiscoveryUserAgent(
+  customUa: string | undefined,
+  env: Record<string, string | undefined>,
+): string {
+  const envUa = env.REDDIT_USER_AGENT?.trim();
+  if (envUa) return envUa;
+  if (customUa && /\(by \/u\/[^)]+\)/i.test(customUa)) return customUa.trim();
+  return "node:com.thenetwork.marketing:v1.0.0 (by /u/ntwrk_bot)";
 }
 
 function clampScore(value: number): number {
@@ -645,6 +673,7 @@ async function fetchText(
   userAgent: string,
   accept: string,
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+  extraHeaders?: Record<string, string>,
 ): Promise<string> {
   const signal = AbortSignal.timeout(clampTimeout(timeoutMs));
   try {
@@ -653,6 +682,7 @@ async function fetchText(
       headers: {
         "User-Agent": userAgent,
         Accept: accept,
+        ...(extraHeaders ?? {}),
       },
       redirect: "error",
       signal,
@@ -670,13 +700,15 @@ async function fetchJson<T>(
   url: string,
   userAgent: string,
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+  extraHeaders?: Record<string, string>,
 ): Promise<T> {
   const text = await fetchText(
     fetchImpl,
     url,
     userAgent,
-    "application/json, text/plain;q=0.9",
+    extraHeaders?.Accept ?? extraHeaders?.accept ?? "application/json, text/plain;q=0.9",
     timeoutMs,
+    extraHeaders,
   );
   try {
     return JSON.parse(text) as T;
@@ -1291,11 +1323,13 @@ export async function fetchHnHiringThreads(
   >,
 ): Promise<DiscoveredLead[]> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const discoveredAt = readClockIso(opts.clock);
+  const nowMs = readClockMs(opts.clock);
+  const discoveredAt = new Date(nowMs).toISOString();
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 20);
-  const query = opts.hnHiringQuery ?? `${profile.displayName} hiring`;
-  const url = `${PUBLIC_DISCOVERY_ENDPOINTS.hnAlgoliaBase}?query=${encodeURIComponent(query)}&tags=comment&hitsPerPage=${limit}`;
+  const query = sanitizeAlgoliaQuery(opts.hnHiringQuery ?? `${profile.displayName} hiring`);
+  const sinceSec = Math.max(0, Math.floor((nowMs - 90 * 86_400_000) / 1000));
+  const url = `${PUBLIC_DISCOVERY_ENDPOINTS.hnAlgoliaByDateBase}?query=${encodeURIComponent(query)}&tags=comment&numericFilters=${encodeURIComponent(`created_at_i>${sinceSec}`)}&hitsPerPage=${limit}`;
   const data = await fetchJson<HnSearchResponse>(
     fetchImpl,
     url,
@@ -1309,11 +1343,13 @@ export async function fetchHnBuilders(
   opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "userAgent" | "hnQuery">,
 ): Promise<DiscoveredLead[]> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const discoveredAt = readClockIso(opts.clock);
+  const nowMs = readClockMs(opts.clock);
+  const discoveredAt = new Date(nowMs).toISOString();
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 20);
-  const query = opts.hnQuery ?? profile.hnQuery;
-  const url = `${PUBLIC_DISCOVERY_ENDPOINTS.hnAlgoliaBase}?query=${encodeURIComponent(query)}&tags=story&hitsPerPage=${limit}`;
+  const query = sanitizeAlgoliaQuery(opts.hnQuery ?? profile.hnQuery);
+  const sinceSec = Math.max(0, Math.floor((nowMs - 180 * 86_400_000) / 1000));
+  const url = `${PUBLIC_DISCOVERY_ENDPOINTS.hnAlgoliaByDateBase}?query=${encodeURIComponent(query)}&tags=story&numericFilters=${encodeURIComponent(`created_at_i>${sinceSec}`)}&hitsPerPage=${limit}`;
   const data = await fetchJson<HnSearchResponse>(
     fetchImpl,
     url,
@@ -1327,11 +1363,14 @@ export interface GithubUserSearchResponse {
   items?: Array<{
     id?: number;
     login?: string;
+    name?: string | null;
+    company?: string | null;
     html_url?: string;
     type?: string;
     score?: number;
-    bio?: string;
-    location?: string;
+    bio?: string | null;
+    location?: string | null;
+    hireable?: boolean | null;
   }>;
 }
 
@@ -1345,7 +1384,7 @@ export function parseGithubUsers(
   for (const item of payload.items ?? []) {
     const login = cleanText(item.login, 80);
     if (!login) continue;
-    const combined = `${login} ${cleanText(item.bio, 180)} ${cleanText(item.location, 80)}`;
+    const combined = `${login} ${cleanText(item.name, 80)} ${cleanText(item.company, 80)} ${cleanText(item.bio, 180)} ${cleanText(item.location, 80)}`;
     const desires = resolveDesireTagging(combined, "peon", ["money_work", "cofounder_venture"]);
     out.push({
       dedupeKey: `github:${login.toLowerCase()}`,
@@ -1369,16 +1408,24 @@ export function parseGithubUsers(
       desireLane: desires.desireLane,
       desireLanes: desires.desireLanes,
       tags: ["github", "builder", profile.code],
-      rawMeta: { id: item.id, login, type: item.type, location: item.location },
+      rawMeta: {
+        id: item.id,
+        login,
+        type: item.type,
+        location: item.location,
+        ...(item.name ? { name: item.name } : {}),
+        ...(item.company ? { company: item.company } : {}),
+      },
     });
   }
   return out;
 }
 
 export async function fetchGithubNycBuilders(
-  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "userAgent" | "githubQuery">,
+  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "userAgent" | "githubQuery" | "env">,
 ): Promise<DiscoveredLead[]> {
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const env = opts.env ?? process.env;
   const discoveredAt = readClockIso(opts.clock);
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 20);
@@ -1390,13 +1437,52 @@ export async function fetchGithubNycBuilders(
     : `location:${rawLoc} followers:>25`;
   const q = opts.githubQuery ?? defaultGithubQuery;
   const url = `${PUBLIC_DISCOVERY_ENDPOINTS.githubUsersBase}?q=${encodeURIComponent(q)}&per_page=${limit}`;
+  const ghToken = env.GITHUB_TOKEN?.trim() || env.GH_TOKEN?.trim() || "";
+  const ghHeaders: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}),
+  };
+  const ua = opts.userAgent ?? DEFAULT_USER_AGENT;
   const data = await fetchJson<GithubUserSearchResponse>(
     fetchImpl,
     url,
-    opts.userAgent ?? DEFAULT_USER_AGENT,
+    ua,
     opts.timeoutMs,
+    ghHeaders,
   );
-  return parseGithubUsers(data, discoveredAt, profile.code);
+  const items = Array.isArray(data.items) ? data.items : [];
+  const hydratedItems = await Promise.all(
+    items.slice(0, limit).map(async (item) => {
+      if (!item.login || item.bio || item.location) return item;
+      try {
+        const detail = await fetchJson<{
+          name?: string | null;
+          bio?: string | null;
+          location?: string | null;
+          company?: string | null;
+          hireable?: boolean | null;
+        }>(
+          fetchImpl,
+          `https://api.github.com/users/${encodeURIComponent(item.login)}`,
+          ua,
+          Math.min(opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS, 4_000),
+          ghHeaders,
+        );
+        return {
+          ...item,
+          name: detail.name ?? item.name,
+          bio: detail.bio ?? item.bio,
+          location: detail.location ?? item.location,
+          company: detail.company ?? item.company,
+          hireable: detail.hireable ?? item.hireable,
+        };
+      } catch {
+        return item;
+      }
+    }),
+  );
+  return parseGithubUsers({ items: hydratedItems }, discoveredAt, profile.code);
 }
 
 export function parseArxivAtom(
@@ -1550,10 +1636,11 @@ export function parseRedditFeed(
 export async function fetchRedditNycFeeds(
   opts: Pick<
     DiscoveryOptions,
-    "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "concurrency" | "userAgent" | "redditSubreddits"
+    "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "concurrency" | "userAgent" | "redditSubreddits" | "env"
   >,
 ): Promise<{ leads: DiscoveredLead[]; errors: DiscoverySourceError[] }> {
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const env = opts.env ?? process.env;
   const discoveredAt = readClockIso(opts.clock);
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 15);
@@ -1561,7 +1648,11 @@ export async function fetchRedditNycFeeds(
     .map((s) => s.trim())
     .filter((s) => /^[A-Za-z0-9_]{2,32}$/.test(s))
     .slice(0, MAX_SUBREDDITS_OR_CHANNELS);
-  const ua = opts.userAgent ?? DEFAULT_USER_AGENT;
+  const redditToken = env.REDDIT_ACCESS_TOKEN?.trim() || "";
+  const ua = buildRedditDiscoveryUserAgent(opts.userAgent, env);
+  const extraHeaders: Record<string, string> | undefined = redditToken
+    ? { Authorization: `Bearer ${redditToken}` }
+    : undefined;
 
   const leads: DiscoveredLead[] = [];
   const errors: DiscoverySourceError[] = [];
@@ -1570,9 +1661,11 @@ export async function fetchRedditNycFeeds(
     subs,
     opts.concurrency ?? DEFAULT_CONCURRENCY,
     async (sub) => {
-      const url = `${PUBLIC_DISCOVERY_ENDPOINTS.redditBase}/r/${encodeURIComponent(sub)}/new.json?limit=${limit}`;
+      const url = redditToken
+        ? `${PUBLIC_DISCOVERY_ENDPOINTS.redditOauthBase}/r/${encodeURIComponent(sub)}/new?limit=${limit}`
+        : `${PUBLIC_DISCOVERY_ENDPOINTS.redditBase}/r/${encodeURIComponent(sub)}/new.json?limit=${limit}`;
       try {
-        const json = await fetchJson<RedditListingResponse>(fetchImpl, url, ua, opts.timeoutMs);
+        const json = await fetchJson<RedditListingResponse>(fetchImpl, url, ua, opts.timeoutMs, extraHeaders);
         return { url, items: parseRedditFeed(json, discoveredAt, profile.code) };
       } catch (err) {
         throw new SourceFetchError(url, sourceErrorMessage(err));
@@ -2207,7 +2300,7 @@ export async function fetchSecFormDVips(
   const data = await fetchJson<SecFormDSearchResponse>(
     fetchImpl,
     url,
-    opts.userAgent ?? `${DEFAULT_USER_AGENT} ${profile.opsEmail}`,
+    buildSecUserAgent(opts.userAgent, profile.opsEmail),
     opts.timeoutMs,
   );
   return parseSecFormDFilings(data, discoveredAt, profile.code);
@@ -2267,9 +2360,10 @@ export function parseOpenAlexResearchers(
 }
 
 export async function fetchOpenAlexResearchers(
-  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "userAgent">,
+  opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "timeoutMs" | "userAgent" | "env">,
 ): Promise<DiscoveredLead[]> {
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const env = opts.env ?? process.env;
   const discoveredAt = readClockIso(opts.clock);
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 15);
@@ -2277,6 +2371,8 @@ export async function fetchOpenAlexResearchers(
   const params = new URLSearchParams({ "per-page": String(limit), sort: "cited_by_count:desc" });
   if (typeof query === "string") params.set("search", query);
   else params.set("filter", `last_known_institutions.id:${query.join("|")}`);
+  const openAlexApiKey = env.OPENALEX_API_KEY?.trim();
+  if (openAlexApiKey) params.set("api_key", openAlexApiKey);
   const url = `${PUBLIC_DISCOVERY_ENDPOINTS.openAlexAuthorsBase}?${params}`;
   const data = await fetchJson<OpenAlexAuthorsResponse>(
     fetchImpl,
@@ -2361,6 +2457,14 @@ export interface ClinicalTrialsResponse {
         briefTitle?: string;
         organization?: { fullName?: string };
       };
+      sponsorCollaboratorsModule?: {
+        responsibleParty?: {
+          investigatorFullName?: string;
+          investigatorAffiliation?: string;
+          investigatorTitle?: string;
+        };
+        leadSponsor?: { name?: string };
+      };
       contactsLocationsModule?: {
         overallOfficials?: Array<{
           name?: string;
@@ -2382,11 +2486,21 @@ export function parseClinicalTrialsPis(
   for (const study of payload.studies ?? []) {
     const idMod = study.protocolSection?.identificationModule;
     const official = study.protocolSection?.contactsLocationsModule?.overallOfficials?.[0];
+    const respParty = study.protocolSection?.sponsorCollaboratorsModule?.responsibleParty;
+    const leadSponsor = study.protocolSection?.sponsorCollaboratorsModule?.leadSponsor;
     const nctId = cleanText(idMod?.nctId, 32);
-    const officialName = cleanText(official?.name, 100);
+    const officialName = cleanText(official?.name ?? respParty?.investigatorFullName, 100);
     const piName = findContactKinds(officialName, { kinds: UNSTRUCTURED_CONTACT_KINDS }).length ? "" : officialName;
     const title = cleanText(idMod?.briefTitle, 140);
-    const org = scrubLeadDisplayText(cleanText(official?.affiliation ?? idMod?.organization?.fullName, 120));
+    const org = scrubLeadDisplayText(
+      cleanText(
+        official?.affiliation ??
+          respParty?.investigatorAffiliation ??
+          idMod?.organization?.fullName ??
+          leadSponsor?.name,
+        120,
+      ),
+    );
     if (!piName && !title) continue;
     const desires = resolveDesireTagging(`${piName} ${title} ${org}`, "ntwrk", ["mentorship_mastery", "elite_serendipity"]);
 
@@ -2670,7 +2784,7 @@ export async function fetchDatingDiscoveryLeads(
       const age = typeof p.age === "number" ? p.age : 26;
       if (age < 18) continue;
       const id = cleanText(asStr(p.id ?? p.profileId));
-      const name = cleanText(asStr(p.name ?? p.displayName, id));
+      const name = cleanText(asStr(p.firstName ?? p.name ?? p.displayName, id));
       if (!name) continue;
       const vertical: BrandAppId = app === "bumble-bff" ? "friends" : "slop";
       const desires = resolveDesireTagging(`${name} ${asStr(p.bio)} ${app}`, vertical);
@@ -2729,8 +2843,10 @@ export async function fetchApolloSearchLeads(
   for (const raw of people.slice(0, limit)) {
     if (!raw || typeof raw !== "object") continue;
     const p = raw as Record<string, unknown>;
+    const firstName = asStr(p.first_name);
+    const lastName = asStr(p.last_name) || asStr(p.last_name_obfuscated);
     const name = cleanText(
-      asStr(p.name) || [asStr(p.first_name), asStr(p.last_name)].filter(Boolean).join(" "),
+      asStr(p.name) || [firstName, lastName].filter(Boolean).join(" "),
     );
     if (!name) continue;
     const id = cleanText(asStr(p.id, slugPart(name)));
@@ -2838,7 +2954,7 @@ function wrapFetchForMockDiscovery(
           : `${mockBase}/discovery/nys_sla${parsed.search}`;
       }
       else if (host.includes("reddit.com")) mapped = `${mockBase}/discovery/reddit${parsed.pathname}${parsed.search}`;
-      else if (host.includes("lu.ma")) mapped = `${mockBase}/discovery/luma${parsed.pathname}${parsed.search}`;
+      else if (host.includes("lu.ma") || host === "luma.com" || host.endsWith(".luma.com")) mapped = `${mockBase}/discovery/luma${parsed.pathname}${parsed.search}`;
       else if (host.includes("eventbrite.")) mapped = `${mockBase}/discovery/eventbrite${parsed.pathname}${parsed.search}`;
       else if (host.includes("partiful.com")) mapped = `${mockBase}/discovery/partiful${parsed.pathname}${parsed.search}`;
       else if (host.includes("meetup.com")) mapped = `${mockBase}/discovery/meetup${parsed.search}`;
@@ -2950,7 +3066,7 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
     );
   }
   addSingle("github", PUBLIC_DISCOVERY_ENDPOINTS.githubUsersBase, () =>
-    fetchGithubNycBuilders({ ...opts, city }),
+    fetchGithubNycBuilders({ ...opts, city, env: effectiveEnv }),
   );
   addSingle("arxiv", PUBLIC_DISCOVERY_ENDPOINTS.arxivApiBase, () =>
     fetchArxivResearchers({ ...opts, city }),
@@ -2959,7 +3075,7 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
     jobs.push({
       source: "reddit",
       url: PUBLIC_DISCOVERY_ENDPOINTS.redditBase,
-      run: () => fetchRedditNycFeeds({ ...opts, city }),
+      run: () => fetchRedditNycFeeds({ ...opts, city, env: effectiveEnv }),
     });
   }
   const effectiveYoutubeChannels =
@@ -3002,7 +3118,7 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
     fetchSecFormDVips({ ...opts, city }),
   );
   addSingle("openalex", PUBLIC_DISCOVERY_ENDPOINTS.openAlexAuthorsBase, () =>
-    fetchOpenAlexResearchers({ ...opts, city }),
+    fetchOpenAlexResearchers({ ...opts, city, env: effectiveEnv }),
   );
   addSingle("irs_990", PUBLIC_DISCOVERY_ENDPOINTS.proPublicaNonprofitsBase, () =>
     fetchIrs990Foundations({ ...opts, city }),
