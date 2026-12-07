@@ -122,6 +122,8 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(genderTag("I'm a girl scout dad")).toBeUndefined();
     expect(genderTag("I'm a boy band fan")).toBeUndefined();
     expect(genderTag("I'm a boy soccer coach")).toBeUndefined();
+    expect(genderTag("I'm a female engineer looking for men")).toBe("romance:is:woman");
+    expect(genderTag("I'm a male nurse")).toBe("romance:is:man");
     expect(genderTag("I'm a woman looking for men")).toBe("romance:is:woman");
     expect(genderTag("I'm a gay man living in Bushwick")).toBe("romance:is:man");
     expect(genderTag("I'm a mom to two boys")).toBe("romance:is:woman");
