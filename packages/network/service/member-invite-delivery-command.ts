@@ -6,8 +6,8 @@ export type MemberInviteDeliveryCommand =
   | { kind: "decline" }
   | { kind: "invalid" };
 
-const POLITE_HEAD = "(?:(?:please|(?:thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)[ \\t]*,?[ \\t]+)?";
-const POLITE_TAIL = "(?:[ \\t]*,?[ \\t]+(?:please|thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)?";
+const POLITE_HEAD = "(?:(?:please|pls|thx|(?:thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)[ \\t]*,?[ \\t]+)?";
+const POLITE_TAIL = "(?:[ \\t]*,?[ \\t]+(?:please|pls|thx|thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)?";
 const REQUEST_PREFIX = new RegExp(`^${POLITE_HEAD}send[ \\t]+invite\\b`, "i");
 const CONFIRM_PREFIX = /^confirm[ \t]+expected[ \t]+invite\b/i;
 const DECLINE_PREFIX = /^decline[ \t]+invite\b/i;

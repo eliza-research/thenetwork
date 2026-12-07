@@ -13,6 +13,8 @@ describe("expected invitation staging command", () => {
     expect(memberInviteDeliveryCommand(`please send invite ${link} to ${phone}`)).toEqual(staged);
     expect(memberInviteDeliveryCommand(`Please, SEND INVITE ${link} TO ${phone}, thanks!`)).toEqual(staged);
     expect(memberInviteDeliveryCommand(`thank you so much, send invite ${link} to ${phone}`)).toEqual(staged);
+    expect(memberInviteDeliveryCommand(`pls send invite ${link} to ${phone}`)).toEqual(staged);
+    expect(memberInviteDeliveryCommand(`SEND INVITE ${link} TO ${phone} thx`)).toEqual(staged);
   });
 
   test("a quote, a condition or extra words do not stage", () => {
