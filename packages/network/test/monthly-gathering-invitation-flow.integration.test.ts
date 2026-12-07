@@ -96,7 +96,11 @@ test.skipIf(!pgAvailable)("the tick delivers only current staff-approved gatheri
     }
     expect(invites().map(invite => invite.to)).toEqual([recipient]);
     const command = invites()[0]!.text.split("\n").find(line => gatheringRsvpCommand(line));
-    expect(gatheringRsvpCommand(command ?? "")).toMatchObject({ id, revision: 1 });
+    expect(gatheringRsvpCommand(command ?? "")).toMatchObject({ id, revision: 1, choice: "attending" });
+    // spec/monthlyGatheringRsvp.md, "Choose how to attend the monthly gathering":
+    // the invitation also offers the grouping choice it lets the member make.
+    const grouping = invites()[0]!.text.split("\n").find(line => gatheringRsvpCommand(line)?.choice === "grouping");
+    expect(gatheringRsvpCommand(grouping ?? "")).toMatchObject({ id, revision: 1, choice: "grouping" });
     const rsvp = await send(recipient, "gathering-approved-invitation-rsvp", command!);
     expect(await rsvp.json()).toMatchObject({ outcome: "handled", reason: "gathering_rsvp", replies: [expect.any(String)] });
     expect(await (await staff(reviewPath, { revision: 1, memberIds })).json()).toMatchObject({ replayed: true });

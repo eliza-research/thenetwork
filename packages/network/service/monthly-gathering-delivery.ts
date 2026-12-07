@@ -50,8 +50,9 @@ export const gatheringLocalStart = (startsAt: Date, tz = "America/New_York"): st
 };
 
 function invitationCard(event: ReviewedInvite, id: string): string {
-  return attention.withPausePath(`The Network's monthly gathering is ${gatheringLocalStart(event.starts_at)} New York time at ${event.venue_name}. Reply with the line below to reserve a place.\n`
-    + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES`);
+  return attention.withPausePath(`The Network's monthly gathering is ${gatheringLocalStart(event.starts_at)} New York time at ${event.venue_name}. Reply with the first line below to reserve a place. Reply with the second line to also let staff consider you for a small conversation group.\n`
+    + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES\n`
+    + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES WITH GROUPING`);
 }
 
 async function reviewedInvite(tx: SQL, app: AppInfo, key: GatheringRsvpKey, memberId: string): Promise<ReviewedInvite | undefined> {
