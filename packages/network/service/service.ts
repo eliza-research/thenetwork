@@ -3796,6 +3796,10 @@ export class NetworkService implements RuntimeHost {
     if (ownText && !ev.mediaUrls?.length && (await this.photoIntake.deleteRequest(ownText, ev.text, rowId))) return "handled";
     if (!banned && e164 && memberId && !kw && !ev.mediaUrls?.length && phoneChangeLinkRequest(ev.text)) {
       await this.direct(rt, ev.from, phoneChangeLinkReply(this.siteOrigin(app)), `sys:${rowId}`, "reply");
+      if (legacyEngagement && memberAge !== undefined && canJoin(memberAge)) {
+        await rt.unitOfWork(net => net.signedMemberHeard(memberId))
+          .catch(() => this.log(`[participation] phone-change engagement waits (${rt.id})`));
+      }
       return "phone_change_link";
     }
     if (!banned && e164 && ev.mediaUrls?.length && !profileRead && !intentCommand &&

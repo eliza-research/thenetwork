@@ -133,3 +133,107 @@ test.runIf(pgAvailable)("a member with an unanswered invitation who texts a phon
     await dropDb(url);
   }
 }, 300_000);
+
+// The direct carrier handler reaches the same phone-change branch without a
+// signed turn. That text is still the member's own thread message, so it
+// counts as the member reply there too, exactly once.
+test.runIf(pgAvailable)("a member with an unanswered invitation who texts a phone change request to the direct handler gets the next invitation", async () => {
+  const name = "phone_change_direct_engagement";
+  const url = await migratedDb(name);
+  const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
+  const app = APPS.friends;
+  const networkId = "friends:nyc";
+  const secret = `synthetic-phone-change-engagement-${name}`;
+  const people = ["Ari", "Blair", "Cam"].map((first, i) => ({ first, e164: `+1212555049${i}` }));
+  const calls: SendRequest[] = [];
+  const adapter = new BlooioAdapter({ app: app.id, from: "+12125550489", clock, log: () => {}, provider: {
+    kind: "sim", send: async request => {
+      calls.push(request);
+      return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+    },
+  } });
+  const service = new NetworkService({
+    url, clock, log: () => {}, photoStorage: null, adapter: () => adapter, notify: false,
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
+    networks: [{ id: networkId }], devMatching: [networkId],
+    network: { plans: false, growth: false, maxNewPerDay: 0 },
+    tokens: "reviewer@friends:phone-reviewer,safety@friends:phone-safety",
+  });
+  let loopback: HttpServer | undefined;
+  const request = (path: string, init?: RequestInit) => fetch(new URL(path, loopback!.url), init);
+  const staff = { authorization: "Bearer phone-reviewer", "content-type": "application/json" };
+  try {
+    await service.start();
+    loopback = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: incoming => service.fetch(incoming) });
+    const rt = service.runtimes.get(networkId)!;
+    const ids: string[] = [];
+    for (const person of people) {
+      const joined = await service.accounts.join(app, { e164: person.e164, personId: null }, {
+        firstName: person.first, age: 30, homeCity: "nyc", neighborhood: "Inwood", interests: ["hiking"],
+        consent: { sms: true, wording: app.consent.text },
+      });
+      if (!joined.ok) throw new Error(`Fixture join refused for ${person.first}`);
+      ids.push(joined.membership.memberId);
+      await adapter.engaged(person.e164);
+      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+        method: "POST", headers: { authorization: "Bearer phone-safety", "content-type": "application/json" },
+        body: JSON.stringify({ check, result: "pass", note: "Phone change engagement fixture" }),
+      });
+    }
+    await rt.identities();
+    const [ari] = ids as [string];
+    const run = async (hours: number) => {
+      for (let hour = 0; hour < hours; hour++) {
+        clock.advance(HOUR);
+        await rt.tick();
+        await rt.deliver();
+      }
+    };
+    const propose = async (other: string, id: string) => {
+      const created = await rt.unitOfWork(net => {
+        const now = clock.now();
+        const members = (net as unknown as { members: Map<string, { stage: string }> }).members;
+        for (const member of ids) members.get(member)!.stage = "active";
+        (net as unknown as { fromProposal(p: Record<string, unknown>, origin: string, now: number): unknown }).fromProposal({
+          id, kind: "intro", participants: [ari, other], alternates: [], objective: "a hike", category: "social", city: "nyc",
+          window: { start: now, end: now + 7 * DAY }, score: 0.9,
+          components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.9, timingFit: 0.9, activationCost: 0,
+            interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
+          exploration: false, explanations: { [ari]: "good fit", [other]: "good fit" }, generator: "test", createdAt: now,
+        }, "player", now);
+        return net.opps.has(id);
+      });
+      if (!created) return false;
+      await rt.tick();
+      await service.reviewJudgeTick();
+      const items = ((await (await request("/apps/friends/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
+      const item = items.find(entry => entry.oppId === id);
+      if (!item) throw new Error(`${id} did not reach review`);
+      expect((await request(`/apps/friends/review/${encodeURIComponent(id)}`, {
+        method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: item.revision }),
+      })).status).toBe(200);
+      return true;
+    };
+    const invitationsToAri = () => calls.filter(call => call.to === people[0]!.e164 && call.text.startsWith("Quick check, no names yet"));
+
+    expect(await propose(ids[1]!, "phone-direct-first")).toBe(true);
+    await run(4 * 24);
+    expect(invitationsToAri()).toHaveLength(1);
+    const change = await service.inbound({
+      kind: "message", channel: "blooio", messageId: "ari-phone-change-direct",
+      from: people[0]!.e164, to: null, chatId: people[0]!.e164,
+      isGroup: false, text: "change my number", mediaUrls: [], transport: "imessage",
+      receivedAt: clock.now(),
+    }, { app: app.id });
+    expect(change).toBe("phone_change_link");
+    expect(calls.some(call => call.to === people[0]!.e164 && call.text.includes("/phone"))).toBe(true);
+    await run(1);
+    expect(await propose(ids[2]!, "phone-direct-next")).toBe(true);
+    await run(24);
+    expect(invitationsToAri()).toHaveLength(2);
+  } finally {
+    await loopback?.stop(true);
+    await service.close();
+    await dropDb(url);
+  }
+}, 300_000);
