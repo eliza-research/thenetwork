@@ -82,6 +82,8 @@ test("a polite tail still reads as an explicit booking cancellation", async () =
   expect(explicitBookingCancellation("I can't make it tomorrow, thanks")).toEqual({ day: "tomorrow" });
   expect(explicitBookingCancellation("Cancel my meeting,thanks")).toEqual({});
   expect(explicitBookingCancellation("Cancel my meetingthanks")).toBeUndefined();
+  expect(explicitBookingCancellation("Thanks, cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("Thank you, cancel my meeting")).toEqual({});
   const { x, oppId } = await bookedPair();
   await x.say("a", "Cancel my meeting,thanks");
   expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
@@ -90,6 +92,7 @@ test("a polite tail still reads as an explicit booking cancellation", async () =
 test("a polite tail does not turn a question or negation into a cancellation", () => {
   expect(explicitBookingCancellation("Should I cancel my meeting thanks?")).toBeUndefined();
   expect(explicitBookingCancellation("Don't cancel my meeting thanks")).toBeUndefined();
+  expect(explicitBookingCancellation("Thanks, don't cancel my meeting")).toBeUndefined();
   expect(explicitBookingCancellation("Cancel her meeting thanks")).toBeUndefined();
   expect(explicitBookingCancellation("Cancel my meeting and book another thanks")).toBeUndefined();
 });
