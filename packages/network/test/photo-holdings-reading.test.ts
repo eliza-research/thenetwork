@@ -20,6 +20,8 @@ test("a polite request for my photo list reads as holdings", () => {
   expect(readPhotoMessage("please, show my photos", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("show my photos, please", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("show my photos thanks", ctx)).toEqual({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("thanks, show my photos", ctx)).toEqual({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("thank you, show my photos", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("show my photos, thank you", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("can you show my photos", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("could you please list my photos", ctx)).toEqual({ kind: "holdings", firstName: null });
