@@ -1677,10 +1677,57 @@ export class CrowdsourcingEngine {
     const task = await this.store.getTask(input.taskId);
     if (!task) throw new Error(`Task not found: ${input.taskId}`);
     const lockKey = task.assigneeHumanId ?? task.id;
-    return this.withProofLock(lockKey, () => this.submitAndEvaluateProofLocked(input));
+    const deferredFiat: { current: { proof: ProofSubmission; task: MarketingTask } | null } = {
+      current: null,
+    };
+    const result = await this.withProofLock(lockKey, () =>
+      this.submitAndEvaluateProofLocked(input, (proof, deferredTask) => {
+        deferredFiat.current = { proof, task: deferredTask };
+      }),
+    );
+    if (!deferredFiat.current) return result;
+    const { proof, task: evaluatedTask } = deferredFiat.current;
+    try {
+      const payout = await this.advanceFiatPayout(evaluatedTask.id, proof.id);
+      if (payout.kind === "blocked") {
+        return {
+          proof, task: evaluatedTask, approved: true,
+          payoutAuthorized: false, payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE, payoutError: payout.reason,
+        };
+      }
+      if (payout.kind === "pending") {
+        return {
+          proof, task: payout.task, approved: true,
+          payoutAuthorized: false, payoutPending: true, settled: false,
+          settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        };
+      }
+      return {
+        proof, task: payout.task, approved: true, payoutAuthorized: true,
+        settled: true, settlementStatus: "settled", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        budgetEntry: payout.entry, campaign: payout.campaign,
+      };
+    } catch (err) {
+      const currentTask = await this.store.getTask(evaluatedTask.id) ?? evaluatedTask;
+      if (currentTask.status === "payout_queued") {
+        return {
+          proof, task: currentTask, approved: true,
+          payoutAuthorized: false, payoutPending: true, settled: false,
+          settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        };
+      }
+      return {
+        proof, task: currentTask, approved: true, payoutAuthorized: false,
+        payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
+      };
+    }
   }
 
-  private async submitAndEvaluateProofLocked(input: SubmitProofInput): Promise<SubmitProofResult> {
+  private async submitAndEvaluateProofLocked(
+    input: SubmitProofInput,
+    deferFiatDispatch: (proof: ProofSubmission, task: MarketingTask) => void,
+  ): Promise<SubmitProofResult> {
     const task = await this.store.getTask(input.taskId);
     if (!task) throw new Error(`Task not found: ${input.taskId}`);
     const campaign = await this.store.getCampaign(task.campaignId);
@@ -1908,41 +1955,12 @@ export class CrowdsourcingEngine {
       this.env.MARKETING_LIVE_BILLING === "1" ||
       (resolveMockBaseUrl(this.env) !== null && this.fiatPayoutTransport !== undefined);
     if (!useSlopCash && fiatPayoutActive) {
-      try {
-        const payout = await this.advanceFiatPayout(evaluation.task.id, evaluation.proof.id);
-        if (payout.kind === "blocked") {
-          return {
-            proof: evaluation.proof, task: evaluation.task, approved: true,
-            payoutAuthorized: false, payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE, payoutError: payout.reason,
-          };
-        }
-        if (payout.kind === "pending") {
-          return {
-            proof: evaluation.proof, task: payout.task, approved: true,
-            payoutAuthorized: false, payoutPending: true, settled: false,
-            settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
-          };
-        }
-        return {
-          proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: true,
-          settled: true, settlementStatus: "settled", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
-          budgetEntry: payout.entry, campaign: payout.campaign,
-        };
-      } catch (err) {
-        const currentTask = await this.store.getTask(evaluation.task.id) ?? evaluation.task;
-        if (currentTask.status === "payout_queued") {
-          return {
-            proof: evaluation.proof, task: currentTask, approved: true,
-            payoutAuthorized: false, payoutPending: true, settled: false,
-            settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
-          };
-        }
-        return {
-          proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false,
-          payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
-          payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
-        };
-      }
+      deferFiatDispatch(evaluation.proof, evaluation.task);
+      return {
+        proof: evaluation.proof, task: evaluation.task, approved: true,
+        payoutAuthorized: false, payoutPending: true, settled: false,
+        settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+      };
     }
 
     const spendDecision = evaluateSpendAuth({
