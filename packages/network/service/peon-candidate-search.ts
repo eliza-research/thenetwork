@@ -135,9 +135,12 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
   return { role, level, floorCents, modes, areas, skills, exclude: [] };
 }
 
+const THANKS_HEAD = /^(?:(?:thanks|thank you)(?: (?:so much|very much|a lot))?|thx|ty)[, ]+/;
+
 /** The profile supplied by a connected assistant is never a job-search approval. */
 export function peonSearchCommand(text: string): SearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
+    .replace(THANKS_HEAD, "")
     .replace(/^((?:confirm |cancel )?)peon job search(?=\s|$)/, "$1job search");
   const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
@@ -149,7 +152,10 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
 }
 
 /** The shared line recognizes the app name only as part of an explicit Peon command. */
-export const namesPeonSearch = (text: string) => /^(?:(?:confirm|cancel) )?peon job search(?:\s|$|[.!]$)/i.test(text.trim()) && !!peonSearchCommand(text);
+export const namesPeonSearch = (text: string) =>
+  /^(?:(?:confirm|cancel) )?peon job search(?:\s|$|[.!]$)/i.test(
+    text.trim().toLowerCase().replace(/\s+/g, " ").replace(THANKS_HEAD, ""),
+  ) && !!peonSearchCommand(text);
 
 export async function peonSearchCurrentOwner(tx: SQL, accounts: SearchAccounts, owner: MemberCommandOwner): Promise<boolean> {
   if (!isBusinessDomain(owner.app.id)) return false;
