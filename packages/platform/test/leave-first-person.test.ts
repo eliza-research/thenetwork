@@ -22,6 +22,20 @@ describe("a first-person leave request leaves one app only", () => {
     expect(leaveTarget("unsubscribe from slop now")).toBe("slop");
   });
 
+  test("a polite frame still leaves one app only", () => {
+    for (const text of [
+      "thanks, leave slop",
+      "thank you, remove me from slop",
+      "thanks so much, unsubscribe me from slop",
+      "thank you, please remove me from slop",
+      "leave slop thank you so much",
+      "remove me from slop thanks a lot",
+    ]) {
+      expect(leaveTarget(text), text).toBe("slop");
+      expect(detectKeyword(text), text).toBeUndefined();
+    }
+  });
+
   test("negated, conditional, questioned and non-app forms leave nothing", () => {
     for (const text of [
       "I don't want to leave slop",

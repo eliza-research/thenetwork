@@ -827,7 +827,7 @@ const QUESTION_ABOUT_OPT_OUT_WORD = new RegExp(`\\b(?:(?:how|what|where|when|why
 const OPT_OUT_SENTENCE = /[.!?\n]+/y;
 const OPT_OUT_CLAUSE = /[,;.!?\n]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
-const LEAVE_COURTESY = / (?:please|pls|plz|thanks|thx|ty|thank you|now|right now|rn|for now|for good|asap|today|immediately)$/;
+const LEAVE_COURTESY = / (?:please|pls|plz|(?:thanks|thank you)(?: so much| very much| a lot)?|thx|ty|now|right now|rn|for now|for good|asap|today|immediately)$/;
 
 interface AppLeaveName {
   name: string;
@@ -836,7 +836,7 @@ interface AppLeaveName {
 
 export function readAppLeaveName(text: string): AppLeaveName | undefined {
   const folded = foldKeywordText(text).toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const m = /^(?:(?:ok|okay|hey|yes|yeah) )?(?:please |pls |plz )?(?:(?:(?:i (?:want|need) to|i wanna|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from|take me off|get me out of|i want out of)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from|take me off)) (.+)$/.exec(folded);
+  const m = /^(?:(?:ok|okay|hey|yes|yeah|please|pls|plz|(?:thanks|thank you)(?: so much| very much| a lot)?|thx|ty) )*(?:(?:(?:i (?:want|need) to|i wanna|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from|take me off|get me out of|i want out of)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from|take me off)) (.+)$/.exec(folded);
   if (!m) return undefined;
   const verb = (m[1] ?? m[2])!;
   const app = m[3]!;
