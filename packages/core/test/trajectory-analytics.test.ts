@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { SQL } from "../src/runtime/postgres.ts";
 import {
   AnalyticsEngine,
   BufferedTrajectoryWriter,
@@ -36,7 +38,9 @@ import {
   type TrajectoryManifestRow,
   type TrajectorySpan,
 } from "../src/index.ts";
-import { migrations } from "../../db/migrate.ts";
+import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { migrate, migrations } from "../../db/migrate.ts";
+import { pgAvailable } from "../../platform/test/pg.ts";
 
 const MASTER_KEY = "test-master-trajectory-key-at-least-32-bytes-long!!";
 
@@ -931,5 +935,111 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     const list = migrations();
     const m = list.find(entry => entry.id === "0104_trajectories_analytics_scale");
     expect(m).toBeDefined();
+  });
+});
+
+const pgEnabled = pgAvailable || process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1";
+
+describe.skipIf(!pgEnabled)("PgTrajectoryManifestStore real PostgreSQL upsert conflict and clearPerson", () => {
+  const user = process.env.USER?.trim() || "postgres";
+  const adminUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/postgres`;
+  const dbName = `traj_manifest_pg_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const dbUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/${dbName}`;
+  let sql: SQL | undefined;
+
+  async function execAdmin(query: string): Promise<void> {
+    const admin = new SQL({ url: adminUrl, max: 1, idleTimeout: 5 });
+    try {
+      await admin.unsafe("set lock_timeout = '10s'");
+      await admin.unsafe(query);
+    } finally {
+      await admin.close();
+    }
+  }
+
+  beforeAll(async () => {
+    if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") {
+      await devPgUp();
+    }
+    await execAdmin(`drop database if exists ${dbName} with (force)`);
+    await execAdmin(`create database ${dbName}`);
+    await migrate(dbUrl, { lockTimeout: "15s" });
+    sql = new SQL({ url: dbUrl, max: 4, idleTimeout: 10 });
+  }, 120_000);
+
+  afterAll(async () => {
+    await sql?.close();
+    await execAdmin(`drop database if exists ${dbName} with (force)`);
+  }, 60_000);
+
+  it("updates person_id, kind, model, and metadata on conflict and clears padded uppercase UUIDs", async () => {
+    const pgStore = new PgTrajectoryManifestStore(sql!);
+    const personA = "11111111-1111-4111-8111-1111111111aa";
+    const personB = "22222222-2222-4222-8222-2222222222bb";
+
+    const initialRow: TrajectoryManifestRow = {
+      traceId: "trace-pg-upsert-1",
+      appId: "slop",
+      city: "nyc",
+      kind: "llm",
+      entityType: "member",
+      entityId: "mem_pg_1",
+      personId: personA,
+      status: "ok",
+      model: "model-a",
+      spanCount: 1,
+      inputTokens: 100,
+      outputTokens: 25,
+      costMicros: 50,
+      durationMs: 120,
+      flags: [],
+      storageDriver: "r2",
+      objectKey: "trajectories/raw/app=slop/dt=2026-12-07/hr=15/pg-1.ndjson.zst",
+      byteOffset: 0,
+      byteLength: 256,
+      startedAt: Date.UTC(2026, 11, 7, 15, 0, 0),
+    };
+
+    const conflictedRow: TrajectoryManifestRow = {
+      ...initialRow,
+      city: "sf",
+      kind: "review_judge",
+      entityType: "human",
+      entityId: "mem_pg_1_updated",
+      personId: personB,
+      status: "flagged",
+      model: "model-b",
+      spanCount: 2,
+      flags: ["minor_redacted"],
+      storageDriver: "local",
+      byteLength: 300,
+      startedAt: Date.UTC(2026, 11, 7, 15, 1, 0),
+    };
+
+    await pgStore.insertBatch([initialRow]);
+    await pgStore.insertBatch([conflictedRow]);
+
+    const afterUpdate = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    expect(afterUpdate).toEqual(conflictedRow);
+
+    const redactedRow: TrajectoryManifestRow = {
+      ...conflictedRow,
+      personId: null,
+      kind: "safety",
+      model: "model-redacted",
+    };
+    await pgStore.insertBatch([redactedRow]);
+    const afterRedact = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    expect(afterRedact).toEqual(redactedRow);
+
+    await pgStore.insertBatch([{ ...conflictedRow, traceId: "trace-pg-clear-1" }]);
+    await pgStore.clearPerson("   ");
+    expect((await pgStore.getByTraceId("slop", "trace-pg-clear-1"))?.personId).toBe(personB);
+
+    await pgStore.clearPerson(`  ${personB.toUpperCase()}  `);
+    const afterClear = await pgStore.getByTraceId("slop", "trace-pg-clear-1");
+    expect(afterClear?.personId).toBeNull();
+    expect(afterClear?.model).toBe("model-b");
+    expect(afterClear?.kind).toBe("review_judge");
   });
 });

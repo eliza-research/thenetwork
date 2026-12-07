@@ -376,6 +376,8 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async clearPerson(personId: string): Promise<void> {
-    await this.sql`update analytics.trajectory_manifests set person_id = null where person_id = ${personId}::uuid`;
+    const normalized = personId.trim().toLowerCase();
+    if (!normalized) return;
+    await this.sql`update analytics.trajectory_manifests set person_id = null where person_id = ${normalized}::uuid`;
   }
 }
