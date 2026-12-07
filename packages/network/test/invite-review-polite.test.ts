@@ -13,6 +13,8 @@ describe("invite review check with a polite frame", () => {
       `please check invite ${ref}`,
       `CHECK INVITE ${ref}, thanks!`,
       `check invite ${ref} thank you`,
+      `pls check invite ${ref}`,
+      `check invite ${ref} thx`,
     ]) {
       expect(inviteReviewCommand(text), text).toBe(ref);
     }
