@@ -38,6 +38,8 @@ const CORRECT = new RegExp(`^(?:correct|edit)[ \\t]+fact[ \\t]+${REF_TOKEN}[ \\t
 const REMOVE = new RegExp(`^(?:remove|delete)[ \\t]+fact[ \\t]+${REF_TOKEN}$`, "i");
 const SCOPE = new RegExp(`^set[ \\t]+fact[ \\t]+scope[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(agent_private|private|matchable|matching|shareable)$`, "i");
 const CHOOSE = /^(confirm|cancel)[ \t]+fact[ \t]+edit[ \t]+(pfc_[a-p]{32})$/i;
+const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
+const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
 
 const SCOPE_ALIASES: Record<string, EditableMemberFactScope> = {
   agent_private: "agent_private",
@@ -52,13 +54,19 @@ const normalizeRef = (token: string): string => (token.startsWith("#") ? token.s
 export function memberFactCommand(text: string): MemberFactCommand | undefined {
   const line = text.trim();
   const command = line.replace(/[.!]$/, "");
-  if (ALIAS.test(command)) return { kind: "list", page: 1 };
-  if (!PREFIX.test(line)) return;
-  const list = LIST.exec(command);
+  let polite = command;
+  for (;;) {
+    const stripped = polite.replace(POLITE_HEAD, "").replace(POLITE_TAIL, "$1").replace(/[.!]$/, "");
+    if (stripped === polite) break;
+    polite = stripped;
+  }
+  if (ALIAS.test(polite)) return { kind: "list", page: 1 };
+  const list = LIST.exec(polite);
   if (list) {
     const page = list[1] ? Number(list[1]) : 1;
     return Number.isSafeInteger(page) && page <= LAST_PAGE ? { kind: "list", page } : { kind: "invalid" };
   }
+  if (!PREFIX.test(line)) return;
   const correct = CORRECT.exec(line);
   if (correct) {
     const value = correct[2]!.trim();
