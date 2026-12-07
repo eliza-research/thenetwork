@@ -82,6 +82,8 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       "list my bike for $50 please",
       "thanks, list my bike for $50",
       "list my bike for $50, thanks",
+      "pls list my bike for $50",
+      "list my bike for $50 pls",
     ]) {
       const parsed = parseExchangeCommand(text, ctx);
       expect(parsed.kind, text).toBe("command");
@@ -92,6 +94,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseExchangeCommand("she said please list my bike for $50", ctx)).toEqual({ kind: "none" });
     expect(parseExchangeCommand("please don't list my bike for $50", ctx)).toEqual({ kind: "none" });
     expect(parseExchangeCommand("please wanted her to sell it", ctx)).toEqual({ kind: "none" });
+    expect(parseExchangeCommand("pls wanted her to sell it", ctx)).toEqual({ kind: "none" });
   });
 
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {

@@ -315,8 +315,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   if (!raw) return { kind: "none" };
 
   const command = raw
-    .replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")
-    .replace(/[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1");
+    .replace(/^(?:please|pls|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")
+    .replace(/[, ]+(?:please|pls|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1");
 
   if (/^(?:my|(?:list|show)(?:\s+my)?)\s+(?:local\s+)?(?:exchange\s+)?listings[.!?]?$/i.test(command)) {
     if (!exchangeCommandAllowed(ctx.source)) {
@@ -412,7 +412,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
 
   if (VERB_USE_RE.test(command) && !PRICE_RE.test(command)) return { kind: "none" };
 
-  if (/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i.test(raw) && /^wanted\s+(?:this|that|her)\s+to\b/i.test(command)) {
+  if (/^(?:please|pls|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i.test(raw) && /^wanted\s+(?:this|that|her)\s+to\b/i.test(command)) {
     return { kind: "none" };
   }
 
