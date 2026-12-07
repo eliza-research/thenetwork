@@ -68,9 +68,9 @@ const SOLO_COMPOUND_BLOCK_RE = /\b(?:but|though|however|i'?m\s+\d+|i\s+am\s+\d+|
 export function soloConciergeRequest(text: string, city?: CityId): SoloRequest | undefined {
   const trimmed = text.trim();
   if (!trimmed || SOLO_COMPOUND_BLOCK_RE.test(trimmed)) return;
-  const request = /^(?:(?:anything fun|anything going on|what(?:['’]s| is) (?:happening|going on))(?: (today|tonight|tomorrow|this weekend|this week))?|(?:find|show me|suggest|recommend) (?:some )?(?:public |cool |fun |local )?(?:events|things to do)(?: (today|tonight|tomorrow|this weekend|this week))?)[.!?]?$/i.exec(trimmed);
+  const request = /^(?:(?:anything fun|anything going on|what(?:['’]s| is) (?:happening|going on))(?: (today|tonight|tomorrow|this weekend|this week))?|(?:find|show me|suggest|recommend) (?:(?:some|the) )?(?:public |cool |fun |local )?(?:events|things to do)(?: (today|tonight|tomorrow|this weekend|this week))?)[.!?]?$/i.exec(trimmed);
   if (request) return { period: (request[1] ?? request[2] ?? "next seven days").toLowerCase() as Period };
-  const natural = /^(?:(?:i\s+)?(?:just\s+)?(?:moved|relocated)\s+to\s+[^!?.]{2,48}?\s+and\s+)?(?:i\s+)?(?:want|need|looking for|would love|find me|show me)\s+(?:some\s+)?(?:cool|fun|good|great|local)\s+(?:events|things to do)(?:\s+(today|tonight|tomorrow|this weekend|this week))?[.!?]?$/i.exec(trimmed);
+  const natural = /^(?:(?:i\s+)?(?:just\s+)?(?:moved|relocated)\s+to\s+[^!?.]{2,48}?\s+and\s+)?(?:i\s+)?(?:want|need|looking for|would love|find me|show me)\s+(?:(?:some|the)\s+)?(?:cool|fun|good|great|local)\s+(?:events|things to do)(?:\s+(today|tonight|tomorrow|this weekend|this week))?[.!?]?$/i.exec(trimmed);
   if (natural) {
     const targetCity = extractTargetCity(trimmed);
     return {
@@ -78,7 +78,7 @@ export function soloConciergeRequest(text: string, city?: CityId): SoloRequest |
       ...(targetCity ? { targetCity } : {}),
     };
   }
-  const localized = /^(?:any plans|anything fun|anything going on|what(?:['’]s| is) (?:happening|going on)|(?:find|show me|suggest|recommend|want|looking for) (?:some )?(?:public |cool |fun |local )?(?:events|things to do))(?: (today|tonight|tomorrow|this weekend|this week))? ((?:in|near|around|at|by) [^!?\r\n]+?)(?: (today|tonight|tomorrow|this weekend|this week))?[!?]?$/i.exec(trimmed);
+  const localized = /^(?:any plans|anything fun|anything going on|what(?:['’]s| is) (?:happening|going on)|(?:find|show me|suggest|recommend|want|looking for) (?:(?:some|the) )?(?:public |cool |fun |local )?(?:events|things to do))(?: (today|tonight|tomorrow|this weekend|this week))? ((?:in|near|around|at|by) [^!?\r\n]+?)(?: (today|tonight|tomorrow|this weekend|this week))?[!?]?$/i.exec(trimmed);
   if (!localized) return;
   const placeText = localized[2]!;
   let place = city ? publicPlanLocation(placeText, true, city) : publicPlanLocation(placeText, true);
