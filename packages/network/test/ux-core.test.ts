@@ -44,6 +44,21 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       kind: "command",
       command: { kind: "pause", index: 1 },
     });
+    expect(parseExchangeCommand("the listings", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({
+      kind: "command",
+      command: { kind: "list_mine" },
+    });
+    expect(parseExchangeCommand("show the listings", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({
+      kind: "command",
+      command: { kind: "list_mine" },
+    });
+    expect(parseExchangeCommand("list the local exchange listings.", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({
+      kind: "command",
+      command: { kind: "list_mine" },
+    });
+    expect(parseExchangeCommand("show their listings", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({ kind: "none" });
+    expect(parseExchangeCommand("show the listing", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({ kind: "none" });
+    expect(parseExchangeCommand("she said show the listings", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({ kind: "none" });
     expect(parseExchangeCommand("keep listing 2", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({
       kind: "command",
       command: { kind: "keep", index: 2 },

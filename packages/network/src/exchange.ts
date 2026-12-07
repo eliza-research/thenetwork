@@ -318,7 +318,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     .replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")
     .replace(/[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1");
 
-  if (/^(?:my|(?:list|show)(?:\s+my)?)\s+(?:local\s+)?(?:exchange\s+)?listings[.!?]?$/i.test(command)) {
+  if (/^(?:(?:my|the)|(?:list|show)(?:\s+(?:my|the))?)\s+(?:local\s+)?(?:exchange\s+)?listings[.!?]?$/i.test(command)) {
     if (!exchangeCommandAllowed(ctx.source)) {
       return {
         kind: "refused",
