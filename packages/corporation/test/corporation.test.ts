@@ -898,6 +898,90 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.routeInference("MinorSafetyReviewJudge")).toBe("FrontierApiRoute");
     expect(engine.verifyInvariants()).toBe(true);
   });
+
+  it("F72 ModelFlywheelEngine: re-registering an existing key id does not erase another member's key", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-key-reuse") });
+
+    const keyA = await engine.registerAdultKey("adult_a", 29, "key_a");
+    expect(keyA.ok).toBe(true);
+    const keyB = await engine.registerAdultKey("adult_b", 33, "key_b");
+    expect(keyB.ok).toBe(true);
+
+    const makeSpan = (personId: string, traceId: string): TrajectorySpan => ({
+      schemaVersion: 1,
+      traceId,
+      spanId: `${traceId}_sp`,
+      app: "ntwrk",
+      city: "nyc",
+      kind: "turn",
+      name: "coordination_outcome",
+      startedAt: clock.now(),
+      durationMs: 320,
+      personId,
+      isMinor: false,
+      status: "ok",
+    });
+
+    const ing = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_a", "t_own"),
+      memberAge: 29,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_a",
+    });
+    expect(ing.ok).toBe(true);
+    if (!ing.ok) return;
+
+    const foreign = await engine.registerAdultKey("adult_b", 33, "key_a");
+    expect(foreign.ok).toBe(false);
+    if (!foreign.ok) expect(foreign.code).toBe("KEY_ALREADY_EXISTS");
+
+    const ownAgain = await engine.registerAdultKey("adult_a", 29, "key_a");
+    expect(ownAgain.ok).toBe(false);
+    if (!ownAgain.ok) expect(ownAgain.code).toBe("KEY_ALREADY_EXISTS");
+
+    const kept = engine.getKey("key_a");
+    expect(kept?.memberId).toBe("adult_a");
+    expect(kept?.status).toBe("KeyActive");
+    expect(engine.getKey("key_b")?.memberId).toBe("adult_b");
+
+    const ing2 = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_a", "t_own2"),
+      memberAge: 29,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_a",
+    });
+    expect(ing2.ok).toBe(true);
+    expect(engine.listRecords()).toHaveLength(2);
+    expect((await engine.decryptRecord(ing.record.recordId))?.traceId).toBe("t_own");
+
+    const shredded = await engine.shredKey("key_a");
+    expect(shredded.ok).toBe(true);
+    if (!shredded.ok) return;
+    expect(shredded.purgedRecords).toBe(2);
+    expect(engine.getKey("key_b")?.status).toBe("KeyActive");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F72 ModelFlywheelEngine: an auto-generated key id never overwrites an existing key", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-key-auto") });
+
+    const explicit = await engine.registerAdultKey("adult_a", 29, "fw_key_1");
+    expect(explicit.ok).toBe(true);
+    if (!explicit.ok) return;
+    expect(explicit.key.keyId).toBe("fw_key_1");
+
+    const firstAuto = await engine.registerAdultKey("adult_b", 33);
+    expect(firstAuto.ok).toBe(true);
+    if (!firstAuto.ok) return;
+    expect(firstAuto.key.keyId).toBe("fw_key_2");
+    expect(engine.getKey("fw_key_1")?.memberId).toBe("adult_a");
+    expect(engine.getKey("fw_key_2")?.memberId).toBe("adult_b");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
 });
 
 describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrator", () => {
