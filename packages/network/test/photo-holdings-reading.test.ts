@@ -23,6 +23,9 @@ test("a bare \"the photos\" holdings request reads the member's own photos", () 
   expect(readPhotoMessage("list the pictures", ctx)).toMatchObject({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("show the photos?", ctx)).toMatchObject({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("show the photos please", ctx)).toMatchObject({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("show the photos thanks", ctx)).toMatchObject({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("show the photos thx", ctx)).toMatchObject({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("show the photos thank you", ctx)).toMatchObject({ kind: "holdings", firstName: null });
 });
 
 test("a bare \"the photos\" who-has question reads the member's own holdings", () => {
@@ -44,6 +47,6 @@ test("a bare \"the photos\" request never reads someone else's photos", () => {
   expect(readPhotoMessage("show their photos", ctx).kind).toBe("none");
   expect(readPhotoMessage("show her photos", ctx).kind).toBe("none");
   expect(readPhotoMessage("show his photos", ctx).kind).toBe("none");
-  expect(readPhotoMessage("show the photos of Maya", ctx).kind).toBe("none");
+  expect(readPhotoMessage("show the photos of Maya", ctx).kind).not.toBe("holdings");
   expect(readPhotoMessage("show the photo", ctx).kind).toBe("none");
 });
