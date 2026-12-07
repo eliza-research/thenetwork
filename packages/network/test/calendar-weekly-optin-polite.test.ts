@@ -6,7 +6,7 @@ const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Green
 
 describe("calendar and weekly opt-in with a polite frame", () => {
   test("a polite CALENDAR reply records the same opt-in", async () => {
-    for (const text of ["CALENDAR please", "thanks, calendar", "please calendar", "calendar, thank you so much"]) {
+    for (const text of ["CALENDAR please", "thanks, calendar", "please calendar", "calendar, thank you so much", "thanks so much, calendar", "calendar, thanks so much", "thanks a lot, calendar", "calendar, thanks a lot"]) {
       const w = new Mini([climber("a", "Ana Diaz")]);
       await w.onboard("a");
       const from = w.mark();
@@ -17,7 +17,7 @@ describe("calendar and weekly opt-in with a polite frame", () => {
   });
 
   test("a polite WEEKLY reply records the same opt-in", async () => {
-    for (const text of ["WEEKLY please", "thanks, weekly", "please weekly", "weekly, thank you so much"]) {
+    for (const text of ["WEEKLY please", "thanks, weekly", "please weekly", "weekly, thank you so much", "thanks so much, weekly", "weekly, thanks so much", "thanks a lot, weekly", "weekly, thanks a lot"]) {
       const w = new Mini([climber("a", "Ana Diaz")]);
       await w.onboard("a");
       const from = w.mark();

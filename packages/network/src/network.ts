@@ -2916,7 +2916,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private weeklyOptIn(m: MemberState, body: string): boolean {
     const k = /^\W*(?:yes,?\s+)?weekly(\s+(?:check-?in\s+)?off)?\W*$/i.exec(body)
-      ?? /^\W*(?:(?:please|pls|thanks|thank you(?:\s+(?:so much|very much|a lot))?)[,\s]+)?(?:yes,?\s+)?weekly(\s+(?:check-?in\s+)?off)?(?:[,\s]+(?:please|pls|thanks|thank you(?:\s+(?:so much|very much|a lot))?))?[.!]*$/i.exec(body);
+      ?? /^\W*(?:(?:please|pls|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[,\s]+)?(?:yes,?\s+)?weekly(\s+(?:check-?in\s+)?off)?(?:[,\s]+(?:please|pls|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))?[.!]*$/i.exec(body);
     if (!k) return false;
     const off = !!k[1];
     // Members aged 13-17 never get the weekly check-in (it exists to find times to meet people).
