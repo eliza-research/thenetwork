@@ -60,14 +60,20 @@ export function participationCommand(text: string): ParticipationCommand | undef
       ...(durationDays !== undefined ? { durationDays } : {}),
       ...(untilWord === "tomorrow" ? { untilTomorrow: true } : untilWord ? { untilWeekday: WEEKDAYS[untilWord] } : {}) };
   }
-  if (/^(?:unpause(?: me| (?:my |the )?matching)?|resume(?: me)?)$/.test(line)) return { kind: "mode", pause: false };
+  if (/^(?:unpause(?: me| (?:my |the )?(?:matching|matches|introductions))?|resume(?: me)?)$/.test(line)) return { kind: "mode", pause: false };
   if (/^(?:quiet hours off|(?:turn off|clear) (?:my |the )?quiet hours)$/.test(line)) return { kind: "quiet", hours: [quietHoursOffHour, quietHoursOffHour] };
-  const quiet = /^(?:set )?(?:my |the )?quiet hours(?: (.*))?$/.exec(line);
+  const quiet = /^(set )?(my |the )?quiet hours(?: (.*))?$/.exec(line);
   if (quiet) {
-    const range = /^(?:(?:from|to|are) )?(.+?) *(?: to | until |[-–—]) *(.+)$/.exec(quiet[1] ?? "");
+    const range = /^(?:(?:from|to|are) )?(.+?) *(?: to | until |[-–—]) *(.+)$/.exec(quiet[3] ?? "");
     const start = range ? hourOf(range[1]!.trim()) : undefined;
     const end = range ? hourOf(range[2]!.trim()) : undefined;
-    return { kind: "quiet", hours: quietHoursCommandComplete(start !== undefined, end !== undefined, start ?? 0, end ?? 0) ? [start!, end!] : undefined };
+    const complete = quietHoursCommandComplete(start !== undefined, end !== undefined, start ?? 0, end ?? 0);
+    // A bare "the quiet hours" prefix needs a time range; without one it is
+    // ordinary conversation ("The quiet hours work for me."), not a setting
+    // command asking for hours. Explicit "set the quiet hours" still asks.
+    if (complete || quiet[1] || quiet[2] !== "the ") {
+      return { kind: "quiet", hours: complete ? [start!, end!] : undefined };
+    }
   }
   const bounded = readClockBoundedRefusal(text);
   if (bounded) {
