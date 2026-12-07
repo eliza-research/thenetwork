@@ -50,6 +50,7 @@ import type {
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import type { UnifiedFunnelEvent } from "../../../packages/sim/src/unifiedWorld.ts";
 import { supplyDemandCellReportable } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import { marketingCityTimezone } from "./cities.ts";
 import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import type { AnalyticsRollupRecord, MarketingStore } from "./store.ts";
@@ -202,7 +203,8 @@ function getTzFormatter(tz: string): Intl.DateTimeFormat {
 }
 
 export function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
-  const tz = getCity(city.trim().toLowerCase())?.tz;
+  const normalized = city.trim().toLowerCase();
+  const tz = marketingCityTimezone(normalized) ?? getCity(normalized)?.tz;
   const d = new Date(tsMs);
   if (!tz) {
     return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
