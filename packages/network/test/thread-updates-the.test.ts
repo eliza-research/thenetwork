@@ -14,6 +14,7 @@ describe("thread updates request with a definite article", () => {
       "show the updates",
       "list the updates",
       "Show the updates.",
+      "show the updates?",
       "show me the updates",
       "show me my updates",
       "my updates",

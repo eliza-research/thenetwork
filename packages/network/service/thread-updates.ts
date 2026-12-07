@@ -10,7 +10,7 @@ const MAX_SUMMARY_CHARS = 500;
 export function threadUpdateRequested(text: string): boolean {
   const line = text.trim().toLowerCase().replace(/\s+/g, " ");
   return line === threadUpdateCommand
-    || new RegExp(`^(?:(?:show(?: me)?|list) (?:the|my)|(?:the|my)) ${threadUpdateCommand}[.!]?$`).test(line);
+    || new RegExp(`^(?:(?:show(?: me)?|list) (?:the|my)|(?:the|my)) ${threadUpdateCommand}[.!?]?$`).test(line);
 }
 
 /** A delivered thread preview already showed its first summaries. Links and unaccepted sends showed none. */
