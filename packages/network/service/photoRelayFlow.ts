@@ -17,7 +17,7 @@ import type { NetworkRuntime } from "./runtime.ts";
 const LINK = "\u0000photo-check-link\u0000";
 
 export function photoLinkRequest(text: string): boolean {
-  return /^\s*(?:(?:please|pls|thanks|thank you|thx)[\s,]+)?(?:new\s+)?photo\s+link(?:[\s,.!]+(?:please|pls|thanks|thank you|thx))*[\s.!]*$/i.test(text);
+  return /^\s*(?:(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[\s,]+)?(?:new\s+)?photo\s+link(?:[\s,.!]+(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))*[\s.!]*$/i.test(text);
 }
 
 export const PHOTO_RELAY_TEXT = {

@@ -11,6 +11,9 @@ test("a polite photo link request reads as the link request", () => {
   expect(photoLinkRequest("thanks, photo link")).toBe(true);
   expect(photoLinkRequest("photo link, thanks")).toBe(true);
   expect(photoLinkRequest("thank you, new photo link please")).toBe(true);
+  expect(photoLinkRequest("thanks so much, photo link")).toBe(true);
+  expect(photoLinkRequest("photo link, thank you so much")).toBe(true);
+  expect(photoLinkRequest("thank you very much, new photo link")).toBe(true);
 });
 
 test("phrases that are not a direct photo link request stay unread", () => {
