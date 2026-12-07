@@ -185,3 +185,24 @@ test("resuming by list number clears the open close question", async () => {
   expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("probing");
   expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["active"]);
 });
+
+test("resuming by list number keeps an open question about another want", async () => {
+  const x = new Mini([climber], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
+  await x.onboard("a");
+  await x.say("a", "Find me a climbing partner.");
+  await x.net.tick(x.clock.now());
+
+  expect(command(x, "what am I looking for", "list-1").kind).toBe("reply");
+  expect(command(x, "pause 1", "pause-1").kind).toBe("reply");
+  const state = x.net.exportState();
+  state.members.find(m => m.id === "a")!.standingPending = { kind: "RenewalAsked", keys: ["stored:another-want"], at: x.clock.now() };
+  x.net.importState(state);
+
+  expect(command(x, "what am I looking for", "list-2").kind).toBe("reply");
+  expect(command(x, "resume 1", "resume-1").kind).toBe("reply");
+  expect(x.net.exportState().members.find(m => m.id === "a")!.standingPending).toEqual({
+    kind: "RenewalAsked",
+    keys: ["stored:another-want"],
+    at: x.clock.now(),
+  });
+});
