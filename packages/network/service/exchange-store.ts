@@ -5,6 +5,7 @@ import {
   checkFhaCompliance,
   earliestDayKeyOf,
   exchangeAgeAllowed,
+  exchangeCategoryMatchesSubCategory,
   exchangeGenderPrefAllowed,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
@@ -962,7 +963,7 @@ export async function handleExchangeStaff(
     const subCategory: ExchangeSubCategory =
       typeof body.subCategory === "string" && VALID_EXCHANGE_SUB_CATEGORIES.has(body.subCategory)
         ? (body.subCategory as ExchangeSubCategory)
-        : category === "rentals"
+        : category === "housing" ? "housing_apt" : category === "rentals"
           ? "rentals_gear"
           : category === "items"
             ? "items_general"
