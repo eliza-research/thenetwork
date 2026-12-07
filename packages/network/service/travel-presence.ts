@@ -109,7 +109,8 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
 
 /** A direct first-person travel statement. Only exact dates are eligible to write. */
 export function travelPresenceCommand(text: string, now?: number): TravelCommand | undefined {
-  const line = text.trim().replace(/[.!]$/, "").replace(/[^\S\n]+/g, " ");
+  const line = text.trim().replace(/[.!]$/, "").replace(/[^\S\n]+/g, " ")
+    .replace(/,? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/i, "");
   const declaration = /^(?:(?:i will|i['’]ll) be in|(?:i am|i['’]m) (?:visiting|in|going to|heading to|traveling to|travelling to)) (new york city|new york|nyc|san francisco|bay area|sf|los angeles|la|chicago|chi|miami|mia)(?: (.*))?$/i.exec(line);
   if (!declaration) return;
   const named = declaration[1]!.toLowerCase();
