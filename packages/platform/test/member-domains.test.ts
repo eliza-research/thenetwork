@@ -131,6 +131,8 @@ describe("domain brand defaults, age rules, and natural command parsing", () => 
     expect(parseDomainCommand("please show my domains")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("show my domains please")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("can you list my active domains thanks")).toEqual({ action: "list", domains: [] });
+    expect(parseDomainCommand("could you please show my domains")).toEqual({ action: "list", domains: [] });
+    expect(parseDomainCommand("please can you show my domains")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("what domains am i in?")).toEqual({ action: "list", domains: [] });
     expect(parseDomainCommand("I work at a bank")).toBeNull();
     expect(parseDomainCommand("hello there")).toBeNull();
