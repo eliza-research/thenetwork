@@ -555,6 +555,20 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...unclear, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
 }
 
+const JOIN_NAME_COMMANDS = new Set(["cancel", "share", "unshare", "pause", "resume", "confirm", "decline", "block", "report", "leave", "delete", "quit", "unsubscribe", "settings", "menu"]);
+
+const joinNameAnswer = (text: string, appWords: readonly string[], dayKey: number): boolean => {
+  if (platformKeyword(text)) return false;
+  const said = parseJoinText(text, appWords, true, dayKey);
+  if (!said.name || JOIN_NAME_COMMANDS.has(lower(said.name)) || said.age !== undefined || said.birthDate !== undefined || said.unclearDate || said.invalidHome) return false;
+  const name = lower(said.name);
+  const words = text.normalize("NFKC").replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
+  return words.every(w => {
+    const word = lower(w);
+    return word === name || NOT_NAMES.has(word) || JOIN_FILLER.has(word) || appWords.includes(word);
+  });
+};
+
 const PARTICIPATION_CATEGORY_SUFFIX_RE = /\b(?:suggestions|offers|matches|introductions|intros|stuff|ones|plans)\s*[.!?]*$/i;
 const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|let'?s)\s+)?(?:(disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)|enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/i;
 
@@ -3571,10 +3585,13 @@ export class NetworkService implements RuntimeHost {
     const answerHasAge = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
       && (parseJoinText(ev.text, this.appWords(), true, pendingDayKey).age !== undefined
         || (pendingChoice !== undefined && birthChoiceAnswer(ev.text, pendingChoice, pendingDayKey) !== undefined));
+    const answerCompletesPendingJoin = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
+      && pending !== undefined && pending.age !== null && !pending.name
+      && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
     const fallback = checkFallbackRoute(explicit, {
       safetyClaim: !!safetyApp, hasPendingJoin: !!pending, alreadyInPendingApp, hasMembership, answerHasAge,
-      hasOpenItem: mine.some(x => x.lastItem !== null),
+      answerCompletesPendingJoin, hasOpenItem: mine.some(x => x.lastItem !== null),
     });
     if (fallback.phase === "SafetyRoute" && safetyApp) return shared(safetyApp);
     if (fallback.phase === "PendingJoinRoute" && pending) return shared(pending.app);
