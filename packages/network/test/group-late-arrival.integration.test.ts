@@ -143,8 +143,11 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
   expect(parseLateArrivalReport("thank you, I'm running late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("thanks, running late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("thanks so much, I'm running late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("thx, I'm running 10 minutes late")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("ty, running late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("thanks, sorry, I'm running late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("thanks, I'm not late")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("thx, I'm not late")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("thanks, tell them I'm late")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("I’m running late, very thanks")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("I’ll be 1 and a half hours late")).toEqual({ isLate: true, etaMinutes: 90 });
