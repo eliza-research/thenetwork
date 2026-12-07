@@ -132,6 +132,32 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(sfFallbacks.length).toBeGreaterThan(0);
     expect(sfFallbacks.some(v => isVenueAllAges(v))).toBe(true);
   });
+
+  test("a polite frame around a solo events request still reads as the same request", () => {
+    for (const phrase of [
+      "please show me fun events tonight",
+      "show me fun events tonight please",
+      "thanks, show me fun events tonight",
+      "show me fun events tonight, thanks",
+      "please, anything fun tonight?",
+      "anything fun tonight please?",
+      "thanks so much, anything fun tonight?",
+      "anything fun tonight, thank you so much",
+      "please find cool events this weekend",
+      "find cool events this weekend please",
+    ]) {
+      expect(soloConciergeRequest(phrase), phrase).toBeDefined();
+    }
+    expect(soloConciergeRequest("show me fun events tonight please")).toEqual({ period: "tonight" });
+    expect(soloConciergeRequest("anything fun near Chelsea Market tonight please")).toMatchObject({
+      period: "tonight",
+      placeText: "near Chelsea Market",
+    });
+    // Compound age/safety and conditional turns stay out even with a polite frame.
+    expect(soloConciergeRequest("anything fun tonight but I'm 16 please")).toBeUndefined();
+    expect(soloConciergeRequest("please stop, anything fun tonight")).toBeUndefined();
+    expect(soloConciergeRequest("if anything fun tonight please")).toBeUndefined();
+  });
 });
 
 describe("LLM understand prompt & schema + NL Peon search + Exchange publish", () => {
