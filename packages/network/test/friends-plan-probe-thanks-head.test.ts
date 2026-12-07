@@ -22,6 +22,9 @@ describe("friends plan probe thanks-head reply", () => {
     expect(parseFriendsPlanTimeReply("thank you, b", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("b")] });
     expect(parseFriendsPlanTimeReply("thanks, c", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("c")] });
     expect(parseFriendsPlanTimeReply("thanks so much, a", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("a")] });
+    expect(parseFriendsPlanTimeReply("thank you so much, a", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("a")] });
+    expect(parseFriendsPlanTimeReply("thank you very much, b", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("b")] });
+    expect(parseFriendsPlanTimeReply("thank you a lot, c", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("c")] });
     expect(parseFriendsPlanTimeReply("thx, b", offered, ctx)).toEqual({ answer: "yes", picks: [windowOf("b")] });
   });
 
