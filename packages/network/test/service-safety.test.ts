@@ -1129,7 +1129,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
 
     expect(await text(s, clock, ana, "", {app: "slop", attachments})).toBe("handled");
     expect(directs.map(reply => reply.body)).toContain(PHOTO_TEXT.ask);
-    expect(await text(s, clock, ana, "YES PHOTOS", {app: "slop"})).toBe("handled");
+    expect(await text(s, clock, ana, "YES PHOTOS", {app: "slop"})).toBe("photo_consent");
     await text(s, clock, ana, "", {app: "friends", attachments});
     expect(fetched).toEqual([]);
     expect(readdirSync(dir)).toHaveLength(0);
