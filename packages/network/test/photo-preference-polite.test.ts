@@ -21,6 +21,10 @@ test("a polite NO MORE PHOTOS answer stops later photo offers", () => {
     "thanks, no more photos",
     "no more photos, thanks",
     "no more photos thank you so much",
+    "thanks so much, no more photos",
+    "no more photos thanks so much",
+    "thanks a lot, no more photos",
+    "no more photos thanks a lot",
   ]) {
     expect(readPhotoMessage(text, ctx).kind, text).toBe("no_more_photos");
   }
@@ -34,6 +38,10 @@ test("a polite PHOTOS OK answer allows photo offers again", () => {
     "thanks, photos ok",
     "photos ok, thanks",
     "photos ok thank you so much",
+    "thanks so much, photos ok",
+    "photos ok thanks so much",
+    "thanks a lot, photos ok",
+    "photos ok thanks a lot",
   ]) {
     expect(readPhotoMessage(text, ctx).kind, text).toBe("photos_ok");
   }

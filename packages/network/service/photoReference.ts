@@ -785,8 +785,8 @@ export function readPhotoMessage(text: string, ctx: ReaderContext): PhotoReading
   const t = normalized(text);
   if (!t) return NONE;
   const preference = t
-    .replace(/^(?:(?:please|pls|thanks|thank you(?:\s+(?:so much|very much|a lot))?)[,\s]+)/, "")
-    .replace(/(?:[,\s]+(?:please|pls|thanks|thank you(?:\s+(?:so much|very much|a lot))?))+$/, "");
+    .replace(/^(?:(?:please|pls|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[,\s]+)/, "")
+    .replace(/(?:[,\s]+(?:please|pls|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))+$/, "");
   if (/^photos ok$/.test(preference)) return { kind: "photos_ok" };
   if (NO_MORE.test(preference)) return { kind: "no_more_photos" };
   const share = parseRelayRequest(text).kind === "contact_share" && !(ctx.draft && relayAffirmsIt(text));
