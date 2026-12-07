@@ -435,7 +435,12 @@ export class SponsorshipEngine {
 
     const nextState = stepSponsorship(initialSponsorshipDeal, ev);
     const nowMs = this.clock.now();
-    const dealId = input.dealId ?? this.nextId("deal");
+    let dealId = input.dealId;
+    if (dealId === undefined) {
+      do {
+        dealId = this.nextId("deal");
+      } while (this.deals.has(dealId));
+    }
     const deal: ManagedSponsorshipDeal = {
       dealId,
       cohortId: cohort.cohortId,
