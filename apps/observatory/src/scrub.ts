@@ -40,7 +40,11 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   if (reveal) return n;
   const [first, ...rest] = n.split(/\s+/);
   const last = rest[rest.length - 1];
-  return last ? `${first} ${last[0]!.toUpperCase()}.` : first!;
+  // The stored name is member-supplied and only length-checked at join, so the
+  // first token can itself be a contact detail ("maya@example.com Smith").
+  // Scrub it like any other free text before showing it unrevealed.
+  const shown = scrubText(first!, false);
+  return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
 }
 
 export function scrubText(text: string, reveal: boolean): string {
