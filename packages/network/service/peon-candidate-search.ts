@@ -154,7 +154,7 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
 /** The shared line recognizes the app name only as part of an explicit Peon command. */
 export const namesPeonSearch = (text: string) =>
   /^(?:(?:confirm|cancel) )?peon job search(?:\s|$|[.!]$)/i.test(
-    text.trim().toLowerCase().replace(/\s+/g, " ").replace(THANKS_HEAD, ""),
+    text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ").replace(THANKS_HEAD, ""),
   ) && !!peonSearchCommand(text);
 
 export async function peonSearchCurrentOwner(tx: SQL, accounts: SearchAccounts, owner: MemberCommandOwner): Promise<boolean> {

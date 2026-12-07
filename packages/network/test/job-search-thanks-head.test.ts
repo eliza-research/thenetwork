@@ -25,6 +25,17 @@ describe("peon job search thanks head", () => {
     expect(namesPeonSearch("thanks, peon job search data analyst")).toBe(true);
   });
 
+  test("the parser and the shared-line detector agree on the greeting forms", () => {
+    for (const text of [
+      "THANKS SO MUCH, PEON JOB SEARCH data analyst",
+      "thank you,\tpeon job search data analyst",
+      "thanks， peon job search data analyst",
+    ]) {
+      expect(peonSearchCommand(text), text).toMatchObject({ kind: "draft" });
+      expect(namesPeonSearch(text), `shared-line app detection: ${text}`).toBe(true);
+    }
+  });
+
   test("keeps quoted, refused, and conditional forms unread", () => {
     for (const text of [
       "she said thanks, peon job search data analyst",
