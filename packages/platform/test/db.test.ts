@@ -4,7 +4,7 @@
 import { fileAt } from "../../core/src/runtime/files.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { migrate, migrations, withDevMigrationLock } from "../../db/migrate.ts";
+import { checkMigrationFileNames, migrate, migrations, withDevMigrationLock } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { dropDb, emptyDb, migratedDb, pgAvailable } from "./pg.ts";
 
@@ -694,5 +694,13 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       `;
       expect(unprotectedMarketing).toEqual([]);
     });
+  });
+});
+
+describe("migration file names", () => {
+  test("a .sql file that does not match NNNN_name.sql is refused, not skipped", () => {
+    expect(() => checkMigrationFileNames(["0126_add_thing.sql", "README.md"])).not.toThrow();
+    expect(() => checkMigrationFileNames(["0126_add-thing.sql"])).toThrow(/0126_add-thing\.sql/);
+    expect(() => checkMigrationFileNames(["126_add_thing.sql", "0127_Add_Thing.SQL"])).toThrow(/126_add_thing\.sql, 0127_Add_Thing\.SQL/);
   });
 });
