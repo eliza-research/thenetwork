@@ -30,6 +30,9 @@ test("a bare \"the photos\" holdings request reads the member's own photos", () 
 
 test("a bare \"the photos\" who-has question reads the member's own holdings", () => {
   expect(readPhotoMessage("who has seen the photos", ctx)).toMatchObject({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("who saw the photos", ctx)).toMatchObject({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("who saw my photos", ctx)).toMatchObject({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("who saw the pics", ctx)).toMatchObject({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("who can see the photos", ctx)).toMatchObject({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("who has the photos", ctx)).toMatchObject({ kind: "holdings", firstName: null });
 });

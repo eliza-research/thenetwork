@@ -650,7 +650,7 @@ function holdingsOf(t: string, ctx: ReaderContext): PhotoReading | null {
   const h = t.replace(/\?+$/, "").replace(/ (?:please|thanks|thank you|thx)$/, "").trim();
   if (/^(?:(?:show|list|see)(?: me)? )?(?:my|the) (?:photos|pics|pictures)$/.test(h)
     || /^(?:what|which) (?:photos|pics|pictures) (?:do you have|have you got)(?: of me)?$/.test(h)
-    || /^who (?:has|can see|has seen) (?:my|the) (?:photos|pics|pictures)$/.test(h)) return { kind: "holdings", firstName: null };
+    || /^who (?:has|saw|can see|has seen) (?:my|the) (?:photos|pics|pictures)$/.test(h)) return { kind: "holdings", firstName: null };
   const named = /^which (?:photos|pics|pictures) (?:has|did) ([a-z]+) (?:seen|see|got|get)$/.exec(h);
   if (named) return { kind: "holdings", firstName: threadNamed(scopeOf(ctx, null, false), named[1]!)?.firstName ?? null };
   const asked = /^(?:what|which) (?:photos|pics|pictures) (?:has|did|does) ([a-z]+) (?:seen|see|got|get|have)$/.exec(h);
