@@ -223,7 +223,7 @@ export type MemberTagCommand =
 
 const TAG_LIST_RE = /^(?:my|show|list)\s+(?:my\s+)?tags[.!?]*$/i;
 const TAG_CLI_RE = /^(?:(?:please|pls)[\s,]+)?(add|remove)\s+tag\s+(.+?)[.!?]*$/i;
-const TAG_CLI_COURTESY_RE = /(?:[\s,]+(?:please|pls|thanks|thank you|thx))+$/i;
+const TAG_CLI_COURTESY_RE = /(?:[\s,]+(?:please|pls|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?|thx))+$/i;
 const TAG_NATURAL_REMOVE_RE = /^(?:(?:i(?:'ve|\s+have)?\s+)?(?:stopped|quit|dropped)|(?:i(?:'m|\s+am)?\s+)?(?:no\s+longer\s+into|not\s+into)|drop|remove)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:anymore|now|lately|from\s+my\s+(?:tags|interests|profile)))?$/i;
 const TAG_NATURAL_ADD_RE = /^(?:(?:i(?:'m|\s+am)?\s+)?(?:really\s+|super\s+|mostly\s+|now\s+)?(?:into|loving)|(?:i\s+)?(?:got\s+into|started)|add)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:now|lately|to\s+my\s+(?:tags|interests|profile)))?$/i;
 
@@ -234,7 +234,7 @@ export function parseMemberTagCommand(text: string): MemberTagCommand | undefine
   const cli = TAG_CLI_RE.exec(raw);
   if (cli) {
     const phrase = cli[2]!.trim().replace(TAG_CLI_COURTESY_RE, "").trim();
-    if (!phrase || /^(?:please|pls|thanks|thank you|thx)$/i.test(phrase)) return undefined;
+    if (!phrase || /^(?:please|pls|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?|thx)$/i.test(phrase)) return undefined;
     return { kind: "cli", action: cli[1]!.toLowerCase() as "add" | "remove", phrase };
   }
   if (raw.includes("?")) return undefined;
