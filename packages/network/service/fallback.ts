@@ -346,7 +346,7 @@ export type FallbackSmsCommand =
   | { readonly kind: "save"; readonly index: number }
   | { readonly kind: "report"; readonly index: number };
 
-const MORE_CMD_RE = /^\s*(?:more|show\s+more|more\s+ideas|next)\s*[.!?]*\s*$/i;
+const MORE_CMD_RE = /^\s*(?:more|show\s+(?:me\s+)?more(?:\s+ideas)?|more\s+ideas|next)\s*[.!?]*\s*$/i;
 const SKIP_CMD_RE = /^\s*(?:skip|pass|not\s+interested)\s*[.!?]*\s*$/i;
 const SAVE_CMD_RE = /^\s*(?:save|bookmark|like|going\s+to|interested\s+in)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
