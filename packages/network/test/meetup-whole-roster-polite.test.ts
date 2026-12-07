@@ -10,6 +10,8 @@ describe("whole-roster met reply with a polite tail", () => {
       "all here together, thank you so much.",
       "we're all here together thanks",
       "we all found each other, thanks",
+      "found everyone, thx",
+      "we all found each other pls",
     ]) {
       expect(parseArrivalText(text), text).toMatchObject({ state: "met", wholeRosterMet: true });
     }

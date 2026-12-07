@@ -373,7 +373,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
     ...(spotLandmark ? { spotLandmark } : {}),
   };
   if (state !== "met") return { state, ...cue };
-  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other)(?:,?\s+(?:please|thanks|thank you)(?:\s+(?:so much|very much|a lot))?)?[.!]*$/.test(t);
+  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other)(?:,?\s+(?:please|pls|thanks|thx|thank you)(?:\s+(?:so much|very much|a lot))?)?[.!]*$/.test(t);
   return { state, wholeRosterMet, ...cue };
 }
 
