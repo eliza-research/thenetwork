@@ -75,6 +75,7 @@ describe("cofounder goal affirmation", () => {
       "I want a cofounder, thanks so much",
       "Please, I'm looking for a cofounder",
       "Thanks, find me a cofounder",
+      "Please, find me a cofounder",
     ]) {
       expect(classify(sample).cofounderAffirmed, sample).toBe(true);
     }
