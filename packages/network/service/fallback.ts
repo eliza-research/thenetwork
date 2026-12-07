@@ -351,9 +351,9 @@ const SKIP_CMD_RE = /^\s*(?:skip|pass|not\s+interested)\s*[.!?]*\s*$/i;
 const SAVE_CMD_RE = /^\s*(?:save|bookmark|like|going\s+to|interested\s+in)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 const REPORT_CMD_RE = /^\s*(?:report|flag|scam)\s+#?(\d{1,2})\s*[.!?]*\s*$/i;
 
-const FALLBACK_LEADING_FILLER_RE = /^(?:hey|hi|hello|please|pls|ok|okay|sorry|actually|wait|thanks|thank\s+you)[,\s]+/i;
+const FALLBACK_LEADING_FILLER_RE = /^(?:hey|hi|hello|please|pls|ok|okay|sorry|actually|wait|(?:thanks|thank\s+you)(?:\s+(?:so much|very much|a lot))?)[,\s]+/i;
 const FALLBACK_POLITE_FRAME_RE = /^(?:can|could|would|will)\s+you\s+(?!(?:(?:please|pls)[,\s]+)?like\b)/i;
-const FALLBACK_TRAILING_COURTESY_RE = /(?:^|[\s,]+)(?:please|pls|thanks|thank\s+you|thx|ty)[.!?]*$/i;
+const FALLBACK_TRAILING_COURTESY_RE = /(?:^|[\s,]+)(?:please|pls|thx|ty|(?:thanks|thank\s+you)(?:\s+(?:so much|very much|a lot))?)[.!?]*$/i;
 
 function fallbackCommandText(text: string): string {
   let trimmed = text.trim().replace(/\s+/g, " ");
