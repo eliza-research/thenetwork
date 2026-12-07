@@ -394,7 +394,10 @@ export function postingDetailsChanged(body: string, draft: PostingDraft, open: r
 
 /** The posting a filled text names, or "" when it names none ("filled my job posting"). */
 function filledTarget(filled: RegExpExecArray): string {
-  const named = filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "";
+  // Strip a polite tail first ("filled my job posting please", "..., thanks!"): the close
+  // path already accepts the same tails, so a filled text should read the same way.
+  const polite = filled[1]?.replace(/[,;\s]+(?:please|thanks|thank\s+you)\s*$/i, "") ?? "";
+  const named = polite.replace(/\s+(?:job|post|posting|role)\s*$/i, "");
   return /^(?:job|post|posting|role)$/i.test(named) ? "" : named;
 }
 
