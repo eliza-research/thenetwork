@@ -428,6 +428,13 @@ export class SponsorshipEngine {
     const nextState = stepSponsorship(initialSponsorshipDeal, ev);
     const nowMs = this.clock.now();
     const dealId = input.dealId ?? this.nextId("deal");
+    if (this.deals.has(dealId)) {
+      return {
+        ok: false,
+        code: "DEAL_EXISTS",
+        reason: `Sponsorship deal '${dealId}' already exists.`,
+      };
+    }
     const deal: ManagedSponsorshipDeal = {
       dealId,
       cohortId: cohort.cohortId,
