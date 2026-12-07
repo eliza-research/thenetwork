@@ -175,6 +175,21 @@ export class ModelFlywheelEngine {
     return k ? { ...k } : undefined;
   }
 
+  listKeys(memberId?: string): FlywheelKeyRecord[] {
+    if (memberId === undefined) {
+      return [...this.keys.values()].map((k) => ({ ...k }));
+    }
+    const target = memberId.trim();
+    if (!target) return [];
+    const result: FlywheelKeyRecord[] = [];
+    for (const key of this.keys.values()) {
+      if (key.memberId === memberId || key.memberId.trim() === target) {
+        result.push({ ...key });
+      }
+    }
+    return result;
+  }
+
   listRecords(): readonly CleanRoomTrajectoryRecord[] {
     return this.records;
   }
@@ -439,28 +454,87 @@ export class ModelFlywheelEngine {
       return { ok: false, code: "KEY_NOT_FOUND", reason: `Unknown flywheel key '${keyId}'.`, state: this.getState() };
     }
 
-    // 1. Destroy the real AES-256-GCM key & record tombstone in TrajectoryKeyRing.
-    await this.keyRing.shredPerson(key.memberId);
-    const nowMs = this.clock.now();
-    key.status = "KeyErasureShredded";
-    key.shreddedAtMs = nowMs;
+    const normalizedMemberId = key.memberId.trim();
+    const matchesMember = (candidate: string): boolean =>
+      candidate === key.memberId || (normalizedMemberId.length > 0 && candidate.trim() === normalizedMemberId);
 
-    // 2. Purge encrypted records bound to this key.
+    await this.keyRing.shredPerson(key.memberId);
+    if (normalizedMemberId.length > 0 && normalizedMemberId !== key.memberId) {
+      await this.keyRing.shredPerson(normalizedMemberId);
+    }
+    const nowMs = this.clock.now();
+    for (const memberKey of this.keys.values()) {
+      if (memberKey.keyId === keyId || matchesMember(memberKey.memberId)) {
+        if (memberKey.memberId !== key.memberId && memberKey.memberId !== normalizedMemberId) {
+          await this.keyRing.shredPerson(memberKey.memberId);
+        }
+        memberKey.status = "KeyErasureShredded";
+        memberKey.shreddedAtMs ??= nowMs;
+      }
+    }
+
     let purged = 0;
     for (let i = this.records.length - 1; i >= 0; i -= 1) {
-      if (this.records[i]!.keyId === keyId || this.records[i]!.memberId === key.memberId) {
+      const rec = this.records[i]!;
+      if (rec.keyId === keyId || matchesMember(rec.memberId)) {
         this.records.splice(i, 1);
         purged += 1;
       }
     }
 
-    // 3. Step formal state machine directly using exact `recordsToShred` count (zero fake re-ingest!).
     const ev: FlywheelEvent = { type: "revokeAndShredKey", recordsToShred: purged };
     if (canRevokeAndShredKey(this.state, purged) && flywheelEnabled(this.state, ev)) {
       this.state = stepFlywheel(this.state, ev);
     }
 
     return { ok: true, state: this.getState(), key: { ...key }, purgedRecords: purged };
+  }
+
+  async shredMember(
+    memberId: string,
+  ): Promise<ModelFlywheelResult<{ shreddedKeys: FlywheelKeyRecord[]; purgedRecords: number }>> {
+    const normalizedMemberId = memberId.trim();
+    if (!normalizedMemberId) {
+      return {
+        ok: false,
+        code: "INVALID_MEMBER_ID",
+        reason: "Member id must be non-empty for key-erasure shredding.",
+        state: this.getState(),
+      };
+    }
+
+    await this.keyRing.shredPerson(normalizedMemberId);
+    if (memberId !== normalizedMemberId) {
+      await this.keyRing.shredPerson(memberId);
+    }
+    const nowMs = this.clock.now();
+    const shreddedKeys: FlywheelKeyRecord[] = [];
+    for (const memberKey of this.keys.values()) {
+      if (memberKey.memberId === memberId || memberKey.memberId.trim() === normalizedMemberId) {
+        if (memberKey.memberId !== normalizedMemberId && memberKey.memberId !== memberId) {
+          await this.keyRing.shredPerson(memberKey.memberId);
+        }
+        memberKey.status = "KeyErasureShredded";
+        memberKey.shreddedAtMs ??= nowMs;
+        shreddedKeys.push({ ...memberKey });
+      }
+    }
+
+    let purged = 0;
+    for (let i = this.records.length - 1; i >= 0; i -= 1) {
+      const rec = this.records[i]!;
+      if (rec.memberId === memberId || rec.memberId.trim() === normalizedMemberId) {
+        this.records.splice(i, 1);
+        purged += 1;
+      }
+    }
+
+    const ev: FlywheelEvent = { type: "revokeAndShredKey", recordsToShred: purged };
+    if (canRevokeAndShredKey(this.state, purged) && flywheelEnabled(this.state, ev)) {
+      this.state = stepFlywheel(this.state, ev);
+    }
+
+    return { ok: true, state: this.getState(), shreddedKeys, purgedRecords: purged };
   }
 
   /** Alias preserving API discoverability for key-erasure shredding. */

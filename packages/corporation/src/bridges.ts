@@ -215,44 +215,35 @@ export function createPlatformErasureBridge(
       };
     }
 
-    const candidateKeyIds = new Set<string>();
-    if (corp.modelFlywheel.getKey(normalizedId)) {
-      candidateKeyIds.add(normalizedId);
-    }
-    for (const rec of corp.modelFlywheel.listRecords()) {
-      if (rec.memberId === normalizedId) {
-        candidateKeyIds.add(rec.keyId);
-      }
-    }
-    for (const extraId of opts.resolveKeyIds?.(normalizedId) ?? []) {
-      if (extraId) candidateKeyIds.add(extraId);
-    }
-
-    const shreddedKeyIds: string[] = [];
+    const shreddedKeyIdSet = new Set<string>();
     let purgedRecords = 0;
 
-    if (candidateKeyIds.size === 0) {
-      // Still invoke shredKey(personId) directly in case caller registered keyId === personId.
-      const res = await corp.modelFlywheel.shredKey(normalizedId);
-      if (res.ok) {
-        shreddedKeyIds.push(res.key.keyId);
-        purgedRecords += res.purgedRecords;
+    const memberShred = await corp.modelFlywheel.shredMember(normalizedId);
+    let keyRingShredded = memberShred.ok;
+    if (memberShred.ok) {
+      for (const k of memberShred.shreddedKeys) {
+        shreddedKeyIdSet.add(k.keyId);
       }
-    } else {
-      for (const keyId of candidateKeyIds) {
-        const res = await corp.modelFlywheel.shredKey(keyId);
-        if (res.ok) {
-          shreddedKeyIds.push(res.key.keyId);
-          purgedRecords += res.purgedRecords;
-        }
+      purgedRecords += memberShred.purgedRecords;
+    }
+
+    for (const extraId of opts.resolveKeyIds?.(normalizedId) ?? []) {
+      const resolvedExtra = extraId && corp.modelFlywheel.getKey(extraId) ? extraId : extraId.trim();
+      if (!resolvedExtra || shreddedKeyIdSet.has(resolvedExtra)) continue;
+      const res = await corp.modelFlywheel.shredKey(resolvedExtra);
+      if (res.ok) {
+        shreddedKeyIdSet.add(res.key.keyId);
+        purgedRecords += res.purgedRecords;
+        keyRingShredded = true;
       }
     }
 
-    let keyRingShredded = shreddedKeyIds.length > 0;
     if (opts.keyRing) {
       await opts.keyRing.shredPerson(normalizedId);
       keyRingShredded = true;
     }
+
+    const shreddedKeyIds = [...shreddedKeyIdSet];
 
     // Record erasure permanently on AgeAuthority so erased accounts are barred across all 8 corp engines.
     corp.ageAuthority.barPerson(normalizedId);
