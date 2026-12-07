@@ -537,11 +537,11 @@ function cleanText(input: unknown, maxLen = 280): string {
   if (typeof input !== "string") return "";
   return input
     .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLen);
