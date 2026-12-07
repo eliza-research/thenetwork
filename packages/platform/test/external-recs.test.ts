@@ -1580,6 +1580,23 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       id, provider: "luma" as const, kind: "ExtDatingSingles" as const, domain: "dating" as const,
       title, summary: "Meet other singles", url: `https://lu.ma/${id}`, venue, startsAt, tags: ["luma"],
     });
+    let candidates = [
+      singles("rooftop-bars", "Singles Night across Two Rooftop Bars", "Midtown Rooftop"),
+      singles("hotel-bar", "Speed Dating at a Hotel Bar", "Midtown Hotel"),
+      singles("pub-trivia", "Pub Trivia for Singles", "The Local, East Village"),
+      singles("tavern", "Singles Night at the Corner Tavern", "East Village"),
+      singles("friday-drinks", "Friday Drinks for Singles", "Flatiron"),
+      singles("wine-paint", "Wine & Paint Singles Night", "SoHo Art Studio"),
+      singles("beer-games", "Beer & Board Games for Singles", "Williamsburg"),
+      singles("juice-bar", "Juice Bar Singles Brunch", "West Village"),
+      singles("coffee-bar", "Coffee Bar Speed Dating", "Flatiron"),
+      singles("espresso-bar", "Espresso Bar Singles Meetup", "Nolita"),
+      singles("mocktail-bar", "Mocktail Bar Singles Social", "SoHo"),
+      singles("sober-bar", "Sober Bar Singles Night", "Williamsburg"),
+      singles("soft-drinks", "Singles Picnic with Soft Drinks", "Central Park"),
+      singles("na-beer", "Speed Dating with Non-Alcoholic Beer", "Chelsea"),
+      singles("board-games", "Singles Board Game Afternoon", "Flatiron Cafe"),
+    ];
     const singlesProvider: ExternalRecProvider = {
       id: "luma",
       supportedDomains: ["dating"],
@@ -1601,23 +1618,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         ok: true,
         provider: "luma",
         status: 200,
-        candidates: [
-          singles("rooftop-bars", "Singles Night across Two Rooftop Bars", "Midtown Rooftop"),
-          singles("hotel-bar", "Speed Dating at a Hotel Bar", "Midtown Hotel"),
-          singles("pub-trivia", "Pub Trivia for Singles", "The Local, East Village"),
-          singles("tavern", "Singles Night at the Corner Tavern", "East Village"),
-          singles("friday-drinks", "Friday Drinks for Singles", "Flatiron"),
-          singles("wine-paint", "Wine & Paint Singles Night", "SoHo Art Studio"),
-          singles("beer-games", "Beer & Board Games for Singles", "Williamsburg"),
-          singles("juice-bar", "Juice Bar Singles Brunch", "West Village"),
-          singles("coffee-bar", "Coffee Bar Speed Dating", "Flatiron"),
-          singles("espresso-bar", "Espresso Bar Singles Meetup", "Nolita"),
-          singles("mocktail-bar", "Mocktail Bar Singles Social", "SoHo"),
-          singles("sober-bar", "Sober Bar Singles Night", "Williamsburg"),
-          singles("soft-drinks", "Singles Picnic with Soft Drinks", "Central Park"),
-          singles("na-beer", "Speed Dating with Non-Alcoholic Beer", "Chelsea"),
-          singles("board-games", "Singles Board Game Afternoon", "Flatiron Cafe"),
-        ],
+        candidates,
       }),
     };
     const query = (redLines?: { nonDrinker: boolean }) => new CompositeExternalRecProvider({
@@ -1641,6 +1642,21 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(nonDrinker.ok).toBe(true);
     expect(nonDrinker.items.map(i => i.id).sort()).toEqual([
       "board-games", "coffee-bar", "espresso-bar", "juice-bar", "mocktail-bar", "na-beer", "sober-bar", "soft-drinks",
+    ]);
+
+    // Hyphenated qualifiers read the same as the spaced ones.
+    candidates = [
+      singles("juice-bar-hyphen", "Juice-Bar Singles Brunch", "West Village"),
+      singles("coffee-bar-hyphen", "Coffee-Bar Speed Dating", "Flatiron"),
+      singles("mocktail-bar-hyphen", "Mocktail-Bar Social", "SoHo"),
+      singles("soft-drinks-hyphen", "Singles Picnic with Soft-Drinks", "Central Park"),
+      singles("na-drinks-hyphen", "Speed Dating with Non-Alcoholic-Drinks", "Chelsea"),
+      singles("wine-bar-hyphen", "Wine-Bar Singles Social", "West Village"),
+      singles("beer-garden-hyphen", "Beer-Garden Singles Meetup", "Williamsburg"),
+    ];
+    expect((await query()).items).toHaveLength(7);
+    expect((await query({ nonDrinker: true })).items.map(i => i.id).sort()).toEqual([
+      "coffee-bar-hyphen", "juice-bar-hyphen", "mocktail-bar-hyphen", "na-drinks-hyphen", "soft-drinks-hyphen",
     ]);
   });
 
