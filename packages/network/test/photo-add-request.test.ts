@@ -24,7 +24,7 @@ function intake(replies: string[]) {
 }
 
 test("a polite ADD PHOTOS text gets the upload link", async () => {
-  for (const text of ["ADD PHOTOS", "ADD PHOTOS please", "please add photos", "add photos, thanks", "thank you, upload my photos", "add a photo pls"]) {
+  for (const text of ["ADD PHOTOS", "ADD PHOTOS please", "please add photos", "add photos, thanks", "thank you, upload my photos", "add a photo pls", "thanks so much, add photos", "add photos, thanks so much", "thank you a lot, upload my photos"]) {
     const replies: string[] = [];
     expect(await intake(replies).addRequest("+12125550100", text, "ref-1"), text).toBe(true);
     expect(replies, text).toHaveLength(1);

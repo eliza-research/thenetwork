@@ -32,7 +32,7 @@ function photoBatchOf(ref: string): string {
 }
 
 function photoAddRequest(text: string): boolean {
-  return /^\s*(?:(?:please|pls|thanks|thank you|thx)[\s,]+)?(?:add|upload)\s+(?:my\s+|a\s+|some\s+)?(?:photos?|pics?|pictures?)(?:[\s,.!]+(?:please|pls|thanks|thank you|thx))*[\s.!]*$/i.test(text);
+  return /^\s*(?:(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[\s,]+)?(?:add|upload)\s+(?:my\s+|a\s+|some\s+)?(?:photos?|pics?|pictures?)(?:[\s,.!]+(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))*[\s.!]*$/i.test(text);
 }
 
 function photoDeleteRequest(text: string): boolean {
