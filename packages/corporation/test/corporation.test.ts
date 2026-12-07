@@ -475,6 +475,61 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F66 SponsorshipEngine: re-proposing a deal by id does not wipe a settled deal", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new SponsorshipEngine({ clock });
+
+    const cohortRes = engine.createCohortCard({
+      city: "nyc",
+      category: "SponsorAdultGeneral",
+      venueTier: "VenueAdult18",
+      cohortSize: 40,
+      minMemberAge: 24,
+      summary: "40 verified adult builders in SoHo",
+    });
+    expect(cohortRes.ok).toBe(true);
+    if (!cohortRes.ok) return;
+
+    const dealRes = engine.proposeDeal({
+      dealId: "deal_reuse",
+      cohortId: cohortRes.cohort.cohortId,
+      sponsorName: "Harbor Espresso",
+      eventName: "Builders Breakfast",
+      escrowCents: 50_000,
+      pitchText: "Sponsoring our anonymous adult builders breakfast with full disclosure.",
+    });
+    expect(dealRes.ok).toBe(true);
+    if (!dealRes.ok) return;
+
+    const actRes = engine.activateDeal("deal_reuse", { contractSigned: true, escrowDepositedCents: 50_000 });
+    expect(actRes.ok).toBe(true);
+    expect(
+      engine.verifyFulfillment("deal_reuse", {
+        attendanceCount: 38,
+        mediaHashes: ["sha256_event_photo"],
+        disclosureConfirmed: true,
+      }).ok,
+    ).toBe(true);
+
+    const settled = engine.settleDeal("deal_reuse");
+    expect(settled.ok).toBe(true);
+    if (settled.ok) expect(settled.settledCents).toBe(50_000);
+
+    const again = engine.proposeDeal({
+      dealId: "deal_reuse",
+      cohortId: cohortRes.cohort.cohortId,
+      sponsorName: "Harbor Espresso",
+      eventName: "Builders Breakfast",
+      escrowCents: 50_000,
+      pitchText: "Sponsoring our anonymous adult builders breakfast with full disclosure.",
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("DEAL_EXISTS");
+    expect(engine.getDeal("deal_reuse")?.escrowDepositedCents).toBe(50_000);
+    expect(engine.settleDeal("deal_reuse").ok).toBe(false);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F67 DemandExchangeEngine: 10% permanent organic holdout, bid-blind Stage 1, multi-offer tracking, and auto-quarantine", () => {
     const clock = new SimClock(START_MS);
     const engine = new DemandExchangeEngine({ clock, rng: new Rng("dex-seed-42") });
