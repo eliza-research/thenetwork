@@ -32,7 +32,7 @@ const personalRelationships = {
 } as const satisfies Record<string, InviteRelationship>;
 
 const namedVouch = /\b[Mm]y (best friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
-const thanksFrame = String.raw`(?:thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much|a\s+lot))?`;
+const thanksFrame = String.raw`(?:(?:thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much|a\s+lot))?|thx|ty)`;
 const requestBeforeVouch = new RegExp(String.raw`^(?:${thanksFrame}\s*,?\s+)?(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for)\s*$`, "i");
 const requestAfterVouch = new RegExp(String.raw`(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)(?:\s*,?\s*${thanksFrame})?\s*$`, "i");
 const restOfRequest = new RegExp(String.raw`^\s*(?:to (?:the network|join))?(?:\s+please|\s*,?\s*${thanksFrame})?\s*$`, "i");

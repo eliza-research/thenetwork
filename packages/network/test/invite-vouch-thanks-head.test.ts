@@ -6,6 +6,9 @@ describe("direct invite vouch thanks frame", () => {
   test("a thanks-headed or thanks-tailed direct vouch starts the invite draft", async () => {
     for (const [text, firstName, relationship] of [
       ["thanks, invite my friend Maya", "Maya", "friend"],
+      ["thx, invite my friend Maya", "Maya", "friend"],
+      ["ty, invite my friend Maya", "Maya", "friend"],
+      ["invite my friend Maya, thx", "Maya", "friend"],
       ["thank you, invite my friend Maya", "Maya", "friend"],
       ["thanks so much, invite my colleague Alex", "Alex", "coworker"],
       ["thank you very much, invite my roommate Sam", "Sam", "roommate"],
