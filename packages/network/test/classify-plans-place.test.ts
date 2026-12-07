@@ -70,6 +70,8 @@ describe("public plan place reading", () => {
       "please show me some fun events in Williamsburg",
       "show me some fun events in Williamsburg, please",
       "show me some fun events in Williamsburg thanks",
+      "thanks, show me some fun events in Williamsburg",
+      "thank you, show me some fun events in Williamsburg",
     ]) {
       expect(soloConciergeRequest(sample), sample).toMatchObject({ area: "Williamsburg", mentioned: true });
     }
