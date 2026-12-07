@@ -273,9 +273,7 @@ export function buildMockServicesEnv(
 
     // Additional Video Ops Twins (Runway / HeyGen)
     RUNWAY_API_BASE_URL: `${base}/ops/runway`,
-    RUNWAY_API_KEY: "sim-runway-api-key",
     HEYGEN_API_BASE_URL: `${base}/ops/heygen`,
-    HEYGEN_API_KEY: "sim-heygen-api-key",
 
     // Autonomous Corporation Digital Twins (All 9 Corp Services + Native Provider Endpoints)
     CORP_VIDEO_AVATAR_BASE_URL: `${base}/mock/corp/video-avatar`,
