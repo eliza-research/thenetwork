@@ -83,6 +83,7 @@ test.runIf(pgAvailable)("a member with two unanswered invitations who texts an i
     await say("ari-vouch", people[0]!.e164, "Can you invite my friend Maya?");
     await say("ari-vouch-facts", people[0]!.e164, "I know them well, for three years.");
     const vouched = await say("ari-vouch-confirm", people[0]!.e164, "CONFIRM INVITE");
+    if (vouched.outcome !== "handled") throw new Error(`Vouch confirmation was not handled: ${JSON.stringify(vouched)}`);
     const link = vouched.replies.join("\n").match(/https:\/\/ntwrk\.party\/SKILL\.md#invite=[A-Za-z0-9_-]{43}/)?.[0];
     if (!link) throw new Error(`The vouch flow did not return a forwarding link: ${JSON.stringify(vouched)}`);
     await rt.unitOfWork(net => {
@@ -131,6 +132,7 @@ test.runIf(pgAvailable)("a member with two unanswered invitations who texts an i
     await run(4 * 24);
     expect(invitationsToAri()).toHaveLength(2);
     const delivery = await say("ari-send-invite", people[0]!.e164, `SEND INVITE ${link} TO +12125550499`);
+    if (delivery.outcome !== "handled") throw new Error(`Invite delivery was not handled: ${JSON.stringify(delivery)}`);
     expect(delivery).toMatchObject({ outcome: "handled", reason: "member_invitation_delivery" });
     expect(delivery.replies.join("\n")).toContain("CONFIRM EXPECTED INVITE");
     await run(1);
