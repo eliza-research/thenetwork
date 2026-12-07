@@ -62,6 +62,7 @@ import {
 } from "./agent-lifecycle.ts";
 import {
   MarketingAnalyticsRuntime,
+  toCityLocalDayHour,
 } from "./analytics-bridge.ts";
 import {
   AntiFraudEngine,
@@ -3483,7 +3484,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               return jsonResponse({ ok: true, provider, processed: 0, eventType: "empty" });
             }
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             let processed = 0;
             let ignoredCount = 0;
             let lastEventType = "delivered";
@@ -3826,6 +3826,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 });
               }
 
+              const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, resolvedCity);
               analytics.ingestOutreachTelemetry(
                 {
                   occurredAt: nowMs,
@@ -3833,8 +3834,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   city: resolvedCity,
                   channel: "email",
                   campaignId: resolvedCampaignId,
-                  localDayOfWeek: d.getUTCDay(),
-                  localHour: d.getUTCHours(),
+                  localDayOfWeek: dayOfWeek,
+                  localHour: hour,
                   sent: 0,
                   delivered: isDelivered ? 1 : 0,
                   clicked: isClick ? 1 : 0,
@@ -3975,7 +3976,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const isObjection = !isOoo && !isStop && classified.isObjection;
             const isPositive = !isOoo && !isStop && (classified.isPositive || isInvitationAccepted);
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             const hasValidHandle =
               normalizedHandle.length > 0 && normalizedHandle.toLowerCase() !== "unknown";
             const qualifiedHash = hasValidHandle
@@ -4252,13 +4252,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               intakeRecorded = Boolean(scored?.candidate);
             }
 
+            const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, socialCity);
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
               appId: socialAppId,
               city: socialCity,
               channel: platform,
-              localDayOfWeek: d.getUTCDay(),
-              localHour: d.getUTCHours(),
+              localDayOfWeek: dayOfWeek,
+              localHour: hour,
               sent: 0,
               delivered: 0,
               clicked: 0,
@@ -4861,7 +4862,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 eventType.includes("stop") ||
                 eventType.includes("opt_out"));
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             let platformSuppression: string | null = null;
             if ((isStop || isMinorSignal) && normalizedFrom) {
               const keyedPhoneHash = keyedContactHash("phone", normalizedFrom, env);
@@ -4929,13 +4929,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 existing: null,
               });
             }
+            const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, typeof dataObj.city === "string" ? dataObj.city : "nyc");
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
               appId: "ntwrk",
               city: typeof dataObj.city === "string" ? dataObj.city : "nyc",
               channel: "sms_opted_in",
-              localDayOfWeek: d.getUTCDay(),
-              localHour: d.getUTCHours(),
+              localDayOfWeek: dayOfWeek,
+              localHour: hour,
               sent: 0,
               delivered: eventType.includes("deliver") ? 1 : 0,
               clicked: 0,

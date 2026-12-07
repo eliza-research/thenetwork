@@ -20,7 +20,7 @@ import {
   type Persona, type ResponseMode, type SimSpeedPreset, type SimStepPreset, type UnifiedChaosRule, type UnifiedFunnelEvent, type UnifiedScenarioId,
 } from "@thenetwork/sim";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, toCityLocalDayHour, validateReadOnlyAnalyticsSql,
   type MockTrafficEntry, type MockTrafficResponse, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse,
   type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
@@ -495,9 +495,7 @@ export class GameSource implements DataSource {
             ...(ev.costCents !== undefined ? { spendCents: ev.costCents } : {}),
           });
         }
-        const dt = new Date(ev.ts);
-        const dow = (dt.getUTCDay() + 6) % 7;
-        const hour = dt.getUTCHours();
+        const { dayOfWeek: dow, hour } = toCityLocalDayHour(ev.ts, ev.city);
         if (ev.stage === "outreach_sent" || ev.stage === "prospect_reply" || ev.stage === "link_click" || ev.stage === "opt_out_stop" || ev.stage === "signup_verified_adult") {
           this.unifiedOutreach.push({
             occurredAt: ev.ts,

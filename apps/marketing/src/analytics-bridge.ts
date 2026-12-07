@@ -201,7 +201,7 @@ function getTzFormatter(tz: string): Intl.DateTimeFormat {
   return fmt;
 }
 
-function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
+export function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
   const tz = getCity(city.trim().toLowerCase())?.tz;
   const d = new Date(tsMs);
   if (!tz) {
@@ -580,15 +580,15 @@ export class MarketingAnalyticsRuntime {
       spendCents: ev.costCents,
     });
     if (ev.stage === "outreach_sent" || ev.stage === "prospect_reply" || ev.stage === "opt_out_stop") {
-      const d = new Date(ev.ts);
+      const { dayOfWeek, hour } = toCityLocalDayHour(ev.ts, ev.city);
       this.ingestOutreachTelemetry({
         occurredAt: ev.ts,
         appId: ev.app,
         city: ev.city,
         channel: ev.platform,
         campaignId: ev.armId,
-        localDayOfWeek: d.getUTCDay(),
-        localHour: d.getUTCHours(),
+        localDayOfWeek: dayOfWeek,
+        localHour: hour,
         sent: ev.stage === "outreach_sent" ? 1 : 0,
         delivered: ev.stage === "outreach_sent" ? 1 : 0,
         clicked: 0,

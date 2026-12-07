@@ -8,6 +8,7 @@ import {
   evaluateSafetyInvariants,
   exportScrubbedCsv,
   exportScrubbedJson,
+  getCity,
   maskPii,
   resolveDesireLane,
   summarizeIntentDemand,
@@ -34,6 +35,51 @@ import {
   type TrajectoryStorageDriver,
 } from "@thenetwork/core";
 import type { ObsState } from "./types.ts";
+
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+const TZ_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+function getTzFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = TZ_FORMATTER_CACHE.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      weekday: "short",
+      hour: "2-digit",
+      hour12: false,
+    });
+    TZ_FORMATTER_CACHE.set(tz, fmt);
+  }
+  return fmt;
+}
+
+export function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
+  const tz = getCity(city.trim().toLowerCase())?.tz;
+  const d = new Date(tsMs);
+  if (!tz) {
+    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+  }
+  try {
+    const parts = getTzFormatter(tz).formatToParts(d);
+    const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
+    const hourStr = parts.find((p) => p.type === "hour")?.value ?? "";
+    const dayOfWeek = WEEKDAY_MAP[weekday] ?? d.getUTCDay();
+    const parsedHour = Number.parseInt(hourStr, 10);
+    const hour = Number.isFinite(parsedHour) ? parsedHour % 24 : d.getUTCHours();
+    return { dayOfWeek, hour };
+  } catch {
+    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+  }
+}
 
 export interface ObservatoryTimeSeriesResponse {
   granularity: "hour" | "day" | "week";
@@ -328,11 +374,9 @@ export function buildAnalyticsEngineFromState(
   }
 
   for (const item of state.feed) {
-    const dt = new Date(item.t);
-    const dow = (dt.getUTCDay() + 6) % 7;
-    const hour = dt.getUTCHours();
     const firstMember = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
     const city = firstMember?.city ?? "nyc";
+    const { dayOfWeek: dow, hour } = toCityLocalDayHour(item.t, city);
     if (item.kind === "invite" || item.kind === "probe" || item.kind === "message" || item.kind === "proposal") {
       outreach.push({
         occurredAt: item.t,
