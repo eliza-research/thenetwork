@@ -784,8 +784,11 @@ function hedged(t: string): boolean {
 export function readPhotoMessage(text: string, ctx: ReaderContext): PhotoReading {
   const t = normalized(text);
   if (!t) return NONE;
-  if (/^photos ok$/.test(t)) return { kind: "photos_ok" };
-  if (NO_MORE.test(t)) return { kind: "no_more_photos" };
+  const preference = t
+    .replace(/^(?:(?:please|pls|thanks|thank you(?:\s+(?:so much|very much|a lot))?)[,\s]+)/, "")
+    .replace(/(?:[,\s]+(?:please|pls|thanks|thank you(?:\s+(?:so much|very much|a lot))?))+$/, "");
+  if (/^photos ok$/.test(preference)) return { kind: "photos_ok" };
+  if (NO_MORE.test(preference)) return { kind: "no_more_photos" };
   const share = parseRelayRequest(text).kind === "contact_share" && !(ctx.draft && relayAffirmsIt(text));
   return holdingsOf(t, ctx) ?? nameOf(t, text, ctx) ?? deleteOf(t, text, ctx) ?? takeBackOf(t, text, ctx)
     ?? (hedged(t) || share ? NONE : sendOf(t, text, ctx) ?? (ctx.draft ? draftOf(t, text, ctx, ctx.draft) : NONE));
