@@ -39,6 +39,7 @@ import {
 } from "../src/index.ts";
 import { parseRescheduleCommand } from "../src/rescheduling.ts";
 import { venueBookingLink } from "../src/venue-booking-link.ts";
+import { contributionHistoryRequest } from "../service/contribution-history.ts";
 import { memberFactCommand } from "../service/member-fact-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { profileReadRequest, savedProfileText } from "../service/profile-read.ts";
@@ -679,6 +680,19 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand("Correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
     expect(memberFactCommand("remove fact 3..")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
+
+    expect(contributionHistoryRequest("show the contribution history")).toBe(1);
+    expect(contributionHistoryRequest("list the contribution history")).toBe(1);
+    expect(contributionHistoryRequest("Show the contribution history page 2.")).toBe(2);
+    expect(contributionHistoryRequest("show me the contribution history")).toBe(1);
+    expect(contributionHistoryRequest("show my contribution history")).toBe(1);
+    expect(contributionHistoryRequest("what have i contributed")).toBe(1);
+    expect(contributionHistoryRequest("show their contribution history")).toBeUndefined();
+    expect(contributionHistoryRequest("show his contribution history")).toBeUndefined();
+    expect(contributionHistoryRequest("show the contribution history page 0")).toBeUndefined();
+    expect(contributionHistoryRequest("show the contribution history about me")).toBeUndefined();
+    expect(contributionHistoryRequest("she said show the contribution history")).toBeUndefined();
+    expect(contributionHistoryRequest("show the contribution history page 2..")).toBeUndefined();
 
     expect(profileReadRequest("check my profile")).toBeDefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
