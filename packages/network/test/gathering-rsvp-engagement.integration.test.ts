@@ -142,3 +142,63 @@ test.runIf(pgAvailable)("a member with two unanswered invitations who texts a ga
     await dropDb(url);
   }
 }, 300_000);
+
+// A gathering RSVP turn can collect no reply (a stale revision, a full
+// gathering, a withdrawal with no saved RSVP, an ineligible member). That
+// turn keeps the direct engagement reset: the line streak clears even with
+// no reply, like the no-reply home-help turn.
+test.runIf(pgAvailable)("a gathering RSVP text that collects no reply still resets the line streak", async () => {
+  const name = "gathering_rsvp_no_reply_engagement";
+  const url = await migratedDb(name);
+  const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
+  const app = APPS.ntwrk;
+  const networkId = "ntwrk:nyc";
+  const secret = `synthetic-gathering-rsvp-no-reply-${name}`;
+  const e164 = "+12125550490";
+  const adapter = new BlooioAdapter({ app: app.id, from: "+12125550489", clock, log: () => {}, provider: {
+    kind: "sim", send: async request => ({ providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" }),
+  } });
+  const service = new NetworkService({
+    url, clock, log: () => {}, photoStorage: null, adapter: () => adapter, notify: false,
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
+    networks: [{ id: networkId }], devMatching: [networkId],
+    network: { plans: false, growth: false, maxNewPerDay: 0 },
+    tokens: "reviewer@ntwrk:rsvp-reviewer,safety@ntwrk:rsvp-safety",
+  });
+  let loopback: HttpServer | undefined;
+  const post = async (path: string, id: string, value: TurnRequest | TurnReceiptRequest) => {
+    const body = JSON.stringify(value);
+    const auth = await svcSign(secret, { method: "POST", path, id, body, nowS: Math.floor(clock.now() / 1000) });
+    return fetch(new URL(path, loopback!.url), { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
+  };
+  const say = async (messageId: string, text: string) => {
+    const input: TurnRequest = { from: e164, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const response = await post(TURN_PATH, messageId, input);
+    const outcome = await response.json() as TurnResponse;
+    expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
+    if (outcome.outcome === "handled" && outcome.replyIds.length) {
+      await post(TURN_RECEIPT_PATH, `${messageId}:receipt`, {
+        channel: input.channel, messageId, replyIds: outcome.replyIds,
+        outcome: "accepted", providerMessageIds: outcome.replyIds.map(id => `sim:${id}`), historyRecorded: true,
+      });
+    }
+    return outcome;
+  };
+  try {
+    await service.start();
+    loopback = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: incoming => service.fetch(incoming) });
+    await say("join-hello", "hello");
+    const joined = await say("join", "Ari, 30");
+    if (joined.outcome !== "handled" || !joined.memberId) throw new Error(`Fixture join refused: ${JSON.stringify(joined)}`);
+    await adapter.engaged(e164);
+    await service.sql`update platform.line_conversations set unanswered = 3 where address = ${e164}`;
+    const rsvp = await say("ari-rsvp-no-reply", "RSVP GATHERING 8dc37920-c390-403b-8489-18bd4cc987ec 1 YES");
+    expect(rsvp).toMatchObject({ outcome: "handled", reason: "gathering_rsvp", replies: [] });
+    const [row] = await service.sql<{ unanswered: number }[]>`select unanswered from platform.line_conversations where address = ${e164}`;
+    expect(row?.unanswered).toBe(0);
+  } finally {
+    await loopback?.stop(true);
+    await service.close();
+    await dropDb(url);
+  }
+}, 300_000);
