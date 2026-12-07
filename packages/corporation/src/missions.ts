@@ -296,6 +296,13 @@ export class MissionsEngine {
     }
 
     const campaignId = input.campaignId ?? this.nextId("msn_cmp");
+    if (this.campaigns.has(campaignId)) {
+      return {
+        ok: false,
+        code: "CAMPAIGN_EXISTS",
+        reason: `Mission campaign '${campaignId}' already exists.`,
+      };
+    }
     const campaign: MissionCampaign = {
       campaignId,
       title: input.title,
