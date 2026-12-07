@@ -18,7 +18,7 @@ const LINK = "\u0000photo-check-link\u0000";
 const PHOTO_LINK = /^\s*(?:new\s+)?photo\s+link[\s.!]*$/i;
 
 export function photoReportReply(text: string): boolean {
-  return /^\s*(?:(?:please|pls|thanks|thank you|thx)[\s,]+)?report(?:[\s,.!]+(?:please|pls|thanks|thank you|thx))*[\s.!]*$/i.test(text);
+  return /^\s*(?:(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[\s,]+)?report(?:[\s,.!]+(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))*[\s.!]*$/i.test(text);
 }
 
 export const PHOTO_RELAY_TEXT = {

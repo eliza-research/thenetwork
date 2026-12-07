@@ -10,6 +10,9 @@ test("a polite photo report answer reads as the report", () => {
   expect(photoReportReply("thanks, report")).toBe(true);
   expect(photoReportReply("report, thanks")).toBe(true);
   expect(photoReportReply("thank you, report please")).toBe(true);
+  expect(photoReportReply("thanks so much, report")).toBe(true);
+  expect(photoReportReply("report, thanks so much")).toBe(true);
+  expect(photoReportReply("thank you very much, report")).toBe(true);
 });
 
 test("phrases that are not a direct report answer stay unread", () => {
