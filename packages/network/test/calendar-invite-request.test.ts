@@ -43,6 +43,8 @@ describe("calendar invite request", () => {
   test("a thanks-headed request still asks for the invite", () => {
     for (const text of [
       "thanks, send me a calendar invite",
+      "thx, send me a calendar invite",
+      "ty, send me a calendar invite",
       "thank you, send me the calendar invite",
       "thanks send me a calendar invite",
       "Thank you so much, calendar invite",
