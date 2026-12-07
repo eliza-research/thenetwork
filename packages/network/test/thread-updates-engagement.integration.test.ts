@@ -119,6 +119,7 @@ test.runIf(pgAvailable)("a member with two unanswered invitations who texts upda
     expect(invitationsToAri()).toHaveLength(2);
     const updates = await say("ari-updates", people[0]!.e164, "updates");
     expect(updates).toMatchObject({ outcome: "handled", reason: "inbox_updates" });
+    if (updates.outcome !== "handled") throw new Error("The updates reply was not handled");
     expect(updates.replies).toHaveLength(1);
     await run(1);
     expect(await propose(ids[3]!, "updates-next")).toBe(true);
