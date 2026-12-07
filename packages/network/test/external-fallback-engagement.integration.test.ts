@@ -123,8 +123,7 @@ test.runIf(pgAvailable)("a member with two unanswered invitations who replies sa
     expect(picks.recs.length).toBeGreaterThan(0);
     expect(picks.body).toContain('Reply "save 1"');
     const saved = await say("ari-fallback-save", people[0]!.e164, "save 1");
-    expect(saved).toMatchObject({ outcome: "handled", reason: "external_fallback" });
-    expect(saved.replies[0]).toContain("Saved #1");
+    expect(saved).toMatchObject({ outcome: "handled", reason: "external_fallback", replies: [expect.stringContaining("Saved #1")] });
     await run(1);
     expect(await propose(ids[3]!, "fallback-next")).toBe(true);
     await run(24);
