@@ -149,8 +149,13 @@ function hashFileSet(files: Iterable<string>, root: string, salt = ""): string {
   return h.digest("hex").slice(0, 24);
 }
 
-export function simBlockHash(block: string, root = process.cwd()): string {
-  const entry = `scripts/sim/${block}.ts`;
+const BLOCK_ENTRY: Readonly<Record<string, string>> = {
+  "age-liar": "corp",
+};
+
+export function simBlockInputs(block: string, root = process.cwd()): Set<string> {
+  const entry = `scripts/sim/${BLOCK_ENTRY[block] ?? block}.ts`;
+  if (!existsSync(join(root, entry))) throw new Error(`sim block ${block} has no entry file ${entry}`);
   const files = new Set<string>(GLOBAL_RUNTIME_FILES);
   const closure = importClosure([entry], root);
   for (const rel of closure) {
@@ -166,7 +171,11 @@ export function simBlockHash(block: string, root = process.cwd()): string {
     const dataOnly = block === "matching" && extra === "packages/core/src";
     collectFiles(extra, root, files, dataOnly);
   }
-  return hashFileSet(files, root, `sim:${block}`);
+  return files;
+}
+
+export function simBlockHash(block: string, root = process.cwd()): string {
+  return hashFileSet(simBlockInputs(block, root), root, `sim:${block}`);
 }
 
 export function quintShardHash(models: readonly string[], root = process.cwd()): string {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
+import { allQuintShardHashes, simBlockHash, simBlockInputs } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
 import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
 
@@ -104,6 +104,8 @@ describe("CI performance tooling", () => {
     expect(net1).toBe(net2);
     expect(match).toMatch(/^[0-9a-f]{24}$/);
     expect(match).not.toBe(net1);
+    expect(simBlockInputs("age-liar")).toContain("packages/sim/src/apps/corp/ageLiar.ts");
+    expect(() => simBlockHash("no-such-block")).toThrow("scripts/sim/no-such-block.ts");
 
     const quint = allQuintShardHashes();
     expect(Object.keys(quint).sort()).toEqual(["candidate_pool", "oauth_mcp", "opportunity", "other"]);
