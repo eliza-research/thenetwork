@@ -497,6 +497,7 @@ test("a direct vouch with a lowercase first name starts the same invite draft", 
   expect(directInviteVouch("invite my friend please")).toBeUndefined();
   expect(directInviteVouch("invite my friend over")).toBeUndefined();
   expect(directInviteVouch("invite my friend tomorrow")).toBeUndefined();
+  expect(directInviteVouch("can you invite my friend instead?")).toBeUndefined();
   expect(directInviteVouch("don't invite my friend maya.")).toBeUndefined();
   expect(directInviteVouch("my friend maya would love this.")).toBeUndefined();
   const requests: MemberInviteRequest[] = [];
