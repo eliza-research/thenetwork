@@ -18,6 +18,8 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseMemberTagCommand("show my tags please")).toEqual({ kind: "list" });
     expect(parseMemberTagCommand("my tags, thanks")).toEqual({ kind: "list" });
     expect(parseMemberTagCommand("please show my tags")).toEqual({ kind: "list" });
+    expect(parseMemberTagCommand("Thanks, show my tags")).toEqual({ kind: "list" });
+    expect(parseMemberTagCommand("Thank you, show my tags")).toEqual({ kind: "list" });
     expect(parseMemberTagCommand("list my tags thank you")).toEqual({ kind: "list" });
     expect(parseMemberTagCommand("she said show my tags please")).toBeUndefined();
     expect(parseMemberTagCommand("show my tags please tomorrow")).toBeUndefined();
