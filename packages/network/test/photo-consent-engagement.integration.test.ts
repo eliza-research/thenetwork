@@ -96,7 +96,8 @@ test.runIf(pgAvailable)("a paused member who answers the photo consent question 
     clock.advance(HOUR);
     const yes = await say("ari-yes-photos", people[0]!.e164, "YES PHOTOS");
     expect(yes).toMatchObject({ outcome: "handled", reason: "photo_consent" });
-    expect(yes.replies?.[0]).toContain("private link to add");
+    if (yes.outcome !== "handled") throw new Error(`YES PHOTOS not handled: ${JSON.stringify(yes)}`);
+    expect(yes.replies[0]).toContain("private link to add");
     const no = await say("blair-no-photos", people[1]!.e164, "NO PHOTOS");
     expect(no).toMatchObject({ outcome: "handled", reason: "photo_consent", replies: [PHOTO_TEXT.declined] });
 
