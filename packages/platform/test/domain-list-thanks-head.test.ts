@@ -10,6 +10,7 @@ describe("thanks-headed domain list request", () => {
   });
 
   test("keeps quoted, refused, conditional and other-person forms unread", () => {
+    expect(parseDomainCommand('"thanks, show my domains"')).toBeNull();
     expect(parseDomainCommand("she said thanks, show my domains")).toBeNull();
     expect(parseDomainCommand("no thanks, show my domains")).toBeNull();
     expect(parseDomainCommand("if I say thanks, show my domains")).toBeNull();

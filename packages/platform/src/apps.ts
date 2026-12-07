@@ -90,6 +90,7 @@ export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp
 const PERSONAL_PAUSE_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:pause|stop|resume)\s+me\b/;
 
 export function parseDomainCommand(text: string): DomainCommand | null {
+  const fullyQuoted = /^"[^"]+"[?.!]?$/.test(text.normalize("NFKC").trim().replace(/[“”]/g, '"'));
   const norm = text
     .normalize("NFKC")
     .toLowerCase()
@@ -100,7 +101,7 @@ export function parseDomainCommand(text: string): DomainCommand | null {
     .replace(/[?.!]+$/, "");
   if (!norm) return null;
   if (DOMAIN_LIST_PATTERNS.some(re => re.test(norm))) {
-    return { action: "list", domains: [] };
+    return fullyQuoted ? null : { action: "list", domains: [] };
   }
   if (PERSONAL_PAUSE_PREFIX_RE.test(norm)) return null;
   const hasDisable = DOMAIN_DISABLE_CUE.test(norm);
