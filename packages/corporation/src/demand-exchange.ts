@@ -25,7 +25,7 @@ import {
 } from "../../core/src/generated/corpDemandExchange.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
-import { AgeAuthority, type AgeEvidence } from "./age-authority.ts";
+import { actorAgeEvidence, AgeAuthority, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
   type CorpHttpClientOptions,
@@ -230,11 +230,7 @@ export class DemandExchangeEngine {
     }
 
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.memberId,
-        statedAge: input.memberAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.memberId, input.memberAge, input.ageEvidence),
       "Demand Exchange Stage 1",
     );
     if (!ageCheck.ok) {
@@ -468,11 +464,7 @@ export class DemandExchangeEngine {
     }
 
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.memberId,
-        statedAge: input.memberAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.memberId, input.memberAge, input.ageEvidence),
       "Demand Exchange Stage 2",
     );
     if (!ageCheck.ok) {

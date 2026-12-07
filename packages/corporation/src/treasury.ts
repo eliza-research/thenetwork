@@ -33,7 +33,7 @@ import {
   type TreasurySpendKind,
   type TreasuryState,
 } from "../../core/src/generated/corpTreasury.ts";
-import { AgeAuthority, type AgeEvidence } from "./age-authority.ts";
+import { actorAgeEvidence, AgeAuthority, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
   type CorpHttpClientOptions,
@@ -436,11 +436,7 @@ export class TreasuryEngine {
    */
   disbursePayout(input: DisbursePayoutInput): TreasuryResult<{ payout: PayoutDisbursementRecord }> {
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.recipientId,
-        statedAge: input.recipientAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.recipientId, input.recipientAge, input.ageEvidence),
       "Treasury payout",
     );
     if (!ageCheck.ok) {
@@ -520,11 +516,7 @@ export class TreasuryEngine {
    */
   castAssemblyVote(input: CastAssemblyVoteInput): TreasuryResult<{ vote: AssemblyVoteRecord }> {
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.voterId,
-        statedAge: input.voterAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.voterId, input.voterAge, input.ageEvidence),
       "Digital Member Assembly vote",
     );
     if (!ageCheck.ok) {
@@ -592,11 +584,7 @@ export class TreasuryEngine {
   issueUnits(input: PoolUnitGrantInput): TreasuryResult<{ holder: HolderPosition }> {
     const grantBps = Math.trunc(input.grantBps);
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.holderId,
-        statedAge: input.holderAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.holderId, input.holderAge, input.ageEvidence),
       "Treasury ownership unit grant",
     );
     if (!ageCheck.ok) {

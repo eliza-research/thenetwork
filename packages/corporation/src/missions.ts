@@ -23,7 +23,7 @@ import {
 } from "../../core/src/generated/corpMissions.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
-import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
+import { actorAgeEvidence, AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
   type CorpHttpClientOptions,
@@ -332,11 +332,7 @@ export class MissionsEngine {
     tier1PayoutCents?: number;
   }): MissionsResult<{ proof: MissionProofSubmission }> {
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.promoterId,
-        statedAge: input.promoterAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.promoterId, input.promoterAge, input.ageEvidence),
       "Paid growth mission promoter",
     );
     if (!ageCheck.ok) {

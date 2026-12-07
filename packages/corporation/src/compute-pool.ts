@@ -18,7 +18,7 @@ import {
 } from "../../core/src/generated/corpComputePool.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
-import { AgeAuthority, type AgeEvidence } from "./age-authority.ts";
+import { actorAgeEvidence, AgeAuthority, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
   GpuHttpClient,
@@ -228,11 +228,7 @@ export class ComputePoolEngine {
     }
 
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.contributorId,
-        statedAge: input.contributorAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.contributorId, input.contributorAge, input.ageEvidence),
       "Distributed Compute Pool contributor",
     );
     if (!ageCheck.ok) {

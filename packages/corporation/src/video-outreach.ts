@@ -20,7 +20,7 @@ import {
   type VideoCallSession,
 } from "../../core/src/generated/corpVideoOutreach.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
-import { AgeAuthority, type AgeEvidence } from "./age-authority.ts";
+import { actorAgeEvidence, AgeAuthority, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
   type CorpHttpClientOptions,
@@ -175,11 +175,7 @@ export class VideoOutreachEngine {
 
   scheduleCall(input: ScheduleVideoCallInput): VideoOutreachResult<{ call: ManagedVideoCall }> {
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.counterpartyId,
-        statedAge: input.recipientAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.counterpartyId, input.recipientAge, input.ageEvidence),
       "Disclosed AI video outreach",
     );
     if (!ageCheck.ok) {

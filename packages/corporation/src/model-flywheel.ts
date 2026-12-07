@@ -28,7 +28,7 @@ import {
   MemoryTrajectoryKeyRing,
 } from "../../core/src/trajectory/keyring.ts";
 import type { TrajectoryKeyRing, TrajectorySpan } from "../../core/src/trajectory/types.ts";
-import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
+import { actorAgeEvidence, AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
   type CorpHttpClientOptions,
@@ -195,11 +195,7 @@ export class ModelFlywheelEngine {
     ageEvidence?: AgeEvidence,
   ): Promise<ModelFlywheelResult<{ key: FlywheelKeyRecord }>> {
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: memberId,
-        statedAge: memberAge,
-        ...ageEvidence,
-      },
+      actorAgeEvidence(memberId, memberAge, ageEvidence),
       "Model flywheel adult key enrollment",
     );
     if (!ageCheck.ok) {
@@ -272,11 +268,7 @@ export class ModelFlywheelEngine {
     }
 
     const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.span.personId,
-        statedAge: input.memberAge,
-        ...input.ageEvidence,
-      },
+      actorAgeEvidence(input.span.personId, input.memberAge, input.ageEvidence),
       "Model flywheel trajectory ingestion",
     );
     if (!ageCheck.ok) {

@@ -287,6 +287,26 @@ describe("observatory live corporation HTTP API", () => {
     expect(minorVote.status).toBe(400);
     expect((await minorVote.json()) as { code: string }).toMatchObject({ code: "MINOR_EXCLUDED" });
 
+    for (const evidence of [
+      { voterAge: 16, ageEvidence: { statedAge: 30 } },
+      { voterAge: 30, ageEvidence: { personId: "teen_voter_16_retry", statedAge: 30 } },
+    ]) {
+      const minorRetry = await postJson(
+        "/api/corporation/treasury/vote",
+        {
+          proposalId: "asm_prop_q4_treasury",
+          voterId: "teen_voter_16",
+          ...evidence,
+          tenureDays: 120,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 20,
+          choice: "for",
+        },
+        ADMIN_TOKEN,
+      );
+      expect(minorRetry.status).toBe(400);
+    }
+
     // Tenure < 60d rejected
     const shortTenure = await postJson(
       "/api/corporation/treasury/vote",

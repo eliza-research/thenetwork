@@ -124,6 +124,12 @@ export interface AgeEvidence {
   barred?: boolean;
 }
 
+export function actorAgeEvidence(personId: string | undefined, statedAge: number, evidence?: AgeEvidence): AgeEvidence {
+  const priorReadings = [...(evidence?.priorReadings ?? [])];
+  if (evidence?.statedAge !== undefined) priorReadings.push(evidence.statedAge);
+  return { ...evidence, personId: personId?.trim() || evidence?.personId, statedAge, priorReadings };
+}
+
 export interface StoredAgeRecord {
   personId: string;
   birthDate?: string;
