@@ -10,6 +10,13 @@ describe("travelPresenceCommand polite tail", () => {
     expect(exact?.dates?.from).toBe("2026-12-20");
     expect(exact?.dates?.to).toBe("2026-12-27");
 
+    const shortThanks = travelPresenceCommand("I'll be in Chicago from 2026-12-20 until 2026-12-27, thx", nov2026);
+    expect(shortThanks?.dates?.from).toBe("2026-12-20");
+    expect(shortThanks?.dates?.to).toBe("2026-12-27");
+    const shortPlease = travelPresenceCommand("I'll be in Chicago from 2026-12-20 until 2026-12-27 pls", nov2026);
+    expect(shortPlease?.dates?.from).toBe("2026-12-20");
+    expect(shortPlease?.dates?.to).toBe("2026-12-27");
+
     const natural = travelPresenceCommand("I'm visiting SF May 10-14 please", Date.UTC(2026, 3, 1, 16, 0, 0));
     expect(natural?.city).toBe("sf");
     expect(natural?.dates?.from).toBe("2026-05-10");
