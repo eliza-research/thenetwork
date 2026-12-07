@@ -17,6 +17,7 @@ describe("gig post thanks head", () => {
       "thanks so much, create a gig",
       "thank you very much, post a gig for a photographer",
       "thanks a lot, need a mover in Brooklyn $50/hr",
+      "Thanks, could you please post a new gig",
     ]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
@@ -34,6 +35,7 @@ describe("gig post thanks head", () => {
       "no thanks, post a new gig",
       "thanks, post a new gig?",
       "thanks, how do I post a new gig",
+      "Thanks, could you please post a new gig?",
     ]) {
       expect(isGigCommand(indirect), indirect).toBe(false);
     }
