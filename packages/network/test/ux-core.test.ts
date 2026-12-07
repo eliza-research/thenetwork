@@ -52,6 +52,14 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       kind: "command",
       command: { kind: "close", query: "bike" },
     });
+    for (const text of ["show the listings", "list the listings", "the listings", "show the local exchange listings"]) {
+      expect(parseExchangeCommand(text, { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({
+        kind: "command",
+        command: { kind: "list_mine" },
+      });
+    }
+    expect(parseExchangeCommand("show their listings", { age: 29, source: "thread", defaultCity: "nyc" }).kind).toBe("none");
+    expect(parseExchangeCommand("show her listings", { age: 29, source: "thread", defaultCity: "nyc" }).kind).toBe("none");
 
     // Assistant source and minors are still refused (lawAssistantNeverPublishesListing / adults_only)
     const assistantBlocked = parseExchangeCommand("pause 1", { age: 29, source: "assistant", defaultCity: "nyc" });
