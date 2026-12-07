@@ -59,12 +59,57 @@ export interface SlopCashBridgeOptions {
   store?: MarketingStore;
 }
 
+export type ConsumerPayoutMode = "fiat_usd";
+export type PayoutSettlementMode = ConsumerPayoutMode | "slop_cash";
+export type SettlementStatus = "pending_settlement" | "settled";
+
+export const DEFAULT_CONSUMER_PAYOUT_MODE: ConsumerPayoutMode = "fiat_usd";
+export const CONSUMER_FIAT_PROVIDERS = ["stripe_connect", "ach", "tremendous"] as const;
+
+export interface ResolvedTaskPayoutRail {
+  readonly payoutMode: PayoutSettlementMode;
+  readonly payoutRail: "fiat_stripe" | "fiat_tremendous" | "slop_cash";
+  readonly fiatProvider: "stripe_connect_ach" | "tremendous" | null;
+  readonly currency: "USD" | "USDC";
+  readonly cryptoSurfaced: boolean;
+}
+
+/**
+ * Resolves the canonical payout rail for a task.
+ * US and consumer tasks ALWAYS default to fiat USD (Stripe Connect / ACH / Tremendous)
+ * with zero crypto surfaced to normal users. Only explicit `oss_dev_bounty` tasks with
+ * `payoutRail === "slop_cash"` route to the slop.cash settlement manifest path.
+ */
+export function resolvePayoutRailForTask(
+  task: Pick<MarketingTask, "taskKind" | "payoutRail">,
+): ResolvedTaskPayoutRail {
+  if (task.taskKind === "oss_dev_bounty" && task.payoutRail === "slop_cash") {
+    return {
+      payoutMode: "slop_cash",
+      payoutRail: "slop_cash",
+      fiatProvider: null,
+      currency: "USDC",
+      cryptoSurfaced: true,
+    };
+  }
+  const fiatRail = task.payoutRail === "fiat_tremendous" ? "fiat_tremendous" : "fiat_stripe";
+  return {
+    payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+    payoutRail: fiatRail,
+    fiatProvider: fiatRail === "fiat_tremendous" ? "tremendous" : "stripe_connect_ach",
+    currency: "USD",
+    cryptoSurfaced: false,
+  };
+}
+
 export interface SlopCashStatus {
   enabled: boolean;
   envFlag: "MARKETING_SLOP_CASH_ENABLED";
   envEnabled: boolean;
   configEnabled: boolean;
   reason: string;
+  defaultConsumerPayoutMode: ConsumerPayoutMode;
+  consumerFiatProviders: readonly ("stripe_connect" | "ach" | "tremendous")[];
   allowedTaskKinds: readonly ["oss_dev_bounty"];
   supportedChains: readonly SlopCashVaultChain[];
 }
@@ -90,6 +135,8 @@ export interface SlopCashPreview {
   outcome: SlopCashOutcomeSchema;
   settlementBlocked: boolean;
   blockReason: string | null;
+  defaultConsumerPayoutMode: ConsumerPayoutMode;
+  resolvedPayout: ResolvedTaskPayoutRail;
 }
 
 export interface SettleSlopCashInput {
@@ -105,6 +152,8 @@ export interface SettleSlopCashInput {
 
 export interface SettleSlopCashResult {
   settled: boolean;
+  settlementStatus: SettlementStatus;
+  defaultConsumerPayoutMode: ConsumerPayoutMode;
   hook: SlopCashHook;
   outcome: SlopCashOutcomeSchema;
   reason: string;
@@ -160,6 +209,8 @@ export class SlopCashBridge {
       envEnabled,
       configEnabled: this.configEnabled,
       reason,
+      defaultConsumerPayoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+      consumerFiatProviders: CONSUMER_FIAT_PROVIDERS,
       allowedTaskKinds: ["oss_dev_bounty"],
       supportedChains: ["base", "solana", "robinhood_4663"],
     };
@@ -229,6 +280,8 @@ export class SlopCashBridge {
       outcome,
       settlementBlocked,
       blockReason,
+      defaultConsumerPayoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+      resolvedPayout: resolvePayoutRailForTask(task),
     };
   }
 
@@ -300,10 +353,12 @@ export class SlopCashBridge {
 
     return {
       settled: false,
+      settlementStatus: "pending_settlement",
+      defaultConsumerPayoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
       hook: persistedHook,
       outcome: preview.outcome,
       reason:
-        "Manifest prepared under explicit opt-in; on-chain ProjectEscrow settlement awaits UTC monthly close.",
+        "Manifest prepared under explicit opt-in; task remains pending_settlement until on-chain ProjectEscrow settlement at UTC monthly close.",
     };
   }
 }

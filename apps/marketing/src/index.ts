@@ -87,10 +87,17 @@ export {
   type SubmitProofResult,
 } from "./crowdsourcing.ts";
 export {
+  CONSUMER_FIAT_PROVIDERS,
+  DEFAULT_CONSUMER_PAYOUT_MODE,
+  resolvePayoutRailForTask,
   SlopCashBridge,
   SlopCashDisabledError,
+  type ConsumerPayoutMode,
+  type PayoutSettlementMode,
+  type ResolvedTaskPayoutRail,
   type SettleSlopCashInput,
   type SettleSlopCashResult,
+  type SettlementStatus,
   type SlopCashBridgeOptions,
   type SlopCashOutcomeSchema,
   type SlopCashPreview,

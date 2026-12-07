@@ -238,9 +238,6 @@ export class CostLedger {
     purpose: string,
     meta?: Omit<TrajectorySpanMeta, "app" | "name">,
   ): Pick<ClientOptions, "onResponse" | "onFallback" | "trajectoryMeta"> {
-    let pendingFallbacks = 0;
-    let lastFallbackFrom: string | undefined;
-    let lastFallbackTo: string | undefined;
     return {
       trajectoryMeta: {
         app,
@@ -248,20 +245,17 @@ export class CostLedger {
         ...meta,
       },
       onFallback: (fb: FallbackInfo) => {
-        pendingFallbacks++;
-        lastFallbackFrom = fb.from;
-        lastFallbackTo = fb.to;
+        // Log fallback transition without mutating shared per-client closure state
+        // (ResponseInfo.fallback already carries call-scoped fallback attribution).
+        this.log(`[cost] llm fallback (${app}/${purpose}): ${fb.from} -> ${fb.to} (${fb.reason})`);
       },
       onResponse: (i: ResponseInfo) => {
         if (!llmAttemptIsPriced(i.costMicro)) return;
         let provider = "unknown";
         try { provider = new URL(i.baseUrl).hostname || "unknown"; } catch { /* malformed baseUrl */ }
-        const fallbackCount = Math.max(pendingFallbacks, i.fallback ? 1 : 0);
-        const fallbackFrom = i.fallback?.from ?? (pendingFallbacks > 0 ? lastFallbackFrom : undefined);
-        const fallbackTo = i.fallback?.to ?? (pendingFallbacks > 0 ? lastFallbackTo : undefined);
-        pendingFallbacks = 0;
-        lastFallbackFrom = undefined;
-        lastFallbackTo = undefined;
+        const fallbackCount = i.fallback ? 1 : 0;
+        const fallbackFrom = i.fallback?.from;
+        const fallbackTo = i.fallback?.to;
         const usage = i.usage as ResponseInfo["usage"] & { cachedPromptTokens?: number; cachedTokens?: number };
         const cachedPromptTokens = usage.cachedPromptTokens ?? usage.cachedTokens;
         const cacheWriteTokens = usage.cacheWriteTokens;
@@ -324,6 +318,183 @@ export class CostLedger {
   }
 
   totals(day: string) { return this.o.sink.totals(day); }
+
+  async recordPerMauCost(input: PerMauCostInput): Promise<PerMauCostSnapshot> {
+    return recordPerMauCost(this, input, this.o.clock.now());
+  }
+}
+
+export type PerMauCostCategory =
+  | "llm"
+  | "review_judge"
+  | "video_avatar"
+  | "compute"
+  | "messaging_sms"
+  | "messaging_whatsapp"
+  | "messaging_imessage"
+  | "messaging_email"
+  | "messaging_telegram";
+
+export interface PerMauCostInput {
+  app: CostApp;
+  city: string;
+  category: PerMauCostCategory;
+  provider: string;
+  costUsd: number;
+  activeMau: number;
+  quantity?: number;
+  unitCostUsd?: number;
+  estimated?: boolean;
+  detail?: CostRow["detail"];
+}
+
+export interface PerMauCostSnapshot {
+  day: string;
+  app: CostApp;
+  city: string;
+  category: PerMauCostCategory;
+  costUsd: number;
+  activeMau: number;
+  costPerMauUsd: number;
+}
+
+function ledgerKindForPerMauCategory(category: PerMauCostCategory): CostKind {
+  if (category === "llm" || category === "review_judge") return "llm";
+  if (category === "messaging_sms") return "sms_fallback";
+  return "other";
+}
+
+/**
+ * Record a city- and category-scoped cost event with per-MAU metering across LLM, review judge,
+ * video avatar, compute, and multi-channel messaging. Never writes PII or member IDs.
+ */
+export async function recordPerMauCost(
+  ledger: CostLedger,
+  input: PerMauCostInput,
+  nowMs?: number,
+): Promise<PerMauCostSnapshot> {
+  const city = input.city.trim().toLowerCase() || "global";
+  const activeMau = Math.max(1, Math.floor(Number.isFinite(input.activeMau) ? input.activeMau : 1));
+  const costUsd = costAmountWithFloor(Number.isFinite(input.costUsd) ? input.costUsd : 0);
+  const costPerMauUsd = Math.round((costUsd / activeMau) * 1_000_000) / 1_000_000;
+  const kind = ledgerKindForPerMauCategory(input.category);
+  const purpose = input.category === "review_judge" ? "review_judge" : `per_mau_${input.category}`;
+  await ledger.record({
+    app: input.app,
+    kind,
+    provider: input.provider,
+    costUsd,
+    ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
+    ...(input.unitCostUsd !== undefined ? { unitCostUsd: input.unitCostUsd } : {}),
+    estimated: input.estimated ?? true,
+    detail: {
+      ...(input.detail ?? {}),
+      purpose,
+      costCategory: input.category,
+      city,
+      activeMau,
+      costPerMauUsd,
+    },
+  });
+  return {
+    day: nowMs !== undefined ? dayOf(nowMs) : "",
+    app: input.app,
+    city,
+    category: input.category,
+    costUsd,
+    activeMau,
+    costPerMauUsd,
+  };
+}
+
+export interface CashflowThrottleInput {
+  dailySpendUsd: number;
+  dailyRevenueUsd: number;
+  activeMau: number;
+  treasuryBalanceUsd?: number;
+  maxCostPerMauDailyUsd?: number;
+  minRunwayDays?: number;
+  burnRatioLimit?: number;
+  categorySpendUsd?: Partial<Record<PerMauCostCategory, number>>;
+}
+
+export interface CashflowThrottleDecision {
+  mode: "normal" | "conserve" | "critical";
+  throttleFactor: number;
+  costPerMauDailyUsd: number;
+  projectedMonthlyCostPerMauUsd: number;
+  netCashflowDailyUsd: number;
+  runwayDays: number | null;
+  allowVideoAvatar: boolean;
+  allowPaidCompute: boolean;
+  /** Minor safety review judge is NEVER throttled by cashflow controls. */
+  allowMinorSafetyReviewJudge: true;
+  reasons: string[];
+}
+
+/**
+ * Evaluate cashflow-aware throttling from daily spend, revenue, treasury runway, and per-MAU cost.
+ * Discretionary spend (video avatars, paid external compute) sheds load first; minor safety review
+ * judging is always exempt.
+ */
+export function evaluateCashflowThrottle(input: CashflowThrottleInput): CashflowThrottleDecision {
+  const dailySpendUsd = Math.max(0, Number.isFinite(input.dailySpendUsd) ? input.dailySpendUsd : 0);
+  const dailyRevenueUsd = Math.max(0, Number.isFinite(input.dailyRevenueUsd) ? input.dailyRevenueUsd : 0);
+  const activeMau = Math.max(1, Math.floor(Number.isFinite(input.activeMau) ? input.activeMau : 1));
+  const maxCostPerMauDailyUsd = Math.max(0.0001, input.maxCostPerMauDailyUsd ?? 0.05);
+  const minRunwayDays = Math.max(1, input.minRunwayDays ?? 30);
+  const burnRatioLimit = Math.max(0.1, input.burnRatioLimit ?? 0.85);
+
+  const costPerMauDailyUsd = Math.round((dailySpendUsd / activeMau) * 1_000_000) / 1_000_000;
+  const projectedMonthlyCostPerMauUsd = Math.round(costPerMauDailyUsd * 30 * 10_000) / 10_000;
+  const netCashflowDailyUsd = Math.round((dailyRevenueUsd - dailySpendUsd) * 10_000) / 10_000;
+  const dailyNetBurn = Math.max(0, dailySpendUsd - dailyRevenueUsd);
+  const runwayDays = dailyNetBurn > 0 && input.treasuryBalanceUsd !== undefined && Number.isFinite(input.treasuryBalanceUsd)
+    ? Math.max(0, Math.floor(input.treasuryBalanceUsd / dailyNetBurn))
+    : null;
+
+  const reasons: string[] = [];
+  let mode: CashflowThrottleDecision["mode"] = "normal";
+
+  if (runwayDays !== null && runwayDays < Math.max(7, Math.floor(minRunwayDays / 3))) {
+    mode = "critical";
+    reasons.push("runway_critical");
+  } else if (runwayDays !== null && runwayDays < minRunwayDays) {
+    mode = "conserve";
+    reasons.push("runway_low");
+  }
+
+  if (costPerMauDailyUsd > maxCostPerMauDailyUsd * 2) {
+    mode = "critical";
+    reasons.push("cost_per_mau_critical");
+  } else if (costPerMauDailyUsd > maxCostPerMauDailyUsd) {
+    if (mode === "normal") mode = "conserve";
+    reasons.push("cost_per_mau_elevated");
+  }
+
+  if (dailyRevenueUsd > 0 && dailySpendUsd > dailyRevenueUsd * 1.5 && runwayDays !== null) {
+    mode = "critical";
+    reasons.push("burn_exceeds_revenue_critical");
+  } else if (dailyRevenueUsd > 0 && dailySpendUsd > dailyRevenueUsd * burnRatioLimit) {
+    if (mode === "normal") mode = "conserve";
+    reasons.push("burn_ratio_elevated");
+  }
+
+  const videoSpend = Math.max(0, input.categorySpendUsd?.video_avatar ?? 0);
+  const videoShareHigh = dailySpendUsd > 0 && videoSpend / dailySpendUsd > 0.3;
+
+  return {
+    mode,
+    throttleFactor: mode === "normal" ? 1 : mode === "conserve" ? 0.5 : 0.15,
+    costPerMauDailyUsd,
+    projectedMonthlyCostPerMauUsd,
+    netCashflowDailyUsd,
+    runwayDays,
+    allowVideoAvatar: mode === "normal" || (mode === "conserve" && !videoShareHigh),
+    allowPaidCompute: mode !== "critical",
+    allowMinorSafetyReviewJudge: true,
+    reasons,
+  };
 }
 
 export interface BudgetLine { scope: CostApp | "total"; usedUsd: number; budgetUsd: number; share: number }

@@ -161,96 +161,98 @@ async function processEmailOutcome(
   const hookService =
     msg.provider === "resend" || msg.provider === "sendgrid" || msg.provider === "postmark"
       ? msg.provider
-      : "resend";
+      : null;
 
-  for (const evType of events) {
-    const postmarkRecordType =
-      evType === "email.delivered"
-        ? "Delivery"
-        : evType === "email.bounced" || evType === "email.delivery_delayed"
-          ? "Bounce"
-          : evType === "email.complained"
-            ? "SpamComplaint"
-            : evType === "email.unsubscribed"
-              ? "SubscriptionChange"
-              : evType === "email.opened"
-                ? "Open"
-                : evType === "email.clicked"
-                  ? "Click"
-                  : "InboundReply";
-    const sendgridEvent =
-      evType === "email.delivered"
-        ? "delivered"
-        : evType === "email.bounced"
-          ? "bounce"
-          : evType === "email.delivery_delayed"
-            ? "deferred"
+  if (hookService) {
+    for (const evType of events) {
+      const postmarkRecordType =
+        evType === "email.delivered"
+          ? "Delivery"
+          : evType === "email.bounced" || evType === "email.delivery_delayed"
+            ? "Bounce"
             : evType === "email.complained"
-              ? "spamreport"
+              ? "SpamComplaint"
               : evType === "email.unsubscribed"
-                ? "unsubscribe"
+                ? "SubscriptionChange"
                 : evType === "email.opened"
-                  ? "open"
+                  ? "Open"
                   : evType === "email.clicked"
-                    ? "click"
-                    : evType.replace("email.", "");
-    const resendBounce =
-      msg.bounceType
-        ? {
-            type: msg.bounceType === "soft" ? "Transient" : "Permanent",
-            subType: msg.bounceType === "soft" ? "MailboxFull" : "General",
-            message:
-              msg.bounceType === "soft"
-                ? "Temporary mailbox delivery delay; provider will retry."
-                : "Permanent delivery failure: recipient address rejected.",
-          }
-        : undefined;
-    const payload =
-      hookService === "resend"
-        ? {
-            type: evType,
-            created_at: new Date(nowMs).toISOString(),
-            data: {
-              created_at: new Date(msg.createdAtMs).toISOString(),
-              email_id: msg.id,
-              from: msg.from,
-              to: msg.to,
-              subject: msg.subject,
-              ...(resendBounce ? { bounce: resendBounce, bounce_type: msg.bounceType } : {}),
-            },
-          }
-        : hookService === "postmark"
+                    ? "Click"
+                    : "InboundReply";
+      const sendgridEvent =
+        evType === "email.delivered"
+          ? "delivered"
+          : evType === "email.bounced"
+            ? "bounce"
+            : evType === "email.delivery_delayed"
+              ? "deferred"
+              : evType === "email.complained"
+                ? "spamreport"
+                : evType === "email.unsubscribed"
+                  ? "unsubscribe"
+                  : evType === "email.opened"
+                    ? "open"
+                    : evType === "email.clicked"
+                      ? "click"
+                      : evType.replace("email.", "");
+      const resendBounce =
+        msg.bounceType
           ? {
-              RecordType: postmarkRecordType,
-              MessageID: msg.id,
-              Email: primaryTo,
-              Recipient: primaryTo,
-              From: msg.from,
-              Subject: msg.subject,
-              ...(msg.bounceType
-                ? {
-                    Type: msg.bounceType === "soft" ? "SoftBounce" : "HardBounce",
-                    TypeCode: msg.bounceType === "soft" ? 4096 : 1,
-                    Inactive: msg.bounceType !== "soft",
-                    BouncedAt: new Date(nowMs).toISOString(),
-                  }
-                : {}),
-              ...(postmarkRecordType === "SubscriptionChange" ? { SuppressSending: true } : {}),
-              ReceivedAt: new Date(nowMs).toISOString(),
+              type: msg.bounceType === "soft" ? "Transient" : "Permanent",
+              subType: msg.bounceType === "soft" ? "MailboxFull" : "General",
+              message:
+                msg.bounceType === "soft"
+                  ? "Temporary mailbox delivery delay; provider will retry."
+                  : "Permanent delivery failure: recipient address rejected.",
             }
-          : [
-              {
-                event: sendgridEvent,
-                sg_message_id: msg.id,
-                email: primaryTo,
+          : undefined;
+      const payload =
+        hookService === "resend"
+          ? {
+              type: evType,
+              created_at: new Date(nowMs).toISOString(),
+              data: {
+                created_at: new Date(msg.createdAtMs).toISOString(),
+                email_id: msg.id,
                 from: msg.from,
+                to: msg.to,
                 subject: msg.subject,
-                ...(msg.bounceType ? { type: msg.bounceType } : {}),
-                timestamp: Math.floor(nowMs / 1000),
+                ...(resendBounce ? { bounce: resendBounce, bounce_type: msg.bounceType } : {}),
               },
-            ];
-    const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
-    for (const r of results) webhookIds.push(r.deliveryId);
+            }
+          : hookService === "postmark"
+            ? {
+                RecordType: postmarkRecordType,
+                MessageID: msg.id,
+                Email: primaryTo,
+                Recipient: primaryTo,
+                From: msg.from,
+                Subject: msg.subject,
+                ...(msg.bounceType
+                  ? {
+                      Type: msg.bounceType === "soft" ? "SoftBounce" : "HardBounce",
+                      TypeCode: msg.bounceType === "soft" ? 4096 : 1,
+                      Inactive: msg.bounceType !== "soft",
+                      BouncedAt: new Date(nowMs).toISOString(),
+                    }
+                  : {}),
+                ...(postmarkRecordType === "SubscriptionChange" ? { SuppressSending: true } : {}),
+                ReceivedAt: new Date(nowMs).toISOString(),
+              }
+            : [
+                {
+                  event: sendgridEvent,
+                  sg_message_id: msg.id,
+                  email: primaryTo,
+                  from: msg.from,
+                  subject: msg.subject,
+                  ...(msg.bounceType ? { type: msg.bounceType } : {}),
+                  timestamp: Math.floor(nowMs / 1000),
+                },
+              ];
+      const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
+      for (const r of results) webhookIds.push(r.deliveryId);
+    }
   }
 
   return { webhookIds, chaosRuleId: storm?.rule.id };

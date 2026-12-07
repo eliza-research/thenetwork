@@ -22,6 +22,7 @@ import { canReceiveProposalAnswer, canSubmitProposal, groupProposal, initial as 
 import { signInView } from "../../../packages/core/src/generated/staffSignIn.ts";
 import type { EnvInfo, MemberTimeline, Mode, SearchHit } from "../src/types.ts";
 import { AppPage, PersonLookup } from "./apps.tsx";
+import { CorporationWorkspace } from "./corporation.tsx";
 import { Drawer } from "./drawer.tsx";
 import { EDGE_STYLE, GraphView } from "./graph.ts";
 import { MapView } from "./map.ts";
@@ -139,9 +140,19 @@ function ConsoleTopBar({ nav }: { nav: ConsoleNav }) {
     <>
       {onApp && (
         <Segments
-          aria-label="View" value={s.ui.view} onValueChange={v => store.showStage(v as "map" | "graph")}
+          aria-label="View" value={s.ui.view} onValueChange={v => { store.setCorporationOpen(false); store.showStage(v as "map" | "graph"); }}
           options={[{ value: "map", label: "Map" }, { value: "graph", label: "Graph" }]}
         />
+      )}
+      {onApp && s.can("analyst", "safety") && (
+        <Button
+          variant={s.ui.corporationOpen ? "secondary" : "outline"}
+          size="sm"
+          aria-pressed={s.ui.corporationOpen}
+          onClick={() => store.setCorporationOpen(!s.ui.corporationOpen)}
+        >
+          Corporation
+        </Button>
       )}
       {onApp && <Search nav={nav} />}
       {canOpenPerson(nav) && (
@@ -470,6 +481,13 @@ function ConsoleFilterBar({ nav }: { nav: ConsoleNav }) {
 /** The map or the graph, with the layers, the member prompt, the propose tray and the load spinner over it. */
 function Stage({ nav }: { nav: ConsoleNav }) {
   const s = useStore();
+  if (s.ui.corporationOpen) {
+    return (
+      <div className="absolute inset-0 z-30 overflow-y-auto bg-background p-6">
+        <CorporationWorkspace onClose={() => store.setCorporationOpen(false)} />
+      </div>
+    );
+  }
   return (
     <>
       {nav.stage === "MapStage" ? <MapStage /> : <GraphCanvas />}

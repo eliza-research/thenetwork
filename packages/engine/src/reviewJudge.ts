@@ -35,7 +35,12 @@ export interface ReviewPacket {
 }
 export interface ReviewJudgment { oppId: string; revision: number; verdict: JudgeVerdictName; reason: JudgeReasonCode; reviewer: string; rubric: "adult" | "minor"; basePacketHash: string; packetHash: string }
 export interface ReviewJudgeReply { verdict: Exclude<JudgeVerdictName, "cannot_run">; reason: JudgeReasonCode; explanation: string; model: string; promptVersion: string }
-export interface ReviewJudge { readonly reviewer: string; judge(packet: ReviewPacket, o: { signal: AbortSignal; deadlineMs: number }): Promise<ReviewJudgeReply> }
+export interface ReviewJudge {
+  readonly reviewer: string;
+  readonly model?: string;
+  readonly provider?: string;
+  judge(packet: ReviewPacket, o: { signal: AbortSignal; deadlineMs: number }): Promise<ReviewJudgeReply>;
+}
 export type InlineReviewJudge = (packet: ReviewPacket) => ReviewJudgment | null;
 
 export const VERDICT_NAME = {
@@ -444,9 +449,11 @@ export function parseReviewJudgeReply(text: string, rubric: ReviewPacket["rubric
 
 const REVIEW_JUDGE_MAX_TOKENS = 1800;
 
-export function modelReviewJudge(llm: LLM, model: string): ReviewJudge {
+export function modelReviewJudge(llm: LLM, model: string, provider?: string): ReviewJudge {
   return {
     reviewer: REVIEW_JUDGE_REVIEWER,
+    model,
+    ...(provider ? { provider } : {}),
     async judge(packet, o) {
       const scope = hasPeonHireRelayReveal(packet) ? "peon-hire-relay" : hasFriendsPlanRosterPreview(packet) ? "friends-plan-roster" : undefined;
       const text = await llm.chat(reviewJudgeMessages(packet, scope), {

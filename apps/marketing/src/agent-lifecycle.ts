@@ -2970,8 +2970,9 @@ export class AgentLifecycleManager {
     }
 
     if (
-      isDeployedEnvironment(this.env) &&
-      (agent.authMode === "cli" || agent.authMode === "browser")
+      agent.authMode === "cli" ||
+      agent.authMode === "browser" ||
+      agent.authMode === "oauth"
     ) {
       const gate = evaluateComplianceGate({
         mode: "consumer_cli_subscription",
@@ -3035,6 +3036,19 @@ export class AgentLifecycleManager {
         systemPrompt,
         prompt,
       });
+    }
+
+    if (agent.authMode === "oauth") {
+      const gate = evaluateComplianceGate({
+        mode: "consumer_cli_subscription",
+        env: resolveRuntimeEnvironment(this.env),
+      });
+      return {
+        ok: false,
+        text: "",
+        model,
+        error: `${gate.code}: ${gate.reason}`,
+      };
     }
 
     if (!this.oauthOrApiRunner) {

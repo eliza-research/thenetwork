@@ -1,0 +1,753 @@
+import { DAY, RealClock, type Clock } from "../../core/src/clock.ts";
+import {
+  canReleaseMissionPayout,
+  canRevokeMission,
+  canStartNextMission,
+  canSubmitMissionProof,
+  canVestD14,
+  canVestD30,
+  canVestD7,
+  d14RetentionDays,
+  d30RetentionDays,
+  d7RetentionDays,
+  enabled as missionsEnabled,
+  initial as initialMissionRecord,
+  inv as missionsInv,
+  lifetimeMissionCapCents,
+  missionFtcPart465Compliant,
+  step as stepMission,
+  type Event as MissionEvent,
+  type MissionPhase,
+  type MissionRecord,
+  type VestingTier,
+} from "../../core/src/generated/corpMissions.ts";
+import { LeakGuard } from "../../core/src/guard.ts";
+import { Rng } from "../../core/src/rng.ts";
+import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
+import {
+  corpServiceRequest,
+  type CorpHttpClientOptions,
+  type CorpHttpResponse,
+  type CorpPaginationParams,
+  type CorpRequestOptions,
+} from "./http.ts";
+
+export {
+  d14RetentionDays,
+  d30RetentionDays,
+  d7RetentionDays,
+  lifetimeMissionCapCents,
+  missionFtcPart465Compliant,
+  missionsInv,
+  type MissionEvent,
+  type MissionPhase,
+  type MissionRecord,
+  type VestingTier,
+};
+
+export const D30_SUSTAINED_RETENTION_DAYS = d30RetentionDays;
+export const DEFAULT_MICRO_BOOST_CAP_CENTS = 5_000;
+export const DEFAULT_DAILY_BOOST_CAP_CENTS = 25_000;
+
+const VOIP_LINE_TYPES = new Set(["voip", "virtual", "google_voice", "burner", "toll_free", "non_fixed_voip"]);
+const FTC_SENTIMENT_RE =
+  /(must be positive|only 5[- ]?star|positive review required|favorable sentiment required|no negative reviews)/i;
+
+export interface PhoneCarrierLookupResult {
+  lineType: string;
+  isVoip: boolean;
+  carrier?: string;
+}
+
+/**
+ * Pluggable phone carrier / VoIP checker interface (e.g. Twilio Lookup v2 adapter).
+ * Eliminates hardcoded magic phone prefixes.
+ */
+export interface PhoneCarrierChecker {
+  checkLine(phoneNumber?: string, hintedLineType?: string, explicitIsVoip?: boolean): PhoneCarrierLookupResult;
+}
+
+export class DefaultPhoneCarrierChecker implements PhoneCarrierChecker {
+  private readonly blockedCarriers: Set<string>;
+
+  constructor(blockedCarriers: readonly string[] = ["google_voice", "textnow", "bandwidth_voip", "burner"]) {
+    this.blockedCarriers = new Set(blockedCarriers.map((c) => c.trim().toLowerCase()));
+  }
+
+  checkLine(phoneNumber?: string, hintedLineType?: string, explicitIsVoip?: boolean): PhoneCarrierLookupResult {
+    const lineType = (hintedLineType ?? "mobile").trim().toLowerCase();
+    const isVoip =
+      explicitIsVoip === true ||
+      VOIP_LINE_TYPES.has(lineType) ||
+      this.blockedCarriers.has(lineType) ||
+      (phoneNumber !== undefined && phoneNumber.trim().length > 0 && !/^\+?[1-9]\d{6,14}$/.test(phoneNumber.trim()));
+    return {
+      lineType: lineType || "unknown",
+      isVoip,
+    };
+  }
+}
+
+export interface MissionCampaign {
+  campaignId: string;
+  title: string;
+  city: string;
+  kind: string;
+  tier1PayoutCents: 0;
+  tier2D7Cents: number;
+  tier3D14Cents: number;
+  tier4D30Cents: number;
+  microBoostCapCents: number;
+  boostSpentCents: number;
+  createdAtMs: number;
+}
+
+export interface MissionProofSubmission {
+  proofId: string;
+  campaignId: string;
+  promoterId: string;
+  qrCode: string;
+  nonce: string;
+  mediaHash: string;
+  phoneLineType: string;
+  submittedAtMs: number;
+  state: MissionRecord;
+}
+
+export interface BanditArmState {
+  armId: string;
+  pulls: number;
+  successes: number;
+  stops: number;
+  spentCents: number;
+  empiricalRewardRate: number;
+  stopRate: number;
+}
+
+export interface BanditBoostRecord {
+  boostId: string;
+  campaignId: string;
+  armId: string;
+  amountCents: number;
+  dayKey: string;
+  atMs: number;
+}
+
+export interface MissionsEngineOptions {
+  clock?: Clock;
+  rng?: Rng;
+  ageAuthority?: AgeAuthority;
+  leakGuard?: LeakGuard;
+  carrierChecker?: PhoneCarrierChecker;
+  dailyBoostCapCents?: number;
+}
+
+export type MissionsResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; code: string; reason: string; duplicates?: readonly string[]; leakReasons?: readonly string[] };
+
+export class MissionsEngine {
+  private readonly clock: Clock;
+  private readonly rng: Rng;
+  private readonly ageAuthority: AgeAuthority;
+  private readonly leakGuard: LeakGuard;
+  private readonly carrierChecker: PhoneCarrierChecker;
+  private readonly dailyBoostCapCents: number;
+  private readonly campaigns = new Map<string, MissionCampaign>();
+  private readonly unknownCampaignSpend = new Map<string, number>();
+  private readonly promoterStates = new Map<string, MissionRecord>();
+  private readonly proofs = new Map<string, MissionProofSubmission>();
+  private readonly seenQrCodes = new Set<string>();
+  private readonly seenNonces = new Set<string>();
+  private readonly seenMediaHashes = new Set<string>();
+  private readonly banditArms = new Map<string, BanditArmState>();
+  private readonly boosts: BanditBoostRecord[] = [];
+  private boostDayKey: string;
+  private dailyBoostSpentCents = 0;
+  private totalBoostSpentCents = 0;
+  private seq = 0;
+
+  constructor(opts: MissionsEngineOptions = {}) {
+    this.clock = opts.clock ?? new RealClock();
+    this.rng = opts.rng ?? new Rng("corp-missions");
+    this.ageAuthority = opts.ageAuthority ?? new AgeAuthority({ clock: this.clock });
+    this.leakGuard = opts.leakGuard ?? new LeakGuard({ canaryShapes: true });
+    this.carrierChecker = opts.carrierChecker ?? new DefaultPhoneCarrierChecker();
+    this.dailyBoostCapCents = Math.max(1, Math.trunc(opts.dailyBoostCapCents ?? DEFAULT_DAILY_BOOST_CAP_CENTS));
+    this.boostDayKey = utcDayKey(this.clock.now());
+  }
+
+  private nextId(prefix: string): string {
+    this.seq += 1;
+    return `${prefix}_${this.seq}`;
+  }
+
+  private rollDailyBoostWindow(): string {
+    const today = utcDayKey(this.clock.now());
+    if (today !== this.boostDayKey) {
+      this.boostDayKey = today;
+      this.dailyBoostSpentCents = 0;
+    }
+    return today;
+  }
+
+  verifyInvariants(): boolean {
+    for (const rec of this.promoterStates.values()) {
+      if (!missionsInv(rec)) return false;
+    }
+    return true;
+  }
+
+  getPromoterState(promoterId: string): MissionRecord {
+    return { ...(this.promoterStates.get(promoterId) ?? initialMissionRecord) };
+  }
+
+  getProof(proofId: string): MissionProofSubmission | undefined {
+    const p = this.proofs.get(proofId);
+    return p ? { ...p, state: { ...p.state } } : undefined;
+  }
+
+  listCampaigns(): MissionCampaign[] {
+    return [...this.campaigns.values()].map((c) => ({ ...c }));
+  }
+
+  getBanditArmState(armId: string): BanditArmState | undefined {
+    const arm = this.banditArms.get(armId);
+    return arm ? { ...arm } : undefined;
+  }
+
+  listBanditArms(): BanditArmState[] {
+    return [...this.banditArms.values()].map((a) => ({ ...a }));
+  }
+
+  getBoostStats(): {
+    dayKey: string;
+    dailyBoostSpentCents: number;
+    totalBoostSpentCents: number;
+    dailyBoostCapCents: number;
+    boosts: readonly BanditBoostRecord[];
+  } {
+    const dayKey = this.rollDailyBoostWindow();
+    return {
+      dayKey,
+      dailyBoostSpentCents: this.dailyBoostSpentCents,
+      totalBoostSpentCents: this.totalBoostSpentCents,
+      dailyBoostCapCents: this.dailyBoostCapCents,
+      boosts: this.boosts,
+    };
+  }
+
+  createCampaign(input: {
+    campaignId?: string;
+    title: string;
+    city: string;
+    kind?: string;
+    allowMinors?: boolean;
+    rulesText?: string;
+    sentimentConditioned?: boolean;
+    tier1PayoutCents?: number;
+    tier2D7Cents?: number;
+    tier3D14Cents?: number;
+    tier4D30Cents?: number;
+    microBoostCapCents?: number;
+  }): MissionsResult<{ campaign: MissionCampaign }> {
+    if (input.allowMinors === true) {
+      return {
+        ok: false,
+        code: "MINOR_MISSION_PROHIBITED",
+        reason: "Paid growth missions are strictly adult-only (18+).",
+      };
+    }
+
+    const leakText = `${input.title} ${input.rulesText ?? ""}`;
+    const leakReasons = this.leakGuard.check(leakText);
+    if (leakReasons.length > 0) {
+      return {
+        ok: false,
+        code: "LEAK_BLOCKED",
+        reason: "Mission campaign title or rules failed LeakGuard screening.",
+        leakReasons,
+      };
+    }
+
+    if (input.sentimentConditioned === true || (input.rulesText && FTC_SENTIMENT_RE.test(input.rulesText))) {
+      return {
+        ok: false,
+        code: "FTC_PART_465",
+        reason: "Compensation conditioned on positive sentiment violates FTC Part 465 (16 CFR Part 465).",
+      };
+    }
+
+    if ((input.tier1PayoutCents ?? 0) !== 0) {
+      return {
+        ok: false,
+        code: "TIER1_PAYOUT_MUST_BE_ZERO",
+        reason: "Anti-Sybil 4-tier vesting strictly enforces Tier 1 immediate cash payout = $0.",
+      };
+    }
+
+    const cap = Math.trunc(input.microBoostCapCents ?? DEFAULT_MICRO_BOOST_CAP_CENTS);
+    if (cap <= 0 || cap > this.dailyBoostCapCents) {
+      return {
+        ok: false,
+        code: "BANDIT_BOOST_CAP_EXCEEDED",
+        reason: `microBoostCapCents (${cap}c) must be within (0, ${this.dailyBoostCapCents}c].`,
+      };
+    }
+
+    const campaignId = input.campaignId ?? this.nextId("msn_cmp");
+    const campaign: MissionCampaign = {
+      campaignId,
+      title: input.title,
+      city: input.city,
+      kind: input.kind ?? "verified_outcome_referral",
+      tier1PayoutCents: 0,
+      tier2D7Cents: Math.max(0, Math.trunc(input.tier2D7Cents ?? 500)),
+      tier3D14Cents: Math.max(0, Math.trunc(input.tier3D14Cents ?? 1_000)),
+      tier4D30Cents: Math.max(0, Math.trunc(input.tier4D30Cents ?? 1_500)),
+      microBoostCapCents: cap,
+      boostSpentCents: 0,
+      createdAtMs: this.clock.now(),
+    };
+    this.campaigns.set(campaignId, campaign);
+    return { ok: true, campaign: { ...campaign } };
+  }
+
+  submitProof(input: {
+    proofId?: string;
+    campaignId: string;
+    promoterId: string;
+    promoterAge: number;
+    ageEvidence?: AgeEvidence;
+    phoneNumber?: string;
+    phoneLineType?: string;
+    isVoipLine?: boolean;
+    ftcDisclosed: boolean;
+    sentimentConditioned: boolean;
+    rulesText?: string;
+    qrCode: string;
+    nonce: string;
+    mediaHash: string;
+    missionRewardCents?: number;
+    tier1PayoutCents?: number;
+  }): MissionsResult<{ proof: MissionProofSubmission }> {
+    const ageCheck = this.ageAuthority.assertAdult(
+      {
+        personId: input.promoterId,
+        statedAge: input.promoterAge,
+        ...input.ageEvidence,
+      },
+      "Paid growth mission promoter",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_MISSION_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason };
+    }
+
+    if ((input.tier1PayoutCents ?? 0) !== 0) {
+      return {
+        ok: false,
+        code: "TIER1_PAYOUT_MUST_BE_ZERO",
+        reason: "Tier 1 immediate signup/scan payout must be $0.",
+      };
+    }
+
+    if (input.rulesText) {
+      const leakReasons = this.leakGuard.check(input.rulesText);
+      if (leakReasons.length > 0) {
+        return {
+          ok: false,
+          code: "LEAK_BLOCKED",
+          reason: "Mission proof disclosure/rules text failed LeakGuard screening.",
+          leakReasons,
+        };
+      }
+    }
+
+    const lineLookup = this.carrierChecker.checkLine(input.phoneNumber, input.phoneLineType, input.isVoipLine);
+    if (lineLookup.isVoip) {
+      return {
+        ok: false,
+        code: "VOIP_PHONE_REJECTED",
+        reason: `VoIP or virtual line ('${lineLookup.lineType}') is blocked by anti-Sybil verification.`,
+      };
+    }
+
+    if (
+      !missionFtcPart465Compliant(input.ftcDisclosed, input.sentimentConditioned) ||
+      (input.rulesText && FTC_SENTIMENT_RE.test(input.rulesText))
+    ) {
+      return {
+        ok: false,
+        code: "FTC_PART_465",
+        reason: "FTC Part 465 requires clear material disclosure and prohibits sentiment-conditioned pay.",
+      };
+    }
+
+    const qrCode = input.qrCode.trim();
+    const nonce = input.nonce.trim();
+    const mediaHash = input.mediaHash.trim();
+    if (!qrCode || !nonce || !mediaHash) {
+      return {
+        ok: false,
+        code: "MISSING_PROOF_ARTIFACTS",
+        reason: "Serialized qrCode, nonce, and mediaHash are all required.",
+      };
+    }
+
+    const duplicates: string[] = [];
+    if (this.seenQrCodes.has(qrCode)) duplicates.push("qrCode");
+    if (this.seenNonces.has(nonce)) duplicates.push("nonce");
+    if (this.seenMediaHashes.has(mediaHash)) duplicates.push("mediaHash");
+    if (duplicates.length > 0) {
+      return {
+        ok: false,
+        code: "DUPLICATE_PROOF_ARTIFACT",
+        reason: `Duplicate mission proof artifact(s): ${duplicates.join(", ")}.`,
+        duplicates,
+      };
+    }
+
+    let current = this.promoterStates.get(input.promoterId) ?? { ...initialMissionRecord };
+    if (canStartNextMission(current)) {
+      current = stepMission(current, { type: "startNextMission" });
+    }
+
+    const campaign = this.campaigns.get(input.campaignId);
+    const derivedCampaignReward = campaign ? campaign.tier2D7Cents + campaign.tier3D14Cents + campaign.tier4D30Cents : 0;
+    const reward = Math.trunc(input.missionRewardCents ?? derivedCampaignReward);
+
+    const ev: MissionEvent = {
+      type: "submitMissionProof",
+      promoterAge: ageCheck.age,
+      isVoipLine: false,
+      ftcDisclosed: input.ftcDisclosed,
+      sentimentConditioned: input.sentimentConditioned,
+      missionRewardCents: reward,
+    };
+
+    if (
+      !canSubmitMissionProof(current, ageCheck.age, false, input.ftcDisclosed, input.sentimentConditioned, reward) ||
+      !missionsEnabled(current, ev)
+    ) {
+      const code =
+        current.lifetimePaidCents + reward > lifetimeMissionCapCents
+          ? "LIFETIME_CAP_EXCEEDED"
+          : "MISSION_SUBMISSION_REJECTED";
+      return {
+        ok: false,
+        code,
+        reason:
+          code === "LIFETIME_CAP_EXCEEDED"
+            ? `Mission reward (${reward}c) would exceed lifetime cap (${lifetimeMissionCapCents}c).`
+            : `Promoter '${input.promoterId}' cannot submit mission proof in phase '${current.phase}'.`,
+      };
+    }
+
+    const next = stepMission(current, ev);
+    this.promoterStates.set(input.promoterId, next);
+    this.seenQrCodes.add(qrCode);
+    this.seenNonces.add(nonce);
+    this.seenMediaHashes.add(mediaHash);
+
+    const proofId = input.proofId ?? this.nextId("msn_prf");
+    const proof: MissionProofSubmission = {
+      proofId,
+      campaignId: input.campaignId,
+      promoterId: input.promoterId,
+      qrCode,
+      nonce,
+      mediaHash,
+      phoneLineType: lineLookup.lineType,
+      submittedAtMs: this.clock.now(),
+      state: { ...next },
+    };
+    this.proofs.set(proofId, proof);
+    return { ok: true, proof: this.getProof(proofId)! };
+  }
+
+  vestProof(
+    proofId: string,
+    opts: { retainedActive: boolean; explicitDaysElapsed?: number },
+  ): MissionsResult<{ proof: MissionProofSubmission; tier: VestingTier; daysElapsed: number }> {
+    const proof = this.proofs.get(proofId);
+    if (!proof) {
+      return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    const daysElapsed =
+      opts.explicitDaysElapsed !== undefined
+        ? Math.trunc(opts.explicitDaysElapsed)
+        : Math.floor(Math.max(0, this.clock.now() - proof.submittedAtMs) / DAY);
+
+    let current = this.promoterStates.get(proof.promoterId) ?? proof.state;
+    if (!opts.retainedActive) {
+      return {
+        ok: false,
+        code: "RETENTION_NOT_MET",
+        reason: "Referred member did not remain active; payout stays $0 at Tier 1.",
+      };
+    }
+
+    if (daysElapsed < d7RetentionDays) {
+      return {
+        ok: false,
+        code: "VESTING_WINDOW_NOT_REACHED",
+        reason: `Only ${daysElapsed} day(s) elapsed; Tier 2 unlocks at D${d7RetentionDays} (Tier 1 = $0).`,
+      };
+    }
+
+    if (canVestD7(current, daysElapsed, true)) {
+      current = stepMission(current, { type: "vestD7", daysElapsed, retainedActive: true });
+    }
+    if (daysElapsed >= d14RetentionDays && canVestD14(current, daysElapsed, true)) {
+      current = stepMission(current, { type: "vestD14", daysElapsed, retainedActive: true });
+    }
+    if (daysElapsed >= d30RetentionDays && canVestD30(current, daysElapsed, true)) {
+      current = stepMission(current, { type: "vestD30", daysElapsed, retainedActive: true });
+    }
+
+    this.promoterStates.set(proof.promoterId, current);
+    proof.state = { ...current };
+    return { ok: true, proof: this.getProof(proofId)!, tier: current.tier, daysElapsed };
+  }
+
+  releasePayout(proofId: string): MissionsResult<{ proof: MissionProofSubmission; paidCents: number }> {
+    const proof = this.proofs.get(proofId);
+    if (!proof) {
+      return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
+    const ev: MissionEvent = { type: "releaseMissionPayout" };
+    if (!canReleaseMissionPayout(current) || !missionsEnabled(current, ev)) {
+      return {
+        ok: false,
+        code: "VESTING_REQUIRED_BEFORE_PAYOUT",
+        reason: "Tier 1 payout is $0; retention vesting at D7/D14/D30 is required before releasing cash payout.",
+      };
+    }
+    const next = stepMission(current, ev);
+    this.promoterStates.set(proof.promoterId, next);
+    proof.state = { ...next };
+    return { ok: true, proof: this.getProof(proofId)!, paidCents: next.paidCents };
+  }
+
+  revokeProof(proofId: string): MissionsResult<{ proof: MissionProofSubmission }> {
+    const proof = this.proofs.get(proofId);
+    if (!proof) {
+      return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
+    const ev: MissionEvent = { type: "revokeMission" };
+    if (!canRevokeMission(current) || !missionsEnabled(current, ev)) {
+      return {
+        ok: false,
+        code: "REVOKE_NOT_ALLOWED",
+        reason: `Cannot revoke mission in phase '${current.phase}'.`,
+      };
+    }
+    const next = stepMission(current, ev);
+    this.promoterStates.set(proof.promoterId, next);
+    proof.state = { ...next };
+    return { ok: true, proof: this.getProof(proofId)! };
+  }
+
+  /** Record empirical Bandit arm outcome (pulls, successes, STOP opt-outs) for stateful selection. */
+  recordBanditOutcome(armId: string, outcome: { success: boolean; stopped?: boolean }): BanditArmState {
+    const existing = this.banditArms.get(armId) ?? {
+      armId,
+      pulls: 0,
+      successes: 0,
+      stops: 0,
+      spentCents: 0,
+      empiricalRewardRate: 0,
+      stopRate: 0,
+    };
+    existing.pulls += 1;
+    if (outcome.success) existing.successes += 1;
+    if (outcome.stopped) existing.stops += 1;
+    existing.empiricalRewardRate = existing.pulls > 0 ? existing.successes / existing.pulls : 0;
+    existing.stopRate = existing.pulls > 0 ? existing.stops / existing.pulls : 0;
+    this.banditArms.set(armId, existing);
+    return { ...existing };
+  }
+
+  /**
+   * Stateful deterministic epsilon-greedy Bandit arm selection using seeded Rng.
+   * Uses tracked empirical reward rates when available (falling back to prior `rewardRate`),
+   * and avoids arms whose STOP rate breaches 10% once n >= 20.
+   */
+  selectBanditArm(arms: readonly { armId: string; rewardRate?: number }[], exploreProb = 0.15): string {
+    if (arms.length === 0) throw new Error("selectBanditArm requires at least one arm");
+    const eligible = arms.filter((a) => {
+      const tracked = this.banditArms.get(a.armId);
+      return !(tracked && tracked.pulls >= 20 && tracked.stopRate > 0.1);
+    });
+    const pool = eligible.length > 0 ? eligible : arms;
+    const scoreOf = (a: { armId: string; rewardRate?: number }): number => {
+      const tracked = this.banditArms.get(a.armId);
+      if (tracked && tracked.pulls > 0) return tracked.empiricalRewardRate;
+      return a.rewardRate ?? 0;
+    };
+    if (this.rng.bool(exploreProb)) {
+      return this.rng.pick(pool).armId;
+    }
+    let best = pool[0]!;
+    let bestScore = scoreOf(best);
+    for (const arm of pool) {
+      const s = scoreOf(arm);
+      if (s > bestScore) {
+        best = arm;
+        bestScore = s;
+      }
+    }
+    return best.armId;
+  }
+
+  recordMicroBoost(input: {
+    campaignId: string;
+    armId: string;
+    amountCents: number;
+  }): MissionsResult<{ boost: BanditBoostRecord; dailyBoostSpentCents: number; totalBoostSpentCents: number }> {
+    const amount = Math.trunc(input.amountCents);
+    if (amount <= 0) {
+      return { ok: false, code: "INVALID_AMOUNT", reason: "Micro-boost amountCents must be positive." };
+    }
+
+    const dayKey = this.rollDailyBoostWindow();
+    const campaign = this.campaigns.get(input.campaignId);
+    const campaignCap = campaign?.microBoostCapCents ?? DEFAULT_MICRO_BOOST_CAP_CENTS;
+    const campaignSpent = campaign ? campaign.boostSpentCents : (this.unknownCampaignSpend.get(input.campaignId) ?? 0);
+
+    if (campaignSpent + amount > campaignCap) {
+      return {
+        ok: false,
+        code: "BANDIT_BOOST_CAP_EXCEEDED",
+        reason: `Micro-boost (${amount}c) exceeds campaign Bandit cap (${campaignSpent}c / ${campaignCap}c).`,
+      };
+    }
+
+    if (this.dailyBoostSpentCents + amount > this.dailyBoostCapCents) {
+      return {
+        ok: false,
+        code: "BANDIT_BOOST_CAP_EXCEEDED",
+        reason: `Micro-boost (${amount}c) exceeds daily Bandit cap for ${dayKey} (${this.dailyBoostSpentCents}c / ${this.dailyBoostCapCents}c).`,
+      };
+    }
+
+    if (campaign) {
+      campaign.boostSpentCents += amount;
+    } else {
+      this.unknownCampaignSpend.set(input.campaignId, campaignSpent + amount);
+    }
+
+    this.dailyBoostSpentCents += amount;
+    this.totalBoostSpentCents += amount;
+
+    const arm = this.banditArms.get(input.armId) ?? {
+      armId: input.armId,
+      pulls: 0,
+      successes: 0,
+      stops: 0,
+      spentCents: 0,
+      empiricalRewardRate: 0,
+      stopRate: 0,
+    };
+    arm.spentCents += amount;
+    this.banditArms.set(input.armId, arm);
+
+    const boost: BanditBoostRecord = {
+      boostId: this.nextId("msn_bst"),
+      campaignId: input.campaignId,
+      armId: input.armId,
+      amountCents: amount,
+      dayKey,
+      atMs: this.clock.now(),
+    };
+    this.boosts.push(boost);
+    return {
+      ok: true,
+      boost,
+      dailyBoostSpentCents: this.dailyBoostSpentCents,
+      totalBoostSpentCents: this.totalBoostSpentCents,
+    };
+  }
+}
+
+/** Env-bound client for `/mock/corp/missions/*` (`CORP_MISSIONS_BASE_URL`). */
+export class MissionsHttpClient {
+  private readonly opts: CorpHttpClientOptions;
+
+  constructor(opts: CorpHttpClientOptions = {}) {
+    this.opts = opts;
+  }
+
+  createCampaign(
+    payload: {
+      title: string;
+      city: string;
+      kind?: string;
+      tier1_payout_cents?: number;
+      tier2_d7_cents?: number;
+      tier3_d14_cents?: number;
+      tier4_d30_cents?: number;
+      microBoostCapCents?: number;
+      requirePositiveSentiment?: boolean;
+      rules?: string;
+      allowMinors?: boolean;
+    },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "POST", "/campaigns", payload, reqOpts);
+  }
+
+  listCampaigns(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "GET", "/campaigns", undefined, pagination);
+  }
+
+  submitProof(
+    payload: {
+      campaignId?: string;
+      promoterId: string;
+      promoterAge?: number;
+      phoneNumber?: string;
+      phoneLineType?: string;
+      isVoip?: boolean;
+      qrCode: string;
+      nonce: string;
+      mediaHash: string;
+      tier1_payout_cents?: number;
+      requirePositiveSentiment?: boolean;
+      sentimentCondition?: string;
+    },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "POST", "/proofs", payload, reqOpts);
+  }
+
+  listProofs(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "GET", "/proofs", undefined, pagination);
+  }
+
+  getProof(proofId: string): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "GET", `/proofs/${encodeURIComponent(proofId)}`);
+  }
+
+  vestProof(
+    proofId: string,
+    payload: { retentionDays?: number; retained?: boolean },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "POST", `/proofs/${encodeURIComponent(proofId)}/vest`, payload, reqOpts);
+  }
+
+  recordBoost(
+    payload: { campaignId: string; armId: string; amountCents: number },
+    reqOpts?: CorpRequestOptions,
+  ): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "POST", "/boosts", payload, reqOpts);
+  }
+
+  listBoosts(pagination?: CorpPaginationParams): Promise<CorpHttpResponse> {
+    return corpServiceRequest("missions", this.opts, "GET", "/boosts", undefined, pagination);
+  }
+}

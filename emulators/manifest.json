@@ -42,7 +42,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "3a953e8de9a6cda79178ef20e614b1f2853589545557545bab96ed1f06f24cf3"
+      "contractHash": "83e066f3125687fbf14315c54762827575275846a94c76e2368b789f50eaa97b"
     },
     {
       "service": "apollo",
@@ -61,7 +61,7 @@
         "packages/mock-services/src/services/citizens.ts"
       ],
       "status": "unverified",
-      "contractHash": "ff809c35cd9d630bf9a426263d57e94de1fadba0de4af46431e669554789148c"
+      "contractHash": "55beb06e4bb6b8375045b76e9f9f4d0d339d8f40f75bef308123ad29cb03d90a"
     },
     {
       "service": "arxiv",
@@ -170,6 +170,209 @@
       "capturesDir": "emulators/captures/clinicaltrials"
     },
     {
+      "service": "corp-channels",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_CHANNELS_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL",
+        "TELEGRAM_API_BASE_URL",
+        "WHATSAPP_API_BASE_URL"
+      ],
+      "envVars": [
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "corp_channels",
+        "telegram",
+        "whatsapp"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-channels.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "f64c54211a0f34df83bb7d50cd77ffddb3d45d4da418a993a632dce8ec70d967",
+      "notes": "Stateful multi-channel fallback messaging twin (10DLC SMS, RCS, WhatsApp Cloud API, Telegram Bot API)."
+    },
+    {
+      "service": "corp-compute-pool",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_COMPUTE_POOL_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "corp_compute_pool"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-compute-pool.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "142f4fe2e5f9339df8859dd32249424c9b2e27f85b1840d23d61f53b144201d7",
+      "notes": "Stateful fiat-first distributed compute pool & TOPLOC verification twin."
+    },
+    {
+      "service": "corp-demand-exchange",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_DEMAND_EXCHANGE_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "corp_demand_exchange"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-demand-exchange.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "adf27ef47155cc9cb31dc4849e2b8577d1684baff080b9846cf4e1e8fee4cc56",
+      "notes": "Stateful two-stage bid-blind Demand Exchange twin with 10% holdout, calibration, and sponsor auto-quarantine."
+    },
+    {
+      "service": "corp-evolution",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_EVOLUTION_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "corp_evolution"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-evolution.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "d31c576e3668734c98b8a1f36e11a16c8cc10619971eea53a5f10d2ece1407bb",
+      "notes": "Stateful Autonomous CI, Tier-2 safety gate, progressive canary, and clean-room DP flywheel twin."
+    },
+    {
+      "service": "corp-gpu-github",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_GPU_BASE_URL",
+      "baseUrlEnvs": [
+        "CORP_GITHUB_BASE_URL",
+        "HETZNER_CLOUD_API_BASE_URL",
+        "LAMBDA_API_BASE_URL",
+        "MOCK_SERVICES_URL",
+        "RUNPOD_API_BASE_URL"
+      ],
+      "envVars": [
+        "HETZNER_CLOUD_API_TOKEN",
+        "LAMBDA_API_KEY",
+        "RUNPOD_API_KEY"
+      ],
+      "aliases": [
+        "corp-github",
+        "corp-gpu",
+        "corp_gpu_github",
+        "hetzner",
+        "lambda",
+        "runpod"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-gpu-github.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "2db48324fb9e69609f4fea6676463103e89b42c576386ac1bca08f7a87052e09",
+      "notes": "Stateful fiat GPU (RunPod/Lambda/Hetzner) and GitHub PR/CheckRun/Canary Deployment twin."
+    },
+    {
+      "service": "corp-missions",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_MISSIONS_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "corp_missions"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-missions.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "92df604d9c70a543a1f05a6404dae0317bc17aa6f009a7656f5d349103816927",
+      "notes": "Stateful Real-World Mission Proof-of-Promotion, 4-tier retention vesting, and Bandit boost twin."
+    },
+    {
+      "service": "corp-sponsorship",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_SPONSORSHIP_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "corp_sponsorship"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-sponsorship.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "6560269e85a319cf813deae00dfac6123b3549045ee40faad967cfc8cb177edd",
+      "notes": "Stateful k-anonymous cohort validation, sponsor negotiation, and event escrow twin."
+    },
+    {
+      "service": "corp-treasury",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_TREASURY_BASE_URL",
+      "baseUrlEnvs": [
+        "MERCURY_API_BASE_URL",
+        "MOCK_SERVICES_URL"
+      ],
+      "envVars": [
+        "MERCURY_API_TOKEN"
+      ],
+      "aliases": [
+        "corp_treasury",
+        "mercury"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-treasury.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "a355fcd08f87d7c4872973c902911aa7540b27a17db52afab48569c01d221a92",
+      "notes": "Stateful fiat-first Treasury (Mercury/Stripe Connect/ACH), 50/50 ledger, Assembly votes, Rule 152, and W-9/1099-NEC twin."
+    },
+    {
+      "service": "corp-video-avatar",
+      "kind": "voice",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CORP_VIDEO_AVATAR_BASE_URL",
+      "baseUrlEnvs": [
+        "LIVEKIT_URL",
+        "MOCK_SERVICES_URL",
+        "RECALL_API_BASE_URL",
+        "SIMLI_API_BASE_URL",
+        "TAVUS_API_BASE_URL"
+      ],
+      "envVars": [
+        "LIVEKIT_API_KEY",
+        "RECALL_API_KEY",
+        "SIMLI_API_KEY",
+        "TAVUS_API_KEY"
+      ],
+      "aliases": [
+        "corp_video_avatar",
+        "livekit",
+        "recall",
+        "simli",
+        "tavus"
+      ],
+      "files": [
+        "packages/mock-services/src/services/corp-video-avatar.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "06c82ca401f105a65daba469c83c837d07d505c51958828551e46084a58dc14e",
+      "notes": "Stateful video avatar and meeting bot twin (LiveKit/Simli/Tavus/Recall.ai) with AI disclosure, 2-party consent, and Reg D gates."
+    },
+    {
       "service": "dating",
       "kind": "http",
       "provider": "vibestack-custom",
@@ -190,7 +393,7 @@
         "packages/mock-services/src/web/dating.ts"
       ],
       "status": "verified",
-      "contractHash": "ab9d3e2b5d41126140f9ccf5b9d5dba5d6950b2c9e4678bf92505646150e298d",
+      "contractHash": "218285233663c993254a499a595b7b2d71a1007015ad04b9111916d61586c072",
       "verifiedAt": "2026-12-06T10:31:14.918Z",
       "verifiedEndpoints": [
         "GET /web/dating/hinge"
@@ -327,7 +530,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "3a953e8de9a6cda79178ef20e614b1f2853589545557545bab96ed1f06f24cf3",
+      "contractHash": "83e066f3125687fbf14315c54762827575275846a94c76e2368b789f50eaa97b",
       "notes": "Stateful transactional email twin for SendGrid, Postmark, and SMTP."
     },
     {
@@ -1051,7 +1254,7 @@
         "packages/mock-services/src/services/email.ts"
       ],
       "status": "unverified",
-      "contractHash": "3a953e8de9a6cda79178ef20e614b1f2853589545557545bab96ed1f06f24cf3"
+      "contractHash": "83e066f3125687fbf14315c54762827575275846a94c76e2368b789f50eaa97b"
     },
     {
       "service": "runway",
@@ -1311,8 +1514,8 @@
       ],
       "docsUrl": "https://www.upwork.com/developer/documentation/graphql/api/docs/index.html",
       "files": [
-        "packages/mock-services/src/services/upwork.ts",
         "packages/mock-services/src/seeds/growth.ts",
+        "packages/mock-services/src/services/upwork.ts",
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
@@ -1455,8 +1658,8 @@
       ],
       "docsUrl": "https://www.workatastartup.com/",
       "files": [
-        "packages/mock-services/src/services/yc.ts",
         "packages/mock-services/src/seeds/growth.ts",
+        "packages/mock-services/src/services/yc.ts",
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",

@@ -98,11 +98,14 @@ export function buildMockServicesEnv(
     MARKETING_MOCK_BASE_URL: base,
     MARKETING_MOCK_LLM: "1",
 
-    // LLMs (Surplus Intelligence + OpenAI fallback)
+    // LLMs (Surplus Intelligence + OpenAI fallback + opt-in Self-Hosted OpenAI-compat)
     SURPLUS_BASE_URL: `${base}/llm/surplus/v1`,
     SURPLUS_API_KEY: opts.surplusApiKey ?? "sim-surplus-api-key",
     OPENAI_BASE_URL: `${base}/llm/openai/v1`,
     OPENAI_API_KEY: opts.openaiApiKey ?? "sim-openai-api-key",
+    SELF_HOSTED_LLM_BASE_URL: `${base}/llm/openai/v1`,
+    LLM_SELF_HOSTED_BASE_URL: `${base}/llm/openai/v1`,
+    SELF_HOSTED_LLM_API_KEY: "sim-self-hosted-llm-key",
 
     // Cloudflare Workers AI (Clef / Clef-Flash)
     CLOUDFLARE_AI_BASE_URL: `${base}/cf/client/v4`,
@@ -267,6 +270,47 @@ export function buildMockServicesEnv(
     BACKUP_HEARTBEAT_URL: `${base}/webhooks-sink/backup/heartbeat`,
     MARKETING_ATTRIBUTION_URL: `${base}/webhooks-sink/marketing/attribution`,
     TELEMETRY_SINK_URL: `${base}/telemetry-sink`,
+
+    // Additional Video Ops Twins (Runway / HeyGen)
+    RUNWAY_API_BASE_URL: `${base}/ops/runway`,
+    RUNWAY_API_KEY: "sim-runway-api-key",
+    HEYGEN_API_BASE_URL: `${base}/ops/heygen`,
+    HEYGEN_API_KEY: "sim-heygen-api-key",
+
+    // Autonomous Corporation Digital Twins (All 9 Corp Services + Native Provider Endpoints)
+    CORP_VIDEO_AVATAR_BASE_URL: `${base}/mock/corp/video-avatar`,
+    CORP_SPONSORSHIP_BASE_URL: `${base}/mock/corp/sponsorship`,
+    CORP_COMPUTE_POOL_BASE_URL: `${base}/mock/corp/compute-pool`,
+    CORP_MISSIONS_BASE_URL: `${base}/mock/corp/missions`,
+    CORP_EVOLUTION_BASE_URL: `${base}/mock/corp/evolution`,
+    CORP_TREASURY_BASE_URL: `${base}/mock/corp/treasury`,
+    CORP_DEMAND_EXCHANGE_BASE_URL: `${base}/mock/corp/demand-exchange`,
+    CORP_CHANNELS_BASE_URL: `${base}/mock/corp/channels`,
+    CORP_GPU_BASE_URL: `${base}/mock/corp/gpu`,
+    CORP_GITHUB_BASE_URL: `${base}/mock/corp/github`,
+    CORP_GPU_GITHUB_BASE_URL: `${base}/mock/corp/gpu`,
+
+    LIVEKIT_URL: `${base}/mock/corp/video-avatar`,
+    LIVEKIT_API_KEY: "sim-livekit-api-key",
+    LIVEKIT_API_SECRET: "sim-livekit-api-secret",
+    SIMLI_API_BASE_URL: `${base}/mock/corp/video-avatar`,
+    SIMLI_API_KEY: "sim-simli-api-key",
+    TAVUS_API_BASE_URL: `${base}/mock/corp/video-avatar`,
+    TAVUS_API_KEY: "sim-tavus-api-key",
+    RECALL_API_BASE_URL: `${base}/mock/corp/video-avatar`,
+    RECALL_API_KEY: "sim-recall-api-key",
+    MERCURY_API_BASE_URL: `${base}/mock/corp/treasury`,
+    MERCURY_API_TOKEN: "sim-mercury-api-token",
+    RUNPOD_API_BASE_URL: `${base}/mock/corp/gpu`,
+    RUNPOD_API_KEY: "sim-runpod-api-key",
+    LAMBDA_API_BASE_URL: `${base}/mock/corp/gpu`,
+    LAMBDA_API_KEY: "sim-lambda-api-key",
+    HETZNER_CLOUD_API_BASE_URL: `${base}/mock/corp/gpu`,
+    HETZNER_CLOUD_API_TOKEN: "sim-hetzner-api-token",
+    WHATSAPP_API_BASE_URL: `${base}/mock/corp/channels/whatsapp`,
+    WHATSAPP_ACCESS_TOKEN: "sim-whatsapp-access-token",
+    TELEGRAM_API_BASE_URL: `${base}/mock/corp/channels/telegram`,
+    TELEGRAM_BOT_TOKEN: "sim-telegram-bot-token",
 
     ...(opts.extra ?? {}),
   };

@@ -21,7 +21,9 @@ import { HttpValidationError, validatePublicHttpsUrl } from "./validation.ts";
 
 export const VESTING_HOLD_MS = {
   tier0: 0,
-  tier1: 0,
+  tier1: 14 * 86_400_000,
+  tier1TrustedPostpaid: 7 * 86_400_000,
+  tier1DefaultOrPrepaid: 14 * 86_400_000,
   tier2TrustedPostpaid: 7 * 86_400_000,
   tier2DefaultOrPrepaid: 14 * 86_400_000,
   tier3OrganicAnchor: 48 * 3_600_000,
@@ -543,15 +545,19 @@ export class AntiFraudEngine {
     const isPrepaidOrMvno =
       input.phoneLineType === "prepaid" || input.phoneLineType === "mvno";
     const holdMs =
-      input.vestingTier <= 1
-        ? 0
-        : input.vestingTier === 2
+      input.vestingTier === 0
+        ? VESTING_HOLD_MS.tier0
+        : input.vestingTier === 1
           ? input.trustedOperator && !isPrepaidOrMvno
-            ? VESTING_HOLD_MS.tier2TrustedPostpaid
-            : VESTING_HOLD_MS.tier2DefaultOrPrepaid
-          : input.vestingTier === 3
-            ? VESTING_HOLD_MS.tier3OrganicAnchor
-            : 0;
+            ? VESTING_HOLD_MS.tier1TrustedPostpaid
+            : VESTING_HOLD_MS.tier1DefaultOrPrepaid
+          : input.vestingTier === 2
+            ? input.trustedOperator && !isPrepaidOrMvno
+              ? VESTING_HOLD_MS.tier2TrustedPostpaid
+              : VESTING_HOLD_MS.tier2DefaultOrPrepaid
+            : input.vestingTier === 3
+              ? VESTING_HOLD_MS.tier3OrganicAnchor
+              : 0;
 
     const unlockMs = effectiveCreatedMs + holdMs;
     const unlockAtIso = new Date(unlockMs).toISOString();
@@ -622,10 +628,20 @@ export class AntiFraudEngine {
     let status: AntiFraudClaimStatus = "approved";
     let adjudicationDueIso: string | null = null;
 
+    const isQuarantineOnlyPolicyReason =
+      !policyDecision.allowed &&
+      Boolean(
+        policyDecision.reason &&
+          (policyDecision.reason.startsWith("w9_required") ||
+            policyDecision.reason === "sybil_cluster_quarantined"),
+      );
+    const hasHardPolicyRejection = !policyDecision.allowed && !isQuarantineOnlyPolicyReason;
+
     if (
       phoneLookupBlocked ||
       input.phoneLineType === "voip" ||
       mediaDuplicate ||
+      hasHardPolicyRejection ||
       reasons.some(
         (r) =>
           r.startsWith("missing_video_url") ||
@@ -646,9 +662,9 @@ export class AntiFraudEngine {
     ) {
       status = "quarantined";
       adjudicationDueIso = new Date(nowMs + OP_Q_ADJUDICATION_SLA_MS).toISOString();
-    } else if (input.vestingTier <= 1) {
+    } else if (input.vestingTier === 1 && nowMs < unlockMs) {
       status = "vesting";
-      reasons.push("tier0_tier1_zero_instant_release");
+      reasons.push("tier1_zero_instant_release");
     } else if (input.vestingTier === 2 && nowMs < unlockMs) {
       status = "vesting";
       reasons.push("tier2_vesting_hold_active");
@@ -659,8 +675,6 @@ export class AntiFraudEngine {
           ? "organic_anchor_verification_required"
           : "tier3_48h_hold_active",
       );
-    } else if (!policyDecision.allowed) {
-      status = "rejected";
     }
 
     const maxAllowedByCarrier = isPrepaidOrMvno

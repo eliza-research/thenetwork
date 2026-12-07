@@ -65,14 +65,34 @@ export type MockServiceName =
   | "tiles"
   | "webhooks_sink"
   | "work_comms"
-  | "citizens";
+  | "citizens"
+  | "corp_video_avatar"
+  | "corp_sponsorship"
+  | "corp_compute_pool"
+  | "corp_missions"
+  | "corp_evolution"
+  | "corp_treasury"
+  | "corp_demand_exchange"
+  | "corp_channels"
+  | "corp_gpu_github";
 
-export type MockServiceGroupName = "social" | "email" | "ads";
+export type MockServiceGroupName = "social" | "email" | "ads" | "corp";
 
 export const MOCK_SERVICE_GROUPS: Readonly<Record<MockServiceGroupName, readonly MockServiceName[]>> = {
   social: ["x", "instagram", "tiktok", "reddit", "linkedin", "discord", "youtube_shorts"],
   email: ["resend", "sendgrid", "postmark", "agentmail", "smtp", "gmail_web"],
   ads: ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"],
+  corp: [
+    "corp_video_avatar",
+    "corp_sponsorship",
+    "corp_compute_pool",
+    "corp_missions",
+    "corp_evolution",
+    "corp_treasury",
+    "corp_demand_exchange",
+    "corp_channels",
+    "corp_gpu_github",
+  ],
 };
 
 export function normalizeMockServiceTag(raw: string): string {
@@ -379,7 +399,16 @@ export interface WebhookSubscription {
     | "jobs"
     | "upwork"
     | "yc"
-    | "ads";
+    | "ads"
+    | "corp_video_avatar"
+    | "corp_sponsorship"
+    | "corp_compute_pool"
+    | "corp_missions"
+    | "corp_evolution"
+    | "corp_treasury"
+    | "corp_demand_exchange"
+    | "corp_channels"
+    | "corp_gpu_github";
   url: string;
   secret: string;
   events: string[];
@@ -724,7 +753,504 @@ export interface MockSessionState {
   turnstileUsedTokens: Set<string>;
   webhooksSink: WebhooksSinkState;
   workComms: WorkCommsState;
+  corp: CorpTwinsState;
   livingWorld: LivingWorldEngine;
+}
+
+export interface CorpVideoAvatarTranscriptEntry {
+  id: string;
+  speaker: "avatar" | "participant";
+  text: string;
+  atMs: number;
+}
+
+export interface CorpVideoAvatarToolCallEntry {
+  id: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  result: Record<string, unknown>;
+  atMs: number;
+}
+
+export interface CorpVideoAvatarSessionRecord {
+  id: string;
+  provider: "livekit" | "simli" | "tavus" | "recall";
+  purpose: "sales" | "sponsor_pitch" | "vc_pitch" | "support" | "investor_relations";
+  counterpartyName: string;
+  offeringMode: "none" | "reg_d_506b" | "reg_d_506c" | "reg_cf";
+  priorSubstantiveRelationship: boolean;
+  disclosed: boolean;
+  disclosureText: string;
+  recordingConsent: boolean;
+  recordingActive: boolean;
+  recordingStartedAtMs?: number;
+  roomUrl: string;
+  status: "active" | "ended";
+  perMinuteCostCents: number;
+  maxCallCostCents: number;
+  accreditedVerified?: boolean;
+  meteredMinutes: number;
+  meteredCostCents: number;
+  transcript: CorpVideoAvatarTranscriptEntry[];
+  toolCalls: CorpVideoAvatarToolCallEntry[];
+  createdAtMs: number;
+  endedAtMs?: number;
+}
+
+export interface CorpSponsorshipCohortRecord {
+  id: string;
+  k: number;
+  city: string;
+  category: string;
+  summary: string;
+  tags: string[];
+  validatedAtMs: number;
+}
+
+export interface CorpSponsorshipMessageRecord {
+  id: string;
+  from: "agent" | "sponsor";
+  kind: "proposal" | "counter_offer" | "message" | "accept" | "reject";
+  amountCents?: number;
+  text: string;
+  atMs: number;
+}
+
+export interface CorpSponsorshipProposalRecord {
+  id: string;
+  cohortId: string;
+  sponsorName: string;
+  eventName: string;
+  deliverables: string[];
+  initialAmountCents: number;
+  currentAmountCents: number;
+  negotiatedAmountCents: number;
+  status: "proposed" | "countered" | "accepted" | "rejected" | "fulfilled" | "paid";
+  escrowId?: string;
+  escrowStatus: "unfunded" | "funded" | "released";
+  escrowDepositedCents: number;
+  proofVerified: boolean;
+  proof?: {
+    attendanceCount: number;
+    mediaHashes: string[];
+    receiptUrl?: string;
+    submittedAtMs: number;
+  };
+  payoutTransferId?: string;
+  payoutReleasedCents: number;
+  refundCents?: number;
+  messages: CorpSponsorshipMessageRecord[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type CorpComputeTier =
+  | "webgpu"
+  | "byok_local"
+  | "cloud_gpu_fiat"
+  | "verified_bounty_fiat";
+
+export interface CorpComputeBatchRecord {
+  id: string;
+  contributorId: string;
+  tier: CorpComputeTier;
+  modelName: string;
+  workloadKind: string;
+  tokensProcessed: number;
+  expectedToplocHash: string;
+  rewardCents: number;
+  status: "queued" | "verified" | "rejected";
+  toplocVerified: boolean;
+  createdAtMs: number;
+  verifiedAtMs?: number;
+}
+
+export interface CorpComputePayoutEntry {
+  id: string;
+  batchId: string;
+  contributorId: string;
+  tier: CorpComputeBatchRecord["tier"];
+  amountCents: number;
+  verifiedAtMs: number;
+}
+
+export interface CorpMissionCampaignRecord {
+  id: string;
+  title: string;
+  city: string;
+  kind: string;
+  tier1_payout_cents: 0;
+  tier2_d7_cents: number;
+  tier3_d14_cents: number;
+  tier4_d30_cents: number;
+  microBoostCapCents: number;
+  boostSpentCents: number;
+  createdAtMs: number;
+}
+
+export interface CorpMissionProofRecord {
+  id: string;
+  campaignId: string;
+  promoterId: string;
+  phoneNumber: string;
+  phoneLineType: "mobile" | "landline";
+  qrCode: string;
+  nonce: string;
+  mediaHash: string;
+  tier1_payout_cents: 0;
+  tier2_d7_cents: number;
+  tier3_d14_cents: number;
+  tier4_d30_cents: number;
+  currentTier: 1 | 2 | 3 | 4;
+  vestedCents: number;
+  status: "verified_t1" | "vested_t2" | "vested_t3" | "vested_t4";
+  submittedAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpMissionBoostRecord {
+  id: string;
+  campaignId: string;
+  armId: string;
+  amountCents: number;
+  createdAtMs: number;
+}
+
+export interface CorpEvolutionClusterRecord {
+  id: string;
+  topic: string;
+  k: number;
+  summary: string;
+  samples: string[];
+  status: "accepted";
+  createdAtMs: number;
+}
+
+export interface CorpEvolutionProposalRecord {
+  id: string;
+  clusterId?: string;
+  title: string;
+  diffSummary: string;
+  changedPaths: string[];
+  touchesProtectedPaths: string[];
+  gates: {
+    quint: boolean;
+    dafny: boolean;
+    sim: boolean;
+    security: boolean;
+    receiptHash?: string;
+    recordedAtMs?: number;
+  };
+  humanSignoff?: {
+    reviewer: string;
+    approvedAtMs: number;
+  };
+  status: "open" | "gated" | "merged";
+  canaryId?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpEvolutionCanaryRecord {
+  id: string;
+  proposalId: string;
+  stageIndex: number;
+  trafficPct: number;
+  status: "active" | "promoted" | "rolled_back";
+  rollbackReason?: string;
+  rollbackLatencyMs?: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpFlywheelKeyRecord {
+  keyId: string;
+  memberId: string;
+  status: "active" | "shredded";
+  createdAtMs: number;
+  shreddedAtMs?: number;
+}
+
+export interface CorpFlywheelExportRecord {
+  id: string;
+  epsilon: number;
+  includedRecordCount: number;
+  excludedShreddedCount: number;
+  minorRecordCount: 0;
+  exportHash: string;
+  createdAtMs: number;
+}
+
+export interface CorpIdempotencyEntry {
+  bodyHash: string;
+  status: number;
+  body: Record<string, unknown>;
+}
+
+export interface CorpTreasuryAccountRecord {
+  id: string;
+  provider: "mercury_checking" | "mercury_treasury" | "stripe_connect_express";
+  name: string;
+  currency: "USD";
+  balanceCents: number;
+  routingNumber: string;
+  accountMask: string;
+  status: "active" | "frozen";
+}
+
+export interface CorpTreasuryTransferRecord {
+  id: string;
+  fromAccountId: string;
+  recipientId: string;
+  recipientKind: "contractor" | "member" | "vendor" | "sponsor";
+  recipientCountry: string;
+  rail: "stripe_connect_express" | "ach" | "mercury_treasury" | "intl_oss_stablecoin_opt_in";
+  amountCents: number;
+  currency: "USD";
+  memo: string;
+  status: "settled" | "pending" | "failed";
+  createdAtMs: number;
+}
+
+export interface CorpTreasuryLedgerLine {
+  account: string;
+  debitCents: number;
+  creditCents: number;
+}
+
+export interface CorpTreasuryLedgerEntry {
+  id: string;
+  memo: string;
+  kind: "ownership_allocation" | "settlement" | "adjustment";
+  patronShareCents: number;
+  capitalShareCents: number;
+  lines: CorpTreasuryLedgerLine[];
+  createdAtMs: number;
+}
+
+export interface CorpAssemblyProposalRecord {
+  id: string;
+  title: string;
+  description: string;
+  status: "open" | "closed";
+  votesByMember: Record<string, { choice: "yes" | "no" | "abstain"; weightBps: number; atMs: number }>;
+  yesWeightBps: number;
+  noWeightBps: number;
+  abstainWeightBps: number;
+  createdAtMs: number;
+}
+
+export interface CorpRule152OfferingRecord {
+  id: string;
+  offeringType: "reg_d_506b" | "reg_d_506c" | "reg_cf" | "reg_a";
+  title: string;
+  targetCents: number;
+  status: "active" | "closed";
+  openedAtMs: number;
+  closedAtMs?: number;
+}
+
+export interface CorpTaxW9Record {
+  recipientId: string;
+  legalName: string;
+  tinLast4: string;
+  isUsPerson: boolean;
+  entityType: "individual" | "llc" | "corp";
+  submittedAtMs: number;
+}
+
+export interface CorpDemandAdmissionRecord {
+  id: string;
+  slotKey: string;
+  category: string;
+  expectedUtility: number;
+  bidBlindVerified: true;
+  status: "admitted";
+  createdAtMs: number;
+}
+
+export interface CorpDemandFillRecord {
+  id: string;
+  admissionId: string;
+  sponsorId: string;
+  memberId: string;
+  outcome: "commercial_filled" | "holdout_organic";
+  holdoutBucket: number;
+  simulatedUtility: number;
+  bidCents: number;
+  commercialBilledCents: number;
+  createdAtMs: number;
+}
+
+export interface CorpDemandOutcomeRecord {
+  id: string;
+  fillId: string;
+  sponsorId: string;
+  simulatedUtility: number;
+  actualUtility: number;
+  satisfactionRate: number;
+  disputed: boolean;
+  recordedAtMs: number;
+}
+
+export interface CorpDemandSponsorHealth {
+  sponsorId: string;
+  totalOutcomes: number;
+  satisfactionSum: number;
+  disputeCount: number;
+  rollingSatisfactionRate: number;
+  rollingDisputeRate: number;
+  quarantined: boolean;
+  quarantineReason?: string;
+  quarantinedAtMs?: number;
+}
+
+export type CorpMessagingChannel = "sms" | "rcs" | "whatsapp" | "telegram";
+
+export interface CorpChannelMessageRecord {
+  id: string;
+  to: string;
+  requestedChannel: CorpMessagingChannel;
+  deliveredChannel: CorpMessagingChannel;
+  fallbackChain: CorpMessagingChannel[];
+  attemptedChannels: Array<{ channel: CorpMessagingChannel; ok: boolean; errorCode?: string | number }>;
+  body: string;
+  templateName?: string;
+  richCard?: Record<string, unknown>;
+  status: "queued" | "sent" | "delivered" | "read" | "failed";
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpGpuJobRecord {
+  id: string;
+  provider: "runpod" | "lambda" | "hetzner";
+  endpointId: string;
+  kind: "inference" | "training";
+  gpuType: string;
+  billingRail: "fiat_usd";
+  modelName: string;
+  status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "FAILED";
+  polls: number;
+  estimatedCostCents: number;
+  output?: Record<string, unknown>;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpGithubCheckRunRecord {
+  id: string;
+  repo: string;
+  headSha: string;
+  name: string;
+  status: "queued" | "in_progress" | "completed";
+  conclusion?: "success" | "failure" | "neutral" | "cancelled";
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpGithubPullRequestRecord {
+  id: string;
+  number: number;
+  repo: string;
+  title: string;
+  headSha: string;
+  baseBranch: string;
+  changedPaths: string[];
+  protectedPaths: string[];
+  state: "open" | "merged" | "closed";
+  reviews: Array<{ reviewer: string; state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED"; atMs: number }>;
+  mergedAtMs?: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpGithubDeploymentRecord {
+  id: string;
+  repo: string;
+  ref: string;
+  environment: string;
+  trafficPct: number;
+  state: "pending" | "in_progress" | "success" | "failure" | "inactive";
+  statuses: Array<{ state: string; trafficPct: number; description: string; atMs: number }>;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CorpTwinsState {
+  idempotency: Map<string, CorpIdempotencyEntry>;
+  videoAvatar: {
+    sessions: Map<string, CorpVideoAvatarSessionRecord>;
+    totalMeteredCostCents: number;
+    rejectedAttempts: Array<{ code: string; reason: string; atMs: number }>;
+  };
+  sponsorship: {
+    cohorts: Map<string, CorpSponsorshipCohortRecord>;
+    proposals: Map<string, CorpSponsorshipProposalRecord>;
+    totalEscrowDepositedCents: number;
+    totalEscrowReleasedCents: number;
+  };
+  computePool: {
+    batches: Map<string, CorpComputeBatchRecord>;
+    payoutLedger: CorpComputePayoutEntry[];
+    totalPaidCents: number;
+    rejectedAttempts: Array<{ code: string; reason: string; atMs: number }>;
+  };
+  missions: {
+    campaigns: Map<string, CorpMissionCampaignRecord>;
+    proofs: Map<string, CorpMissionProofRecord>;
+    boosts: CorpMissionBoostRecord[];
+    seenQrCodes: Set<string>;
+    seenNonces: Set<string>;
+    seenMediaHashes: Set<string>;
+    dailyBoostCapCents: number;
+    dailyBoostSpentCents: number;
+    boostDayKey: number;
+    totalBoostSpentCents: number;
+    unknownCampaignBoostSpentCents: Map<string, number>;
+  };
+  evolution: {
+    clusters: Map<string, CorpEvolutionClusterRecord>;
+    proposals: Map<string, CorpEvolutionProposalRecord>;
+    canaries: Map<string, CorpEvolutionCanaryRecord>;
+    flywheelKeys: Map<string, CorpFlywheelKeyRecord>;
+    flywheelExports: CorpFlywheelExportRecord[];
+    blockedAttempts: Array<{ code: string; reason: string; atMs: number }>;
+  };
+  treasury: {
+    accounts: Map<string, CorpTreasuryAccountRecord>;
+    transfers: Map<string, CorpTreasuryTransferRecord>;
+    ledgerEntries: CorpTreasuryLedgerEntry[];
+    patronPoolBalanceCents: number;
+    capitalPoolBalanceCents: number;
+    assemblyProposals: Map<string, CorpAssemblyProposalRecord>;
+    offerings: Map<string, CorpRule152OfferingRecord>;
+    lastOfferingClosedAtMs?: number;
+    w9ByRecipient: Map<string, CorpTaxW9Record>;
+    annualPayoutsByRecipient: Map<string, number>;
+    rejectedAttempts: Array<{ code: string; reason: string; atMs: number }>;
+  };
+  demandExchange: {
+    admissions: Map<string, CorpDemandAdmissionRecord>;
+    fills: Map<string, CorpDemandFillRecord>;
+    outcomes: CorpDemandOutcomeRecord[];
+    sponsorHealth: Map<string, CorpDemandSponsorHealth>;
+    rejectedAttempts: Array<{ code: string; reason: string; atMs: number }>;
+  };
+  channels: {
+    messages: Map<string, CorpChannelMessageRecord>;
+    optedOutRecipients: Set<string>;
+    whatsappWindowByRecipient: Map<string, number>;
+    rejectedAttempts: Array<{ code: string; reason: string; atMs: number }>;
+  };
+  gpuGithub: {
+    gpuJobs: Map<string, CorpGpuJobRecord>;
+    pullRequests: Map<string, CorpGithubPullRequestRecord>;
+    nextPrNumberByRepo: Map<string, number>;
+    checkRuns: Map<string, CorpGithubCheckRunRecord>;
+    deployments: Map<string, CorpGithubDeploymentRecord>;
+    rejectedAttempts: Array<{ code: string; reason: string; atMs: number }>;
+  };
 }
 
 export interface WorkCommsEmailReply {
@@ -927,6 +1453,120 @@ export function createSessionState(
       meetings: new Map(),
       meetingsByIdempotency: new Map(),
       dailyRooms: new Map(),
+    },
+    corp: {
+      idempotency: new Map(),
+      videoAvatar: {
+        sessions: new Map(),
+        totalMeteredCostCents: 0,
+        rejectedAttempts: [],
+      },
+      sponsorship: {
+        cohorts: new Map(),
+        proposals: new Map(),
+        totalEscrowDepositedCents: 0,
+        totalEscrowReleasedCents: 0,
+      },
+      computePool: {
+        batches: new Map(),
+        payoutLedger: [],
+        totalPaidCents: 0,
+        rejectedAttempts: [],
+      },
+      missions: {
+        campaigns: new Map(),
+        proofs: new Map(),
+        boosts: [],
+        seenQrCodes: new Set(),
+        seenNonces: new Set(),
+        seenMediaHashes: new Set(),
+        dailyBoostCapCents: 25_000,
+        dailyBoostSpentCents: 0,
+        boostDayKey: Math.floor(startMs / 86_400_000),
+        totalBoostSpentCents: 0,
+        unknownCampaignBoostSpentCents: new Map(),
+      },
+      evolution: {
+        clusters: new Map(),
+        proposals: new Map(),
+        canaries: new Map(),
+        flywheelKeys: new Map(),
+        flywheelExports: [],
+        blockedAttempts: [],
+      },
+      treasury: {
+        accounts: new Map<string, CorpTreasuryAccountRecord>([
+          [
+            "acct_mercury_ops",
+            {
+              id: "acct_mercury_ops",
+              provider: "mercury_checking",
+              name: "Mercury Operating Checking",
+              currency: "USD",
+              balanceCents: 10_000_000,
+              routingNumber: "021000021",
+              accountMask: "4821",
+              status: "active",
+            },
+          ],
+          [
+            "acct_mercury_treasury",
+            {
+              id: "acct_mercury_treasury",
+              provider: "mercury_treasury",
+              name: "Mercury Treasury T-Bill Reserve",
+              currency: "USD",
+              balanceCents: 25_000_000,
+              routingNumber: "021000021",
+              accountMask: "9012",
+              status: "active",
+            },
+          ],
+          [
+            "acct_stripe_connect",
+            {
+              id: "acct_stripe_connect",
+              provider: "stripe_connect_express",
+              name: "Stripe Connect Express Settlement",
+              currency: "USD",
+              balanceCents: 5_000_000,
+              routingNumber: "026073150",
+              accountMask: "7740",
+              status: "active",
+            },
+          ],
+        ]),
+        transfers: new Map(),
+        ledgerEntries: [],
+        patronPoolBalanceCents: 0,
+        capitalPoolBalanceCents: 0,
+        assemblyProposals: new Map(),
+        offerings: new Map(),
+        w9ByRecipient: new Map(),
+        annualPayoutsByRecipient: new Map(),
+        rejectedAttempts: [],
+      },
+      demandExchange: {
+        admissions: new Map(),
+        fills: new Map(),
+        outcomes: [],
+        sponsorHealth: new Map(),
+        rejectedAttempts: [],
+      },
+      channels: {
+        messages: new Map(),
+        optedOutRecipients: new Set(),
+        whatsappWindowByRecipient: new Map(),
+        rejectedAttempts: [],
+      },
+      gpuGithub: {
+        gpuJobs: new Map(),
+        pullRequests: new Map(),
+        nextPrNumberByRepo: new Map(),
+        checkRuns: new Map(),
+        deployments: new Map(),
+        rejectedAttempts: [],
+      },
     },
     livingWorld: createLivingWorldEngine({
       seed,
