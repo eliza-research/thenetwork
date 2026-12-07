@@ -20,7 +20,7 @@ export function gatheringFollowupRequested(text: string): boolean {
 
 export function gatheringFollowupCommand(text: string): GatheringFollowupCommand | undefined {
   const line = text.trim().toLowerCase()
-    .replace(/,?\s+(?:please|thanks|thank you)(?:\s+(?:so much|very much|a lot))?[.!]?$/, "")
+    .replace(/,?\s+(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[.!]?$/, "")
     .replace(/[.!]$/, "");
   const [name, action, reference, revision, decision, peerDecision, extra] = line.split(/\s+/, 7);
   if (name !== "gathering" || !reference || !revision || extra !== undefined) return;

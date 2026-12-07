@@ -7,7 +7,7 @@ const peer = "ponmlkjihgfedcbaponmlkjihgfedcba";
 
 describe("monthly gathering follow-up command with a polite tail", () => {
   test("reads direct attendance, reference, and follow-up answers", () => {
-    for (const tail of [" please", ", please", " thanks", ", thank you", " thank you so much", " please."]) {
+    for (const tail of [" please", ", please", " thanks", ", thank you", " thank you so much", " please.", " pls", " thx"]) {
       const attended = `GATHERING ATTENDED ${reference} 1 YES${tail}`;
       expect(gatheringFollowupCommand(attended), attended).toEqual({ id, revision: 1, kind: "attendance", yes: true });
       const absent = `GATHERING ATTENDED ${reference} 1 NO${tail}`;
