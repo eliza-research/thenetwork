@@ -231,6 +231,7 @@ export function sentencesOf(t: string, preserveDecimals = false): { text: string
   return out.length ? out : [{ text: t, at: 0 }];
 }
 
+const SAFETY_COURTESY_HEAD = /^(?:thanks|thank\s+you)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?[,!\s]+/i;
 const POLITE_SAFETY_REQUEST = /^(?:please\s+)?(?:can|could)\s+you\s+(?:please\s+)?(?=(?:block|report)\s)/i;
 const FIRST_PERSON_SAFETY_REQUEST = /^(?:please\s+)?i(?:\s+(?:want|need)|'d like)\s+to\s+(?=(?:block|report)\s)/i;
 const FIRST_PERSON_NON_PERSON_HEAD = /^(?:a|an|the|some|any|all|every|this|that|it|one|two|three|four|five|six|seven|eight|nine|ten|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|today|tomorrow|tonight|weekend|weekday|lunch|dinner|breakfast|brunch|coffee|hour|hours|minute|minutes|min|mins|second|seconds|day|days|week|weeks|month|months|year|years|time|afternoon|morning|evening|night|noon|midnight|moment|calendar|schedule|agenda|plan|plans|event|events|meeting|meetings|appointment|appointments|session|sessions|class|classes|date|feedback|bug|bugs|issue|issues|problem|problems|complaint|complaints|review|reviews|out|off|up|spam|texts?|messages?|calls?|numbers?|notifications?|alerts?|emails?|ads?|bots?|accounts?|reminders?|updates?|invites?|links?|slots?|half|early|late|next|last|previous|following|upcoming|my|our|their|his|her|your|something|anything|nothing|everything|stuff|things?|people|persons?|everyone|everybody|anyone|anybody|someone|somebody|nobody|users?|strangers?|matches|dates)$/i;
@@ -345,14 +346,16 @@ export function classify(body: string): Classified {
   if (other !== undefined) out.otherAge = other;
 
   // spec/safetyCase.md, "Direct polite safety requests use the existing counterpart chooser"
-  const politeRequest = POLITE_SAFETY_REQUEST.exec(t);
-  const firstPersonRequest = politeRequest ? null : FIRST_PERSON_SAFETY_REQUEST.exec(t);
+  const courtesyHead = SAFETY_COURTESY_HEAD.exec(t);
+  const safetyBody = courtesyHead ? t.slice(courtesyHead[0].length) : t;
+  const politeRequest = POLITE_SAFETY_REQUEST.exec(safetyBody);
+  const firstPersonRequest = politeRequest ? null : FIRST_PERSON_SAFETY_REQUEST.exec(safetyBody);
   const polite = politeRequest ?? firstPersonRequest;
-  const command = polite ? t.slice(polite[0].length) : t;
+  const command = polite ? safetyBody.slice(polite[0].length) : safetyBody;
   const counterpart = COUNTERPART_SAFETY_REQUEST.exec(command);
   const determinerSafety = DETERMINER_SAFETY_REQUEST.exec(command);
-  const directCommand = !!polite || !!counterpart || !!determinerSafety;
-  const qualified = directCommand && (SAFETY_REQUEST_CONDITION.test(t) || SAFETY_REQUEST_DELAY.test(t));
+  const directCommand = !!courtesyHead || !!polite || !!counterpart || !!determinerSafety;
+  const qualified = directCommand && (SAFETY_REQUEST_CONDITION.test(t) || SAFETY_REQUEST_DELAY.test(t) || SAFETY_REQUEST_DELAY.test(safetyBody));
   const useNewForm = safetyRequestMayResolveTarget(directCommand, qualified);
   if (useNewForm && counterpart) {
     return { ...out, kind: /^block$/i.test(counterpart[1]!) ? "block" : "report", target: counterpart[2]!.replace(/\s+/g, " ") };
@@ -360,7 +363,7 @@ export function classify(body: string): Classified {
   if (useNewForm && determinerSafety) {
     return { ...out, kind: /^block$/i.test(determinerSafety[1]!) ? "block" : "report", target: determinerSafety[2]!.replace(/\s+/g, " ") };
   }
-  const safetyText = useNewForm && polite ? command.replace(/\s+please[.!?]*$/i, "") : t;
+  const safetyText = useNewForm ? command.replace(/\s+please[.!?]*$/i, "") : t;
   const blk = RX.block.exec(safetyText), rep = RX.report.exec(safetyText);
   if (blk) {
     const target = firstPersonRequest ? firstPersonTarget(blk[1]!) : blk[1]!.trim();

@@ -282,6 +282,36 @@ describe("first-person block requests", () => {
       expect(opp()?.stage).toBe("scheduled");
     });
 
+  test.each([
+    ["thanks, block my date", false],
+    ["thank you, report that guy", true],
+    ["thanks, block Ben", false],
+    ["thank you so much, report Ben", true],
+    ["thanks, can you block my match?", false],
+    ["thanks, I want to report Ben", true],
+  ])("a courtesy head acts on the booked counterpart: %s", async (text, reported) => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(w.net.safetyReports().map(r => [r.reporterId, r.subjectId])).toEqual(reported ? [["a", "b"]] : []);
+    expect(opp()?.stage).toBe("closed");
+  });
+
+  test.each([
+    "thanks, block Ben tomorrow",
+    "thanks, block Ben if he texts again",
+    "thanks, don't block Ben",
+    "thanks for nothing, block Ben",
+    "thanks, block the meeting",
+    "thank you, report the bug",
+  ])("a delayed, conditional, negated or non-person courtesy head acts on nobody: %s", async text => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual([]);
+    expect(w.net.safetyReports()).toEqual([]);
+    expect(opp()?.stage).toBe("scheduled");
+  });
+
   test("conditional and non-person determiner report forms do not report", async () => {
     const { w, opp } = await bookedPair();
     await w.say("a", "if he texts again, report that guy");
