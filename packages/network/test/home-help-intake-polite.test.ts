@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { homeHelpPlanCode } from "../service/bounded-home-help-consent-command.ts";
 import { boundedHomeHelpCommand } from "../service/bounded-home-help-intake.ts";
 
-// packages/network/service/README.md, "Private home-help review"
 describe("home-help intake command with a polite frame", () => {
   const id = "0f1e2d3c-4b5a-4968-8776-655443322110";
   const code = homeHelpPlanCode(id);
@@ -11,6 +10,8 @@ describe("home-help intake command with a polite frame", () => {
   test("a polite offer, withdrawal, closure, or submission still records the choice", () => {
     expect(boundedHomeHelpCommand("OFFER HOME HELP please")).toEqual({ kind: "offer" });
     expect(boundedHomeHelpCommand("please offer home help")).toEqual({ kind: "offer" });
+    expect(boundedHomeHelpCommand("pls offer home help")).toEqual({ kind: "offer" });
+    expect(boundedHomeHelpCommand("offer home help thx")).toEqual({ kind: "offer" });
     expect(boundedHomeHelpCommand("Offer home help, thanks")).toEqual({ kind: "offer" });
     expect(boundedHomeHelpCommand("Thank you so much, offer home help!")).toEqual({ kind: "offer" });
     expect(boundedHomeHelpCommand("WITHDRAW HOME HELP OFFER please")).toEqual({ kind: "withdraw_offer" });

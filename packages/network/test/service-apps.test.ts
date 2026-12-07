@@ -1707,7 +1707,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const helperIds = [first.id, second.id];
     expect((await staff("POST", "saf-tok", { action: "nominate", revision: 1, helperIds })).status).toBe(409);
     for (const helper of [first, second]) {
-      const offered = await send(turn(helper.phone, `offer-${helper.id}`, "OFFER HOME HELP"));
+      const offered = await send(turn(helper.phone, `offer-${helper.id}`, helper === first ? "OFFER HOME HELP please" : "OFFER HOME HELP"));
       expect((await offered.json()).replies.join("\n")).toContain("saved your offer");
     }
     expect((await staff("POST", "saf-tok", { action: "nominate", revision: 1, helperIds: [first.id] })).status).toBe(409);
