@@ -900,7 +900,7 @@ const growthReplyName = (raw: string): string =>
 function growthFriendFromReply(body: string): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
   const trimmed = body.trim();
   if (!trimmed || BRING_A_FRIEND_NEG_RE.test(trimmed)) return undefined;
-  const relMatch = /\b[Mm]y\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Za-z]{2,25})\b/.exec(trimmed);
+  const relMatch = /\b[Mm]y\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+(?:[Ii]s\s+)?([A-Za-z]{2,25})\b/.exec(trimmed);
   if (relMatch) {
     const first = relMatch[2]!;
     if (!NOT_A_NAME.test(first)) {
@@ -914,7 +914,7 @@ function growthFriendFromReply(body: string): Pick<MemberInviteRequest, "firstNa
   return undefined;
 }
 
-const NOT_A_NAME = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|maybe|thanks|thank|thx|cool|nice|great|hi|hey|hello|lol|sorry|nobody|none|later|done|perfect|awesome|bummer)$/i;
+const NOT_A_NAME = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|maybe|is|thanks|thank|thx|cool|nice|great|hi|hey|hello|lol|sorry|nobody|none|later|done|perfect|awesome|bummer)$/i;
 /** How long a probe waits for the answer to an open ask before it goes out anyway. */
 /** A member's message that asks for something (their follow-ups are not unsolicited). */
 const MEMBER_ASK = /\?|\b(looking for|i'?d (really )?(like|love)|i want|i need|can you|could you|help me|find me|anything (come|came) up|still hoping)\b/i;
@@ -2475,8 +2475,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     // A one-word answer is a name only when it is not an answer word: "Yes!" invites nobody called "Yes".
     const lone = /^\W*([A-Za-z]{2,})\W*$/.exec(body)?.[1];
     const loneName = lone && !NOT_A_NAME.test(lone) && consentOf(lone).answer === "unclear" ? growthReplyName(lone) : undefined;
-    const namedFriend = aw?.kind === "growth" && !isRequest ? /\b[Mm]y (?:friend|buddy|pal|coworker|roommate|cousin) ([A-Za-z]{2,})\b/.exec(body)?.[1] : undefined;
-    const friend = c.friendName ?? (aw?.kind === "growth" && !isRequest ? (namedFriend ? growthReplyName(namedFriend) : loneName) : undefined);
+    const namedFriend = aw?.kind === "growth" && !isRequest ? /\b[Mm]y (?:friend|buddy|pal|coworker|roommate|cousin) (?:[Ii]s )?([A-Za-z]{2,})\b/.exec(body)?.[1] : undefined;
+    const friend = c.friendName ?? (aw?.kind === "growth" && !isRequest ? (namedFriend && !NOT_A_NAME.test(namedFriend) ? growthReplyName(namedFriend) : loneName) : undefined);
     if (friend && (c.kind === "invite_friend" || aw?.kind === "growth") && !this.opts.issueMemberInvite) {
       m.awaiting = undefined;
       return this.invite(m, friend);

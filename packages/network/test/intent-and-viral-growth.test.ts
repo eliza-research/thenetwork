@@ -330,6 +330,42 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
     expect(w.to("rae", mark).some(m => m.body.includes(link))).toBe(true);
   });
 
+  test("'my friend is maya' reads Maya, not the verb, as the growth-reply name", async () => {
+    const token = "F".repeat(43);
+    const link = memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, token);
+    const requests: MemberInviteRequest[] = [];
+    const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30, area: "Greenpoint", interests: ["climbing"] }], {
+      growth: true,
+      memberInviteTurnAllowed: () => true,
+      issueMemberInvite: req => {
+        requests.push(req);
+        return { status: "issued", url: link };
+      },
+    });
+    await w.onboard("rae");
+    await w.run(DAY);
+    await w.say("rae", "Anyone around who'd want to find a regular climbing partner? I'm near Greenpoint.");
+    expect(await w.runUntil(() => w.to("rae").some(s => /couldn't find someone/.test(s.body)), 5 * DAY)).toBe(true);
+    expect(w.net.memberList().find(m => m.id === "rae")?.awaiting?.kind).toBe("growth");
+
+    const mark = w.mark();
+    await w.say("rae", "my friend is maya");
+    expect(w.to("rae", mark).some(m => /How long and how well have you known Maya/.test(m.body))).toBe(true);
+    await w.say("rae", "3 years, well");
+    await w.say("rae", "CONFIRM INVITE");
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      inviterId: "rae",
+      firstName: "Maya",
+      relationship: "friend",
+      durationMonths: 36,
+      depth: "well",
+      disposition: "issue",
+    });
+    expect(w.to("rae", mark).some(m => m.body.includes(link))).toBe(true);
+  });
+
   test("adult-only +1 Bring a Friend works for adults, blocks minors, and passes LeakGuard", async () => {
     expect(parseBringAFriendCommand("Can I bring a +1?")).toEqual({});
     expect(parseBringAFriendCommand("Can I bring my friend?")).toEqual({});
