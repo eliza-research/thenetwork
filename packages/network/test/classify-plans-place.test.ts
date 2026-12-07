@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { soloConciergeRequest } from "../service/solo-concierge.ts";
 import { publicPlanLocation } from "../src/classify.ts";
 
 describe("public plan place reading", () => {
@@ -61,5 +62,16 @@ describe("public plan place reading", () => {
     expect(publicPlanLocation("any plans in williamsburg", false, "nyc")).toEqual({ area: "Williamsburg", mentioned: true });
     expect(publicPlanLocation("any plans in bed stuy", false, "nyc")).toEqual({ area: "Bed-Stuy", mentioned: true });
     expect(publicPlanLocation("any plans in Kensington", false, "nyc")).toEqual({ mentioned: true });
+  });
+
+  test("a polite direct request keeps the named place", () => {
+    for (const sample of [
+      "show me some fun events in Williamsburg please",
+      "please show me some fun events in Williamsburg",
+      "show me some fun events in Williamsburg, please",
+      "show me some fun events in Williamsburg thanks",
+    ]) {
+      expect(soloConciergeRequest(sample), sample).toMatchObject({ area: "Williamsburg", mentioned: true });
+    }
   });
 });

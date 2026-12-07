@@ -66,7 +66,9 @@ const like = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\
 const SOLO_COMPOUND_BLOCK_RE = /\b(?:but|though|however|i'?m\s+\d+|i\s+am\s+\d+|years?\s+old|stop|block|report)\b/i;
 
 export function soloConciergeRequest(text: string, city?: CityId): SoloRequest | undefined {
-  const trimmed = text.trim();
+  const trimmed = text.trim()
+    .replace(/^(?:please|pls)(?:,\s*|\s+)/i, "")
+    .replace(/(?:,\s*|\s+)(?:please|pls|thanks|thank you|thx)[.!?]?$/i, "");
   if (!trimmed || SOLO_COMPOUND_BLOCK_RE.test(trimmed)) return;
   const request = /^(?:(?:anything fun|anything going on|what(?:['’]s| is) (?:happening|going on))(?: (today|tonight|tomorrow|this weekend|this week))?|(?:find|show me|suggest|recommend) (?:some )?(?:public |cool |fun |local )?(?:events|things to do)(?: (today|tonight|tomorrow|this weekend|this week))?)[.!?]?$/i.exec(trimmed);
   if (request) return { period: (request[1] ?? request[2] ?? "next seven days").toLowerCase() as Period };
