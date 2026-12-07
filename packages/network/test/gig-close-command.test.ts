@@ -65,7 +65,7 @@ describe("gig close command", () => {
   });
 
   test("only a direct filled text is a gig filled command", () => {
-    for (const direct of ["I filled my mover gig", "filled my mover gig", "we filled our mover gig, thanks", "filled the bartender gig please", "I hired someone for my mover gig", "hired someone for the mover gig, thank you", "filled my gig", "my mover gig is filled", "the mover gig is filled, thanks"]) {
+    for (const direct of ["I filled my mover gig", "filled my mover gig", "we filled our mover gig, thanks", "filled the bartender gig please", "I hired someone for my mover gig", "hired someone for the mover gig, thank you", "filled my gig", "my mover gig is filled", "the mover gig is filled, thanks", "I filled my mover gig pls", "I filled my mover gig thx", "I filled my mover gig, thanks so much"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
     for (const indirect of ["I filled my mover gig?", "I filled my mover gig tomorrow", "I filled my mover gig if nobody replies", "she filled my mover gig", "I didn't fill my mover gig", "have you filled my mover gig", "I filled my mover job", "I filled it, thanks", "my mover gig is filled tomorrow", "is my mover gig filled"]) {
