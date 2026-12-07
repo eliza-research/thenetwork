@@ -48,9 +48,9 @@ export function parseSuggestionReview(text: string, batch: SuggestionReviewBatch
   const review = batchReview(batch, owner, now);
   if (!review) return null;
   const trimmed = text.trim()
-    .replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "");
+    .replace(/^(?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "");
   const command = /: /.test(trimmed) ? trimmed
-    : trimmed.replace(/[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1");
+    : trimmed.replace(/[, ]+(?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i, "$1");
   const match = /^([Aa]ccept|[Rr]eject|[Ee]dit) ([A-Za-z0-9_-]+)\.([1-9][0-9]*) (10|[1-9])(?:(?: (private|matching))|(?:: ([^\r\n]+)))?[.!]?$/.exec(command);
   if (!match) return null;
   const verb = REVIEW_VERBS[match[1].toLowerCase() as keyof typeof REVIEW_VERBS];

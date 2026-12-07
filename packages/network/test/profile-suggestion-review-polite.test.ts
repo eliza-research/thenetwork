@@ -19,6 +19,8 @@ test("a polite suggestion review reply is read as the member's decision", () => 
   expect(parse("please reject batch1.2 1")).toMatchObject({ decisions: [{ action: "reject", suggestionId: "sug1" }] });
   expect(parse("reject batch1.2 1, thanks!")).toMatchObject({ decisions: [{ action: "reject", suggestionId: "sug1" }] });
   expect(parse("thanks, accept batch1.2 1 matching")).toMatchObject({ decisions: [{ action: "accept", suggestionId: "sug1", scope: "matchable" }] });
+  expect(parse("accept batch1.2 1 private pls")).toMatchObject({ decisions: [{ action: "accept", suggestionId: "sug1", scope: "agent_private" }] });
+  expect(parse("thx, accept batch1.2 1 private")).toMatchObject({ decisions: [{ action: "accept", suggestionId: "sug1", scope: "agent_private" }] });
 });
 
 test("quoted, hypothetical, and questioned review replies stay unread", () => {
