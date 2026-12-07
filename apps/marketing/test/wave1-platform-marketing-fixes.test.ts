@@ -248,7 +248,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
 
     for (const env of envs) {
       for (const authMode of modes) {
-        const provider = providers[modes.indexOf(authMode)]!;
+        const provider = providers[modes.indexOf(authMode)];
         const store = new MemoryMarketingStore({ clock });
         const agent = await store.upsertAgent({
           id: `agent-${env.MARKETING_ENV ?? env.NODE_ENV}-${authMode}`,
@@ -472,14 +472,16 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
     const smsEnqueued: Array<{ id: string; channel?: Channel }> = [];
     const defaultQueue: QueueLike<string> = {
       sql: "default",
-      async enqueue(_tx, items) {
+      enqueue(_tx, items) {
         for (const item of items) defaultEnqueued.push({ id: item.id, channel: item.channel });
+        return Promise.resolve();
       },
     };
     const smsQueue: QueueLike<string> = {
       sql: "sms",
-      async enqueue(_tx, items) {
+      enqueue(_tx, items) {
         for (const item of items) smsEnqueued.push({ id: item.id, channel: item.channel });
+        return Promise.resolve();
       },
     };
     const sink = queueSink(defaultQueue, {
@@ -510,21 +512,27 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
     // BlooioAdapter.receipt() resolves status via getMessageStatus and maps 404 to ChannelSendError("not_found")
     const client = new BlooioClient({
       apiKey: "test-blooio-key",
-      fetch: async (url) => {
+      fetch: (url) => {
         const u = String(url);
         if (u.endsWith("/messages")) {
-          return Response.json(
-            { data: { id: "msg_123", chat_id: "chat_abc", status: "sent", protocol: "imessage" } },
-            { status: 201 },
+          return Promise.resolve(
+            Response.json(
+              { data: { id: "msg_123", chat_id: "chat_abc", status: "sent", protocol: "imessage" } },
+              { status: 201 },
+            ),
           );
         }
         if (u.includes("/chats/chat_abc/messages/msg_123/status")) {
-          return Response.json(
-            { data: { id: "msg_123", chat_id: "chat_abc", status: "delivered", protocol: "imessage" } },
-            { status: 200 },
+          return Promise.resolve(
+            Response.json(
+              { data: { id: "msg_123", chat_id: "chat_abc", status: "delivered", protocol: "imessage" } },
+              { status: 200 },
+            ),
           );
         }
-        return Response.json({ error: { code: "not_found", message: "No such message" } }, { status: 404 });
+        return Promise.resolve(
+          Response.json({ error: { code: "not_found", message: "No such message" } }, { status: 404 }),
+        );
       },
     });
     const adapter = new BlooioAdapter(client, "+12125550100");

@@ -6,7 +6,6 @@ import {
   buildFencedAgentPrompt,
   DEFAULT_LLM_DEADLINE_MS,
   resolveSystemPrompt,
-  type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
 import {
   CANONICAL_MARKETING_AGENTS,
