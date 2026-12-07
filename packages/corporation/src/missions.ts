@@ -408,6 +408,14 @@ export class MissionsEngine {
       };
     }
 
+    if (input.proofId !== undefined && this.proofs.has(input.proofId)) {
+      return {
+        ok: false,
+        code: "PROOF_ALREADY_EXISTS",
+        reason: `Mission proof '${input.proofId}' already exists; re-submitting it would erase the live proof.`,
+      };
+    }
+
     let current = this.promoterStates.get(input.promoterId) ?? { ...initialMissionRecord };
     if (canStartNextMission(current)) {
       current = stepMission(current, { type: "startNextMission" });
@@ -450,7 +458,12 @@ export class MissionsEngine {
     this.seenNonces.add(nonce);
     this.seenMediaHashes.add(mediaHash);
 
-    const proofId = input.proofId ?? this.nextId("msn_prf");
+    let proofId = input.proofId;
+    if (proofId === undefined) {
+      do {
+        proofId = this.nextId("msn_prf");
+      } while (this.proofs.has(proofId));
+    }
     const proof: MissionProofSubmission = {
       proofId,
       campaignId: input.campaignId,

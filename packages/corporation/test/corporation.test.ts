@@ -727,6 +727,100 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F69b MissionsEngine: a second proof must not overwrite a live proof by re-using its id", () => {
+    const clock = new SimClock(START_MS);
+    const carrierChecker: PhoneCarrierChecker = {
+      checkLine(phoneNumber, hintedLineType, explicitIsVoip) {
+        const isVoip = explicitIsVoip === true || hintedLineType === "voip" || phoneNumber === "+18005550199";
+        return { lineType: isVoip ? "voip" : "mobile", isVoip, carrier: isVoip ? "TwilioVoIP" : "AT&T" };
+      },
+    };
+    const engine = new MissionsEngine({
+      clock,
+      rng: new Rng("msn-proof-id-reuse"),
+      carrierChecker,
+    });
+
+    const camp = engine.createCampaign({
+      title: "Verified Neighborhood Salon Intro",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      tier2D7Cents: 400,
+      tier3D14Cents: 600,
+      tier4D30Cents: 1_000,
+      microBoostCapCents: 4_000,
+    });
+    expect(camp.ok).toBe(true);
+    if (!camp.ok) return;
+
+    const base = {
+      campaignId: camp.campaign.campaignId,
+      phoneNumber: "+12125550144",
+      ftcDisclosed: true,
+      sentimentConditioned: false,
+    };
+
+    // Alice submits proof "proof_shared" with her own artifacts.
+    const alice = engine.submitProof({
+      ...base,
+      proofId: "proof_shared",
+      promoterId: "promo_alice",
+      promoterAge: 26,
+      qrCode: "QR-ALICE",
+      nonce: "N-ALICE",
+      mediaHash: "M-ALICE",
+    });
+    expect(alice.ok).toBe(true);
+    if (!alice.ok) return;
+    expect(alice.proof.promoterId).toBe("promo_alice");
+
+    // Bob re-submits the same proof id with fresh artifacts: must be rejected,
+    // not silently overwrite Alice's live proof (her vesting clock + payout path).
+    const bob = engine.submitProof({
+      ...base,
+      proofId: "proof_shared",
+      promoterId: "promo_bob",
+      promoterAge: 27,
+      qrCode: "QR-BOB",
+      nonce: "N-BOB",
+      mediaHash: "M-BOB",
+    });
+    expect(bob.ok).toBe(false);
+    if (bob.ok) return;
+    expect(bob.code).toBe("PROOF_ALREADY_EXISTS");
+    expect(engine.getProof("proof_shared")?.promoterId).toBe("promo_alice");
+    expect(engine.getProof("proof_shared")?.qrCode).toBe("QR-ALICE");
+
+    // Auto ids must skip an explicitly taken id: "msn_prf_2" is the next
+    // sequence value after the campaign consumed seq 1, so an explicit
+    // "msn_prf_2" proof followed by an auto-id proof must not collide.
+    const explicit = engine.submitProof({
+      ...base,
+      proofId: "msn_prf_2",
+      promoterId: "promo_carol",
+      promoterAge: 28,
+      qrCode: "QR-CAROL",
+      nonce: "N-CAROL",
+      mediaHash: "M-CAROL",
+    });
+    expect(explicit.ok).toBe(true);
+    if (!explicit.ok) return;
+
+    const auto = engine.submitProof({
+      ...base,
+      promoterId: "promo_dave",
+      promoterAge: 29,
+      qrCode: "QR-DAVE",
+      nonce: "N-DAVE",
+      mediaHash: "M-DAVE",
+    });
+    expect(auto.ok).toBe(true);
+    if (!auto.ok) return;
+    expect(auto.proof.proofId).not.toBe("msn_prf_2");
+    expect(engine.getProof("msn_prf_2")?.promoterId).toBe("promo_carol");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F70 VideoOutreachEngine: disclosure validation, pre-buffer recordingBufferActive, accredited 506(c), and budget cap", () => {
     const clock = new SimClock(START_MS);
     const engine = new VideoOutreachEngine({ clock });
