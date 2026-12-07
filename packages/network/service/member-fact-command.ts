@@ -62,7 +62,9 @@ export function memberFactCommand(text: string): MemberFactCommand | undefined {
   }
   const correct = CORRECT.exec(line);
   if (correct) {
-    const value = correct[2]!.trim();
+    const captured = correct[2]!.trim();
+    const stripped = captured.replace(/[ \t]*,?[ \t]+(?:please|pls|(?:thanks|thank[ \t]+you)(?:[ \t]+(?:so[ \t]+much|very[ \t]+much|a[ \t]+lot))?)[.!]?$/i, "").trim();
+    const value = stripped || captured;
     return value.length > 0 && value.length <= MEMBER_FACT_VALUE_LIMIT && !unsafeText.test(value)
       ? { kind: "correct", ref: normalizeRef(correct[1]!), value }
       : { kind: "invalid" };

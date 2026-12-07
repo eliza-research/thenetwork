@@ -12,6 +12,18 @@ describe("polite saved-fact correction command", () => {
     expect(memberFactCommand("thank you so much, CORRECT FACT #3 TO trail runner")).toEqual({
       kind: "correct", ref: "3", value: "trail runner",
     });
+    expect(memberFactCommand("please correct fact #1 to dog owner please")).toEqual({
+      kind: "correct", ref: "1", value: "dog owner",
+    });
+    expect(memberFactCommand("correct fact #1 to dog owner pls")).toEqual({
+      kind: "correct", ref: "1", value: "dog owner",
+    });
+    expect(memberFactCommand("edit fact #2 to night owl, thanks")).toEqual({
+      kind: "correct", ref: "2", value: "night owl",
+    });
+    expect(memberFactCommand("correct fact #3 to trail runner thank you so much")).toEqual({
+      kind: "correct", ref: "3", value: "trail runner",
+    });
   });
 
   it("keeps non-direct correction texts unread", () => {
