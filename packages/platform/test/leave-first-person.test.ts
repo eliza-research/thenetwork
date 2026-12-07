@@ -30,6 +30,8 @@ describe("a first-person leave request leaves one app only", () => {
       "thank you, please remove me from slop",
       "leave slop thank you so much",
       "remove me from slop thanks a lot",
+      "would you please remove me from slop",
+      "would you unsubscribe me from slop",
     ]) {
       expect(leaveTarget(text), text).toBe("slop");
       expect(detectKeyword(text), text).toBeUndefined();

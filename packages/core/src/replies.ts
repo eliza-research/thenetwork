@@ -836,7 +836,7 @@ interface AppLeaveName {
 
 export function readAppLeaveName(text: string): AppLeaveName | undefined {
   const folded = foldKeywordText(text).toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const m = /^(?:(?:ok|okay|hey|yes|yeah|please|pls|plz|(?:thanks|thank you)(?: so much| very much| a lot)?|thx|ty) )*(?:(?:(?:i (?:want|need) to|i wanna|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from|take me off|get me out of|i want out of)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from|take me off)) (.+)$/.exec(folded);
+  const m = /^(?:(?:ok|okay|hey|yes|yeah|please|pls|plz|(?:thanks|thank you)(?: so much| very much| a lot)?|thx|ty) )*(?:(?:(?:i (?:want|need) to|i wanna|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from|take me off|get me out of|i want out of)|(?:can|could|would) you (?:please )?(remove me from|unsubscribe me from|take me off)) (.+)$/.exec(folded);
   if (!m) return undefined;
   const verb = (m[1] ?? m[2])!;
   const app = m[3]!;
