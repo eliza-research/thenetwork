@@ -106,6 +106,8 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseFallbackSmsCommand("save 1, thanks so much")).toEqual({ kind: "save", index: 1 });
     expect(parseFallbackSmsCommand("save 1, thank you so much!")).toEqual({ kind: "save", index: 1 });
     expect(parseFallbackSmsCommand("thank you so much, save 1")).toEqual({ kind: "save", index: 1 });
+    expect(parseFallbackSmsCommand("thx, save 1")).toEqual({ kind: "save", index: 1 });
+    expect(parseFallbackSmsCommand("ty save 1")).toEqual({ kind: "save", index: 1 });
     expect(parseFallbackSmsCommand("report 2, thanks a lot")).toEqual({ kind: "report", index: 2 });
     expect(parseFallbackSmsCommand("thanks a lot, report 2")).toEqual({ kind: "report", index: 2 });
     expect(parseFallbackSmsCommand("more, thank you very much")).toEqual({ kind: "more" });
