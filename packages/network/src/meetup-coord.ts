@@ -347,7 +347,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   ) {
     state = "seated";
   } else if (
-    /^(?:(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?,?\s*)?here(?:,?\s+(?:please|pls|thanks|thx|thank you)(?:\s+(?:so much|very much|a lot))?)?[.!?\s]*$/.test(t) ||
+    /^(?:(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?,?\s*)?here(?:(?:,?\s*|[.!]\s+)(?:please|pls|thanks|thx|thank you)(?:\s+(?:so much|very much|a lot))?)?[.!?\s]*$/.test(t) ||
     arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+(?:here|outside|out\s+front)|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
     hasCurrentFirstPersonArrival(t)
   ) {
