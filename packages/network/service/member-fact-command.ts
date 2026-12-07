@@ -30,11 +30,12 @@ export interface MemberFactView {
   provenance?: Provenance | null;
 }
 
-const PREFIX = /^(?:show[ \t]+my[ \t]+facts|(?:correct|edit)[ \t]+fact|(?:remove|delete)[ \t]+fact|set[ \t]+fact[ \t]+scope|confirm[ \t]+fact[ \t]+edit|cancel[ \t]+fact[ \t]+edit)\b/i;
+const POLITE_HEAD = "(?:(?:please|pls|(?:thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)[ \\t]*,?[ \\t]+)?";
+const PREFIX = new RegExp(`^(?:show[ \\t]+my[ \\t]+facts|${POLITE_HEAD}(?:correct|edit)[ \\t]+fact|(?:remove|delete)[ \\t]+fact|set[ \\t]+fact[ \\t]+scope|confirm[ \\t]+fact[ \\t]+edit|cancel[ \\t]+fact[ \\t]+edit)\\b`, "i");
 const LIST = /^show[ \t]+my[ \t]+facts(?:[ \t]+page[ \t]+([1-9]\d{0,15}))?$/i;
 const ALIAS = /^what[ \t]+do[ \t]+you[ \t]+know[ \t]+about[ \t]+me\??$/i;
 const REF_TOKEN = "(pfr_[a-p]{32}|#?[1-9]\\d{0,3})";
-const CORRECT = new RegExp(`^(?:correct|edit)[ \\t]+fact[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(.+)$`, "i");
+const CORRECT = new RegExp(`^${POLITE_HEAD}(?:correct|edit)[ \\t]+fact[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(.+)$`, "i");
 const REMOVE = new RegExp(`^(?:remove|delete)[ \\t]+fact[ \\t]+${REF_TOKEN}$`, "i");
 const SCOPE = new RegExp(`^set[ \\t]+fact[ \\t]+scope[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(agent_private|private|matchable|matching|shareable)$`, "i");
 const CHOOSE = /^(confirm|cancel)[ \t]+fact[ \t]+edit[ \t]+(pfc_[a-p]{32})$/i;
