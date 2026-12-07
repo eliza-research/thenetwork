@@ -10,6 +10,9 @@ test("a polite photo consent answer reads as the answer", () => {
   expect(photoConsentReply("no photos, thanks")).toBe("no");
   expect(photoConsentReply("please no photos")).toBe("no");
   expect(photoConsentReply("thank you, no photos")).toBe("no");
+  expect(photoConsentReply("thanks so much, yes photos")).toBe("yes");
+  expect(photoConsentReply("yes photos, thanks so much")).toBe("yes");
+  expect(photoConsentReply("thank you so much, no photos")).toBe("no");
 });
 
 test("phrases that are not a direct consent answer stay unread", () => {
