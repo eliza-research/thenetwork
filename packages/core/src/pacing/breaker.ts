@@ -263,6 +263,8 @@ export class MultiSignalCircuitBreaker {
       }
       if (complaintRate > this.spamComplaintWarnRate) {
         this.throttled = true;
+      } else if (this.state === "closed") {
+        this.throttled = false;
       }
     }
 
