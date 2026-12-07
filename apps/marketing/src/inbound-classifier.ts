@@ -64,10 +64,23 @@ export interface InboundClassification {
 }
 
 const BOUNCE_SENDER_RE = /\b(mailer-daemon|postmaster|mail delivery subsystem)\b/i;
-const HARD_BOUNCE_TEXT_RE =
-  /\b(address not found|undeliverable|550\s+5\.1\.1|55[0-4]\b|5\.\d+\.\d+|user unknown|recipient rejected|message not delivered|mailbox unavailable|does not exist|no such user|permanent failure)\b/i;
-const SOFT_BOUNCE_TEXT_RE =
-  /\b(delivery incomplete|mailbox full|over quota|temporarily deferred|temporary failure|try again later|greylisted|rate limit exceeded|45[0-2]\b|4\.\d+\.\d+|transient bounce|soft bounce)\b/i;
+const STRONG_HARD_BOUNCE_TEXT_RE =
+  /\b(address not found|undeliverable|undelivered mail returned to sender|delivery status notification\s*\(failure\)|mail delivery failed|55[0-4][\s-]+5\.\d+\.\d+|user unknown|recipient(?: address)? rejected|message not delivered|mailbox unavailable|no such user|permanent failure|unrouteable address)\b/i;
+const CONTEXT_HARD_BOUNCE_TEXT_RE = /\b(55[0-4]\b|5\.\d+\.\d+|does not exist)\b/i;
+const STRONG_SOFT_BOUNCE_TEXT_RE =
+  /\b(delivery incomplete|delivery status notification\s*\(delay\)|mailbox (?:is\s+|temporarily\s+)?full|over mail(?:box)? quota|temporarily deferred|temporary (?:delivery\s+)?failure|45[0-2][\s-]+4\.\d+\.\d+|greylisted|transient bounce|soft bounce)\b/i;
+const CONTEXT_SOFT_BOUNCE_TEXT_RE =
+  /\b(over quota|try again later|rate limit exceeded|45[0-2]\b|4\.\d+\.\d+)\b/i;
+const DSN_FRAMING_RE =
+  /\b(delivery status notification|delivery incomplete|undelivered mail|undeliverable|mail delivery (?:failed|subsystem)|returned mail|failure notice|diagnostic-code:|remote server returned|final-recipient:)\b/i;
+const EMAIL_BOUNCE_CHANNELS = new Set<InboundChannel>(["email", "gmail_local", "work_email"]);
+const EXPLICIT_REPLY_EVENTS = new Set([
+  "email.replied",
+  "reply",
+  "replied",
+  "message.replied",
+  "inbound.reply",
+]);
 
 const OOO_SUBJECT_RE =
   /^\s*(?:auto(?:matic)?[\s-]*reply|out\s+of\s+(?:the\s+)?office|ooo\b|away\s+from\s+(?:the\s+)?office|vacation\s+(?:reply|auto[\s-]*responder)|on\s+(?:pto|vacation|leave))/i;
@@ -99,7 +112,19 @@ const SKEPTICAL_OBJECTION_KEYS = new Set<SocialObjectionKey>([
 
 export function stripQuotedInboundText(rawText: string): string {
   let cleaned = rawText.replace(/\r\n?/g, "\n");
-  cleaned = cleaned.replace(/\bOn\s+[\s\S]{3,160}?\bwrote:[\s\S]*$/i, "");
+  cleaned = cleaned.replace(/\bOn\s+(?:(?!\n\s*\n)[\s\S]){3,320}?\bwrote:[\s\S]*$/i, "");
+  cleaned = cleaned.replace(
+    /(?:^|\n)\s*-{2,}\s*(?:Original Message|Forwarded message)\s*-{2,}[\s\S]*$/i,
+    "",
+  );
+  cleaned = cleaned.replace(
+    /(?:^|\n)\s*_{8,}\s*\n\s*From:\s+[^\n]+\n\s*(?:Sent|Date):\s+[^\n]+[\s\S]*$/i,
+    "",
+  );
+  cleaned = cleaned.replace(
+    /\n\s*From:\s+[^\n]+\n\s*(?:Sent|Date):\s+[^\n]+\n\s*To:\s+[^\n]+\n\s*Subject:\s+[^\n]+[\s\S]*$/i,
+    "",
+  );
   cleaned = cleaned.replace(
     /(?:^|\n|\s)-{3,}\s*(?:Sent\s+by\b|Unsubscribe\b|Reply\s+STOP\b|Powered\s+by\b)[\s\S]*$/i,
     "",
@@ -112,6 +137,7 @@ export function stripQuotedInboundText(rawText: string): string {
   cleaned = cleaned.replace(/Sent\s+by\s+[^\n.]{1,80}?\bAI\s+assistant\b[^\n.]*\.?/gi, "");
   cleaned = cleaned.replace(/Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi, "");
   cleaned = cleaned.replace(/Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi, "");
+  cleaned = cleaned.replace(/Reply\s+STOP\s+to\s+opt\s+out\.?/gi, "");
   return cleaned.replace(/\s+/g, " ").trim();
 }
 
@@ -141,7 +167,6 @@ export function isOutOfOfficeMessage(input: {
   const hdrs = normalizedHeaders(input.headers);
   const autoSubmitted = hdrs["auto-submitted"];
   if (autoSubmitted && autoSubmitted !== "no") return true;
-  if (hdrs["x-auto-response-suppress"]) return true;
   const precedence = hdrs["precedence"];
   if (precedence && /\b(auto_reply|autoreply|vacation)\b/.test(precedence)) return true;
   if (hdrs["x-autoreply"] === "yes" || hdrs["x-autorespond"] === "yes") return true;
@@ -245,10 +270,20 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
   }
 
   const isBounceSender = BOUNCE_SENDER_RE.test(fromLower);
-  const hasHardBounceText = HARD_BOUNCE_TEXT_RE.test(combinedRaw);
-  const hasSoftBounceText = SOFT_BOUNCE_TEXT_RE.test(combinedRaw);
-
-  const isSoftBounceEvent =
+  const isSoftBounceType =
+    bounceType === "soft" ||
+    bounceType === "transient" ||
+    bounceType === "temporary" ||
+    bounceType === "deferred" ||
+    bounceType.includes("soft_bounce") ||
+    bounceType.includes("softbounce");
+  const isHardBounceType =
+    bounceType === "hard" ||
+    bounceType === "permanent" ||
+    bounceType.includes("hard_bounce") ||
+    bounceType.includes("hardbounce") ||
+    bounceType === "suppressed";
+  const isStructuredSoftBounce =
     eventType.includes("soft_bounce") ||
     eventType.includes("soft-bounce") ||
     eventType === "email.soft_bounced" ||
@@ -256,20 +291,41 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     eventType.includes("delivery_delayed") ||
     eventType.includes("deferred") ||
     eventType.includes("temp_fail") ||
-    bounceType === "soft" ||
-    bounceType === "transient" ||
-    bounceType === "temporary" ||
-    bounceType === "deferred" ||
-    /^4\.\d+\.\d+$/.test(dsnCode) ||
-    (hasSoftBounceText && !hasHardBounceText);
+    isSoftBounceType ||
+    /^4\.\d+\.\d+$/.test(dsnCode);
+  const isStructuredBounceContext =
+    isStructuredSoftBounce ||
+    isHardBounceType ||
+    eventType.includes("bounce") ||
+    eventType.includes("dropped") ||
+    eventType.includes("invalid_email") ||
+    /^5\.\d+\.\d+$/.test(dsnCode) ||
+    Boolean(input.bouncedRecipient);
+  const bounceScanText =
+    isBounceSender || isStructuredBounceContext ? combinedRaw : combinedText;
+  const allowTextBounceInference =
+    isBounceSender ||
+    isStructuredBounceContext ||
+    (EMAIL_BOUNCE_CHANNELS.has(input.channel) && !EXPLICIT_REPLY_EVENTS.has(eventType));
+  const hasDsnContext =
+    isBounceSender || isStructuredBounceContext || DSN_FRAMING_RE.test(bounceScanText);
+  const hasHardBounceText =
+    allowTextBounceInference &&
+    (STRONG_HARD_BOUNCE_TEXT_RE.test(bounceScanText) ||
+      (hasDsnContext && CONTEXT_HARD_BOUNCE_TEXT_RE.test(bounceScanText)));
+  const hasSoftBounceText =
+    allowTextBounceInference &&
+    (STRONG_SOFT_BOUNCE_TEXT_RE.test(bounceScanText) ||
+      (hasDsnContext && CONTEXT_SOFT_BOUNCE_TEXT_RE.test(bounceScanText)));
+
+  const isSoftBounceEvent = isStructuredSoftBounce || (hasSoftBounceText && !hasHardBounceText);
 
   const isHardBounceEvent =
     (!isSoftBounceEvent &&
       (eventType.includes("bounce") ||
         eventType.includes("dropped") ||
         eventType.includes("invalid_email") ||
-        bounceType === "hard" ||
-        bounceType === "permanent" ||
+        isHardBounceType ||
         /^5\.\d+\.\d+$/.test(dsnCode))) ||
     Boolean(input.bouncedRecipient && !isSoftBounceEvent);
 
