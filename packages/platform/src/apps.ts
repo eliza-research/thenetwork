@@ -74,7 +74,7 @@ export interface DomainCommand {
 }
 
 const DOMAIN_LIST_PATTERNS = [
-  /^(?:(?:show|list|view|check|get)\s+)?(?:(?:my|the)\s+)?(?:active\s+|enabled\s+)?domains$/,
+  /^(?:(?:show(?:\s+me)?|list|view|check|get)\s+)?(?:(?:my|the)\s+)?(?:active\s+|enabled\s+)?domains$/,
   /^(?:what|which)\s+domains\b/,
 ];
 
@@ -99,6 +99,8 @@ export function parseDomainCommand(text: string): DomainCommand | null {
     .trim()
     .replace(/[?.!]+$/, "");
   if (!norm) return null;
+  // A fully quoted definite-article request is quoted text, not a direct request.
+  if (/^["\u201c].*["\u201d]$/.test(text.trim()) && /\bthe\s+(?:active\s+|enabled\s+)?domains$/.test(norm)) return null;
   if (DOMAIN_LIST_PATTERNS.some(re => re.test(norm))) {
     return { action: "list", domains: [] };
   }
