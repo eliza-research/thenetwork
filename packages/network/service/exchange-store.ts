@@ -148,6 +148,9 @@ export async function createExchangeItem(
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(draft.subCategory))) {
     return { ok: false, reason: "sub_category_refused" };
   }
+  if (!exchangeCategoryMatchesSubCategory(draft.category, draft.subCategory)) {
+    return { ok: false, reason: "category_sub_category_mismatch" };
+  }
   const boundary = checkChildcareOrRideshareBoundary(`${draft.title}\n${draft.summary}`, draft.city);
   if (boundary.blocked) {
     return { ok: false, reason: boundary.subCategory };
@@ -528,6 +531,9 @@ export async function publishExchangeDraft(
   }
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(existing.subCategory))) {
     return { ok: false, reason: "sub_category_refused" };
+  }
+  if (!exchangeCategoryMatchesSubCategory(existing.category, existing.subCategory)) {
+    return { ok: false, reason: "category_sub_category_mismatch" };
   }
   const boundary = checkChildcareOrRideshareBoundary(`${existing.title}\n${existing.summary}`, existing.city);
   if (boundary.blocked) {
