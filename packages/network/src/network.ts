@@ -70,7 +70,7 @@ import { bookReplacementPlan, canTryGroupReplacement, mayOfferReviewedAlternate,
 import { bookingNoticeRosterCurrent, rescheduleAnswerAfterReceipt, rescheduleBookingSelected, rescheduleDeadline, rescheduleDraftCurrent, rescheduleTimeEligible, rescheduleVote } from "../../core/src/generated/meetingReschedule.ts";
 import {
   describeBookingStart, localBookingStart, parseNamedRescheduleRequest, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
-  rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, venueSwapUpdateKey, bookedUpdateKey, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
+  rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, venueSwapUpdateKey, bookedUpdateKey, sameRescheduleRoster, isPoliteHeadedRescheduleVote, type RescheduleCommand, type RescheduleDraft,
 } from "./rescheduling.ts";
 import {
   bookedGroupCanContinue, bookedReplyCurrent, closesForBlock, closesForMinor, initial as initialOpportunity, minorCloseTellsAcceptor, recurrenceAllowed, releasesOnRequesterClose, releasesPartialAcceptance, step as stepOpportunity,
@@ -2140,7 +2140,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const openRescheduleOffers = this.memberReply && !msg.reaction
       ? [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id) && this.currentReschedule(o, o.reschedule, now))
       : [];
-    const strictReschedule = /^RESCHEDULE\b/i.test(body.trim());
+    const strictReschedule = /^RESCHEDULE\b/i.test(body.trim()) || isPoliteHeadedRescheduleVote(body);
     const bookedPrompt = aw?.kind === "booked" ? this.opps.get(aw.oppId!) : undefined;
     const bookedCheckIn = aw?.kind === "booked" ? aw.bookedCheckIn : undefined;
     const bookedCheckInReceipt = bookedPrompt && bookedCheckIn

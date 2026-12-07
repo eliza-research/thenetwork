@@ -42,6 +42,20 @@ export const describeBookingStart = (at: number, tz: string = NY): string => {
 const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2} (?:[01]\\d|2[0-3]):[0-5]\\d)";
 const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`, "i");
 const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
+const POLITE_HEAD = /^(?:please|pls|(?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?)[, ]+/i;
+
+function politeHeadedVote(text: string): Extract<RescheduleCommand, { kind: "vote" }> | undefined {
+  const headed = text.replace(POLITE_HEAD, "");
+  if (headed === text) return undefined;
+  const vote = VOTE.exec(headed);
+  if (!vote) return undefined;
+  return { kind: "vote", accepted: vote[1]!.toLowerCase() === "yes", ref: vote[2]!.toLowerCase() };
+}
+
+/** A coded reschedule vote with a polite head ("thanks, RESCHEDULE YES <ref>"). */
+export function isPoliteHeadedRescheduleVote(raw: string): boolean {
+  return politeHeadedVote(raw.trim().replace(/\s+/g, " ")) !== undefined;
+}
 
 const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tomorrow|tmrw|tmr";
 const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
@@ -218,6 +232,8 @@ export interface RescheduleParseContext {
 
 export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: RescheduleParseContext): RescheduleCommand | undefined {
   const text = raw.trim().replace(/\s+/g, " ");
+  const headedVote = politeHeadedVote(text);
+  if (headedVote) return headedVote;
   if (/^RESCHEDULE\b/i.test(text)) {
     const vote = VOTE.exec(text);
     if (vote) return { kind: "vote", accepted: vote[1]!.toLowerCase() === "yes", ref: vote[2]!.toLowerCase() };
