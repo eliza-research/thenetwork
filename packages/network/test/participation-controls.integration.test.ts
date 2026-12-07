@@ -66,6 +66,7 @@ test.skipIf(!pgAvailable)("signed participation controls commit with the reply a
 
     // Only a direct signed command can change an offered category, and the other app keeps its settings.
     expect(await (await say("friends", "Turn off hobby suggestions")).json()).toMatchObject({ replies: ["Hobby suggestions are off for this app."] });
+    expect(await (await say("friends", "Turn off event suggestions")).json()).toMatchObject({ reason: "participation_controls", replies: ["Event suggestions are off for this app."] });
     const person = (await service!.accounts.personFor(phone))!;
     expect(await service!.submitProfile(person.id, "friends", phone, "Turn on hobby suggestions")).toBe("accepted");
     expect(await (await say("friends", "Turn on dating suggestions")).json()).toMatchObject({ replies: ["Dating suggestions are unavailable for this membership."] });
