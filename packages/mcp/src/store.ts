@@ -470,9 +470,20 @@ export class MemoryOAuthStore implements OAuthStore {
 
   async forgetPhone(phoneKey: string, e164: string, app?: McpAppId) {
     let n = 0;
+    const removedGrantIds = new Set<string>();
     for (const [k, d] of this.signupDrafts) if (d.phoneKey === phoneKey && (!app || d.app === app)) this.signupDrafts.delete(k);
-    for (const [k, g] of this.grants) if (g.phoneKey === phoneKey && (!app || g.app === app)) { this.dropGrant(k); n++; }
-    for (const [k, r] of this.requests) if (r.e164 === e164 && (!app || r.app === app)) this.requests.delete(k);
+    for (const [k, g] of this.grants) {
+      if (g.phoneKey === phoneKey && (!app || g.app === app)) {
+        removedGrantIds.add(k);
+        this.dropGrant(k);
+        n++;
+      }
+    }
+    for (const [k, r] of this.requests) {
+      if ((!app || r.app === app) && (r.e164 === e164 || (r.e164 === null && r.redirectUri === FINISH_SIGNUP_REDIRECT_URI && removedGrantIds.has(r.codeChallenge)))) {
+        this.requests.delete(k);
+      }
+    }
     return n;
   }
 
@@ -480,8 +491,6 @@ export class MemoryOAuthStore implements OAuthStore {
     for (const [id, request] of this.requests)
       if (request.personId === personId && (!app || request.app === app)) this.requests.delete(id);
     const grants = [...this.grants.values()].filter(grant => grant.personId === personId && (!app || grant.app === app));
-    const phones = new Set(grants.map(grant => grant.phoneKey));
-    for (const [k, d] of this.signupDrafts) if (phones.has(d.phoneKey) && (!app || d.app === app)) this.signupDrafts.delete(k);
     for (const grant of grants) this.dropGrant(grant.id);
     return grants.map(grant => structuredClone(grant));
   }
