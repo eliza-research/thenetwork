@@ -106,6 +106,18 @@ test.skipIf(!pgAvailable)("SHARE on another app's dedicated line does not consum
   } finally { await h.close(); }
 }, T);
 
+test.skipIf(!pgAvailable)("a polite SHARE answer stores the grant and a polite UNSHARE takes it back", async () => {
+  const h = await harness();
+  try {
+    const { p, sl } = await h.joinWithLinkNotice();
+    expect(await text(h.s, h.clock, p, "SHARE please")).toBe("handled");
+    expect(await h.grants()).toEqual([{ from_app: FR, to_app: "slop", fields: ["interests"] }]);
+    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).shareDone);
+    expect(await text(h.s, h.clock, p, "please unshare")).toBe("handled");
+    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).unshareDone);
+  } finally { await h.close(); }
+}, T);
+
 test.skipIf(!pgAvailable)("SHARE with no pending offer stores no grant", async () => {
   const h = await harness();
   try {

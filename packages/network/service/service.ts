@@ -576,6 +576,11 @@ export function smsDomainCommand(text: string): DomainCommand | null {
   return object ? parseDomainCommand(`${prefix[0]} ${object}`) : null;
 }
 
+export function profileShareCommand(text: string): "share" | "unshare" | undefined {
+  const m = /^\s*(?:(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[\s,]+)?(unshare|share)(?:[\s,.!]+(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))*[\s.,!?-]*$/i.exec(text);
+  return m ? (m[1]!.toLowerCase() as "share" | "unshare") : undefined;
+}
+
 class RouteAuthorityExpiredError extends Error {}
 
 export function venueProviderFromEnv(
@@ -3875,7 +3880,8 @@ export class NetworkService implements RuntimeHost {
     if (route.reportReply === "ambiguous") return "handled";
     if (memberId) {
       const reply = kw === "help" ? app.brand.help : undefined;
-      if (!kw && e164 && /^\s*share\W*$/i.test(ev.text)) {
+      const shareCmd = !kw && e164 ? profileShareCommand(ev.text) : undefined;
+      if (shareCmd === "share" && e164) {
         if (await this.pendingOf(e164, "share", app.id)) return this.share(rt, app, memberId, e164, ev, rowId);
         if (route.shared) {
           const offers = (await Promise.all((await this.memberApps(ev.from)).map(async m => ({ m, offer: await this.pendingOf(e164, "share", m.app) })))).filter(x => x.offer);
@@ -3891,7 +3897,7 @@ export class NetworkService implements RuntimeHost {
           }
         }
       }
-      if (!kw && e164 && /^\s*unshare\W*$/i.test(ev.text)) return this.unshare(rt, app, memberId, e164, ev, rowId);
+      if (shareCmd === "unshare" && e164) return this.unshare(rt, app, memberId, e164, ev, rowId);
       // The answer to The Network's "what are you looking for?": enroll in the apps they named.
       if (!intentCommand && !controls && !calendar && !travel && !soloEvents && contributionPage === undefined && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
         const wants = lookingFor(ev.text).filter(a => namedOtherApp(a, a !== "ntwrk" && !!this.runtimeFor(a)));
