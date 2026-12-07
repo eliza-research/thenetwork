@@ -3,9 +3,11 @@ import { NY } from "../src/outreach.ts";
 
 const ACTIONS = { yes: "accept", no: "decline", withdraw: "withdraw" } as const;
 const MAX_REVISION = 2_147_483_647;
-const PREFIX = /^(?:yes|no|withdraw)[ \t]+home[ \t]+help\b/i;
-const OFFER = /^withdraw[ \t]+home[ \t]+help[ \t]+offer\b/i;
-const ANSWER = /^(yes|no|withdraw)[ \t]+home[ \t]+help[ \t]+([a-z0-9_-]{1,36})[ \t]+([1-9]\d{0,9})$/i;
+const POLITE_HEAD = "(?:(?:please|thanks|thank[ \\t]+you)[ \\t]*,?[ \\t]+)?";
+const POLITE_TAIL = "(?:[ \\t]*,?[ \\t]+(?:please|thanks|thank[ \\t]+you)(?:[ \\t]+(?:so[ \\t]+much|very[ \\t]+much|a[ \\t]+lot))?)?";
+const PREFIX = new RegExp(`^${POLITE_HEAD}(?:yes|no|withdraw)[ \\t]+home[ \\t]+help\\b`, "i");
+const OFFER = new RegExp(`^${POLITE_HEAD}withdraw[ \\t]+home[ \\t]+help[ \\t]+offer\\b`, "i");
+const ANSWER = new RegExp(`^${POLITE_HEAD}(yes|no|withdraw)[ \\t]+home[ \\t]+help[ \\t]+([a-z0-9_-]{1,36})[ \\t]+([1-9]\\d{0,9})${POLITE_TAIL}$`, "i");
 const ADDRESS_PREFIX = /^home[ \t]+help[ \t]+address\b/i;
 const ADDRESS = /^home[ \t]+help[ \t]+address[ \t]+([a-z0-9_-]{1,36})[ \t]+([1-9]\d{0,9})$/i;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
