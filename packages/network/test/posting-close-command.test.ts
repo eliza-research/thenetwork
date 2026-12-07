@@ -158,6 +158,7 @@ describe("posting close command", () => {
       "I don't want to close my data analyst post",
       "how do I close my data analyst post",
       "can you close my data analyst post tomorrow",
+      "can you close my data analyst post, but keep it open until tomorrow",
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
