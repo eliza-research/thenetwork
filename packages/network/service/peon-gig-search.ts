@@ -138,8 +138,11 @@ function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTe
   };
 }
 
+const THANKS_HEAD = /^(?:(?:thanks|thank you)(?: (?:so much|very much|a lot))?|thx|ty)[, ]+/;
+
 export function peonGigSearchCommand(text: string): GigSearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
+    .replace(THANKS_HEAD, "")
     .replace(/^((?:confirm |cancel )?)peon gig search(?=\s|$)/, "$1gig search");
   const action = /^(confirm|cancel) gig search (gig_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
@@ -152,7 +155,9 @@ export function peonGigSearchCommand(text: string): GigSearchCommand | undefined
 }
 
 export const namesPeonGigSearch = (text: string) =>
-  /^(?:(?:confirm|cancel) )?peon gig search(?:\s|$|[.!]$)/i.test(text.trim()) && !!peonGigSearchCommand(text);
+  /^(?:(?:confirm|cancel) )?peon gig search(?:\s|$|[.!]$)/i.test(
+    text.trim().toLowerCase().replace(/\s+/g, " ").replace(THANKS_HEAD, ""),
+  ) && !!peonGigSearchCommand(text);
 
 export async function peonGigSearchCurrentOwner(tx: SQL, accounts: GigSearchAccounts, owner: MemberCommandOwner): Promise<boolean> {
   if (!isBusinessDomain(owner.app.id)) return false;
