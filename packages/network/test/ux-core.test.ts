@@ -15,6 +15,7 @@ const START_MS = Date.UTC(2026, 10, 20, 15, 0, 0);
 describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, warm peers, multi-slot Peon", () => {
   test("parseMemberTagCommand handles natural swaps, removals, additions, CLI shortcuts, and rejects normal prose", () => {
     expect(parseMemberTagCommand("my tags")).toEqual({ kind: "list" });
+    expect(parseMemberTagCommand("my tags 2")).toEqual({ kind: "list", page: 2 });
     expect(parseMemberTagCommand("add tag pottery")).toEqual({ kind: "cli", action: "add", phrase: "pottery" });
     expect(parseMemberTagCommand("remove tag climbing")).toEqual({ kind: "cli", action: "remove", phrase: "climbing" });
 

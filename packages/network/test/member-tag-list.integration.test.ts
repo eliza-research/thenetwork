@@ -36,20 +36,48 @@ test.skipIf(!pgAvailable)("my tags lists every saved tag up to the member cap", 
       await send(message);
     }
     const [member] = await sql<{ id: string }[]>`select id from network.members where app_id = 'friends'`;
-    const tags = TAG_ONTOLOGY.filter(tag => tag.facet === "interest" && !tag.sensitive).slice(0, 30);
-    expect(tags).toHaveLength(30);
+    const interests = TAG_ONTOLOGY.filter(tag => tag.facet === "interest" && !tag.sensitive);
+    const tags = interests.slice(0, 51);
+    expect(tags).toHaveLength(51);
     for (const tag of tags) {
       await sql`insert into network.entity_tags
           (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
         values ('friends', ${member!.id}, 'member', ${member!.id}, ${tag.id}, ${tag.facet}, 'has', 'soft', 'matchable', 'explicit_user', 1000, true, ${new Date(clock.now())}, ${new Date(clock.now())})
         on conflict (app_id, entity_type, entity_id, tag_id, polarity) do nothing`;
     }
-    const saved = await sql<{ tag_id: string }[]>`select tag_id from network.entity_tags where app_id = 'friends' and member_id = ${member!.id} and privacy_scope <> 'agent_private' order by tag_id`;
-    expect(saved.length).toBeGreaterThan(25);
-    const outcome = await send("my tags");
+    const labelOf = new Map(TAG_ONTOLOGY.map(tag => [tag.id, tag.label]));
+    const savedIds = async () => (await sql<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags where app_id = 'friends' and member_id = ${member!.id} and entity_type = 'member' and privacy_scope <> 'agent_private' order by tag_id`).map(r => r.tag_id);
+    const saved = await savedIds();
+    expect(saved.length).toBeGreaterThan(50);
+    const outcome = await send("  SHOW   MY TAGS!  ");
     expect(outcome.reason).toBe("member_tags");
     const reply = outcome.replies?.join("\n") ?? "";
-    for (const tag of tags) expect(reply).toContain(tag.label);
+    for (const id of saved.slice(0, 50)) expect(reply).toContain(labelOf.get(id) ?? id);
+    expect(reply).toContain('"my tags 2"');
+    const rest = await send("my tags 2");
+    expect(rest.reason).toBe("member_tags");
+    const restReply = rest.replies?.join("\n") ?? "";
+    for (const id of saved.slice(50)) expect(restReply).toContain(labelOf.get(id) ?? id);
+
+    const totalIds = async () => (await sql<{ tag_id: string }[]>`select distinct tag_id from network.entity_tags where app_id = 'friends' and member_id = ${member!.id} and entity_type = 'member' order by tag_id`).map(r => r.tag_id);
+    const fresh = interests.filter(tag => !saved.includes(tag.id) && !/ and /i.test(tag.label) && /^[a-z][a-z '&/+.-]*$/i.test(tag.label) && tag.label.length < 36);
+    expect(fresh.length).toBeGreaterThan(1);
+    const overCap = await send(`add tag ${fresh[0]!.label}`);
+    expect(overCap.replies?.join("\n") ?? "").toContain("50 saved tags");
+    expect(await totalIds()).not.toContain(fresh[0]!.id);
+
+    const keep = (await totalIds()).slice(0, 49);
+    for (const id of (await totalIds()).slice(49)) {
+      await sql`delete from network.entity_tags where app_id = 'friends' and member_id = ${member!.id} and entity_type = 'member' and tag_id = ${id}`;
+    }
+    expect(await totalIds()).toEqual(keep);
+    const candidates = interests.filter(tag => !keep.includes(tag.id) && !/ and /i.test(tag.label) && /^[a-z][a-z '&/+.-]*$/i.test(tag.label) && tag.label.length < 36);
+    const added = await send(`add tag ${candidates[0]!.label}`);
+    expect(added.replies?.join("\n") ?? "").toContain(`Added tag: ${candidates[0]!.label}.`);
+    expect(await totalIds()).toHaveLength(50);
+    const atCap = await send(`into ${candidates[1]!.label}`);
+    expect(atCap.replies?.join("\n") ?? "").toContain("50 saved tags");
+    expect(await totalIds()).not.toContain(candidates[1]!.id);
   } finally {
     await service.close();
     await sql.close();
