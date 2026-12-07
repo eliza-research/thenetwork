@@ -1130,17 +1130,56 @@ const TARGET_CITY_STOP = new Set([
   "today", "tomorrow", "tonight", "town", "here", "there", "work", "school", "home",
 ]);
 
+const TARGET_CITY_NOT_A_CITY = new Set([
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "the", "a", "an", "my", "your", "his", "her", "their", "our", "this", "that", "it", "them", "him", "us", "me", "you",
+  "another", "other", "same", "next", "last", "first", "second", "third", "old", "big", "small", "downtown", "uptown",
+  "family", "friends", "friend", "parents", "mom", "dad", "grandma", "grandpa", "cousins", "sister", "brother",
+  "boyfriend", "girlfriend", "partner", "wife", "husband", "kids", "children", "people", "person", "advance", "motion",
+  "tears", "laughter", "silence", "music", "dance", "action", "life", "love", "bed", "sleep", "college", "university",
+  "campus", "office", "apartment", "house", "class", "church", "gym", "therapy", "rehab", "prison", "jail", "hospital",
+  "heaven", "hell", "hours", "progress", "general", "particular", "mind", "heart", "spirit", "style", "fashion",
+]);
+
+const TARGET_CITY_TAIL = new Set([
+  "and", "but", "or", "for", "with", "to", "in", "on", "at", "by", "from", "this", "that", "next", "last", "back",
+  "home", "here", "there", "recently", "yesterday", "today", "tomorrow", "tonight", "soon", "now", "then", "alone",
+  "together", "permanently", "temporarily", "finally", "just", "already", "still", "again", "too", "also", "though",
+  "however", "because", "since", "after", "before", "when", "while", "if", "so", "please", "thanks", "life", "area",
+]);
+
+const TARGET_CITY_NOT_A_CITY_FIRST = new Set([
+  "yoga", "meditation", "god", "christ", "jesus", "buddha", "fitness", "wellness", "art", "science", "tech",
+  "business", "finance", "marketing", "design", "photography", "theater", "theatre", "comedy", "sports", "soccer",
+  "basketball", "baseball", "football", "tennis", "golf", "boxing", "chess", "poker", "crypto", "stocks", "coding",
+  "programming", "engineering", "medicine", "law", "politics", "history", "philosophy", "psychology", "economics",
+  "literature", "poetry", "film", "cinema", "beauty", "health", "nutrition", "gardening", "investing", "trading",
+]);
+
+function lowercaseTargetCity(raw: string): string | undefined {
+  const words = raw.split(/\s+/);
+  const first = words[0]!;
+  if (TARGET_CITY_NOT_A_CITY.has(first) || TARGET_CITY_NOT_A_CITY_FIRST.has(first) || first.endsWith("ing")) return undefined;
+  const kept = words.length > 1 && !TARGET_CITY_TAIL.has(words[1]!) && !TARGET_CITY_NOT_A_CITY.has(words[1]!)
+    ? words : [first];
+  return kept.map(word => word[0]!.toUpperCase() + word.slice(1)).join(" ");
+}
+
 /** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
 export function extractTargetCity(body: string): string | undefined {
-  const patterns = [
-    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
-    /\b(?:new\s+to|new\s+in|visiting)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
-    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+  const patterns: [RegExp, boolean][] = [
+    [/\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/, false],
+    [/\b(?:new\s+to|new\s+in|visiting)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/, false],
+    [/\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/, false],
+    [/\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([a-z][a-z'-]+(?:\s+[a-z][a-z'-]+)?)\b/, true],
+    [/\b(?:new\s+to|new\s+in|visiting)\s+([a-z][a-z'-]+(?:\s+[a-z][a-z'-]+)?)\b/, true],
+    [/\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([a-z][a-z'-]+(?:\s+[a-z][a-z'-]+)?)\b/, true],
   ];
-  for (const rx of patterns) {
+  for (const [rx, lowercase] of patterns) {
     const m = rx.exec(body);
     if (!m) continue;
-    const candidate = m[1]!.trim();
+    const candidate = lowercase ? lowercaseTargetCity(m[1]!.trim()) : m[1]!.trim();
+    if (!candidate) continue;
     const low = candidate.toLowerCase();
     if (TARGET_CITY_STOP.has(low)) continue;
     if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;

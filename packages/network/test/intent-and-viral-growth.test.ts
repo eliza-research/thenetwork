@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY, isVenueAllAges, LeakGuard } from "@thenetwork/core";
 import { extractSlopProfile } from "@thenetwork/engine/src/packs/dating/extract.ts";
-import { classify, extractProfile } from "../src/classify.ts";
+import { classify, extractProfile, extractTargetCity } from "../src/classify.ts";
 import { buildBringAFriendInviteCopy } from "../src/copy.ts";
 import { parseExchangeCommand } from "../src/exchange.ts";
 import { understandPrompt, validateUnderstood } from "../src/extract.ts";
@@ -131,6 +131,26 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     const sfFallbacks = soloVenueFallbacks("sf");
     expect(sfFallbacks.length).toBeGreaterThan(0);
     expect(sfFallbacks.some(v => isVenueAllAges(v))).toBe(true);
+  });
+
+  test("a lowercase non-launch city reads as the same target city", () => {
+    const phrase = "i just moved to austin and want cool events";
+    expect(classify(phrase).targetCity).toBe("Austin");
+    expect(soloConciergeRequest(phrase)).toEqual({ period: "next seven days", targetCity: "Austin" });
+    expect(extractTargetCity("moved to san antonio and want cool events")).toBe("San Antonio");
+    expect(extractTargetCity("i'm new to denver")).toBe("Denver");
+    expect(extractTargetCity("visiting seattle this weekend")).toBe("Seattle");
+    expect(extractTargetCity("any events in portland tonight")).toBe("Portland");
+    for (const sample of [
+      "i moved to tears",
+      "i'm new to dating",
+      "visiting family this weekend",
+      "any events in june",
+      "any events in person",
+      "plans in advance",
+      "i just moved to chicago and want cool events",
+      "i just moved to town and want cool events",
+    ]) expect(extractTargetCity(sample), sample).toBeUndefined();
   });
 });
 
