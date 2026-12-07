@@ -8,10 +8,10 @@ export type MemberInviteDeliveryCommand =
 
 const REQUEST_PREFIX = /^send[ \t]+invite\b/i;
 const CONFIRM_PREFIX = /^confirm[ \t]+expected[ \t]+invite\b/i;
-const DECLINE_PREFIX = /^decline[ \t]+invite\b/i;
+const DECLINE_PREFIX = /^(?:(?:please|thanks|thank you)[ \t]*,?[ \t]+)?decline[ \t]+invite\b/i;
 const REQUEST = /^send[ \t]+invite[ \t]+(https:\/\/[a-z0-9.-]{1,80}\/(?:SKILL\.md|join)#invite=[A-Za-z0-9_-]{43})[ \t]+to[ \t]+([0-9+(). -]{1,40})$/i;
 const CONFIRM = /^confirm[ \t]+expected[ \t]+invite[ \t]+(mit_[a-p]{32})$/i;
-const DECLINE = /^decline[ \t]+invite$/i;
+const DECLINE = /^(?:(?:please|thanks|thank you)[ \t]*,?[ \t]+)?decline[ \t]+invite(?:[ \t]*,?[ \t]+(?:please|thanks|thank you))?$/i;
 const REFERENCE = /^mit_[a-p]{32}$/;
 
 /** Decode a direct signed turn. The service binds the link, pending code and phone to current authority. */
