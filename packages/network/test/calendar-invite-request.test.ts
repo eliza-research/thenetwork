@@ -40,6 +40,20 @@ describe("calendar invite request", () => {
       .toEqual({});
   });
 
+  test("a thanks-headed request still asks for the invite", () => {
+    for (const text of [
+      "thanks, send me a calendar invite",
+      "thank you, send me the calendar invite",
+      "thanks send me a calendar invite",
+      "Thank you so much, calendar invite",
+      "thanks, I want a calendar invite for my meeting",
+    ]) {
+      expect(calendarInviteRequest(text), text).toEqual({});
+    }
+    expect(calendarInviteRequest("thanks, send me a calendar invite on 2026-12-10 at 18:30"))
+      .toEqual({ localStart: "2026-12-10 18:30" });
+  });
+
   test("a refusal, a quote or a question about invites does not ask for one", () => {
     for (const text of [
       "don't send me a calendar invite",
@@ -51,6 +65,10 @@ describe("calendar invite request", () => {
       "she wants a calendar invite",
       "I want a calendar invite for him",
       "if I want a calendar invite I'll ask",
+      "thanks, don't send me a calendar invite",
+      "she said thanks, send me a calendar invite",
+      "thanks, can you send me a calendar invite?",
+      "thanks for the calendar invite",
     ]) {
       expect(calendarInviteRequest(text), text).toBeUndefined();
     }
