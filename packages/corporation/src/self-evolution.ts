@@ -353,7 +353,18 @@ export class SelfEvolutionEngine {
     }
 
     const nowMs = this.clock.now();
-    const proposalId = input.proposalId ?? this.nextId("evo_pr");
+    let proposalId = input.proposalId;
+    if (proposalId === undefined) {
+      do {
+        proposalId = this.nextId("evo_pr");
+      } while (this.proposals.has(proposalId));
+    } else if (this.proposals.has(proposalId)) {
+      return {
+        ok: false,
+        code: "PROPOSAL_ALREADY_EXISTS",
+        reason: `Proposal '${proposalId}' already exists; re-clustering it would erase its canary, gate, and sign-off record.`,
+      };
+    }
     const proposal: ManagedEvolutionProposal = {
       proposalId,
       topic: input.topic,

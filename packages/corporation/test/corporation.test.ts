@@ -825,6 +825,93 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F71 SelfEvolutionEngine: re-clustering an existing proposal id does not erase its canary record", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new SelfEvolutionEngine({ clock });
+
+    const first = engine.clusterDemand({
+      proposalId: "evo_reuse",
+      topic: "ics_calendar_summary",
+      summary: "Improve meetup calendar invite notes.",
+      clusterSize: 25,
+      changedPaths: ["packages/core/src/ics.ts"],
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(engine.synthesizeSpecPatch("evo_reuse", "Format location line").ok).toBe(true);
+    expect(
+      engine.verifyGates("evo_reuse", {
+        quintPassed: true,
+        dafnyPassed: true,
+        simPassed: true,
+        securityPassed: true,
+      }).ok,
+    ).toBe(true);
+    expect(engine.deployCanary("evo_reuse").ok).toBe(true);
+    const advanced = engine.advanceCanary("evo_reuse", { errorRate: 0, invariantViolations: 0 });
+    expect(advanced.ok).toBe(true);
+    expect(engine.getProposal("evo_reuse")?.state.phase).toBe("EvoCanaryRunning");
+    expect(engine.getProposal("evo_reuse")?.canaryStageIndex).toBe(1);
+    expect(engine.getProposal("evo_reuse")?.canaryTrafficPct).toBe(10);
+
+    const again = engine.clusterDemand({
+      proposalId: "evo_reuse",
+      topic: "a second cluster reusing the live canary proposal id",
+      summary: "A replayed day input re-clusters the same proposal.",
+      clusterSize: 25,
+      changedPaths: ["packages/core/src/ics.ts"],
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("PROPOSAL_ALREADY_EXISTS");
+
+    const kept = engine.getProposal("evo_reuse");
+    expect(kept?.state.phase).toBe("EvoCanaryRunning");
+    expect(kept?.canaryStageIndex).toBe(1);
+    expect(kept?.canaryTrafficPct).toBe(10);
+    expect(kept?.topic).toBe("ics_calendar_summary");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F71 SelfEvolutionEngine: an auto-generated proposal id never overwrites an existing proposal", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new SelfEvolutionEngine({ clock });
+
+    const explicit = engine.clusterDemand({
+      proposalId: "evo_pr_2",
+      topic: "explicit_id",
+      summary: "Explicit id that collides with the auto sequence.",
+      clusterSize: 25,
+      changedPaths: ["packages/core/src/ics.ts"],
+    });
+    expect(explicit.ok).toBe(true);
+    if (!explicit.ok) return;
+    expect(explicit.proposal.proposalId).toBe("evo_pr_2");
+
+    const firstAuto = engine.clusterDemand({
+      topic: "auto_one",
+      summary: "First auto-generated proposal.",
+      clusterSize: 25,
+      changedPaths: ["packages/core/src/ics.ts"],
+    });
+    expect(firstAuto.ok).toBe(true);
+    if (!firstAuto.ok) return;
+    expect(firstAuto.proposal.proposalId).toBe("evo_pr_1");
+
+    const secondAuto = engine.clusterDemand({
+      topic: "auto_two",
+      summary: "Second auto-generated proposal skips the taken id.",
+      clusterSize: 25,
+      changedPaths: ["packages/core/src/ics.ts"],
+    });
+    expect(secondAuto.ok).toBe(true);
+    if (!secondAuto.ok) return;
+    expect(secondAuto.proposal.proposalId).toBe("evo_pr_3");
+
+    expect(engine.getProposal("evo_pr_2")?.topic).toBe("explicit_id");
+    expect(engine.listProposals()).toHaveLength(3);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F72 ModelFlywheelEngine: real AES-256-GCM TrajectoryKeyRing, calibrated Laplace DP noise, and strict >60,000 MAU crossover", async () => {
     const clock = new SimClock(START_MS);
     const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-seed") });
