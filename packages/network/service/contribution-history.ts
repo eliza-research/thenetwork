@@ -17,8 +17,12 @@ const descriptions: Record<EarnCategory, string> = {
   review: "Helped review for the Network",
 };
 
+const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
+const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
+
 export function contributionHistoryRequest(text: string): number | undefined {
-  const request = /^(?:(?:show|list)(?: me)? my contribution history(?: page ([1-9]\d{0,5}))?|what have i contributed)[.!?]?$/i.exec(text.trim());
+  const line = text.trim().replace(/\s+/g, " ").replace(POLITE_HEAD, "").replace(POLITE_TAIL, "$1");
+  const request = /^(?:(?:show|list)(?: me)? my contribution history(?: page ([1-9]\d{0,5}))?|what have i contributed)[.!?]?$/i.exec(line);
   if (request) return Number(request[1] ?? 1);
 }
 
