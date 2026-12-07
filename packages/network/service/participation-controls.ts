@@ -50,9 +50,9 @@ function durationDaysOf(text: string | undefined): number | undefined {
 
 export function participationCommand(text: string): ParticipationCommand | undefined {
   const line = text.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "").replace(/\s+/g, " ").replace(/^please /, "").replace(/,? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
-  const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
+  const mode = /^(pause|resume) (?:my |the )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
-  const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
+  const naturalPause = /^(?:(?:pause(?: me| (?:my |the )?(?:matching|matches|introductions))?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause (?:my |the )?(?:texts|messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
   if (naturalPause) {
     const durationDays = durationDaysOf(naturalPause[1] ?? naturalPause[4]);
     const untilWord = naturalPause[2] ?? naturalPause[3] ?? naturalPause[5];
@@ -60,9 +60,9 @@ export function participationCommand(text: string): ParticipationCommand | undef
       ...(durationDays !== undefined ? { durationDays } : {}),
       ...(untilWord === "tomorrow" ? { untilTomorrow: true } : untilWord ? { untilWeekday: WEEKDAYS[untilWord] } : {}) };
   }
-  if (/^(?:unpause(?: me| my matching| matching)?|resume(?: me)?)$/.test(line)) return { kind: "mode", pause: false };
-  if (/^(?:quiet hours off|(?:turn off|clear) (?:my )?quiet hours)$/.test(line)) return { kind: "quiet", hours: [quietHoursOffHour, quietHoursOffHour] };
-  const quiet = /^(?:set )?(?:my )?quiet hours(?: (.*))?$/.exec(line);
+  if (/^(?:unpause(?: me| (?:my |the )?matching)?|resume(?: me)?)$/.test(line)) return { kind: "mode", pause: false };
+  if (/^(?:quiet hours off|(?:turn off|clear) (?:my |the )?quiet hours)$/.test(line)) return { kind: "quiet", hours: [quietHoursOffHour, quietHoursOffHour] };
+  const quiet = /^(?:set )?(?:my |the )?quiet hours(?: (.*))?$/.exec(line);
   if (quiet) {
     const range = /^(?:(?:from|to|are) )?(.+?) *(?: to | until |[-–—]) *(.+)$/.exec(quiet[1] ?? "");
     const start = range ? hourOf(range[1]!.trim()) : undefined;
