@@ -18,7 +18,7 @@ function intake() {
 }
 
 test("a thanks-headed delete-my-photos text deletes the photos", async () => {
-  for (const body of ["thanks, delete my photos", "thank you, delete my photos", "thanks so much, remove all my pictures"]) {
+  for (const body of ["thanks, delete my photos", "thank you, delete my photos", "thanks so much, remove all my pictures", "thx, delete my photos", "ty, delete my photos"]) {
     const { intake: photoIntake, replies, deleted } = intake();
     expect(await photoIntake.deleteRequest("+15551234567", body, "ref-1")).toBe(true);
     expect(deleted()).toBe(1);
