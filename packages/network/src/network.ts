@@ -4158,10 +4158,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "CloseSelected":
         return reply(this.closeStanding(m, matches, "MemberThread", !!pending && standingCloseConfirmed(pending.kind, pending.introNamed === true), causeId));
       case "ResumeSelected":
+        m.standingPending = undefined;
         for (const e of matches) this.applyStandingResume(m, e, "MemberThread", causeId, "ResumeSelected");
         return reply(STANDING_COPY.resumed(summaries));
       case "KeepSelected": {
         if (selected.kind === "posting") return reply(STANDING_COPY.already(selected.summary, "on"));
+        m.standingPending = undefined;
         if (pending?.kind === "CloseAsked") {
           for (const e of matches) this.applyStandingResume(m, e, "MemberThread", causeId, "KeepSelected");
           return reply(STANDING_COPY.resumed(summaries));
