@@ -18,6 +18,9 @@ describe("gig close thanks head", () => {
       "thank you very much, remove our mover gig posting",
       "thanks a lot, close the mover gig",
       "Thanks, could you please close my mover gig",
+      "close my mover gig, thx",
+      "close my mover gig, ty",
+      "close my mover gig thanks so much",
     ]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
