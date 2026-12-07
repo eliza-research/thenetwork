@@ -702,6 +702,10 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(profileReadRequest("what does my brother's profile say")?.decision.intent).toBe("OtherProfile");
     expect(profileReadRequest("let me see my best friend's profile")?.decision.intent).toBe("OtherProfile");
     expect(profileReadRequest("show my friends' profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show my friend's Friends profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show my friends' Friends profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("let me see my best friend's saved Friends profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show Alice's Friends profile")?.decision.intent).toBe("OtherProfile");
     expect(profileReadRequest("i want to change my profile")).toBeUndefined();
     expect(profileReadRequest("i want to see a movie")).toBeUndefined();
     expect(profileReadRequest("did you say let me see my profile")).toBeUndefined();
