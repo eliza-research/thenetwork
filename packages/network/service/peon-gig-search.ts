@@ -143,7 +143,9 @@ export function peonGigSearchCommand(text: string): GigSearchCommand | undefined
     .replace(/^((?:confirm |cancel )?)peon gig search(?=\s|$)/, "$1gig search");
   const action = /^(confirm|cancel) gig search (gig_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
-  const draftText = normalized.replace(/[.!]$/, "").replace(/^peon gig search(?=\s|$)/, "gig search");
+  const draftText = normalized.replace(/[.!]$/, "")
+    .replace(/^(gig search\b.*?)(?:,?\s+(?:please|thanks|thank you)(?:\s+(?:so much|very much|a lot))?)$/, "$1")
+    .replace(/^peon gig search(?=\s|$)/, "gig search");
   if (draftText === "gig search") return { kind: "draft" };
   if (draftText.startsWith("gig search ")) return { kind: "draft", terms: gigFieldsOf(draftText.slice("gig search ".length)) };
   const natural = naturalGigSearchTerms(text, draftText);

@@ -141,7 +141,9 @@ export function peonSearchCommand(text: string): SearchCommand | undefined {
     .replace(/^((?:confirm |cancel )?)peon job search(?=\s|$)/, "$1job search");
   const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
-  const draftText = normalized.replace(/[.!]$/, "").replace(/^peon job search(?=\s|$)/, "job search");
+  const draftText = normalized.replace(/[.!]$/, "")
+    .replace(/^(job search\b.*?)(?:,?\s+(?:please|thanks|thank you)(?:\s+(?:so much|very much|a lot))?)$/, "$1")
+    .replace(/^peon job search(?=\s|$)/, "job search");
   if (draftText === "job search") return { kind: "draft" };
   if (draftText.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(draftText.slice("job search ".length)) };
   const natural = naturalCandidateTerms(draftText);
