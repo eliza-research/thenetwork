@@ -727,6 +727,38 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F69 MissionsEngine: re-creating a campaign by id does not reset its spent micro-boost cap", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new MissionsEngine({
+      clock,
+      rng: new Rng("msn-reuse"),
+      dailyBoostCapCents: 5_000,
+    });
+
+    const first = engine.createCampaign({
+      campaignId: "msn_reuse",
+      title: "Neighborhood Host Mission",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      microBoostCapCents: 1_000,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(engine.recordMicroBoost({ campaignId: "msn_reuse", armId: "arm_high", amountCents: 1_000 }).ok).toBe(true);
+
+    const again = engine.createCampaign({
+      campaignId: "msn_reuse",
+      title: "Neighborhood Host Mission",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      microBoostCapCents: 1_000,
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("CAMPAIGN_EXISTS");
+    expect(engine.recordMicroBoost({ campaignId: "msn_reuse", armId: "arm_high", amountCents: 1 }).ok).toBe(false);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F70 VideoOutreachEngine: disclosure validation, pre-buffer recordingBufferActive, accredited 506(c), and budget cap", () => {
     const clock = new SimClock(START_MS);
     const engine = new VideoOutreachEngine({ clock });
