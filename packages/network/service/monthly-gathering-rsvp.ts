@@ -25,8 +25,8 @@ const RSVP_KEY = new RegExp(`^(?:${RSVP_REFERENCE})$`, "i");
 const RSVP = new RegExp(`^RSVP GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8}) YES( WITH GROUPING)?[.!]?$`, "i");
 const WITHDRAW = new RegExp(`^WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8})[.!]?$`, "i");
 const UUID = new RegExp(`^${ID}$`, "i");
-const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
-const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
+const POLITE_HEAD = /^(?:please|pls|(?:thanks|thx|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
+const POLITE_TAIL = /[, ]+(?:please|pls|(?:thanks|thx|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
 const REFERENCE_LETTERS = "abcdefghijklmnop";
 export function gatheringRsvpReference(id: string): string {
   return id.replace(/-/g, "").replace(/[0-9a-f]/g, hex => REFERENCE_LETTERS[Number.parseInt(hex, 16)]!);

@@ -16,6 +16,10 @@ describe("polite monthly gathering RSVP command", () => {
       .toEqual({ id, revision: 1, choice: "withdrawn" });
     expect(gatheringRsvpCommand(`thanks, WITHDRAW GATHERING ${ref} 1`))
       .toEqual({ id, revision: 1, choice: "withdrawn" });
+    expect(gatheringRsvpCommand(`pls RSVP GATHERING ${ref} 1 YES`))
+      .toEqual({ id, revision: 1, choice: "attending" });
+    expect(gatheringRsvpCommand(`RSVP GATHERING ${ref} 1 YES thx`))
+      .toEqual({ id, revision: 1, choice: "attending" });
   });
 
   it("keeps non-direct RSVP texts unread", () => {
