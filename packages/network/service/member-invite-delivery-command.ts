@@ -7,10 +7,10 @@ export type MemberInviteDeliveryCommand =
   | { kind: "invalid" };
 
 const REQUEST_PREFIX = /^send[ \t]+invite\b/i;
-const CONFIRM_PREFIX = /^(?:(?:please|thanks|thank you)[ \t]*,?[ \t]+)?confirm[ \t]+expected[ \t]+invite\b/i;
+const CONFIRM_PREFIX = /^(?:(?:please|pls|thanks|thank you|thx)[ \t]*,?[ \t]+)?confirm[ \t]+expected[ \t]+invite\b/i;
 const DECLINE_PREFIX = /^decline[ \t]+invite\b/i;
 const REQUEST = /^send[ \t]+invite[ \t]+(https:\/\/[a-z0-9.-]{1,80}\/(?:SKILL\.md|join)#invite=[A-Za-z0-9_-]{43})[ \t]+to[ \t]+([0-9+(). -]{1,40})$/i;
-const CONFIRM = /^(?:(?:please|thanks|thank you)[ \t]*,?[ \t]+)?confirm[ \t]+expected[ \t]+invite[ \t]+(mit_[a-p]{32})(?:[ \t]*,?[ \t]+(?:please|thanks|thank you))?$/i;
+const CONFIRM = /^(?:(?:please|pls|thanks|thank you|thx)[ \t]*,?[ \t]+)?confirm[ \t]+expected[ \t]+invite[ \t]+(mit_[a-p]{32})(?:[ \t]*,?[ \t]+(?:please|pls|thanks|thank you|thx))?$/i;
 const DECLINE = /^decline[ \t]+invite$/i;
 const REFERENCE = /^mit_[a-p]{32}$/;
 

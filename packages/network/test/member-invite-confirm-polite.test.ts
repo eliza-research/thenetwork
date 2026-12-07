@@ -10,6 +10,8 @@ describe("polite invite confirmation", () => {
       `please CONFIRM EXPECTED INVITE ${ref}`,
       `Confirm expected invite ${ref}, thanks`,
       `CONFIRM EXPECTED INVITE ${ref} thank you.`,
+      `pls CONFIRM EXPECTED INVITE ${ref}`,
+      `CONFIRM EXPECTED INVITE ${ref} thx`,
     ]) {
       expect(memberInviteDeliveryCommand(text), text).toEqual({ kind: "confirm", reference: ref });
     }
