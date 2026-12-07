@@ -150,6 +150,9 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
       "plans in advance",
       "i just moved to chicago and want cool events",
       "i just moved to town and want cool events",
+      "i just moved to be closer to family",
+      "moving to live with my sister",
+      "relocating to work remotely",
     ]) expect(extractTargetCity(sample), sample).toBeUndefined();
   });
 });

@@ -1154,12 +1154,14 @@ const TARGET_CITY_NOT_A_CITY_FIRST = new Set([
   "basketball", "baseball", "football", "tennis", "golf", "boxing", "chess", "poker", "crypto", "stocks", "coding",
   "programming", "engineering", "medicine", "law", "politics", "history", "philosophy", "psychology", "economics",
   "literature", "poetry", "film", "cinema", "beauty", "health", "nutrition", "gardening", "investing", "trading",
+  "be", "live", "work", "study", "retire", "start", "join", "attend", "escape", "get", "find", "have", "do", "take",
+  "make", "become", "stay", "settle", "see", "visit", "meet", "help", "care", "teach", "learn", "grow", "heal",
 ]);
 
 function lowercaseTargetCity(raw: string): string | undefined {
   const words = raw.split(/\s+/);
   const first = words[0]!;
-  if (TARGET_CITY_NOT_A_CITY.has(first) || TARGET_CITY_NOT_A_CITY_FIRST.has(first) || first.endsWith("ing")) return undefined;
+  if (TARGET_CITY_STOP.has(first) || TARGET_CITY_NOT_A_CITY.has(first) || TARGET_CITY_NOT_A_CITY_FIRST.has(first) || first.endsWith("ing")) return undefined;
   const kept = words.length > 1 && !TARGET_CITY_TAIL.has(words[1]!) && !TARGET_CITY_NOT_A_CITY.has(words[1]!)
     ? words : [first];
   return kept.map(word => word[0]!.toUpperCase() + word.slice(1)).join(" ");
