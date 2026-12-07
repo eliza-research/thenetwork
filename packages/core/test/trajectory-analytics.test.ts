@@ -429,6 +429,117 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await ringProcessB.shredPerson(personId);
     expect(await ringProcessA.resolveDek(created.dekRef)).toBeUndefined();
   });
+
+  it("attributes multi-span adult traces to the resolved personId and purges earlier buffered spans when a minor is flagged", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 15, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const keyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "w-multi",
+      flushIntervalMs: 0,
+    });
+
+    const adultPerson = "66666666-6666-4666-8666-666666666666";
+    const minorPerson = "77777777-7777-4777-8777-777777777777";
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-adult-multi",
+      spanId: "sp-adult-turn",
+      app: "slop",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now(),
+      durationMs: 10,
+      status: "ok",
+      payload: { step: "intake" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-adult-multi",
+      spanId: "sp-adult-llm",
+      app: "slop",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat",
+      startedAt: clock.now() + 10,
+      durationMs: 45,
+      entityType: "member",
+      entityId: "mem_adult",
+      personId: adultPerson,
+      status: "ok",
+      metrics: { model: "gpt-6-luna", inputTokens: 120, outputTokens: 30, costMicros: 40 },
+      payload: { note: "resolved adult turn" },
+    });
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-minor-multi",
+      spanId: "sp-minor-pre-gate",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 20,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      status: "ok",
+      payload: { rawText: "pre-gate minor text that must never persist" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-minor-multi",
+      spanId: "sp-minor-judge",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 30,
+      durationMs: 25,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      isMinor: true,
+      status: "flagged",
+      flags: ["teen_strict"],
+      payload: { rawText: "flagged minor text" },
+    });
+
+    const hotMinorSpans = writer.tailHot({ app: "friends", traceId: "trace-minor-multi" });
+    expect(hotMinorSpans).toHaveLength(2);
+    for (const hotSpan of hotMinorSpans) {
+      expect(hotSpan.personId).toBeUndefined();
+      expect(hotSpan.payload).toBeUndefined();
+      expect(hotSpan.flags).toContain("minor_redacted");
+    }
+
+    await writer.shutdown();
+
+    expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
+    const minorManifest = await manifestStore.getByTraceId("friends", "trace-minor-multi");
+    expect(minorManifest?.personId).toBeNull();
+    expect(minorManifest?.flags).toContain("minor_redacted");
+
+    const minorRead = await writer.readTrace("friends", "trace-minor-multi", { decrypt: true });
+    expect(minorRead).toHaveLength(2);
+    expect(minorRead.every(s => s.payloadState === "redacted" && s.payload === undefined)).toBe(true);
+
+    const adultManifest = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    expect(adultManifest?.personId).toBe(adultPerson);
+    expect(adultManifest?.model).toBe("gpt-6-luna");
+
+    await writer.shredPerson(adultPerson);
+    const adultManifestAfterShred = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    expect(adultManifestAfterShred?.personId).toBeNull();
+  });
 });
 
 describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
