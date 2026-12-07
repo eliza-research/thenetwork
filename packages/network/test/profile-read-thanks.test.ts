@@ -8,6 +8,8 @@ describe("profile read request with a thanks head", () => {
   test("a thanks-headed request still reads the member's own profile", () => {
     for (const text of [
       "thanks, show my profile",
+      "thx, show my profile",
+      "ty, show my profile",
       "thank you, show my profile",
       "thanks show my profile",
       "thanks so much, check my profile",
