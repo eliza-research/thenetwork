@@ -122,6 +122,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
 const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
 const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
+const GIG_POLITE_TAIL = String.raw`(?=\s*,?\s*(?:(?:please|thanks|thank\s+you)\b\s*)?[.!]*\s*$)`;
+const FILLED_GIG = new RegExp(`^\\s*(?:(?:i|we)\\s+)?(?:filled|hired\\s+(?:someone\\s+)?for)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b${GIG_POLITE_TAIL}|^\\s*(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\s+is\\s+filled\\b${GIG_POLITE_TAIL}`, "i");
 
 export interface NaturalGigIntent {
   readonly side: "seeking" | "offering";
@@ -168,13 +170,19 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 
 export function isGigCommand(body: string): boolean {
   const t = body.replace(/[‘’]/g, "'");
-  return START_GIG.test(t) || CLOSE_GIG.test(t);
+  return START_GIG.test(t) || CLOSE_GIG.test(t) || FILLED_GIG.test(t);
 }
 
 export function gigCloseTarget(body: string): string | undefined {
   const t = body.replace(/[‘’]/g, "'");
   const hit = CLOSE_GIG.exec(t);
   return hit ? hit[1]!.trim() : undefined;
+}
+
+export function gigFilledTarget(body: string): string | undefined {
+  const t = body.replace(/[‘’]/g, "'");
+  const hit = FILLED_GIG.exec(t);
+  return hit ? (hit[1] ?? hit[2] ?? "").trim() : undefined;
 }
 
 const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks"]);

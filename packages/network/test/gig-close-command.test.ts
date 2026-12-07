@@ -49,6 +49,30 @@ describe("gig close command", () => {
     expect(gigs.at(-1)).toMatchObject({ title: "mover", status: "closed" });
   });
 
+  test("a filled text reads the gig back and the yes closes it as filled", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr");
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+    expect(gigs[0]).toMatchObject({ title: "mover", status: "active" });
+
+    await w.say("mgr", "I filled my mover gig, thanks");
+    expect(last()).toMatch(/Close your mover gig\?/);
+    await w.say("mgr", "yes");
+    expect(last()).toMatch(/^Closed gig: mover\./);
+    expect(gigs.at(-1)).toMatchObject({ title: "mover", status: "closed", closedReason: "filled" });
+  });
+
+  test("only a direct filled text is a gig filled command", () => {
+    for (const direct of ["I filled my mover gig", "filled my mover gig", "we filled our mover gig, thanks", "filled the bartender gig please", "I hired someone for my mover gig", "hired someone for the mover gig, thank you", "filled my gig", "my mover gig is filled", "the mover gig is filled, thanks"]) {
+      expect(isGigCommand(direct), direct).toBe(true);
+    }
+    for (const indirect of ["I filled my mover gig?", "I filled my mover gig tomorrow", "I filled my mover gig if nobody replies", "she filled my mover gig", "I didn't fill my mover gig", "have you filled my mover gig", "I filled my mover job", "I filled it, thanks", "my mover gig is filled tomorrow", "is my mover gig filled"]) {
+      expect(isGigCommand(indirect), indirect).toBe(false);
+    }
+  });
+
   test("only a direct close text is a gig close command", () => {
     for (const direct of ["close my mover gig", "close my mover gig please", "please close my mover gig", "take down the bartender gig.", "please take down the bartender gig.", "cancel my gig, thanks", "can you please close my mover gig", "could you please close my mover gig", "can you close my mover gig", "please, close my mover gig", "would you please close my mover gig", "would you close my mover gig", "I want to close my mover gig", "I'd like to close my mover gig", "I need to close my mover gig", "we want to close my mover gig", "delete my mover gig", "please delete my mover gig", "can you please delete my mover gig", "I want to delete my mover gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
