@@ -109,7 +109,8 @@ function localEventStartBound(startDate: unknown, location: unknown, city: City)
   const region = typeof address.addressRegion === "string" ? address.addressRegion.trim().toLowerCase() : "";
   const spec = getCity(city);
   if (address.addressCountry !== "US" || !region || !spec?.externalSlugs?.eventbrite?.startsWith(`${region}--`)) return;
-  if (![spec.name, spec.shortName, ...spec.aliases].some(name => name.toLowerCase() === locality)) return;
+  const nycBorough = city === "nyc" && (locality === "the bronx" || locality === "staten island");
+  if (!nycBorough && ![spec.name, spec.shortName, ...spec.aliases].some(name => name.toLowerCase() === locality)) return;
   const date = new Date(startDate.trim());
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== startDate.trim()) return;
   return fromLocal(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate() + 1, 0, timeZoneOf(city));
