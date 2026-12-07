@@ -210,6 +210,21 @@ test.each(["no", "yes"] as const)("a bare reschedule %s answers the offer while 
   }
 });
 
+test("a polite bare yes or no answers the single open reschedule offer", async () => {
+  const { w, booking, vote } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  vote("b");
+  vote("c");
+
+  await w.say("b", "yes please");
+  expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt, reschedule: { accepted: ["b"] } });
+
+  await w.say("c", "no thanks");
+  expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt });
+  expect(booking().reschedule).toBeUndefined();
+});
+
 test("a bare crew answer does not vote on an open reschedule offer", async () => {
   const { w, id, booking, vote } = await bookedFixture();
   await w.say("a", request);
