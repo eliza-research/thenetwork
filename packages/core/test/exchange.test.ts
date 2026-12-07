@@ -7,6 +7,7 @@ import {
   checkExchangeContraband,
   checkFhaCompliance,
   exchangeAgeAllowed,
+  exchangeCategoryMatchesSubCategory,
   exchangeCommandAllowed,
   exchangeContactRequiresReview,
   exchangeGenderPrefAllowed,
@@ -212,5 +213,22 @@ describe("Generated localExchange Quint policy wrappers", () => {
     expect(exchangeSubCategoryRefused(toSpecExchangeSubCategory("childcare_refused"))).toBe(true);
     expect(exchangeSubCategoryRefused(toSpecExchangeSubCategory("rideshare_refused"))).toBe(true);
     expect(exchangeSubCategoryRefused(toSpecExchangeSubCategory("items_general"))).toBe(false);
+  });
+});
+
+describe("exchange category subcategory pairing", () => {
+  test("accepts subcategories that belong to their category", () => {
+    expect(exchangeCategoryMatchesSubCategory("housing", "housing_apt")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("items", "items_general")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("services", "services_general")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("rentals", "rentals_gear")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("community_adult", "community_adult")).toBe(true);
+  });
+
+  test("rejects subcategories from another category", () => {
+    expect(exchangeCategoryMatchesSubCategory("items", "housing_apt")).toBe(false);
+    expect(exchangeCategoryMatchesSubCategory("housing", "items_general")).toBe(false);
+    expect(exchangeCategoryMatchesSubCategory("rentals", "services_general")).toBe(false);
+    expect(exchangeCategoryMatchesSubCategory("services", "childcare_refused")).toBe(false);
   });
 });
