@@ -200,3 +200,19 @@ test("current delivered interruption survey still accepts bare YES when no resch
   expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
   expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
 });
+
+test("current delivered interruption survey records a polite coded answer", async () => {
+  const { sim, oppId } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    deliverSurvey: true,
+    deliverReschedule: false,
+  });
+  const code = interruptionFeedbackCode("friends", "r2", oppId);
+
+  const mark = sim.mark();
+  await sim.say("r2", `WORTH NO FRIENDS ${code} thanks`);
+
+  expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([false]);
+  expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
+  expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
+});

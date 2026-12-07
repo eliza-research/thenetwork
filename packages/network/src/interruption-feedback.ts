@@ -21,6 +21,6 @@ export function interruptionFeedbackKey(app: string, memberId: string, opportuni
 }
 
 export function interruptionFeedbackAnswer(line: string): { worthwhile: boolean; app: string; code: string } | undefined {
-  const match = /^WORTH (YES|NO) ([a-z]+) ([a-p]{16})[.!]?$/i.exec(line.trim().replace(/\s+/g, " "));
+  const match = /^(?:please[ ,]+)?WORTH (YES|NO) ([a-z]+) ([a-p]{16})(?:[ ,]+(?:please|thanks|thank you))?[.!]?$/i.exec(line.trim().replace(/\s+/g, " "));
   if (match) return { worthwhile: match[1]!.toLowerCase() === "yes", app: match[2]!.toLowerCase(), code: match[3]!.toLowerCase() };
 }
