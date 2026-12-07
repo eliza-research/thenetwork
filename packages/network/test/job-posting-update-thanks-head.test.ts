@@ -21,6 +21,8 @@ describe("job posting update with a thanks head", () => {
   test("a thanks-headed update text reads back the edited posting", () => {
     const cases: [string, Record<string, unknown>][] = [
       ["thanks, update my job post: 3 openings", { openings: 3 }],
+      ["thx, update my job post: 3 openings", { openings: 3 }],
+      ["ty, edit my data analyst posting", { payMin: 90, payMax: 120, openings: 2 }],
       ["thank you, update my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
       ["thanks so much, change the pay on my data analyst posting to $100k-$130k", { payMin: 100, payMax: 130 }],
       ["thanks a lot, edit my data analyst posting: $100k-$130k", { payMin: 100, payMax: 130 }],
@@ -39,6 +41,9 @@ describe("job posting update with a thanks head", () => {
   test("quoted, refused and non-job forms stay unread", () => {
     for (const body of [
       '"thanks, update my job post: 3 openings"',
+      '"thx, update my job post: 3 openings"',
+      "no thx, update my job post: 3 openings",
+      "thx, don't update my data analyst posting",
       "she said thanks, update my job post: 3 openings",
       "no thanks, update my job post: 3 openings",
       "thanks, don't update my data analyst posting",
