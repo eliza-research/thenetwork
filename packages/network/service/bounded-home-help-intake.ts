@@ -73,10 +73,13 @@ function parseDetails(fields: string[]): HomeHelpDetails | undefined {
   }
 }
 
+const POLITE = "(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)";
+
 /** Parse an explicit signed member command. The caller owns authentication, authorization and storage. */
 export function boundedHomeHelpCommand(text: string): BoundedHomeHelpCommand | undefined {
   // Read one final period or exclamation mark as the end of the command, as the consent command does.
-  const normalized = text.normalize("NFKC").replace(/[‘’]/g, "'").replace(/\s+/gu, " ").trim().replace(/[.!]$/, "").trim();
+  const normalized = text.normalize("NFKC").replace(/[‘’]/g, "'").replace(/\s+/gu, " ").trim().replace(/[.!]$/, "").trim()
+    .replace(new RegExp(`^${POLITE},? `, "i"), "").replace(new RegExp(`,? ${POLITE}$`, "i"), "");
   if (/^offer home help$/i.test(normalized)) return { kind: "offer" };
   if (/^withdraw home help offer$/i.test(normalized)) return { kind: "withdraw_offer" };
   if (/^(?:offer home help|withdraw home help offer)\b/i.test(normalized)) return { kind: "invalid" };
