@@ -10,6 +10,9 @@ describe("Peon job search confirmation with a polite tail", () => {
       const text = `CONFIRM PEON JOB SEARCH ${reference}${tail}`;
       expect(peonSearchCommand(text), text).toEqual({ kind: "confirm", reference });
       expect(namesPeonSearch(text), text).toBe(true);
+      const cancel = `CANCEL PEON JOB SEARCH ${reference}${tail}`;
+      expect(peonSearchCommand(cancel), cancel).toEqual({ kind: "cancel", reference });
+      expect(namesPeonSearch(cancel), cancel).toBe(true);
     }
   });
 
@@ -34,6 +37,9 @@ describe("Peon gig search confirmation with a polite tail", () => {
       const text = `CONFIRM PEON GIG SEARCH ${gigReference}${tail}`;
       expect(peonGigSearchCommand(text), text).toEqual({ kind: "confirm", reference: gigReference });
       expect(namesPeonGigSearch(text), text).toBe(true);
+      const cancel = `CANCEL PEON GIG SEARCH ${gigReference}${tail}`;
+      expect(peonGigSearchCommand(cancel), cancel).toEqual({ kind: "cancel", reference: gigReference });
+      expect(namesPeonGigSearch(cancel), cancel).toBe(true);
     }
   });
 
