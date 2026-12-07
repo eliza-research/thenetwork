@@ -13,11 +13,14 @@ describe("standing intent list with a definite article", () => {
     expect(standingIntentCommand("show the intents 2, thanks")).toEqual({ kind: "ListIntents", page: 2 });
     expect(standingIntentCommand("please list the intents")).toEqual({ kind: "ListIntents", page: 1 });
     expect(standingIntentCommand("list my intents")).toEqual({ kind: "ListIntents", page: 1 });
+    expect(standingIntentCommand("show me the intents")).toEqual({ kind: "ListIntents", page: 1 });
+    expect(standingIntentCommand("show me my intents")).toEqual({ kind: "ListIntents", page: 1 });
   });
 
   test("another person's intents and quoted or conditional forms do not list", () => {
     for (const text of [
       "show their intents",
+      "show me their intents",
       "show his intents",
       "show the intent",
       "show the intents about climbing",
