@@ -567,7 +567,7 @@ export function smsDomainCommand(text: string): DomainCommand | null {
   const cmd = parseDomainCommand(text);
   if (!cmd) return null;
   if (cmd.action === "list") return cmd;
-  let norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'");
+  let norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'").replace(/\s+/g, " ");
   for (;;) {
     const framed = norm
       .replace(/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i, "")

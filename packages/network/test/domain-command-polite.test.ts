@@ -23,6 +23,8 @@ describe("domain enable/disable command with a polite frame", () => {
     expect(smsDomainCommand("disable social thanks for nothing")).toBeNull();
     expect(smsDomainCommand("turn off dating suggestions")).toBeNull();
     expect(smsDomainCommand("turn off dating suggestions thanks")).toBeNull();
+    expect(smsDomainCommand("enable business thank  you")).toEqual({ action: "enable", domains: ["business"] });
+    expect(smsDomainCommand("turn off dating suggestions thank  you")).toBeNull();
     expect(smsDomainCommand("thanks")).toBeNull();
   });
 });
