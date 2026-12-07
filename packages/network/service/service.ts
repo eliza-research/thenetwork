@@ -4857,10 +4857,13 @@ export class NetworkService implements RuntimeHost {
                 const items = await listMemberExchangeItems(tx, memberId, false);
                 const drafts = items.filter(i => i.status === "draft");
                 if (publishCmd.index !== undefined || publishCmd.query) {
-                  const resolved = resolveMemberExchangeTarget(drafts.slice(0, 10), {
-                    index: publishCmd.index,
-                    query: publishCmd.query,
-                  });
+                  const resolved = resolveMemberExchangeTarget(
+                    publishCmd.index !== undefined ? items.slice(0, 10) : drafts.slice(0, 10),
+                    {
+                      index: publishCmd.index,
+                      query: publishCmd.query,
+                    },
+                  );
                   if (!resolved.ok) {
                     if (resolved.reason === "ambiguous" && resolved.matches?.length) {
                       const opts = resolved.matches.slice(0, 4).map(m => {
