@@ -222,14 +222,27 @@ export function meetingSpot(
 ): { venue: Venue; minutes: Record<string, number>; worst: number } {
   const want = new Set([...(category ? TAG_HINTS[category] ?? [] : []), ...tags.flatMap(t => TAG_HINTS[t] ?? [t])]);
   if (city !== "nyc" || opts?.venues) {
-    const rawPool = (opts?.venues ? opts.venues.filter(v => v.city === city) : seedVenuesForCity(city)).filter(v => {
+    const source = opts?.venues ? opts.venues.filter((v) => v.city === city) : seedVenuesForCity(city);
+    const eligible = (v: VenueRecord, relaxExclude: boolean, relaxPrefs: boolean) => {
       if (v.status !== "active" || !v.public) return false;
-      if (opts?.excludeIds?.has(v.id)) return false;
+      if (!relaxExclude && opts?.excludeIds?.has(v.id)) return false;
       if (rosterHasMinor && (v.allAges !== true || v.isAlcoholCentric === true || (v.ageMin ?? 0) > teenFriendMinAge || v.isBarOnly || !v.alcoholOptional)) return false;
-      if (opts?.nonDrinker && (v.isBarOnly || !v.alcoholOptional)) return false;
-      if (opts?.maxBudgetTier !== undefined && v.priceTier > opts.maxBudgetTier) return false;
+      if (!relaxPrefs && opts?.nonDrinker && (v.isBarOnly || !v.alcoholOptional)) return false;
+      if (!relaxPrefs && opts?.maxBudgetTier !== undefined && v.priceTier > opts.maxBudgetTier) return false;
       return true;
-    });
+    };
+    const sources = city === "nyc" ? [source] : [source, seedVenuesForCity(city)];
+    let rawPool: VenueRecord[] = [];
+    for (const relaxPrefs of [false, true]) {
+      for (const relaxExclude of [false, true]) {
+        for (const candidateSource of sources) {
+          rawPool = candidateSource.filter((v) => eligible(v, relaxExclude, relaxPrefs));
+          if (rawPool.length) break;
+        }
+        if (rawPool.length) break;
+      }
+      if (rawPool.length) break;
+    }
     const pool = rawPool.map(seedVenueToGeoVenue);
     const known = areasIn.filter((a): a is string => !!a && !!findNeighborhood(city, a));
     const fallbackArea = getCity(city)?.neighborhoods[0]?.name ?? "Central";
