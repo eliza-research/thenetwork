@@ -19,6 +19,9 @@ describe("thread updates reply with a polite frame", () => {
       "thank you, updates",
       "updates thank you so much",
       "please updates please.",
+      "pls updates",
+      "updates pls",
+      "updates thx",
     ]) {
       expect(threadUpdateRequested(text), text).toBe(true);
     }

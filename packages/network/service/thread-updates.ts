@@ -9,7 +9,7 @@ const MAX_SUMMARY_CHARS = 500;
 
 export function threadUpdateRequested(text: string): boolean {
   const line = text.trim().toLowerCase().replace(/\s+/g, " ");
-  const polite = "(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)";
+  const polite = "(?:please|pls|thx|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)";
   return new RegExp(`^(?:${polite}[, ]+)?${threadUpdateCommand}(?:[, ]+${polite})?[.!]?$`).test(line);
 }
 
