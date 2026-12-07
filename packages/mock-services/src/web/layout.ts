@@ -153,8 +153,8 @@ export function checkWebCaptcha(
 ): ServiceResult | null {
   const nowMs = ctx.registry.clock.now();
   const fault =
-    ctx.chaos.domainFaultOf(service, path, nowMs, "captcha_wave") ??
-    (service !== "web" ? ctx.chaos.domainFaultOf("web", path, nowMs, "captcha_wave") : null);
+    ctx.chaos.domainFaultOf(service, path, nowMs, "captcha_wave", ctx.state.sessionId) ??
+    (service !== "web" ? ctx.chaos.domainFaultOf("web", path, nowMs, "captcha_wave", ctx.state.sessionId) : null);
   if (!fault) return null;
 
   const ruleProb = Math.max(0, Math.min(1, fault.rule.probability));

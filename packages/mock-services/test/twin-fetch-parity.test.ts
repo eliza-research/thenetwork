@@ -479,6 +479,58 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://contra.com/discover?city=nyc",
     method: "GET",
   },
+  corp_video_avatar: {
+    url: "https://api.simli.ai/sessions",
+    method: "GET",
+  },
+  corp_sponsorship: {
+    url: "https://sponsorship.corp.thenetwork.local/cohorts",
+    method: "GET",
+  },
+  corp_compute_pool: {
+    url: "https://compute-pool.corp.thenetwork.local/batches",
+    method: "GET",
+  },
+  corp_missions: {
+    url: "https://missions.corp.thenetwork.local/campaigns",
+    method: "GET",
+  },
+  corp_evolution: {
+    url: "https://evolution.corp.thenetwork.local/proposals",
+    method: "GET",
+  },
+  corp_treasury: {
+    url: "https://api.mercury.com/accounts",
+    method: "GET",
+  },
+  corp_demand_exchange: {
+    url: "https://demand-exchange.corp.thenetwork.local/calibration",
+    method: "GET",
+  },
+  corp_channels_whatsapp: {
+    url: "https://graph.facebook.com/v21.0/10001/messages",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ to: "+12125550199", type: "template", templateName: "welcome_v1" }),
+  },
+  corp_channels_telegram: {
+    url: "https://api.telegram.org/bot123:abc/sendMessage",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "tg_user_1", text: "Hello from Telegram twin" }),
+  },
+  corp_channels: {
+    url: "https://channels.corp.thenetwork.local/messages",
+    method: "GET",
+  },
+  corp_gpu: {
+    url: "https://api.runpod.ai/jobs",
+    method: "GET",
+  },
+  corp_github: {
+    url: "https://api.github.com/repos/thenetwork/core/pulls",
+    method: "GET",
+  },
 };
 
 describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {

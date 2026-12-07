@@ -344,6 +344,8 @@ export async function handleEventsWeb(
               <option value="nyc"${cityFilter === "nyc" ? " selected" : ""}>NYC</option>
               <option value="sf"${cityFilter === "sf" ? " selected" : ""}>SF</option>
               <option value="la"${cityFilter === "la" ? " selected" : ""}>LA</option>
+              <option value="chicago"${cityFilter === "chicago" ? " selected" : ""}>Chicago</option>
+              <option value="miami"${cityFilter === "miami" ? " selected" : ""}>Miami</option>
             </select></label>
             <button type="submit">Search Events</button>
           </form>

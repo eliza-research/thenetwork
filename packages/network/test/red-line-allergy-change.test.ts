@@ -62,7 +62,13 @@ describe("allergy change and the profile red-line display", () => {
       ["I have no allergies, unless you count peanuts", true],
       ["I have no allergies. Just kidding.", true],
       ["Zoe has no allergies. I have no allergies.", true],
+      ["I don't have a peanut allergy anymore", true],
+      ["I no longer have allergies, except tree nuts", true],
       ["I have no allergies", false],
+      ["I don't have any allergies anymore", false],
+      ["I no longer have allergies", false],
+      ["I don't have any allergies or dietary restrictions", false],
+      ["I no longer have allergies or dietary restrictions", false],
     ] as const) {
       const w = world();
       await w.say("a1", "hi!");

@@ -2,7 +2,7 @@
 // (snapshot, config, deps): no clock reads, no Math.random, deterministic ordering; the run log
 // carries everything needed to replay it (ME-004). Nothing is emitted unless the whole run
 // completes (ME-010: no partial proposals).
-import { computeDensityTier, isDatingDomain, type LLM, type MemberId, type WorldSnapshot } from "@thenetwork/core";
+import { computeDensityTier, isBusinessDomain, isDatingDomain, isFriendshipDomain, type LLM, type MemberId, type WorldSnapshot } from "@thenetwork/core";
 import { configHash, ENGINE_VERSION, resolveConfig, type EngineConfig, type EngineConfigInput } from "./config.ts";
 import { localEmbed, type EmbedFn } from "./embed.ts";
 import { explain, privateVocabulary } from "./explain.ts";
@@ -547,7 +547,13 @@ export function computeCitySupplyDemand(
     const belowThreshold = belowThresholdByCity.get(city) ?? 0;
     const denom = intents > 0 ? intents : Math.max(1, adults);
     const fillRate = round(Math.min(1, picked / denom));
-    const appKind = isDatingDomain(w.pack.id) ? "slop" : w.pack.id;
+    const appKind = isDatingDomain(w.pack.id)
+      ? "slop"
+      : isFriendshipDomain(w.pack.id)
+        ? "friends"
+        : isBusinessDomain(w.pack.id)
+          ? "peon"
+          : w.pack.id;
     const densityTier = computeDensityTier(appKind, eligible) as CitySupplyDemandSignal["densityTier"];
     return {
       city,

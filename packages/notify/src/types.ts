@@ -2,9 +2,10 @@
 // (docs/research/2026-10-08-entry-flows.md, sections 4 and 5).
 
 /** Where a person can see an update. Channels can push; assistants, local agents and the web cannot. */
-export type Surface = "imessage" | "sms" | "telegram" | "chatgpt" | "claude" | "grok" | "local_agent" | "web";
-/** The push channels we control. Every notification goes out on exactly one of these. */
-export type Channel = "imessage" | "sms" | "telegram";
+export type Surface = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp" | "chatgpt" | "claude" | "grok" | "local_agent" | "web";
+/** The delivery channels we control. Every notification goes out on one of these. */
+export type Channel = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp";
+export const CHANNELS: readonly Channel[] = ["imessage", "sms", "rcs", "whatsapp", "telegram", "mcp"];
 /** Hosted assistants we can deep-link into with a prefilled prompt. */
 export type Assistant = "chatgpt" | "claude" | "grok";
 /** Local CLI/IDE/loopback AI agent surfaces (Codex CLI, Claude Code, Cursor, OpenClaw). */

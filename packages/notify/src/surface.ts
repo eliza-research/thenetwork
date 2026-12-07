@@ -46,7 +46,14 @@ export function score(s: SurfaceSignal, now: number): number {
 
 const usable = (s: SurfaceSignal) => surfaceIsUsable(s.active, s.ignoredStreak);
 
-const UPDATE_CHANNEL = { imessage: "IMessage", sms: "Sms", telegram: "Telegram" } as const satisfies Record<Channel, UpdateChannel>;
+const UPDATE_CHANNEL = {
+  imessage: "IMessage",
+  sms: "Sms",
+  rcs: "Sms",
+  whatsapp: "Telegram",
+  telegram: "Telegram",
+  mcp: "Telegram",
+} as const satisfies Record<Channel, UpdateChannel>;
 
 /** True when a local loopback/CLI/IDE agent (Codex CLI, Claude Code, Cursor, OpenClaw) has an active, usable grant. */
 export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: number, recentWindowMs = RECENT_MS): boolean {

@@ -18,7 +18,7 @@
 import { createHash } from "node:crypto";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { requireCityPack } from "../city-registry.ts";
-import { resolveMockBaseUrl } from "../compliance-runtime.ts";
+import { isDeployedEnvironment, resolveMockBaseUrl } from "../compliance-runtime.ts";
 import {
   DEFAULT_APOLLO_CENTS_PER_CREDIT,
   DEFAULT_APOLLO_DAILY_CREDIT_CAP,
@@ -28,6 +28,7 @@ import {
 } from "../constants.ts";
 import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
 import {
+  canonicalContactHashes,
   evaluateApolloCredits,
   keyedContactHash,
 } from "../policy.ts";
@@ -599,6 +600,7 @@ export class ApolloEnrichmentAdapter {
       costCents: this.centsPerCredit,
       dailyCreditCap: this.dailyCreditCap,
       monthlyCreditCap: this.monthlyCreditCap,
+      allowUnarmedMockTwin: this.isUnarmedMockTwinAllowed(),
     });
     if (held.kind !== "held") return held;
     let response: Awaited<ReturnType<ApolloEnrichmentAdapter["requestApollo"]>>;
@@ -675,10 +677,18 @@ export class ApolloEnrichmentAdapter {
     };
   }
 
+  private isUnarmedMockTwinAllowed(): boolean {
+    return (
+      resolveMockBaseUrl(this.env) !== null &&
+      this.env["MARKETING_LIVE_BILLING"] !== "1" &&
+      !isDeployedEnvironment(this.env)
+    );
+  }
+
   private creditGate(
     campaign: Campaign | null,
     usage: ApolloCreditUsageSummary,
-    requestedCredits: 0 | 1,
+    requestedCredits: number,
     live: boolean,
   ) {
     return evaluateApolloCredits({
@@ -687,7 +697,7 @@ export class ApolloEnrichmentAdapter {
       dailyCreditCap: this.dailyCreditCap,
       creditsUsedMonth: usage.creditsUsedMonth,
       monthlyCreditCap: this.monthlyCreditCap,
-      billingArmed: !live || (campaign?.billingArmed ?? true),
+      billingArmed: !live || this.isUnarmedMockTwinAllowed() || (campaign?.billingArmed ?? true),
       lockdown: campaign?.riskDial === "lockdown" || campaign?.status === "paused",
       isSuppressed: false,
       isKnownMinor: false,
@@ -1026,15 +1036,25 @@ export class ApolloEnrichmentAdapter {
         ? keyedContactHash("email", input.email, this.env)
         : keyedContactHash("handle", lookupIdentifier, this.env)) ??
       sha256Hex(`apollo:${lookupIdentifier}`);
+    const preCandidateHashes = Array.from(
+      new Set<string>([
+        preContactHash,
+        ...(input.linkedinUrl
+          ? canonicalContactHashes("handle", input.linkedinUrl, this.env, "linkedin")
+          : []),
+      ]),
+    );
 
     if (hasMinorCue({ ...input, name: `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim() })) {
-      await this.store.recordContactSuppression({
-        contactHash: preContactHash,
-        reason: "apollo_minor_cue_blocked",
-        sourceChannel: "apollo",
-        isMinor: true,
-      });
-      this.lruPurgeContactHash(preContactHash);
+      for (const h of preCandidateHashes) {
+        await this.store.recordContactSuppression({
+          contactHash: h,
+          reason: "apollo_minor_cue_blocked",
+          sourceChannel: "apollo",
+          isMinor: true,
+        });
+        this.lruPurgeContactHash(h);
+      }
       return {
         ok: false,
         dryRun: !live,
@@ -1047,7 +1067,17 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    const preSuppressed = await this.store.isContactSuppressed(preContactHash);
+    let preSuppressed = await this.store.isContactSuppressed(preContactHash);
+    if (!preSuppressed) {
+      for (const h of preCandidateHashes) {
+        if (h === preContactHash) continue;
+        const found = await this.store.isContactSuppressed(h);
+        if (found) {
+          preSuppressed = found;
+          break;
+        }
+      }
+    }
     if (preSuppressed) {
       return {
         ok: false,
@@ -1260,14 +1290,24 @@ export class ApolloEnrichmentAdapter {
       (workEmail ? keyedContactHash("email", workEmail, this.env) : null) ?? preContactHash;
 
     if (hasMinorCue({ name: fullName, title, headline, organizationName })) {
-      await this.store.recordContactSuppression({
-        contactHash: finalContactHash,
-        reason: "apollo_post_enrich_minor_cue",
-        sourceChannel: "apollo",
-        isMinor: true,
-      });
-      this.lruPurgeContactHash(finalContactHash);
-      await this.store.purgeEnrichmentCacheByContactHash(finalContactHash);
+      const minorHashes = Array.from(
+        new Set<string>([
+          finalContactHash,
+          ...preCandidateHashes,
+          ...(linkedinUrl ? canonicalContactHashes("handle", linkedinUrl, this.env, "linkedin") : []),
+          ...(rawEmail ? canonicalContactHashes("email", rawEmail, this.env) : []),
+        ]),
+      );
+      for (const h of minorHashes) {
+        await this.store.recordContactSuppression({
+          contactHash: h,
+          reason: "apollo_post_enrich_minor_cue",
+          sourceChannel: "apollo",
+          isMinor: true,
+        });
+        this.lruPurgeContactHash(h);
+        await this.store.purgeEnrichmentCacheByContactHash(h);
+      }
       if (receipt) await this.commitPaidApollo(receipt);
       return {
         ok: false,
@@ -1367,6 +1407,16 @@ export class ApolloEnrichmentAdapter {
 
   async bulkEnrichPeople(inputs: readonly ApolloEnrichInput[]): Promise<ApolloBulkEnrichResult> {
     const batch = inputs.slice(0, 10);
+    if (batch.length === 0) {
+      return { results: [], totalCreditsSpent: 0, totalCacheHits: 0, blockedCount: 0 };
+    }
+
+    const firstLive = batch.every((item) => this.isLiveMode(item.forceDryRun));
+    if (firstLive && batch.length > 1) {
+      const bulkRes = await this.tryBulkMatchEndpoint(batch);
+      if (bulkRes) return bulkRes;
+    }
+
     const results: ApolloEnrichResult[] = [];
     let totalCreditsSpent = 0;
     let totalCacheHits = 0;
@@ -1381,6 +1431,372 @@ export class ApolloEnrichmentAdapter {
     }
 
     return { results, totalCreditsSpent, totalCacheHits, blockedCount };
+  }
+
+  private async tryBulkMatchEndpoint(
+    batch: readonly ApolloEnrichInput[],
+  ): Promise<ApolloBulkEnrichResult | null> {
+    const nowMs = this.clock.now();
+    const results: Array<ApolloEnrichResult | null> = Array.from(
+      { length: batch.length },
+      () => null,
+    );
+    const pendingIndices: number[] = [];
+    const pendingDetails: Array<Record<string, unknown>> = [];
+    const pendingMeta: Array<{
+      item: ApolloEnrichInput;
+      preContactHash: string;
+      preCandidateHashes: string[];
+      cacheKey: string;
+    }> = [];
+    let totalCreditsSpent = 0;
+    let totalCacheHits = 0;
+    let blockedCount = 0;
+
+    for (let i = 0; i < batch.length; i += 1) {
+      const item = batch[i];
+      if (!item) continue;
+      const lookupIdentifier =
+        item.email?.trim().toLowerCase() ||
+        item.linkedinUrl?.trim().toLowerCase() ||
+        item.apolloPersonId?.trim() ||
+        `${(item.firstName ?? "").trim().toLowerCase()}|${(item.lastName ?? "").trim().toLowerCase()}|${(item.domain ?? item.organizationName ?? "").trim().toLowerCase()}`;
+      const preContactHash =
+        (item.email
+          ? keyedContactHash("email", item.email, this.env)
+          : keyedContactHash("handle", lookupIdentifier, this.env)) ??
+        sha256Hex(`apollo:${lookupIdentifier}`);
+      const preCandidateHashes = Array.from(
+        new Set<string>([
+          preContactHash,
+          ...(item.linkedinUrl
+            ? canonicalContactHashes("handle", item.linkedinUrl, this.env, "linkedin")
+            : []),
+        ]),
+      );
+
+      if (hasMinorCue({ ...item, name: `${item.firstName ?? ""} ${item.lastName ?? ""}`.trim() })) {
+        for (const h of preCandidateHashes) {
+          await this.store.recordContactSuppression({
+            contactHash: h,
+            reason: "apollo_minor_cue_blocked",
+            sourceChannel: "apollo",
+            isMinor: true,
+          });
+          this.lruPurgeContactHash(h);
+        }
+        results[i] = {
+          ok: false,
+          dryRun: false,
+          cacheHit: false,
+          creditsSpent: 0,
+          costCents: 0,
+          person: null,
+          contactHash: preContactHash,
+          blockedReason: "apollo_minor_blocked",
+        };
+        blockedCount += 1;
+        continue;
+      }
+
+      let preSuppressed = null;
+      for (const h of preCandidateHashes) {
+        const found = await this.store.isContactSuppressed(h);
+        if (found) {
+          preSuppressed = found;
+          break;
+        }
+      }
+      if (preSuppressed) {
+        results[i] = {
+          ok: false,
+          dryRun: false,
+          cacheHit: false,
+          creditsSpent: 0,
+          costCents: 0,
+          person: null,
+          contactHash: preContactHash,
+          blockedReason: preSuppressed.isMinor ? "apollo_minor_suppressed" : "apollo_contact_suppressed",
+        };
+        blockedCount += 1;
+        continue;
+      }
+
+      const preFenceReason = await this.bridgeRefusal(preContactHash, item.email ?? null);
+      if (preFenceReason) {
+        results[i] = {
+          ok: false,
+          dryRun: false,
+          cacheHit: false,
+          creditsSpent: 0,
+          costCents: 0,
+          person: null,
+          contactHash: preContactHash,
+          blockedReason: preFenceReason,
+        };
+        blockedCount += 1;
+        continue;
+      }
+
+      const cacheKey = `apollo:match:live:${sha256Hex(lookupIdentifier)}`;
+      const cached = await this.getCached(cacheKey, nowMs);
+      if (cached) {
+        const res = await this.enrichPerson(item);
+        results[i] = res;
+        totalCreditsSpent += res.creditsSpent;
+        if (res.cacheHit) totalCacheHits += 1;
+        if (!res.ok) blockedCount += 1;
+        continue;
+      }
+
+      pendingIndices.push(i);
+      pendingDetails.push({
+        ...(item.apolloPersonId ? { id: item.apolloPersonId } : {}),
+        ...(item.firstName ? { first_name: item.firstName } : {}),
+        ...(item.lastName ? { last_name: item.lastName } : {}),
+        ...(item.organizationName ? { organization_name: item.organizationName } : {}),
+        ...(item.domain ? { domain: item.domain } : {}),
+        ...(item.linkedinUrl ? { linkedin_url: item.linkedinUrl } : {}),
+        ...(item.email ? { email: item.email } : {}),
+      });
+      pendingMeta.push({ item, preContactHash, preCandidateHashes, cacheKey });
+    }
+
+    if (pendingIndices.length === 0) {
+      return {
+        results: results.filter((r): r is ApolloEnrichResult => r !== null),
+        totalCreditsSpent,
+        totalCacheHits,
+        blockedCount,
+      };
+    }
+
+    const firstCampId = pendingMeta[0]?.item.campaignId ?? null;
+    const campaign = firstCampId ? await this.store.getCampaign(firstCampId) : null;
+    const usage = await this.store.getApolloCreditUsage(nowMs);
+    const gate = this.creditGate(campaign, usage, pendingDetails.length, true);
+    if (!gate.allowed) {
+      for (let idx = 0; idx < pendingIndices.length; idx += 1) {
+        const pos = pendingIndices[idx];
+        const meta = pendingMeta[idx];
+        if (pos === undefined || !meta) continue;
+        results[pos] = {
+          ok: false,
+          dryRun: false,
+          cacheHit: false,
+          creditsSpent: 0,
+          costCents: 0,
+          person: null,
+          contactHash: meta.preContactHash,
+          blockedReason: gate.reason ?? "apollo_credits_blocked",
+        };
+        blockedCount += 1;
+      }
+      return {
+        results: results.filter((r): r is ApolloEnrichResult => r !== null),
+        totalCreditsSpent,
+        totalCacheHits,
+        blockedCount,
+      };
+    }
+
+    let response: Awaited<ReturnType<ApolloEnrichmentAdapter["requestApollo"]>>;
+    try {
+      response = await this.requestApollo(
+        "POST",
+        "/people/bulk_match?reveal_personal_emails=false&reveal_phone_number=false",
+        {
+          details: pendingDetails,
+          reveal_personal_emails: false,
+          reveal_phone_number: false,
+        },
+        0,
+      );
+    } catch {
+      return null;
+    }
+
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 405) {
+        return null;
+      }
+      return null;
+    }
+
+    const matches = Array.isArray(response.json["matches"])
+      ? (response.json["matches"] as Array<Record<string, unknown> | null>)
+      : null;
+    if (!matches) return null;
+
+    for (let idx = 0; idx < pendingIndices.length; idx += 1) {
+      const pos = pendingIndices[idx];
+      const meta = pendingMeta[idx];
+      if (pos === undefined || !meta) continue;
+      const rawPerson = matches[idx] ?? null;
+      if (!rawPerson || typeof rawPerson !== "object") {
+        results[pos] = {
+          ok: false,
+          dryRun: false,
+          cacheHit: false,
+          creditsSpent: 0,
+          costCents: 0,
+          person: null,
+          contactHash: meta.preContactHash,
+          blockedReason: "apollo_not_found",
+        };
+        blockedCount += 1;
+        continue;
+      }
+
+      const fullName =
+        (typeof rawPerson["name"] === "string" && rawPerson["name"].trim()) ||
+        `${typeof rawPerson["first_name"] === "string" ? rawPerson["first_name"] : meta.item.firstName ?? ""} ${typeof rawPerson["last_name"] === "string" ? rawPerson["last_name"] : meta.item.lastName ?? ""}`.trim() ||
+        "Unknown";
+      const title = typeof rawPerson["title"] === "string" ? rawPerson["title"].trim() : meta.item.title ?? null;
+      const headline = typeof rawPerson["headline"] === "string" ? rawPerson["headline"].trim() : meta.item.headline ?? null;
+      const rawOrg = rawPerson["organization"] && typeof rawPerson["organization"] === "object"
+        ? (rawPerson["organization"] as Record<string, unknown>)
+        : null;
+      const organizationName =
+        (typeof rawOrg?.["name"] === "string" ? rawOrg["name"].trim() : null) ??
+        (typeof rawPerson["organization_name"] === "string" ? rawPerson["organization_name"].trim() : null) ??
+        meta.item.organizationName ??
+        null;
+      const domain =
+        (typeof rawOrg?.["primary_domain"] === "string" ? rawOrg["primary_domain"].trim().toLowerCase() : null) ??
+        (typeof rawPerson["domain"] === "string" ? rawPerson["domain"].trim().toLowerCase() : null) ??
+        meta.item.domain?.trim().toLowerCase() ??
+        null;
+      const linkedinUrl =
+        typeof rawPerson["linkedin_url"] === "string" ? rawPerson["linkedin_url"].trim() : meta.item.linkedinUrl ?? null;
+      const rawEmail = typeof rawPerson["email"] === "string" ? rawPerson["email"].trim().toLowerCase() : null;
+      const emailStatus = typeof rawPerson["email_status"] === "string" ? rawPerson["email_status"].trim().toLowerCase() : null;
+      const verifiedWorkEmail = isVerifiedWorkEmail(rawEmail, emailStatus);
+      const workEmail = verifiedWorkEmail ? rawEmail : null;
+      const finalContactHash =
+        (workEmail ? keyedContactHash("email", workEmail, this.env) : null) ?? meta.preContactHash;
+
+      await this.store.recordApolloCredit({
+        campaignId: meta.item.campaignId ?? null,
+        operation: "people_match",
+        credits: 1,
+        costCents: this.centsPerCredit,
+        cacheHit: false,
+        dryRun: false,
+        idempotencyKey: `apollo:bulk_match:${meta.cacheKey}:${nowMs}:${++this.ledgerSeq}`,
+      });
+      totalCreditsSpent += 1;
+
+      if (hasMinorCue({ name: fullName, title, headline, organizationName })) {
+        const minorHashes = Array.from(
+          new Set<string>([
+            finalContactHash,
+            ...meta.preCandidateHashes,
+            ...(linkedinUrl ? canonicalContactHashes("handle", linkedinUrl, this.env, "linkedin") : []),
+            ...(rawEmail ? canonicalContactHashes("email", rawEmail, this.env) : []),
+          ]),
+        );
+        for (const h of minorHashes) {
+          await this.store.recordContactSuppression({
+            contactHash: h,
+            reason: "apollo_post_enrich_minor_cue",
+            sourceChannel: "apollo",
+            isMinor: true,
+          });
+          this.lruPurgeContactHash(h);
+          await this.store.purgeEnrichmentCacheByContactHash(h);
+        }
+        results[pos] = {
+          ok: false,
+          dryRun: false,
+          cacheHit: false,
+          creditsSpent: 1,
+          costCents: this.centsPerCredit,
+          person: null,
+          contactHash: finalContactHash,
+          blockedReason: "apollo_minor_blocked",
+        };
+        blockedCount += 1;
+        continue;
+      }
+
+      if (workEmail) {
+        const postSuppressed = await this.store.isContactSuppressed(finalContactHash);
+        if (postSuppressed) {
+          results[pos] = {
+            ok: false,
+            dryRun: false,
+            cacheHit: false,
+            creditsSpent: 1,
+            costCents: this.centsPerCredit,
+            person: null,
+            contactHash: finalContactHash,
+            blockedReason: postSuppressed.isMinor ? "apollo_minor_suppressed" : "apollo_contact_suppressed",
+          };
+          blockedCount += 1;
+          continue;
+        }
+        const postFenceReason = await this.bridgeRefusal(finalContactHash, workEmail);
+        if (postFenceReason) {
+          results[pos] = {
+            ok: false,
+            dryRun: false,
+            cacheHit: false,
+            creditsSpent: 1,
+            costCents: this.centsPerCredit,
+            person: null,
+            contactHash: finalContactHash,
+            blockedReason: postFenceReason,
+          };
+          blockedCount += 1;
+          continue;
+        }
+      }
+
+      const archetypeSlug =
+        classifyVipArchetypeOrNull(`${title ?? ""} ${headline ?? ""} ${organizationName ?? ""}`)?.slug ?? null;
+      const person: ApolloEnrichedPerson = {
+        apolloPersonId: typeof rawPerson["id"] === "string" ? rawPerson["id"] : meta.item.apolloPersonId ?? null,
+        fullName,
+        title,
+        organizationName,
+        domain,
+        linkedinUrl,
+        workEmail,
+        emailStatus,
+        verifiedWorkEmail,
+        archetypeSlug,
+        city: typeof rawPerson["city"] === "string" ? rawPerson["city"] : meta.item.city ?? null,
+        organization: null,
+      };
+      await this.putCached({
+        cacheKey: meta.cacheKey,
+        provider: "apollo",
+        operation: "people_match",
+        contactHash: finalContactHash,
+        payload: { person },
+        verifiedEmail: verifiedWorkEmail,
+        creditsSpent: 1,
+        fetchedAt: new Date(nowMs).toISOString(),
+        expiresAt: new Date(nowMs + APOLLO_ENRICH_CACHE_TTL_MS).toISOString(),
+      });
+      results[pos] = {
+        ok: true,
+        dryRun: false,
+        cacheHit: false,
+        creditsSpent: 1,
+        costCents: this.centsPerCredit,
+        person,
+        contactHash: finalContactHash,
+      };
+    }
+
+    return {
+      results: results.filter((r): r is ApolloEnrichResult => r !== null),
+      totalCreditsSpent,
+      totalCacheHits,
+      blockedCount,
+    };
   }
 
   async runApolloVipPipeline(input: ApolloVipPipelineInput): Promise<ApolloVipPipelineResult> {

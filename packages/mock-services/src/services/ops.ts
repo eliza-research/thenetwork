@@ -318,6 +318,29 @@ export async function rotateCfAccessKey(
   return { kid: next.kid, kids: [...ring.keys.keys()], keyCount: ring.keys.size };
 }
 
+export function summarizeCfAccessKeyring(state: MockSessionState): Record<string, unknown> {
+  const ring = cfAccessKeyrings.get(state);
+  if (!ring) {
+    return {
+      team: "twin-team",
+      aud: "twin-observatory-aud-tag",
+      issuer: "https://twin-team.cloudflareaccess.com",
+      activeKid: null,
+      keyCount: 0,
+      kids: [],
+    };
+  }
+  return {
+    team: ring.domain.replace(/\.cloudflareaccess\.com$/i, ""),
+    domain: ring.domain,
+    aud: ring.aud,
+    issuer: ring.issuer,
+    activeKid: ring.currentKey.kid,
+    keyCount: ring.keys.size,
+    kids: [...ring.keys.keys()],
+  };
+}
+
 export async function handleCfAccessControlRequest(
   ctx: ServiceContext,
   req: Request,
@@ -325,6 +348,20 @@ export async function handleCfAccessControlRequest(
 ): Promise<Response | null> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const nowMs = ctx.registry.clock.now();
+  if (path === "/_mock/cf-access/config" && req.method === "POST") {
+    const body = await parseJsonBody(req);
+    const team = strField(body, "team") || undefined;
+    const aud = strField(body, "aud") || undefined;
+    const ring = await ensureCfAccessKeyring(ctx.state, nowMs, team, aud);
+    if (team) {
+      ring.domain = normalizeCfDomain(team);
+      ring.issuer = `https://${ring.domain}`;
+    }
+    if (aud) ring.aud = aud;
+    const iss = strField(body, "issuer") || strField(body, "iss");
+    if (iss) ring.issuer = iss;
+    return jsonResponse({ ok: true, ...summarizeCfAccessKeyring(ctx.state) }, 200);
+  }
   if (path === "/_mock/cf-access/mint" && req.method === "POST") {
     const body = await parseJsonBody(req);
     const email = strField(body, "email").trim();
@@ -1200,7 +1237,7 @@ export async function handleOpsRequest(
     }
     const polls = (typeof rec.payload.polls === "number" ? rec.payload.polls : 0) + 1;
     rec.payload.polls = polls;
-    const status = polls >= 1 ? "complete" : "processing";
+    const status = polls >= 2 ? "complete" : "processing";
     return { service: "ops", response: jsonResponse({ id, asset_url: rec.payload.asset_url, status }, 200) };
   }
 

@@ -671,10 +671,13 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
       ...sliceResult,
       rows: [
         { bucket: "=SUM(A1:A2)", dimensions: { channel: "email alice@example.com", ageBand: "18+" }, value: 42, sampleCount: 42, suppressed: false },
+        { bucket: " =SUM(A1:A2)", dimensions: { channel: "  +2+2", ageBand: "18+" }, value: 42, sampleCount: 42, suppressed: false },
         teenRow,
       ],
     });
     expect(csv).toContain("'=SUM(A1:A2)");
+    expect(csv).toContain("' =SUM(A1:A2)");
+    expect(csv).toContain("'  +2+2");
     expect(csv).not.toContain("alice@example.com");
     expect(csv).toContain("<5");
 

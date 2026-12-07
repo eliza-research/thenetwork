@@ -6,7 +6,11 @@ import {
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
 import { marketingLeakAllowlist } from "../constants.ts";
-import { createMarketingLeakGuard } from "../policy.ts";
+import {
+  canonicalHandleValues,
+  createMarketingLeakGuard,
+  normalizeLinkedinSlug,
+} from "../policy.ts";
 import type { FetchFn } from "../types.ts";
 
 export type SocialPlatform =
@@ -22,8 +26,11 @@ export type SocialPlatform =
   | "tinder"
   | "bumble_bff";
 
+export type SocialActionKind = "post" | "dm" | "connect" | "comment";
+
 export interface SocialPostInput {
   readonly platform: SocialPlatform;
+  readonly action?: SocialActionKind;
   readonly text: string;
   readonly title?: string;
   readonly accountId?: string;
@@ -44,13 +51,37 @@ export interface SocialPostInput {
 export interface SocialDispatchReceipt {
   readonly ok: boolean;
   readonly platform: SocialPlatform;
-  readonly mode: "live" | "mock_http" | "dry_run" | "blocked_policy" | "rate_limited";
+  readonly mode:
+    | "live"
+    | "mock_http"
+    | "dry_run"
+    | "blocked_policy"
+    | "rate_limited"
+    | "needs_takeover";
   readonly status: number;
   readonly externalRef: string | null;
   readonly reason: string;
   readonly retryAfterMs?: number;
+  readonly needsTakeover?: boolean;
+  readonly shadowbanned?: boolean;
   readonly data: Record<string, unknown> | null;
   readonly executedAt: string;
+}
+
+export interface LinkedinInvitationRecord {
+  readonly id: string;
+  readonly handle: string;
+  readonly invitee: string;
+  readonly status: "pending" | "accepted" | "ignored" | "declined";
+  readonly updatedAt?: string;
+}
+
+export interface LinkedinMessageRecord {
+  readonly id: string;
+  readonly sender?: string;
+  readonly recipient?: string;
+  readonly body?: string;
+  readonly createdAt?: string;
 }
 
 export interface SocialAdapterRegistryOptions {
@@ -176,11 +207,12 @@ export class SocialAdapterRegistry {
           };
         case "linkedin":
           return {
-            url: input.isConnectionRequest
-              ? `${mockBase}/social/linkedin/v2/invitations`
-              : input.isDm
-                ? `${mockBase}/social/linkedin/v2/messages`
-                : `${mockBase}/social/linkedin/v2/rest/posts`,
+            url:
+              input.action === "connect" || input.isConnectionRequest
+                ? `${mockBase}/social/linkedin/v2/invitations`
+                : input.isDm || input.action === "dm"
+                  ? `${mockBase}/social/linkedin/v2/messages`
+                  : `${mockBase}/social/linkedin/v2/rest/posts`,
             mockMode: true,
             configured: true,
           };
@@ -260,14 +292,14 @@ export class SocialAdapterRegistry {
         configured,
       };
     }
-    if (input.platform === "linkedin" && input.isConnectionRequest) {
+    if (input.platform === "linkedin" && (input.action === "connect" || input.isConnectionRequest)) {
       return {
         url: "https://api.linkedin.com/v2/invitations",
         mockMode: false,
         configured,
       };
     }
-    if (input.platform === "linkedin" && input.isDm) {
+    if (input.platform === "linkedin" && (input.isDm || input.action === "dm")) {
       return {
         url: "https://api.linkedin.com/v2/messages",
         mockMode: false,
@@ -299,22 +331,31 @@ export class SocialAdapterRegistry {
           ? { to: input.recipientHandle ?? "member", subject: input.title ?? "The Network", text: input.text }
           : { sr: input.subreddit ?? "nyc", title: input.title ?? input.text.slice(0, 100), text: input.text, kind: "self" };
       case "linkedin": {
-        const target = input.recipientId ?? input.recipientHandle ?? "urn:li:person:1";
-        if (input.isConnectionRequest) {
+        const rawTarget = (input.recipientId ?? input.recipientHandle ?? "urn:li:person:1").trim();
+        const slug = normalizeLinkedinSlug(input.recipientHandle ?? input.recipientId ?? rawTarget);
+        const target =
+          rawTarget.startsWith("urn:li:person:")
+            ? rawTarget
+            : slug
+              ? `urn:li:person:${slug}`
+              : rawTarget;
+        if (input.action === "connect" || input.isConnectionRequest) {
+          const msg = input.text.trim().slice(0, 300);
           return {
-            toHandle: input.recipientHandle ?? target,
+            toHandle: slug || input.recipientHandle || target,
             invitee: target,
-            handle: input.recipientHandle ?? target,
+            handle: slug || input.recipientHandle || target,
             recipient: target,
-            message: input.text,
-            note: input.text,
+            ...(msg ? { message: msg, note: msg } : {}),
+            ...(input.campaignId ? { campaignId: input.campaignId } : {}),
           };
         }
-        return input.isDm
+        return input.isDm || input.action === "dm"
           ? {
               recipient: target,
               recipients: [target],
               body: input.text,
+              ...(slug ? { handle: slug } : {}),
               ...(input.inmail ? { inmail: true } : {}),
             }
           : { commentary: input.text, visibility: "PUBLIC" };
@@ -382,8 +423,9 @@ export class SocialAdapterRegistry {
 
   async dispatch(input: SocialPostInput): Promise<SocialDispatchReceipt> {
     const executedAt = new Date(this.clock.now()).toISOString();
+    const isDmRequest = Boolean(input.isDm || input.action === "dm") && input.action !== "connect";
     const gate = this.compliance.evaluateGate("official_api_opt_in", {
-      hasRecordedConsent: input.isDm ? input.hasRecordedConsent !== false : true,
+      hasRecordedConsent: isDmRequest ? input.hasRecordedConsent !== false : true,
       officialApiApproved: input.officialApiApproved !== false,
     });
     if (!gate.allowed) {
@@ -415,16 +457,7 @@ export class SocialAdapterRegistry {
 
     const recipientKey = (input.recipientHandle ?? input.recipientId ?? "").trim();
     if (recipientKey) {
-      const bareRecipient = recipientKey
-        .toLowerCase()
-        .replace(new RegExp(`^${input.platform}:`), "")
-        .replace(/^@+/, "");
-      const candidateValues = new Set<string>([recipientKey]);
-      if (bareRecipient.length > 0) {
-        candidateValues.add(bareRecipient);
-        candidateValues.add(`${input.platform}:${bareRecipient}`);
-        candidateValues.add(`${input.platform}:@${bareRecipient}`);
-      }
+      const candidateValues = new Set<string>(canonicalHandleValues(recipientKey, input.platform));
       let suppressed = false;
       for (const candidate of candidateValues) {
         if (
@@ -760,6 +793,36 @@ export class SocialAdapterRegistry {
       });
 
       if (!res.ok) {
+        const challengeDetected =
+          (res.status === 403 || res.status === 400 || res.status === 423) &&
+          (json.challenge_required === true ||
+            json.checkpoint_required === true ||
+            json.account_locked === true ||
+            json.status === "needs_takeover" ||
+            json.error === "challenge_required" ||
+            json.error === "account_locked" ||
+            (typeof json.error === "object" &&
+              json.error !== null &&
+              ((json.error as Record<string, unknown>).code === "challenge_required" ||
+                (json.error as Record<string, unknown>).code === "account_locked")));
+        if (challengeDetected) {
+          this.compliance.getBreaker(scopeKey).recordSafetySignal({
+            kind: "manual_kill",
+            active: true,
+            reason: `${input.platform}:challenge_required`,
+          });
+          return {
+            ok: false,
+            platform: input.platform,
+            mode: "needs_takeover",
+            needsTakeover: true,
+            status: res.status,
+            externalRef: null,
+            reason: `${input.platform} challenge_required (needs human takeover; never bypassed)`,
+            data: json,
+            executedAt,
+          };
+        }
         return {
           ok: false,
           platform: input.platform,
@@ -797,6 +860,18 @@ export class SocialAdapterRegistry {
           : json.data && typeof json.data === "object"
             ? (json.data as Record<string, unknown>)
             : json;
+      const shadowbanned =
+        json.shadowbanned === true ||
+        dataObj.shadowbanned === true ||
+        json.reach_suppressed === true ||
+        dataObj.reach_suppressed === true;
+      if (shadowbanned) {
+        this.compliance.getBreaker(scopeKey).recordSafetySignal({
+          kind: "manual_kill",
+          active: true,
+          reason: `${input.platform}:shadowban_detected`,
+        });
+      }
       const ref =
         typeof dataObj.id === "string"
           ? dataObj.id
@@ -820,7 +895,10 @@ export class SocialAdapterRegistry {
         mode: resolved.mockMode ? "mock_http" : "live",
         status: res.status,
         externalRef: ref,
-        reason: `Dispatched via ${resolved.mockMode ? "mock HTTP" : "live API"} (${input.platform}).`,
+        reason: shadowbanned
+          ? `Dispatched via ${resolved.mockMode ? "mock HTTP" : "live API"} (${input.platform}), shadowban detected — breaker opened.`
+          : `Dispatched via ${resolved.mockMode ? "mock HTTP" : "live API"} (${input.platform}).`,
+        ...(shadowbanned ? { shadowbanned: true } : {}),
         data: json,
         executedAt,
       };
@@ -840,6 +918,130 @@ export class SocialAdapterRegistry {
         data: null,
         executedAt,
       };
+    }
+  }
+
+  private resolveLinkedinApiBase(): { base: string; authHeader: string; mockMode: boolean; configured: boolean } {
+    const mockBase = resolveMockBaseUrl(this.env);
+    if (mockBase) {
+      return {
+        base: `${mockBase}/social/linkedin/v2`,
+        authHeader: "Bearer mock-linkedin-token",
+        mockMode: true,
+        configured: true,
+      };
+    }
+    const token = this.env.LINKEDIN_ACCESS_TOKEN?.trim() ?? "";
+    return {
+      base: "https://api.linkedin.com/v2",
+      authHeader: token ? `Bearer ${token}` : "",
+      mockMode: false,
+      configured: Boolean(token && this.env.MARKETING_LIVE_SEND === "1"),
+    };
+  }
+
+  async listLinkedinInvitations(): Promise<{
+    ok: boolean;
+    elements: LinkedinInvitationRecord[];
+    status: number;
+    error?: string;
+  }> {
+    const cfg = this.resolveLinkedinApiBase();
+    if (!cfg.configured) return { ok: true, elements: [], status: 200 };
+    try {
+      const res = await this.fetchFn(`${cfg.base}/invitations`, {
+        method: "GET",
+        headers: { authorization: cfg.authHeader },
+        redirect: "error",
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const raw = Array.isArray(json.elements) ? json.elements : [];
+      const elements = raw
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          id: typeof e.id === "string" ? e.id : "",
+          handle: typeof e.handle === "string" ? e.handle : "",
+          invitee: typeof e.invitee === "string" ? e.invitee : "",
+          status: (typeof e.status === "string"
+            ? e.status.toLowerCase()
+            : "pending") as LinkedinInvitationRecord["status"],
+          updatedAt: typeof e.updatedAt === "string" ? e.updatedAt : undefined,
+        }));
+      return { ok: res.ok, elements, status: res.status };
+    } catch (err) {
+      return { ok: false, elements: [], status: 503, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async listLinkedinConnections(): Promise<{
+    ok: boolean;
+    elements: LinkedinInvitationRecord[];
+    status: number;
+    error?: string;
+  }> {
+    const cfg = this.resolveLinkedinApiBase();
+    if (!cfg.configured) return { ok: true, elements: [], status: 200 };
+    try {
+      const res = await this.fetchFn(`${cfg.base}/connections`, {
+        method: "GET",
+        headers: { authorization: cfg.authHeader },
+        redirect: "error",
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const raw = Array.isArray(json.elements) ? json.elements : [];
+      const elements = raw
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          id: typeof e.id === "string" ? e.id : "",
+          handle: typeof e.handle === "string" ? e.handle : "",
+          invitee: typeof e.invitee === "string" ? e.invitee : "",
+          status: (typeof e.status === "string"
+            ? e.status.toLowerCase()
+            : "accepted") as LinkedinInvitationRecord["status"],
+          updatedAt: typeof e.updatedAt === "string" ? e.updatedAt : undefined,
+        }));
+      return { ok: res.ok, elements, status: res.status };
+    } catch (err) {
+      return { ok: false, elements: [], status: 503, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async listLinkedinMessages(handle?: string): Promise<{
+    ok: boolean;
+    elements: LinkedinMessageRecord[];
+    status: number;
+    error?: string;
+  }> {
+    const cfg = this.resolveLinkedinApiBase();
+    if (!cfg.configured) return { ok: true, elements: [], status: 200 };
+    const qs = handle?.trim() ? `?handle=${encodeURIComponent(handle.trim())}` : "";
+    try {
+      const res = await this.fetchFn(`${cfg.base}/messages${qs}`, {
+        method: "GET",
+        headers: { authorization: cfg.authHeader },
+        redirect: "error",
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const raw = Array.isArray(json.elements)
+        ? json.elements
+        : Array.isArray(json.messages)
+          ? json.messages
+          : [];
+      const elements = raw
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          id: typeof e.id === "string" ? e.id : "",
+          sender: typeof e.sender === "string" ? e.sender : undefined,
+          recipient: typeof e.recipient === "string" ? e.recipient : undefined,
+          body: typeof e.body === "string" ? e.body : typeof e.text === "string" ? e.text : undefined,
+          createdAt: typeof e.createdAt === "string" ? e.createdAt : undefined,
+        }));
+      return { ok: res.ok, elements, status: res.status };
+    } catch (err) {
+      return { ok: false, elements: [], status: 503, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
