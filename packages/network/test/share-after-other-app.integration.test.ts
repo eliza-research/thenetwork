@@ -76,7 +76,7 @@ test.skipIf(!pgAvailable)("SHARE right after the link notice stores the grant", 
   const h = await harness();
   try {
     const { p, sl } = await h.joinWithLinkNotice();
-    expect(await text(h.s, h.clock, p, "SHARE")).toBe("handled");
+    expect(await text(h.s, h.clock, p, "SHARE")).toBe("profile_share");
     expect(await h.grants()).toEqual([{ from_app: FR, to_app: "slop", fields: ["interests"] }]);
     expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).shareDone);
   } finally { await h.close(); }
@@ -90,7 +90,7 @@ test.skipIf(!pgAvailable)("SHARE after the other app writes again still stores t
     // fallback would route the next answer there. The notice said "Reply SHARE": the answer
     // must still reach the pending share offer.
     expect(await text(h.s, h.clock, p, "HELP", { app: FR })).toBe("handled");
-    expect(await text(h.s, h.clock, p, "SHARE")).toBe("handled");
+    expect(await text(h.s, h.clock, p, "SHARE")).toBe("profile_share");
     expect(await h.grants()).toEqual([{ from_app: FR, to_app: "slop", fields: ["interests"] }]);
     expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).shareDone);
   } finally { await h.close(); }

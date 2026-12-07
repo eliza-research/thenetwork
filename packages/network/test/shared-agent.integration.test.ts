@@ -1559,7 +1559,7 @@ test("UNSHARE takes a SHARE back, so a later grant read copies nothing", async (
   expect(await copies()).toEqual([{value: "rock climbing"}]);
   clock.advance(MINUTE);
   const unshared = await (await post(turn("unshare-unshare", phone, "unshare", "slop"))).json() as any;
-  expect(unshared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember, reason: "handled", replies: [slopCopy.unshareDone]});
+  expect(unshared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember, reason: "profile_share", replies: [slopCopy.unshareDone]});
   expect(await sql`select from_app, to_app, revoked_at is not null as revoked from platform.share_grants where person_id=${person.id}`)
     .toEqual([{from_app: "friends", to_app: "slop", revoked: true}]);
   expect(await copies()).toEqual([{value: "rock climbing"}]);

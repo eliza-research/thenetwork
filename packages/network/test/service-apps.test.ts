@@ -248,7 +248,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     await fact("i4", "interest", "salsa", "matchable", "proposed", null);
     await fact("i5", "interest", "a one-off picnic", "opportunity_specific", "confirmed", null);
     await fact("f1", "fact", "works nights", "shareable", "confirmed", null);
-    expect(await text(s, clock, p, "SHARE")).toBe("handled");
+    expect(await text(s, clock, p, "SHARE")).toBe("profile_share");
     expect((await sql`select from_app, to_app, fields from platform.share_grants`)[0]).toEqual({ from_app: FR, to_app: "slop", fields: ["interests"] });
     const copies = await sql`select id, kind, value, privacy_scope, source, status from network.facets where app_id = 'slop' and member_id = ${sl.id} and source = 'share_grant'` as { id: string; kind: string; value: string; privacy_scope: string; source: string; status: string }[];
     expect(copies.map(({ id: _id, ...r }) => r))
