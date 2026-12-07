@@ -10,6 +10,7 @@ import {
   dispatchMeetupPollRsvps,
   executeExternalEventRequest,
   LUMA_API_BASE,
+  LUMA_CANCEL_EVENT_REQUEST_URL,
   LUMA_CANCEL_EVENT_URL,
   LUMA_CREATE_EVENT_URL,
   LUMA_UPDATE_GUEST_STATUS_URL,
@@ -356,6 +357,9 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
         headers: (init?.headers ?? {}) as Record<string, string>,
         body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
       });
+      if (url.endsWith("/v1/events/cancel/request")) {
+        return new Response(JSON.stringify({ cancellation_token: "ctok_luma_1" }), { status: 200 });
+      }
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };
 
@@ -366,12 +370,35 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     });
     expect(okRes).toEqual({ ok: true, status: 200 });
     expect(seen[0]).toEqual({
+      url: LUMA_CANCEL_EVENT_REQUEST_URL,
+      method: "POST",
+      redirect: "error",
+      headers: { "x-luma-api-key": "luma_key_cancel", "content-type": "application/json" },
+      body: { event_id: "evt_cancel_1" },
+    });
+    expect(seen[1]).toEqual({
       url: LUMA_CANCEL_EVENT_URL,
       method: "POST",
       redirect: "error",
       headers: { "x-luma-api-key": "luma_key_cancel", "content-type": "application/json" },
-      body: { event_api_id: "evt_cancel_1" },
+      body: { event_id: "evt_cancel_1", cancellation_token: "ctok_luma_1", should_refund: false },
     });
+
+    // Fallback when /v1/events/cancel/request is unsupported (404)
+    const fallbackSeen: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fallbackRes = await dispatchLumaCancelEvent({
+      apiKey: "luma_key_cancel",
+      eventId: "evt_cancel_fb",
+      fetchFn: async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        fallbackSeen.push({ url, body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
+        if (url.endsWith("/v1/events/cancel/request")) return new Response("{}", { status: 404 });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    expect(fallbackRes).toEqual({ ok: true, status: 200 });
+    expect(fallbackSeen.map(s => s.url)).toEqual([LUMA_CANCEL_EVENT_REQUEST_URL, LUMA_CANCEL_EVENT_URL]);
+    expect(fallbackSeen[1]?.body).toEqual({ event_id: "evt_cancel_fb", event_api_id: "evt_cancel_fb" });
 
     const badHost = await dispatchLumaCancelEvent({
       apiKey: "luma_key_cancel",
@@ -389,7 +416,8 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       fetchFn: mockFetch,
     });
     expect(devLoopback).toEqual({ ok: true, status: 200 });
-    expect(seen[1]?.url).toBe("http://127.0.0.1:45555/v1/events/cancel");
+    expect(seen[2]?.url).toBe("http://127.0.0.1:45555/v1/events/cancel/request");
+    expect(seen[3]?.url).toBe("http://127.0.0.1:45555/v1/events/cancel");
 
     const httpErr = await dispatchLumaCancelEvent({
       apiKey: "luma_key_cancel",

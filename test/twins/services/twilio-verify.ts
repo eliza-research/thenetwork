@@ -181,6 +181,7 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
         st.records.push(record);
         st.bySid.set(sid, record);
 
+        const createdIso = new Date(record.createdAtMs).toISOString();
         return jsonResponse(
           {
             sid: record.sid,
@@ -190,8 +191,28 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
             channel: record.channel,
             status: record.status,
             valid: false,
-            date_created: new Date(record.createdAtMs).toISOString(),
-            date_updated: new Date(record.createdAtMs).toISOString(),
+            amount: null,
+            payee: null,
+            sna_attempts_error_codes: [],
+            send_code_attempts: [
+              {
+                attempt_sid: `VL${String(st.seq).padStart(32, "0")}`,
+                channel: record.channel,
+                time: createdIso,
+              },
+            ],
+            lookup: {
+              carrier: {
+                error_code: null,
+                name: "Twin Wireless",
+                mobile_country_code: "310",
+                mobile_network_code: "410",
+                type: "mobile",
+              },
+            },
+            date_created: createdIso,
+            date_updated: createdIso,
+            url: `${server.origin}/v2/Services/${serviceSid}/Verifications/${record.sid}`,
           },
           201,
         );
@@ -259,6 +280,9 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
           channel: record.channel,
           status: record.status,
           valid: matched,
+          amount: null,
+          payee: null,
+          sna_attempts_error_codes: [],
           date_created: new Date(record.createdAtMs).toISOString(),
           date_updated: new Date(clock.now()).toISOString(),
         },

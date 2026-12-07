@@ -1,6 +1,22 @@
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
 
+const VALID_ADB_ACTION_KINDS = new Set([
+  "tap",
+  "text",
+  "swipe",
+  "launch_app",
+  "screenshot",
+  "ui_dump",
+  "scrcpy_cmd",
+  "keyevent",
+  "back",
+  "home",
+]);
+
+const VALID_1X1_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 export interface TwinDeviceRecord {
   serial: string;
   platform: "ios" | "android";
@@ -152,9 +168,75 @@ export async function handleDevicesRequest(
       };
     }
     const body = await parseJsonBody(req);
-    const kind = strField(body, "kind", "tap");
+    const kind = strField(body, "kind").trim().toLowerCase() || "tap";
+    if (!VALID_ADB_ACTION_KINDS.has(kind)) {
+      return {
+        service: "devices",
+        response: jsonResponse(
+          { ok: false, error: "invalid_action_kind", message: `Unsupported ADB action kind '${kind}'` },
+          400,
+        ),
+      };
+    }
+
+    if (kind === "tap") {
+      if (body.x !== undefined && (typeof body.x !== "number" || !Number.isFinite(body.x) || body.x < 0)) {
+        return { service: "devices", response: jsonResponse({ ok: false, error: "invalid_coordinates", message: "tap x must be a non-negative finite number" }, 400) };
+      }
+      if (body.y !== undefined && (typeof body.y !== "number" || !Number.isFinite(body.y) || body.y < 0)) {
+        return { service: "devices", response: jsonResponse({ ok: false, error: "invalid_coordinates", message: "tap y must be a non-negative finite number" }, 400) };
+      }
+    } else if (kind === "swipe") {
+      for (const coord of ["x1", "y1", "x2", "y2"] as const) {
+        if (body[coord] !== undefined && (typeof body[coord] !== "number" || !Number.isFinite(body[coord] as number))) {
+          return {
+            service: "devices",
+            response: jsonResponse({ ok: false, error: "invalid_coordinates", message: `swipe ${coord} must be a finite number` }, 400),
+          };
+        }
+      }
+    } else if (kind === "text") {
+      if (typeof body.text !== "string" || body.text.length === 0) {
+        return {
+          service: "devices",
+          response: jsonResponse({ ok: false, error: "missing_text", message: "text action requires a non-empty string 'text'" }, 400),
+        };
+      }
+    } else if (kind === "launch_app") {
+      const pkg =
+        strField(body, "package").trim() ||
+        strField(body, "packageName").trim() ||
+        strField(body, "bundleId").trim();
+      if (!pkg) {
+        return {
+          service: "devices",
+          response: jsonResponse({ ok: false, error: "missing_package", message: "launch_app requires 'package', 'packageName', or 'bundleId'" }, 400),
+        };
+      }
+      dev.lastBundleOrPackage = pkg;
+    }
+
     dev.actionLog.push({ atMs: nowMs, kind, detail: body });
-    return { service: "devices", response: jsonResponse({ ok: true, serial, kind, batteryPct: dev.batteryPct, tempC: dev.tempC }) };
+    const extra: Record<string, unknown> = {};
+    if (kind === "screenshot") {
+      extra.screenshotBase64 = VALID_1X1_PNG_BASE64;
+    } else if (kind === "ui_dump") {
+      extra.xml = `<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0"><node index="0" class="android.widget.FrameLayout" package="${dev.lastBundleOrPackage}" /></hierarchy>`;
+    } else if (kind === "launch_app") {
+      extra.package = dev.lastBundleOrPackage;
+    }
+    return {
+      service: "devices",
+      response: jsonResponse({
+        ok: true,
+        serial,
+        kind,
+        batteryPct: dev.batteryPct,
+        tempC: dev.tempC,
+        lastBundleOrPackage: dev.lastBundleOrPackage,
+        ...extra,
+      }),
+    };
   }
 
   return {

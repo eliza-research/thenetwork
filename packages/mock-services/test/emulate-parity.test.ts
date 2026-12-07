@@ -493,9 +493,9 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         expectedBody: {
           success: true,
           result: {
-            model: "@cf/cloudflare/clef-flash",
-            answers: { "gate.one_adult": { type: "noul", noul: 0.95, confidence: 0.91 } },
-            usage: { input_tokens: 444, output_tokens: 76 },
+            model: "clef-flash",
+            answers: { "gate.one_adult": { type: "noul", noul: 0.95 } },
+            usage: { input_tokens: 444, output_tokens: 0 },
           },
           errors: [],
           messages: [],
@@ -529,7 +529,6 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
               categories: [{ alias: "coffee", title: "Coffee" }],
               coordinates: { latitude: 40.7, longitude: -74.0 },
               location: { address1: "1 St", display_address: ["1 St"] },
-              hours: [{ is_open_now: true, open: [{ day: 0, start: "0800", end: "2100", is_overnight: false }] }],
             },
           ],
           total: 1,
@@ -1003,7 +1002,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Bearer sk_test_123" },
       body: "amount=999999999&currency=usd&destination=acct_1",
     });
-    expect(stripeTooMuch.status).toBe(402);
+    expect(stripeTooMuch.status).toBe(400);
 
     const apolloOrg = await fetch(`${mock.url}/ops/apollo/v1/organizations/search`, {
       method: "POST",
@@ -1275,6 +1274,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       body?: unknown;
       expectedStatus: number;
       expectedBody: unknown;
+      expectedContentType?: string;
       allowExtraKeys?: boolean;
     }> = [
       {
@@ -1318,7 +1318,8 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json", authorization: "Bearer sg" },
         body: { from: { email: "a@ntwrk.local" }, personalizations: [{ to: [{ email: "b@ntwrk.local" }] }], subject: "Hi", content: [{ type: "text/plain", value: "Ok" }] },
         expectedStatus: 202,
-        expectedBody: { message_id: "se_1", status: "accepted" },
+        expectedBody: null,
+        expectedContentType: "",
       },
       {
         name: "postmark",
@@ -1336,7 +1337,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { to: ["b@ntwrk.local"], subject: "Hi", text: "Ok" },
         expectedStatus: 200,
-        expectedBody: { message_id: "ag_1", id: "ag_1", inbox_id: "inb_1", status: "delivered" },
+        expectedBody: { message_id: "ag_1", id: "ag_1", thread_id: "thr_1", inbox_id: "inb_1", status: "delivered" },
       },
       {
         name: "smtp",
@@ -1354,7 +1355,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { name: "NYC", daily_budget: 5000 },
         expectedStatus: 200,
-        expectedBody: { id: "meta_1", success: true },
+        expectedBody: { id: "meta_1", success: true, special_ad_categories: [] },
       },
       {
         name: "google-ads",
@@ -1474,7 +1475,18 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { to: "123 Main" },
         expectedStatus: 200,
-        expectedBody: { id: "psc_1", object: "postcard", expected_delivery_date: "2026-12-05" },
+        expectedBody: {
+          id: "psc_1",
+          object: "postcard",
+          size: "4x6",
+          mail_type: "usps_first_class",
+          use_type: "marketing",
+          carrier: "USPS",
+          send_date: "2026-12-01T12:00:00.000Z",
+          expected_delivery_date: "2026-12-05",
+          url: "http://127.0.0.1/s3/sim-media/psc_1.pdf",
+          tracking_events: [],
+        },
       },
       {
         name: "elevenlabs",
@@ -1508,7 +1520,26 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { external_id: "trm1" },
         expectedStatus: 200,
-        expectedBody: { order: { id: "trm_1", external_id: "trm1", status: "EXECUTED" } },
+        expectedBody: {
+          order: {
+            id: "trm_1",
+            external_id: "trm1",
+            status: "EXECUTED",
+            amount_cents: 2500,
+            rewards: [
+              {
+                id: "trm_rwd_1",
+                order_id: "trm_1",
+                external_id: "trm1",
+                created_at: "2026-12-01T12:00:00.000Z",
+                value: { denomination: 25, currency_code: "USD" },
+                delivery: { method: "EMAIL", status: "SUCCEEDED" },
+                recipient: {},
+                status: "EXECUTED",
+              },
+            ],
+          },
+        },
       },
       {
         name: "rentahuman",
@@ -1628,7 +1659,8 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { text: "parity alert" },
         expectedStatus: 200,
-        expectedBody: { ok: true },
+        expectedContentType: "text/plain",
+        expectedBody: "ok",
       },
       {
         name: "hn-algolia",
@@ -1658,7 +1690,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         path: "/discovery/github?q=NYC",
         expectedStatus: 200,
         allowExtraKeys: true,
-        expectedBody: { total_count: 1, items: [{ id: 1, login: "u", hireable: true, location: "New York, NY", html_url: "https://github.com/u", bio: "b", followers: 10, public_repos: 2 }] },
+        expectedBody: { total_count: 1, incomplete_results: false, items: [{ id: 1, login: "u", html_url: "https://github.com/u", type: "User", site_admin: false, score: 1 }] },
       },
       {
         name: "openalex",
@@ -1674,7 +1706,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         path: "/discovery/sec",
         expectedStatus: 200,
         allowExtraKeys: true,
-        expectedBody: { hits: { hits: [{ _id: "f1", _source: { entity_name: "Acme", form: "D" } }] } },
+        expectedBody: { hits: { hits: [{ _id: "f1", _source: { display_names: ["Acme (CIK 0000000001)"], form: "D" } }] } },
       },
       {
         name: "propublica",
@@ -1703,7 +1735,13 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     ];
 
     for (const tc of cases) {
-      const capture = makeCanonicalCapture(tc.method, `https://api.example.invalid${tc.path}`, tc.expectedStatus, tc.expectedBody);
+      const capture = makeCanonicalCapture(
+        tc.method,
+        `https://api.example.invalid${tc.path}`,
+        tc.expectedStatus,
+        tc.expectedBody,
+        tc.expectedContentType,
+      );
       const parity = await verifyEmulatorParity({
         realCapture: capture,
         emulatorOrigin: mock.url,
@@ -1737,8 +1775,8 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
           created: 1700000000,
           model: "gpt-6-luna",
           service_tier: "default",
-          obfuscation: "",
-          choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+          system_fingerprint: null,
+          choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop", logprobs: null }],
           usage: {
             prompt_tokens: 10,
             completion_tokens: 5,
@@ -1752,7 +1790,6 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
             prompt_tokens_details: {
               cached_tokens: 0,
               audio_tokens: 0,
-              cache_write_tokens: 0,
             },
           },
         },
@@ -1816,6 +1853,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(cloudCode).toMatch(/^enso_[a-f0-9]{64}$/);
 
     const cloudExchangeBody: Record<string, unknown> = {
+      ok: true,
       userId: "u1",
       organizationId: "org_1",
       stewardUserId: "st_1",

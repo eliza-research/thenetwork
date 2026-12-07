@@ -1481,7 +1481,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(adzunaRes.ok).toBe(true);
     expect(adzunaRes.candidates).toHaveLength(1);
     expect(adzunaRes.candidates[0]!.provider).toBe("adzuna");
-    expect(adzunaRes.candidates[0]!.url).toBe("https://www.adzuna.com/details/adz_twin_501");
+    expect(adzunaRes.candidates[0]!.url).toBe("https://www.adzuna.com/land/ad/adz_twin_501?utm_medium=api");
 
     const hnRes = await new HnHiringProvider().fetchCandidates(
       { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
@@ -1641,7 +1641,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       await new MeetupEventsProvider().fetchCandidates(qFriend, extCtx);
       expect(spyUrls.at(-1)).toBe("https://api.meetup.com/gql-ext");
       await new LumaEventsProvider().fetchCandidates(qFriend, { ...extCtx, env: { ...nonDev, LUMA_PUBLIC_CITY_DISCOVERY: "1" } });
-      expect(spyUrls.slice(-2)[0]?.startsWith("https://public-api.luma.com/v1/calendar/list-events")).toBe(true);
+      expect(spyUrls.slice(-2)[0]?.startsWith("https://public-api.luma.com/v1/calendars/events/list")).toBe(true);
       expect(spyUrls.at(-1)).toBe("https://lu.ma/nyc");
       await new EventbriteEventsProvider().fetchCandidates(qFriend, { ...extCtx, env: { ...nonDev, EVENTBRITE_PUBLIC_CITY_DISCOVERY: "1" } });
       expect(spyUrls.slice(-2)[0]?.startsWith("https://www.eventbriteapi.com/v3/organizations/")).toBe(true);
@@ -1654,7 +1654,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
         { system: "ashby", slug: "ramp" },
       ]).fetchCandidates(qBiz, extCtx);
       expect(spyUrls.slice(-3)).toEqual([
-        "https://boards-api.greenhouse.io/v1/boards/stripe/jobs",
+        "https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true",
         "https://api.lever.co/v0/postings/plaid?mode=json",
         "https://api.ashbyhq.com/posting-api/job-board/ramp?includeCompensation=true",
       ]);
@@ -1666,7 +1666,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       expect(spyUrls.slice(-2)[0]?.startsWith("https://partner-api.taskrabbit.com/v1/taskers")).toBe(true);
       expect(spyUrls.at(-1)?.startsWith("https://pro-api.thumbtack.com/v2/pros")).toBe(true);
       await new MunicipalOpenDataProvider().fetchCandidates({ ...qFriend, kind: "ExtPublicMunicipalEvent" }, extCtx);
-      expect(spyUrls.at(-1)?.startsWith("https://data.cityofnewyork.us/resource/fudw-fenu.json")).toBe(true);
+      expect(spyUrls.at(-1)?.startsWith("https://data.cityofnewyork.us/resource/w3wp-dpdi.json")).toBe(true);
 
       await dispatchLumaCreateEvent(SAMPLE_DRAFT, fleet.luma.apiKey, { fetchImpl: spyFetch, env: nonDev });
       expect(spyUrls.at(-1)?.startsWith("https://public-api.luma.com/")).toBe(true);
@@ -2438,5 +2438,398 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     } finally {
       await mock.stop();
     }
+  });
+
+  test("Phase 3 dual-twin wire-contract fidelity across all reconciled test/twins services", async () => {
+    // 1. CF Access: public_cert alongside public_certs
+    const cfCerts = (await (await fetch(fleet.cfAccess.certsUrl)).json()) as {
+      public_cert?: { kid: string; cert: string };
+      public_certs: Array<{ kid: string; cert: string }>;
+    };
+    expect(cfCerts.public_cert).toEqual(cfCerts.public_certs[0]);
+    expect(cfCerts.public_cert?.cert).toContain("-----BEGIN CERTIFICATE-----");
+
+    // 2. R2 + SigV4: us-east-1 alias, multipart ETag formula, delimiter, ContinuationToken != StartAfter, 400 XAmzContentSHA256Mismatch
+    const { backupsBucket } = fleet.r2;
+    const usEastStore = new ObjectStore({
+      endpoint: fleet.r2.endpoint,
+      bucket: backupsBucket.bucket,
+      accessKeyId: backupsBucket.accessKeyId,
+      secretAccessKey: backupsBucket.secretAccessKey,
+      region: "us-east-1",
+    });
+    await usEastStore.write("dir/a/1.txt", "one", { type: "text/plain" });
+    await usEastStore.write("dir/b/2.txt", "two", { type: "text/plain" });
+    await usEastStore.write("dir/root.txt", "root", { type: "text/plain" });
+    expect(await usEastStore.file("dir/root.txt").text()).toBe("root");
+
+    // Delimiter & ContinuationToken XML via presigned ListObjectsV2
+    const listUrl = createPresignedSigV4Url({
+      url: `${fleet.r2.endpoint}/${backupsBucket.bucket}?list-type=2&prefix=dir%2F&delimiter=%2F&continuation-token=dir%2Fa`,
+      credentials: backupsBucket,
+      region: "us-east-1",
+      nowMs: clock.now(),
+    });
+    const listXml = await (await fetch(listUrl)).text();
+    expect(listXml).toContain("<Delimiter>/</Delimiter>");
+    expect(listXml).toContain("<CommonPrefixes><Prefix>dir/a/</Prefix></CommonPrefixes>");
+    expect(listXml).toContain("<CommonPrefixes><Prefix>dir/b/</Prefix></CommonPrefixes>");
+    expect(listXml).toContain("<ContinuationToken>dir/a</ContinuationToken>");
+    expect(listXml).not.toContain("<StartAfter>");
+
+    // Multipart ETag matches S3/R2 spec: md5(concatRawPartMd5Bytes)-N
+    const bigPart = new Uint8Array(8 * 1024 * 1024 + 512);
+    bigPart.fill(0x55);
+    await usEastStore.write("mp/etag.bin", new Blob([bigPart]), { type: "application/octet-stream" });
+    const storedMp = fleet.r2.objects(backupsBucket.bucket).get("mp/etag.bin")!;
+    expect(storedMp.etag).toMatch(/^"[a-f0-9]{32}-2"$/);
+    const naiveEtag = `"${createHash("md5").update(bigPart).digest("hex")}-2"`;
+    expect(storedMp.etag).not.toBe(naiveEtag);
+
+    // Payload hash mismatch returns HTTP 400 XAmzContentSHA256Mismatch
+    const amzDate = "20261115T160000Z";
+    const badHashRes = await fetch(`${fleet.r2.endpoint}/${backupsBucket.bucket}/bad-hash.txt`, {
+      method: "PUT",
+      headers: {
+        "x-amz-date": amzDate,
+        "x-amz-content-sha256": "0".repeat(64),
+        authorization: `AWS4-HMAC-SHA256 Credential=${backupsBucket.accessKeyId}/20261115/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=${"a".repeat(64)}`,
+      },
+      body: "mismatch-payload",
+    });
+    expect(badHashRes.status).toBe(400);
+    expect(await badHashRes.text()).toContain("<Code>XAmzContentSHA256Mismatch</Code>");
+
+    // 3. Workers AI: model === "clef-flash", output_tokens === 0, no fabricated confidence
+    const clefRawRes = await fetch(
+      `${fleet.workersAi.baseUrl}/accounts/${fleet.workersAi.accountId}/ai/run/@cf/cloudflare/clef-flash`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${fleet.workersAi.token}`,
+        },
+        body: JSON.stringify({
+          state: "Safe coffee meetup",
+          questions: { "gate.one_adult": { type: "noul", instructions: "One adult?" } },
+        }),
+      },
+    );
+    expect(clefRawRes.status).toBe(200);
+    const clefJson = (await clefRawRes.json()) as {
+      result: { model: string; answers: Record<string, Record<string, unknown>>; usage: { output_tokens: number } };
+    };
+    expect(clefJson.result.model).toBe("clef-flash");
+    expect(clefJson.result.usage.output_tokens).toBe(0);
+    expect("confidence" in clefJson.result.answers["gate.one_adult"]!).toBe(false);
+
+    // 4. Turnstile: metadata.result_with_testing_key, action/cdata, idempotency_key
+    const tsVerify1 = (await (
+      await fetch(fleet.turnstile.verifyUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          secret: fleet.turnstile.defaultSecret,
+          response: "tok-idem-check-1",
+          action: "otp_start",
+          cdata: "app:ntwrk",
+          idempotency_key: "11111111-1111-4111-8111-111111111111",
+        }),
+      })
+    ).json()) as { success: boolean; action?: string; cdata?: string; metadata?: { result_with_testing_key: boolean } };
+    expect(tsVerify1).toMatchObject({
+      success: true,
+      action: "otp_start",
+      cdata: "app:ntwrk",
+      metadata: { result_with_testing_key: true },
+    });
+    const tsVerifyReplay = (await (
+      await fetch(fleet.turnstile.verifyUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          secret: fleet.turnstile.defaultSecret,
+          response: "tok-idem-check-1",
+          idempotency_key: "11111111-1111-4111-8111-111111111111",
+        }),
+      })
+    ).json()) as { success: boolean; action?: string };
+    expect(tsVerifyReplay.success).toBe(true);
+    expect(tsVerifyReplay.action).toBe("otp_start");
+
+    // 5. Venues: Yelp search omits hours (detail keeps hours), nested Google FieldMask, geo/type filters, Yelp MCP lifecycle + yelp_agent
+    const yelpSearch = (await (
+      await fetch(`${fleet.venues.yelpBaseUrl}/businesses/search?latitude=40.73&longitude=-74.0&radius=5000`, {
+        headers: { authorization: `Bearer ${fleet.venues.yelpApiKey}` },
+      })
+    ).json()) as { businesses: Array<Record<string, unknown>>; region?: { center: { latitude: number } } };
+    expect(yelpSearch.businesses.length).toBeGreaterThanOrEqual(2);
+    expect(yelpSearch.businesses.every((b) => !("hours" in b))).toBe(true);
+    expect(yelpSearch.region?.center.latitude).toBe(40.73);
+    const yelpDetail = (await (
+      await fetch(`${fleet.venues.yelpBaseUrl}/businesses/twin-yelp-cafe-01`, {
+        headers: { authorization: `Bearer ${fleet.venues.yelpApiKey}` },
+      })
+    ).json()) as { hours?: unknown[] };
+    expect(Array.isArray(yelpDetail.hours) && yelpDetail.hours.length > 0).toBe(true);
+
+    const nestedMaskRes = (await (
+      await fetch(`${fleet.venues.googleBaseUrl}/places:searchNearby`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": fleet.venues.googleApiKey,
+          "x-goog-fieldmask": "places.displayName.text,places.accessibilityOptions.wheelchairAccessibleEntrance",
+        },
+        body: JSON.stringify({
+          includedTypes: ["book_store"],
+          locationRestriction: { circle: { center: { latitude: 40.7291, longitude: -73.9845 }, radius: 500 } },
+        }),
+      })
+    ).json()) as { places: Array<Record<string, Record<string, unknown>>> };
+    expect(nestedMaskRes.places).toHaveLength(1);
+    expect(nestedMaskRes.places[0]!.displayName).toEqual({ text: "Twin Page Bookstore Cafe" });
+    expect(nestedMaskRes.places[0]!.accessibilityOptions).toEqual({ wheelchairAccessibleEntrance: true });
+
+    const yelpMcpInit = await fetch(fleet.venues.yelpMcpUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${fleet.venues.yelpApiKey}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+    });
+    expect(yelpMcpInit.status).toBe(200);
+    expect(yelpMcpInit.headers.get("mcp-session-id")).toBeTruthy();
+    const yelpMcpTools = (await (
+      await fetch(fleet.venues.yelpMcpUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fleet.venues.yelpApiKey}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      })
+    ).json()) as { result: { tools: Array<{ name: string }> } };
+    expect(yelpMcpTools.result.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["yelp_agent", "yelp_venue_tiebreak"]));
+    const yelpAgentCall = (await (
+      await fetch(fleet.venues.yelpMcpUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fleet.venues.yelpApiKey}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "yelp_agent", arguments: { query: "coffee" } },
+        }),
+      })
+    ).json()) as { result: { structuredContent: { businesses: unknown[] } } };
+    expect(yelpAgentCall.result.structuredContent.businesses.length).toBeGreaterThan(0);
+
+    // 6. Work-Comms: Daily /v1/rooms + 41-char validation + /v1/meeting-tokens + nested Resend data.bounce & email.delivery_delayed
+    const longRoomRes = await fetch(`${fleet.workComms.origin}/v1/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${fleet.workComms.videoMeetingApiKey}` },
+      body: JSON.stringify({ name: `ntwrk-${"a".repeat(45)}`, privacy: "private" }),
+    });
+    expect(longRoomRes.status).toBe(400);
+    const dailyRoomRes = await fetch(`${fleet.workComms.origin}/v1/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${fleet.workComms.videoMeetingApiKey}` },
+      body: JSON.stringify({ name: "ntwrk-intro-42", privacy: "private", properties: { max_participants: 4 } }),
+    });
+    expect(dailyRoomRes.status).toBe(200);
+    expect(((await dailyRoomRes.json()) as { url: string }).url).toBe("https://ntwrk.daily.co/ntwrk-intro-42");
+    const tokenRes = await fetch(`${fleet.workComms.origin}/v1/meeting-tokens`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${fleet.workComms.videoMeetingApiKey}` },
+      body: JSON.stringify({ properties: { room_name: "ntwrk-intro-42", user_name: "Maya" } }),
+    });
+    expect(tokenRes.status).toBe(200);
+    expect(((await tokenRes.json()) as { token: string }).token).toMatch(/^eyJ/);
+
+    const delayRes = (await (
+      await fetch(`${fleet.workComms.workEmailApiUrl}/bounce`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fleet.workComms.workEmailApiKey}` },
+        body: JSON.stringify({ email: "soft@example.test", eventType: "email.delivery_delayed", reason: "mailbox_full" }),
+      })
+    ).json()) as { event: { type: string; data: { to: string[]; bounce: { type: string; subType: string; message: string } } } };
+    expect(delayRes.event.type).toBe("email.delivery_delayed");
+    expect(delayRes.event.data.to).toEqual(["soft@example.test"]);
+    expect(delayRes.event.data.bounce).toMatchObject({ type: "Transient", subType: "MailboxFull", message: "mailbox_full" });
+
+    // 7. Webhooks Sink: Slack incoming webhook returns text/plain "ok"
+    const slackRes = await fetch(`${fleet.webhooksSink.server.origin}/services/T000/B000/XXX`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "Slack alert" }),
+    });
+    expect(slackRes.status).toBe(200);
+    expect(slackRes.headers.get("content-type")).toContain("text/plain");
+    expect(await slackRes.text()).toBe("ok");
+
+    // 8. External-recs: Indeed MCP initialize/location/query/structuredContent, RentAHuman 18% fee/charge, GitHub summary vs detail, HN full envelope + tags/numericFilters, Adzuna redirect_url
+    const indeedInit = await fetch(fleet.externalRecs.indeedMcpUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${fleet.externalRecs.indeedMcpToken}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+    });
+    expect(indeedInit.status).toBe(200);
+    const indeedSearch = (await (
+      await fetch(fleet.externalRecs.indeedMcpUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fleet.externalRecs.indeedMcpToken}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "search_jobs", arguments: { query: "systems", location: "New York, NY" } },
+        }),
+      })
+    ).json()) as { result: { structuredContent: { results: Array<{ job_key: string; snippet: string }> } } };
+    expect(indeedSearch.result.structuredContent.results[0]?.job_key).toBe("indeed_twin_job_01");
+    expect(indeedSearch.result.structuredContent.results[0]?.snippet).toContain("New York, NY");
+
+    const rahCreate = (await (
+      await fetch(fleet.externalRecs.rentahumanMcpUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "create_bounty",
+            arguments: {
+              title: "Cafe check",
+              description: "Check QR card",
+              location: { city: "nyc" },
+              pay: { type: "fixed", amount: 10_000 },
+            },
+          },
+        }),
+      })
+    ).json()) as { result: { structuredContent: { charge: { amount: number; currency: string }; bountyId: string } } };
+    expect(rahCreate.result.structuredContent.charge).toEqual({ amount: 11_800, currency: "usd" });
+
+    const ghSearch = (await (
+      await fetch(`${fleet.externalRecs.githubBaseUrl}/search/users?q=builder+location:NYC`)
+    ).json()) as { incomplete_results: boolean; items: Array<Record<string, unknown>> };
+    expect(ghSearch.incomplete_results).toBe(false);
+    expect(ghSearch.items.length).toBeGreaterThan(0);
+    expect("bio" in ghSearch.items[0]!).toBe(false);
+    expect("hireable" in ghSearch.items[0]!).toBe(false);
+    const ghDetail = (await (
+      await fetch(`${fleet.externalRecs.githubBaseUrl}/users/builder-nyc-oss`)
+    ).json()) as { hireable: boolean; bio: string };
+    expect(ghDetail.hireable).toBe(true);
+    expect(ghDetail.bio).toContain("open to work");
+
+    const hnStory = (await (
+      await fetch(`${fleet.externalRecs.hnAlgoliaUrl}/api/v1/search_by_date?tags=(story,ask_hn)&query=Who+wants+to+be+hired`)
+    ).json()) as { nbHits: number; exhaustiveNbHits: boolean; hits: Array<{ objectID: string; _tags: string[] }> };
+    expect(hnStory.exhaustiveNbHits).toBe(true);
+    expect(hnStory.nbHits).toBe(1);
+    expect(hnStory.hits[0]?.objectID).toBe("43001001");
+    const hnFutureFiltered = (await (
+      await fetch(`${fleet.externalRecs.hnAlgoliaUrl}?tags=comment&numericFilters=created_at_i>${Math.floor(clock.now() / 1000) + 10_000}`)
+    ).json()) as { nbHits: number; hits: unknown[] };
+    expect(hnFutureFiltered.nbHits).toBe(0);
+    expect(hnFutureFiltered.hits).toHaveLength(0);
+
+    const adzRaw = (await (
+      await fetch(
+        `${fleet.externalRecs.adzunaBaseUrl}/v1/api/jobs/us/search/1?app_id=${fleet.externalRecs.adzunaAppId}&app_key=${fleet.externalRecs.adzunaAppKey}`,
+      )
+    ).json()) as { count: number; results: Array<{ redirect_url: string; salary_min: number }> };
+    expect(adzRaw.count).toBe(1);
+    expect(adzRaw.results[0]?.redirect_url).toContain("https://www.adzuna.com/land/ad/");
+
+    // 9. Luma & Meetup: Luma /v1/calendars/events/list, 2-step cancel, { guest: {...} }; Meetup eventSearch & cancelEvent
+    const lumaList = (await (
+      await fetch(`${fleet.luma.baseUrl}/v1/calendars/events/list`, {
+        headers: { "x-luma-api-key": fleet.luma.apiKey },
+      })
+    ).json()) as { entries: Array<{ api_id: string }> };
+    expect(lumaList.entries.length).toBeGreaterThanOrEqual(2);
+    const lumaCancelReq = (await (
+      await fetch(`${fleet.luma.baseUrl}/v1/events/cancel/request`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-luma-api-key": fleet.luma.apiKey },
+        body: JSON.stringify({ event_id: "evt_luma_cal_nyc_1" }),
+      })
+    ).json()) as { cancellation_token: string };
+    expect(lumaCancelReq.cancellation_token).toBeTruthy();
+    const lumaCancelDo = (await (
+      await fetch(`${fleet.luma.baseUrl}/v1/events/cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-luma-api-key": fleet.luma.apiKey },
+        body: JSON.stringify({ event_id: "evt_luma_cal_nyc_1", cancellation_token: lumaCancelReq.cancellation_token }),
+      })
+    ).json()) as { ok: boolean; status: string };
+    expect(lumaCancelDo).toMatchObject({ ok: true, status: "cancelled" });
+
+    const meetupCreated = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", fleet.meetup.oauthAccessToken, {
+      allowLiveNetwork: true,
+      env: devEnv(),
+    });
+    expect(meetupCreated.ok).toBe(true);
+    const meetupEvSearch = (await (
+      await fetch(fleet.meetup.graphqlUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fleet.meetup.oauthAccessToken}` },
+        body: JSON.stringify({
+          query: "query ($filter: EventSearchFilter!, $first: Int) { eventSearch(filter: $filter, first: $first) { edges { node { id title rsvps { totalCount } } } } }",
+          variables: { filter: { query: "coffee" }, first: 5 },
+        }),
+      })
+    ).json()) as { data: { eventSearch: { edges: Array<{ node: { id: string } }> } } };
+    expect(meetupEvSearch.data.eventSearch.edges.length).toBeGreaterThan(0);
+    if (meetupCreated.ok) {
+      const meetupCancel = (await (
+        await fetch(fleet.meetup.graphqlUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${fleet.meetup.oauthAccessToken}` },
+          body: JSON.stringify({
+            query: "mutation ($input: CancelEventInput!) { cancelEvent(input: $input) { event { id status } errors { code message } } }",
+            variables: { input: { eventId: meetupCreated.eventExternalId } },
+          }),
+        })
+      ).json()) as { data: { cancelEvent: { event: { status: string }; errors: unknown[] } } };
+      expect(meetupCancel.data.cancelEvent.event.status).toBe("CANCELLED");
+      expect(meetupCancel.data.cancelEvent.errors).toEqual([]);
+    }
+
+    // 10. Blooio: optional Idempotency-Key + /v4/numbers + queued status
+    const blooioNums = await fetch(`${fleet.blooio.baseUrl}/numbers`, {
+      headers: { authorization: `Bearer ${fleet.blooio.apiKey}` },
+    });
+    expect(blooioNums.status).toBe(200);
+    const blooioNoIdem = await fetch(`${fleet.blooio.baseUrl}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${fleet.blooio.apiKey}` },
+      body: JSON.stringify({ to: "+12125550177", text: "No idempotency header required" }),
+    });
+    expect(blooioNoIdem.status).toBe(201);
+    expect(((await blooioNoIdem.json()) as { data: { status: string } }).data.status).toBe("queued");
+
+    // 11. LLM: logprobs: null, system_fingerprint: null, Surplus vs OpenAI field parity
+    const [surplusRaw, openaiRaw] = await Promise.all([
+      fetch(`${fleet.llm.surplusBaseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fleet.llm.surplusApiKey}` },
+        body: JSON.stringify({ model: "gpt-6-luna", messages: [{ role: "user", content: "ok" }] }),
+      }),
+      fetch(`${fleet.llm.openaiBaseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fleet.llm.openaiApiKey}` },
+        body: JSON.stringify({ model: "gpt-6-luna", messages: [{ role: "user", content: "ok" }] }),
+      }),
+    ]);
+    const surplusJson = (await surplusRaw.json()) as Record<string, any>;
+    const openaiJson = (await openaiRaw.json()) as Record<string, any>;
+    expect(surplusJson.system_fingerprint).toBeNull();
+    expect(openaiJson.system_fingerprint).toBeNull();
+    expect(surplusJson.choices[0].logprobs).toBeNull();
+    expect(openaiJson.choices[0].logprobs).toBeNull();
+    expect("obfuscation" in surplusJson).toBe(true);
+    expect("obfuscation" in openaiJson).toBe(false);
+    expect("cache_write_tokens" in surplusJson.usage.prompt_tokens_details).toBe(true);
+    expect("cache_write_tokens" in openaiJson.usage.prompt_tokens_details).toBe(false);
   });
 });

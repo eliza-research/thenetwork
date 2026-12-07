@@ -72,7 +72,7 @@ export function buildMockServicesEnv(
       : optsOrUrl;
   const base = opts.baseUrl.replace(/\/+$/, "");
   const r2Endpoint = (opts.r2Endpoint ?? `${base}/s3`).replace(/\/+$/, "");
-  const cloudOrigin = (opts.cloudOrigin ?? `${base}/cloud`).replace(/\/+$/, "");
+  const cloudOrigin = (opts.cloudOrigin ?? base).replace(/\/+$/, "");
   const serviceSecret = opts.serviceSecret ?? DEFAULT_CLOUD_SERVICE_SECRET;
   const calendarSecret = opts.calendarSecret ?? DEFAULT_CLOUD_CALENDAR_SECRET;
   const stagingServerToken = opts.stagingServerToken ?? DEFAULT_CLOUD_STAGING_TOKEN;
@@ -216,7 +216,17 @@ export function buildMockServicesEnv(
     SENDGRID_WEBHOOK_SECRET: "sim-sendgrid-webhook-secret",
     ELEVENLABS_API_KEY: "sim-elevenlabs-api-key",
     HEDRA_API_KEY: "sim-hedra-api-key",
+    HEYGEN_API_KEY: "sim-heygen-api-key",
+    KLING_API_KEY: "sim-kling-api-key",
+    KLING_ACCESS_KEY: "sim-kling-access-key",
+    KLING_SECRET_KEY: "sim-kling-secret-key",
+    RUNWAY_API_KEY: "sim-runway-api-key",
+    RUNWAYML_API_SECRET: "sim-runway-api-secret",
+    LOB_API_KEY: "sim-lob-api-key",
     PRINTFUL_API_KEY: "sim-printful-api-key",
+    FOUROVER_API_KEY: "sim-fourover-api-key",
+    FOUROVER_PUBLIC_KEY: "sim-fourover-public-key",
+    FOUROVER_PRIVATE_KEY: "sim-fourover-private-key",
     MARKETING_WEBHOOK_SECRET: "sim-marketing-webhook-secret",
     MARKETING_UNSUBSCRIBE_SECRET: "sim-marketing-unsubscribe-secret",
     MARKETING_ATTRIBUTION_SECRET: "sim-marketing-attribution-secret",

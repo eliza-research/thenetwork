@@ -273,7 +273,8 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         const entry = st.loginCodes.get(code);
         const verifierMatches = entry
           ? (entry.codeChallenge
-            ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge
+            ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge ||
+              createHash("sha256").update(codeVerifier).digest("base64url") === entry.codeChallenge
             : entry.codeVerifier !== undefined && entry.codeVerifier === codeVerifier)
           : false;
         if (!entry || !verifierMatches) {
@@ -322,7 +323,8 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         const entry = st.loginCodes.get(code);
         const verifierMatches = entry
           ? (entry.codeChallenge
-            ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge
+            ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge ||
+              createHash("sha256").update(codeVerifier).digest("base64url") === entry.codeChallenge
             : entry.codeVerifier !== undefined && entry.codeVerifier === codeVerifier)
           : false;
         if (!entry || !verifierMatches) {

@@ -70,10 +70,16 @@ export async function readLumaGuest(input: {
       await response.body?.cancel().catch(() => {});
       return { kind: "unavailable" };
     }
-    const guest: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    if (!isObject(guest) || guest.id !== input.guestId || !isGuestStatus(guest.approval_status)
-      || (guest.phone_number !== null && typeof guest.phone_number !== "string")
-      || (guest.registration_answers !== null && !Array.isArray(guest.registration_answers))) {
+    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    const guest: unknown = isObject(parsed) && isObject(parsed.guest) ? parsed.guest : parsed;
+    if (!isObject(guest) || guest.id !== input.guestId) {
+      return { kind: "unavailable" };
+    }
+    const rawStatus = guest.approval_status !== undefined ? guest.approval_status : guest.status;
+    const rawAnswers = guest.registration_answers !== undefined ? guest.registration_answers : guest.custom_answers;
+    if (!isGuestStatus(rawStatus)
+      || (guest.phone_number !== undefined && guest.phone_number !== null && typeof guest.phone_number !== "string")
+      || (rawAnswers !== undefined && rawAnswers !== null && !Array.isArray(rawAnswers))) {
       return { kind: "unavailable" };
     }
 
@@ -82,14 +88,14 @@ export async function readLumaGuest(input: {
       data: {
         id: guest.id,
         event: { id: input.eventId },
-        approval_status: guest.approval_status,
+        approval_status: rawStatus,
         user_first_name: guest.user_first_name,
-        user_name: guest.user_name,
-        registration_answers: screeningAnswers(guest.registration_answers),
+        user_name: guest.user_name ?? guest.name,
+        registration_answers: screeningAnswers(rawAnswers),
       },
     }, now.toISOString());
     if (screening.kind !== "rsvp") return { kind: "unavailable" };
-    return { kind: "guest", status: guest.approval_status, phone: normalizePhone(guest.phone_number) ?? null, screening };
+    return { kind: "guest", status: rawStatus, phone: normalizePhone(guest.phone_number) ?? null, screening };
   } catch {
     return { kind: "unavailable" };
   }

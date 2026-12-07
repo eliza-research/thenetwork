@@ -20,6 +20,7 @@ type ExchangeWebSite = SeedExchangeListing["site"];
 const EXCHANGE_SITES = new Set<string>([
   "streeteasy",
   "zillow",
+  "hotpads",
   "spareroom",
   "fb-marketplace",
   "offerup",
@@ -30,21 +31,25 @@ const EXCHANGE_SITES = new Set<string>([
   "craigslist",
 ]);
 
-function parseExchangeRoute(path: string): { site: ExchangeWebSite; sub: string; basePath: string } | null {
+function parseExchangeRoute(path: string): { site: ExchangeWebSite; displaySite: string; sub: string; basePath: string } | null {
   const m1 = /^\/web\/exchange\/([^/]+)(?:\/(.*))?$/.exec(path);
   if (m1 && EXCHANGE_SITES.has(m1[1]!)) {
+    const rawSite = m1[1]!;
     return {
-      site: m1[1] as ExchangeWebSite,
+      site: (rawSite === "hotpads" ? "zillow" : rawSite) as ExchangeWebSite,
+      displaySite: rawSite,
       sub: (m1[2] ?? "").replace(/\/+$/, ""),
-      basePath: `/web/exchange/${m1[1]}`,
+      basePath: `/web/exchange/${rawSite}`,
     };
   }
   const m2 = /^\/web\/([^/]+)(?:\/(.*))?$/.exec(path);
   if (m2 && EXCHANGE_SITES.has(m2[1]!)) {
+    const rawSite = m2[1]!;
     return {
-      site: m2[1] as ExchangeWebSite,
+      site: (rawSite === "hotpads" ? "zillow" : rawSite) as ExchangeWebSite,
+      displaySite: rawSite,
       sub: (m2[2] ?? "").replace(/\/+$/, ""),
-      basePath: `/web/${m2[1]}`,
+      basePath: `/web/${rawSite}`,
     };
   }
   return null;
@@ -98,11 +103,11 @@ export async function handleExchangeWeb(
   const captcha = checkWebCaptcha(ctx, "exchange", url.pathname);
   if (captcha) return captcha;
 
-  const { site, sub, basePath } = parsed;
+  const { site, displaySite, sub, basePath } = parsed;
   const method = req.method.toUpperCase();
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
-  const brand = brandFor(site);
+  const brand = displaySite === "hotpads" ? "HotPads Twin" : brandFor(site);
   const session = readWebSession(ctx, req, site);
 
   const navLinks = [
@@ -223,6 +228,29 @@ export async function handleExchangeWeb(
           createdAtMs: nowMs,
         };
         l2.exchangeActions.push(action);
+        if (
+          ctx.state.livingWorld.isEnabled() &&
+          (site === "streeteasy" ||
+            site === "zillow" ||
+            site === "spareroom" ||
+            site === "fb-marketplace" ||
+            site === "offerup" ||
+            site === "peerspace")
+        ) {
+          ctx.state.livingWorld.onExchangeInquiry({
+            site,
+            listingId: listing.id,
+            sellerIdentifier: listing.contactEmail || listing.id,
+            message,
+            nowMs,
+          });
+        }
+        await ctx.webhooks.dispatch(ctx.state, "exchange", `exchange.${kind}`, {
+          type: `exchange.${kind}`,
+          site,
+          listingId: listing.id,
+          action,
+        });
         banner = `Submitted ${kind} (${action.id}) for ${listing.title}.`;
       }
     }
@@ -267,14 +295,19 @@ export async function handleExchangeWeb(
   }
 
   // ── Search & Listings Directory ─────────────────────────────────────────
-  const city = normalizeCity(url.searchParams.get("city") ?? (sub === "nyc" || sub === "sf" || sub === "la" ? sub : ""));
-  const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-  const noFee = url.searchParams.get("noFee") === "true";
-  const maxPriceDollars = Number(url.searchParams.get("maxPrice") ?? "0") || 0;
+  const subParts = sub.split("/").filter(Boolean);
+  const pathCity = normalizeCity(subParts[0] ?? "");
+  const clSearchMatch = /(?:^|\/)search\/([a-z]{3})(?:\/|$)/i.exec(sub);
+  const clCode = (clSearchMatch?.[1] ?? url.searchParams.get("clCode") ?? "").trim().toLowerCase();
+  const city = normalizeCity(url.searchParams.get("city") ?? pathCity);
+  const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").trim().toLowerCase();
+  const noFee = url.searchParams.get("noFee") === "true" || url.searchParams.get("no_fee") === "true";
+  const maxPriceDollars = Number(url.searchParams.get("maxPrice") ?? url.searchParams.get("max_price") ?? "0") || 0;
 
   const listings = [...l2.exchangeListings.values()]
     .filter((l) => l.site === site)
     .filter((l) => (!city || l.city === city))
+    .filter((l) => (!clCode || (l.clCode ?? "").toLowerCase() === clCode))
     .filter((l) => (!noFee || Boolean(l.noFee)))
     .filter((l) => (maxPriceDollars <= 0 || l.priceCents <= maxPriceDollars * 100))
     .filter((l) => !q || `${l.title} ${l.summary} ${l.neighborhood} ${l.tags.join(" ")}`.toLowerCase().includes(q));

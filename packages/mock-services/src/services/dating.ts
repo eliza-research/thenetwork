@@ -261,14 +261,20 @@ export async function handleDatingRequest(
   if ((subPath === "feed" || subPath === "recs" || subPath === "profiles") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const excludeAdversarial = url.searchParams.get("excludeAdversarial") === "true";
-    const profiles = [...l2.datingProfiles.values()]
+    const limitParam = Number(url.searchParams.get("limit") ?? "0") || 0;
+    const allProfiles = [...l2.datingProfiles.values()]
       .filter((p) => p.app === app)
       .filter((p) => (!city || p.city === city))
       .filter((p) => (!excludeAdversarial || !p.isAdversarial))
       .map((p) => {
         const cit = resolveProfileCitizen(ctx, p);
-        return cit ? { ...p, citizenId: cit.citizenId, archetype: cit.archetype } : p;
+        return {
+          ...p,
+          displayName: p.firstName,
+          ...(cit ? { citizenId: cit.citizenId, archetype: cit.archetype } : {}),
+        };
       });
+    const profiles = limitParam > 0 ? allProfiles.slice(0, Math.min(100, Math.floor(limitParam))) : allProfiles;
     return {
       service: "dating",
       response: jsonResponse({
@@ -277,7 +283,7 @@ export async function handleDatingRequest(
         total: profiles.length,
         standalonePlatonic: app === "bumble-bff",
       }),
-      requestSummary: { app, op: subPath, city },
+      requestSummary: { app, op: subPath, city, ...(limitParam > 0 ? { limit: limitParam } : {}) },
       responseSummary: { count: profiles.length },
     };
   }

@@ -40,8 +40,14 @@ import {
   triggerBlooioInbound,
 } from "./services/blooio.ts";
 import {
+  getCfAccessJwks,
+  handleCfAccessControlRequest,
   handleCfAccessRequest,
+  mintCfAccessJwt,
+  rotateCfAccessKey,
+  summarizeCfAccessKeyring,
   summarizeCfAccessState,
+  type MockCfAccessMintOptions,
 } from "./services/cf-access.ts";
 import {
   ALL_CITIZEN_ARCHETYPES,
@@ -92,16 +98,7 @@ import {
 } from "./services/gmail-web.ts";
 import { handleJobsRequest } from "./services/jobs.ts";
 import { addLlmScript, clearLlmScripts, handleLlmRequest } from "./services/llm.ts";
-import {
-  getCfAccessJwks,
-  handleCfAccessControlRequest,
-  handleOpsRequest,
-  handleWebhooksSinkRequest as handleOpsWebhooksSinkRequest,
-  mintCfAccessJwt,
-  rotateCfAccessKey,
-  summarizeCfAccessKeyring,
-  type MockCfAccessMintOptions,
-} from "./services/ops.ts";
+import { handleOpsRequest } from "./services/ops.ts";
 import {
   getRentAHumanTwinState,
   handleRentAHumanRequest,
@@ -299,6 +296,15 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ops/apollo") || pathname.startsWith("/apollo/")) return "apollo";
   if (pathname.startsWith("/ops/stripe")) return "stripe";
   if (pathname.startsWith("/ops/rentahuman")) return "rentahuman";
+  if (pathname.startsWith("/ops/elevenlabs")) return "elevenlabs";
+  if (pathname.startsWith("/ops/hedra")) return "hedra";
+  if (pathname.startsWith("/ops/heygen")) return "heygen";
+  if (pathname.startsWith("/ops/kling")) return "kling";
+  if (pathname.startsWith("/ops/runway")) return "runway";
+  if (pathname.startsWith("/ops/lob")) return "lob";
+  if (pathname.startsWith("/ops/printful")) return "printful";
+  if (pathname.startsWith("/ops/fourover")) return "fourover";
+  if (pathname.startsWith("/ops/tremendous")) return "tremendous";
   if (
     pathname === "/ops/alert" ||
     pathname === "/ops/heartbeat" ||
@@ -308,13 +314,21 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname === "/ops/telemetry" ||
     pathname === "/telemetry-sink"
   ) return "webhooks_sink";
+  if (pathname === "/telemetry/sink") return "telemetry";
   if (pathname.startsWith("/ops/")) return "ops";
   if (pathname.startsWith("/tiles/")) return "tiles";
   if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
   if (pathname.startsWith("/cf/")) return "workers_ai";
-  if (pathname.startsWith("/cf-access/")) return "cf_access";
+  if (pathname.startsWith("/cf-access/") || pathname === "/cdn-cgi/access/certs") return "cf_access";
   if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
-  if (pathname.startsWith("/cloud/")) return "cloud_auth";
+  if (
+    pathname.startsWith("/cloud/") ||
+    pathname === "/authorize" ||
+    pathname === "/network/sign-in" ||
+    pathname.startsWith("/api/v1/network/") ||
+    pathname.startsWith("/api/auth/sso-bridge/") ||
+    pathname.startsWith("/api/v1/calendar/")
+  ) return "cloud_auth";
   if (pathname.startsWith("/wda/adb/")) return "devices";
   if (pathname.startsWith("/wda")) return "wda";
   if (pathname.startsWith("/web/dating/")) return "dating";
@@ -335,7 +349,6 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
   if (pathname.startsWith("/discovery/")) return "discovery";
   if (pathname.startsWith("/webhooks-sink/")) return "webhooks_sink";
   if (
@@ -2009,6 +2022,14 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleVenuesRequest(ctx, req, url);
     } else if (p.startsWith("/cloud/")) {
       result = await handleCloudAuthRequest(ctx, req, url);
+    } else if (
+      p === "/authorize" ||
+      p === "/network/sign-in" ||
+      p.startsWith("/api/v1/network/") ||
+      p.startsWith("/api/auth/sso-bridge/") ||
+      p.startsWith("/api/v1/calendar/")
+    ) {
+      result = await handleCloudAuthRequest(ctx, req, url, { rootMounted: true });
     } else if (p.startsWith("/wda/adb/")) {
       result = await handleDevicesRequest(ctx, req, url);
     } else if (p.startsWith("/wda")) {
@@ -2071,17 +2092,15 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleStripeRequest(ctx, req, url);
     } else if (p.startsWith("/ops/rentahuman/") && p !== "/ops/rentahuman/api/mcp") {
       result = await handleRentAHumanRequest(ctx, req, url);
+    } else if (p.startsWith("/cf-access/") || p === "/cdn-cgi/access/certs") {
+      result = await handleCfAccessRequest(ctx, req, url);
     } else if (
-      p.startsWith("/ops/") ||
-      p.startsWith("/turnstile/") ||
-      p.startsWith("/cf-access/") ||
-      p === "/cdn-cgi/access/certs" ||
-      p === "/telemetry/sink" ||
-      p.startsWith("/tiles/")
+      p.startsWith("/webhooks-sink/") ||
+      p === "/telemetry/sink"
     ) {
+      result = await handleWebhooksSinkRequest(ctx, req, url);
+    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/")) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/webhooks-sink/")) {
-      result = await handleOpsWebhooksSinkRequest(ctx, req, url);
     } else if (p.startsWith("/work-comms/") || p.startsWith("/work-email/") || p.startsWith("/video/")) {
       const targetUrl = p.startsWith("/work-comms/")
         ? url

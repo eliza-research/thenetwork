@@ -312,7 +312,7 @@ export async function handleBlooioRequest(
     return { service: "blooio", response: jsonResponse(data, 200, rateHeaders), rateLimit: rateMeta };
   }
 
-  if (req.method === "GET" && subPath === "/me/numbers") {
+  if (req.method === "GET" && (subPath === "/me/numbers" || subPath === "/numbers")) {
     const lines = [...ctx.state.blooioLines.values()].map((l) => ({
       phone_number: l.phoneNumber,
       is_active: l.isActive,
@@ -364,10 +364,10 @@ export async function handleBlooioRequest(
     const chatId = decodeURIComponent(statusMatch[1]!);
     const msgId = decodeURIComponent(statusMatch[2]!);
     const msg = ctx.state.blooioMessages.get(msgId);
-    if (!msg || msg.chatId !== chatId) {
+    if (!msg || (msg.chatId !== chatId && msg.to !== chatId)) {
       return { service: "blooio", response: jsonResponse({ error: { code: "not_found", message: "Message not found" } }, 404, rateHeaders), rateLimit: rateMeta };
     }
-    return { service: "blooio", response: jsonResponse({ data: { id: msg.id, chat_id: msg.chatId, status: msg.status, protocol: msg.protocol } }, 200, rateHeaders), rateLimit: rateMeta };
+    return { service: "blooio", response: jsonResponse({ data: { id: msg.id, message_id: msg.id, chat_id: msg.chatId, status: msg.status, protocol: msg.protocol } }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   const typingMatch = /^\/chats\/([^/]+)\/(typing|read)$/.exec(subPath);
@@ -463,20 +463,6 @@ export async function handleBlooioRequest(
       };
     }
 
-    if (conv.optedOut) {
-      return {
-        service: "blooio",
-        response: jsonResponse(
-          { error: { code: "recipient_opted_out", message: "Recipient opted out via STOP; outbound sends are blocked" } },
-          403,
-          rateHeaders,
-        ),
-        requestSummary: { to },
-        responseSummary: { code: "recipient_opted_out" },
-        rateLimit: rateMeta,
-      };
-    }
-
     if (conv.unansweredOutbound >= MAX_UNANSWERED_STREAK) {
       return {
         service: "blooio",
@@ -494,10 +480,11 @@ export async function handleBlooioRequest(
     conv.lastOutboundAtMs = nowMs;
 
     const msgId = ctx.registry.nextId(ctx.state, "bl_msg");
+    const chatId = chatSendMatch ? to : to;
     const protocol: BlooioMessageRecord["protocol"] = to.endsWith("99") ? "sms" : "imessage";
     const record: BlooioMessageRecord = {
       id: msgId,
-      chatId: to,
+      chatId,
       from: line.phoneNumber,
       to,
       text,
@@ -514,7 +501,10 @@ export async function handleBlooioRequest(
     const receipt = {
       data: {
         id: msgId,
-        chat_id: to,
+        message_id: msgId,
+        chat_id: chatId,
+        to,
+        from: line.phoneNumber,
         status: "queued",
         protocol,
         created_at: nowMs,
@@ -527,7 +517,6 @@ export async function handleBlooioRequest(
     const webhookIds: string[] = [];
     if (!getBlooioExtraState(ctx.state).deferredDelivery) {
       const statusEventId = ctx.registry.nextId(ctx.state, "evt");
-      record.status = "delivered";
       const deliveries = await ctx.webhooks.dispatch(ctx.state, "blooio", "message.delivered", {
         id: statusEventId,
         type: "message.delivered",
@@ -536,10 +525,14 @@ export async function handleBlooioRequest(
         organization_id: "org_mock_thenetwork",
         data: {
           message_id: msgId,
-          chat_id: to,
+          chat_id: chatId,
           protocol,
+          status: "delivered",
         },
       });
+      if (deliveries.length > 0) {
+        record.status = "delivered";
+      }
       for (const d of deliveries) webhookIds.push(d.deliveryId);
     }
 

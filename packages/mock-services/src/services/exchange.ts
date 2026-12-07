@@ -32,7 +32,9 @@ function filterListings(
   const city = normalizeCity(url.searchParams.get("city") ?? "");
   const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").trim().toLowerCase();
   const noFee = url.searchParams.get("noFee") === "true" || url.searchParams.get("no_fee") === "true";
-  const maxPrice = Number(url.searchParams.get("maxPrice") ?? url.searchParams.get("max_price") ?? "0") || 0;
+  const maxPriceDollars = Number(url.searchParams.get("maxPrice") ?? url.searchParams.get("max_price") ?? "0") || 0;
+  const maxPriceCentsExplicit = Number(url.searchParams.get("maxPriceCents") ?? "0") || 0;
+  const maxPriceCents = maxPriceCentsExplicit > 0 ? maxPriceCentsExplicit : maxPriceDollars > 0 ? Math.round(maxPriceDollars * 100) : 0;
   const minBeds = Number(url.searchParams.get("beds") ?? "0") || 0;
   const category = (url.searchParams.get("category") ?? "").trim().toLowerCase();
   const clCode = (url.searchParams.get("clCode") ?? "").trim().toLowerCase();
@@ -42,7 +44,7 @@ function filterListings(
     if (item.site !== site) continue;
     if (city && item.city !== city) continue;
     if (noFee && !item.noFee) continue;
-    if (maxPrice > 0 && item.priceCents > maxPrice) continue;
+    if (maxPriceCents > 0 && item.priceCents > maxPriceCents) continue;
     if (minBeds > 0 && (item.beds ?? 0) < minBeds) continue;
     if (category && item.category !== category) continue;
     if (clCode && (item.clCode ?? "").toLowerCase() !== clCode) continue;
@@ -428,6 +430,18 @@ export async function handleExchangeRequest(
       response: jsonResponse({ ok: true, reply: action, relayEmailId: emailId, to: listing.contactEmail }, 201),
       requestSummary: { site: "craigslist", op: "reply", listingId, emailId },
       ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const genericGetMatch = /^\/exchange\/(leasebreak|listingsproject|furnishedfinder)\/v1\/listings\/?$/.exec(path);
+  if (genericGetMatch && method === "GET") {
+    const site = genericGetMatch[1] as SeedExchangeListing["site"];
+    const listings = filterListings(l2.exchangeListings.values(), site, url);
+    return {
+      service: "exchange",
+      response: jsonResponse({ site, listings, total: listings.length }),
+      requestSummary: { site, op: "listings" },
+      responseSummary: { count: listings.length },
     };
   }
 

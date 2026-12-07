@@ -72,10 +72,30 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
   return out;
 }
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isDateOnlyString(raw: unknown): boolean {
+  return typeof raw === "string" && DATE_ONLY_RE.test(raw.trim());
+}
+
 function parseIsoMs(raw: unknown): number | undefined {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
   const ms = Date.parse(raw.trim());
   return Number.isFinite(ms) ? ms : undefined;
+}
+
+function parseEventDateTime(raw: unknown, nowMs: number | undefined): { startsAt: number | undefined; isPast: boolean } {
+  if (typeof raw !== "string" || !raw.trim()) return { startsAt: undefined, isPast: false };
+  const trimmed = raw.trim();
+  if (DATE_ONLY_RE.test(trimmed)) {
+    const dayStartUtc = Date.parse(`${trimmed}T00:00:00Z`);
+    // Date-only values (e.g. Eventbrite JSON-LD "2026-12-11") carry no start hour.
+    // Do not set startsAt to UTC midnight (which becomes 19:00 EST and falsely triggers isAfterDark).
+    const isPast = nowMs !== undefined && Number.isFinite(dayStartUtc) && dayStartUtc + 36 * HOUR <= nowMs;
+    return { startsAt: undefined, isPast };
+  }
+  const startsAt = parseIsoMs(trimmed);
+  return { startsAt, isPast: isEventPast(startsAt, nowMs) };
 }
 
 function isEventPast(startsAt: number | undefined, nowMs: number | undefined): boolean {
@@ -127,8 +147,8 @@ function cityMatchesAddress(addressText: string, city: City): boolean {
   return terms.some(term => term.length >= 2 && new RegExp(`\\b${term}\\b`).test(lower));
 }
 
-const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $first: Int!) {
-  keywordSearch(filter: { query: $query, source: EVENTS }, input: { first: $first }) {
+const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Float!, $lon: Float!, $first: Int!) {
+  keywordSearch(filter: { query: $query, lat: $lat, lon: $lon, source: EVENTS }, input: { first: $first }) {
     edges {
       node {
         result {
@@ -206,7 +226,12 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         },
         body: JSON.stringify({
           query: MEETUP_SEARCH_QUERY,
-          variables: { query: searchStr, first: Math.min(20, query.limit * 2) },
+          variables: {
+            query: searchStr,
+            lat: spec?.center.lat ?? 40.7128,
+            lon: spec?.center.lng ?? -74.006,
+            first: Math.min(20, query.limit * 2),
+          },
         }),
         signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
       });
@@ -289,9 +314,9 @@ export function parseLumaPublicCityHtml(
         ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
         : "";
     if (!title || !canonical) continue;
-    const startsAt = parseIsoMs(ev.startDate);
-    if (isEventPast(startsAt, nowMs)) continue;
-    const endsAt = parseIsoMs(ev.endDate);
+    const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
+    if (isPast) continue;
+    const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
     const category = typeof ev.category === "string" ? ev.category : undefined;
     const summary =
@@ -321,7 +346,7 @@ export function parseLumaPublicCityHtml(
 
 /**
  * Luma events provider with two cleanly separated modes:
- * 1. Official Luma Public API (`GET /v1/calendar/list-events` — strictly scoped to owned/partner
+ * 1. Official Luma Public API (`GET /v1/calendars/events/list` — strictly scoped to owned/partner
  *    calendars via `LUMA_API_KEY` + optional `LUMA_CALENDAR_IDS`, NEVER passing `?city=`).
  * 2. Public city JSON-LD discovery (`GET https://lu.ma/{citySlug}`) for broader metro events.
  */
@@ -373,7 +398,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
       if (candidates.length >= query.limit) break;
       const params = new URLSearchParams({ pagination_limit: String(Math.min(20, query.limit * 2)) });
       if (calId) params.set("calendar_api_id", calId);
-      const url = `${apiBase}/v1/calendar/list-events?${params.toString()}`;
+      const url = `${apiBase}/v1/calendars/events/list?${params.toString()}`;
       const res = await fetchFn(url, {
         method: "GET",
         redirect: "error",
@@ -546,9 +571,9 @@ export function parseEventbriteCityJsonLd(
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const evUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     if (!title || !evUrl) continue;
-    const startsAt = parseIsoMs(ev.startDate);
-    if (isEventPast(startsAt, nowMs)) continue;
-    const endsAt = parseIsoMs(ev.endDate);
+    const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
+    if (isPast) continue;
+    const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
     const category = typeof ev.category === "string" ? ev.category : undefined;
     const summary =
@@ -870,8 +895,8 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           ),
         );
         if (!title) continue;
-        const startsAt = parseIsoMs(ld?.startDate);
-        if (isEventPast(startsAt, ctx.clock.now())) continue;
+        const { startsAt, isPast } = parseEventDateTime(ld?.startDate, ctx.clock.now());
+        if (isPast) continue;
         const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ld?.location), 100));
         const summary = stripInlineContacts(
           cleanExternalSnippet(

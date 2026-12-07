@@ -252,6 +252,8 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     eventType.includes("soft_bounce") ||
     eventType.includes("soft-bounce") ||
     eventType === "email.soft_bounced" ||
+    eventType === "email.delivery_delayed" ||
+    eventType.includes("delivery_delayed") ||
     eventType.includes("deferred") ||
     eventType.includes("temp_fail") ||
     bounceType === "soft" ||

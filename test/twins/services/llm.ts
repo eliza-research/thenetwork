@@ -228,8 +228,11 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
           return jsonResponse({ error: { message: "Invalid JSON body", type: "invalid_request_error" } }, 400);
         }
 
-        if (!body.model || !Array.isArray(body.messages)) {
-          return jsonResponse({ error: { message: "model and messages are required", type: "invalid_request_error" } }, 400);
+        if (!body.model || !Array.isArray(body.messages) || body.messages.length === 0) {
+          return jsonResponse(
+            { error: { message: "model and non-empty messages are required", type: "invalid_request_error" } },
+            400,
+          );
         }
 
         const promptText = body.messages.map((m) => `${m.role}:${m.content}`).join("\n");
@@ -281,10 +284,14 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
           total_tokens: promptTokens + completionTokens,
           prompt_tokens_details: {
             cached_tokens: cachedTokens,
+            audio_tokens: 0,
             ...(provider === "surplus" ? { cache_write_tokens: cacheWriteTokens } : {}),
           },
           completion_tokens_details: {
             reasoning_tokens: reasoningTokens,
+            audio_tokens: 0,
+            accepted_prediction_tokens: 0,
+            rejected_prediction_tokens: 0,
           },
         };
         if (provider === "surplus") {
@@ -292,23 +299,53 @@ export async function createLlmTwin(opts: LlmTwinOptions = {}): Promise<LlmTwin>
           usage.cost = buyerCostMicro / 1e6;
         }
 
-        return jsonResponse({
-          id: `chatcmpl_twin_${provider}_${st.completionSeq++}`,
-          object: "chat.completion",
-          created: Math.floor(clock.now() / 1000),
-          model: body.model,
-          choices: [
-            {
-              index: 0,
-              message: {
-                role: "assistant",
-                content,
+        const seq = st.completionSeq++;
+        const createdSec = Math.floor(clock.now() / 1000);
+        const headers: Record<string, string> =
+          provider === "surplus"
+            ? {
+                "x-request-id": `req_twin_surplus_${seq}`,
+                "x-ratelimit-limit": "1200",
+                "x-ratelimit-remaining": "1199",
+                "x-ratelimit-reset": String(createdSec + 60),
+                "x-si-buyer-cost-micro": String(buyerCostMicro),
+                "x-si-trace-id": `trace_twin_${seq}`,
+                "x-si-marketplace-status": "served",
+                "x-si-served-by": "marketplace",
+                "x-si-provider-family": "openai",
+              }
+            : {
+                "x-request-id": `req_twin_openai_${seq}`,
+                "x-ratelimit-limit-requests": "5000",
+                "x-ratelimit-remaining-requests": "4999",
+                "x-ratelimit-reset-requests": "1s",
+              };
+
+        return jsonResponse(
+          {
+            id: `chatcmpl_twin_${provider}_${seq}`,
+            object: "chat.completion",
+            created: createdSec,
+            model: body.model,
+            service_tier: "default",
+            system_fingerprint: null,
+            ...(provider === "surplus" ? { obfuscation: "" } : {}),
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: "assistant",
+                  content,
+                },
+                finish_reason: finishReason,
+                logprobs: null,
               },
-              finish_reason: finishReason,
-            },
-          ],
-          usage,
-        });
+            ],
+            usage,
+          },
+          200,
+          headers,
+        );
       },
     });
     return srv;

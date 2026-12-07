@@ -7,6 +7,12 @@ import {
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorAge } from "../../../packages/core/src/policy.ts";
+import {
+  spendAuthFromCampaign,
+  type AdapterExecuteContext,
+  type PaidAdapterRegistry,
+  type SpendAuthInput,
+} from "./adapters/paid.ts";
 import { applyAttributionToBandit, resolveBanditArmForChannel } from "./bandit.ts";
 import { requireCityPack } from "./city-registry.ts";
 import {
@@ -202,7 +208,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Stylized matte acid-chartreuse 3D felt heart-creature puppet in Remotion PIP corner + handheld 9:16 selfie-cam clips.",
     voiceProfile: "Crisp, fast-talking blunt wingman with dry warmth and zero cringe.",
-    defaultVoiceId: "voice-chadwick-v1",
+    defaultVoiceId: "pNInz6obpgDQGcFmaJgB",
     audioSting: "imessage-swoosh-06s",
     comedicAngle:
       "Roasting swipe-app burnout, three-week pen-pal chats, and late-night texting habits.",
@@ -225,7 +231,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Expressive stylized 2D/3D illustrated bestie avatar on stark B&W with clean iMessage and dossier stamp UI renders.",
     voiceProfile: "Dry, observant, sharp-witted friend with calm deadpan timing.",
-    defaultVoiceId: "voice-sloane-v1",
+    defaultVoiceId: "21m00Tcm4TlvDq8ikWAM",
     audioSting: "imessage-swoosh-06s",
     comedicAngle:
       "Forensic dating-app case files, unsent late-night drafts, and rescuing adults from endless pen-pal matches.",
@@ -248,7 +254,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Animated talking safety-orange necktie cubicle puppet paired with Remotion screen parodies of corporate job posts.",
     voiceProfile: "Weary deadpan baritone anti-LinkedIn fixer.",
-    defaultVoiceId: "voice-peon-fixer-v1",
+    defaultVoiceId: "pNInz6obpgDQGcFmaJgB",
     audioSting: "slack-ping-06s",
     comedicAngle:
       "Translating corporate jargon into plain English, mocking ghost jobs, and skipping 8-round hiring theater.",
@@ -273,7 +279,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Animated forest-and-bright-green overlapping Venn-circle puppet with carabiner + dead group-chat UI interventions.",
     voiceProfile: "Warm, grounded social director who actually gets plans onto calendars.",
-    defaultVoiceId: "voice-venn-social-v1",
+    defaultVoiceId: "EXAVITQu4vr4xnSDxMaL",
     audioSting: "bicycle-bell-06s",
     comedicAngle:
       "Exposing the 'we should hang soon!' lie, reviving stale plans, and seating 3-to-6-person groups that actually click.",
@@ -298,7 +304,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Pure monochrome Host Grotesk kinetic typography, minimalist 3-bubble iMessage cinema, and B&W city architectural B-roll.",
     voiceProfile: "Calm, understated concierge with quiet authority.",
-    defaultVoiceId: "voice-operator-mono-v1",
+    defaultVoiceId: "21m00Tcm4TlvDq8ikWAM",
     audioSting: "cello-pluck-06s",
     comedicAngle:
       "Quiet absurdity of $5,000 networking clubs vs. one high-trust, double-opt-in text introduction.",
@@ -1247,19 +1253,36 @@ export function computeStoredWeeklyVideoPacing(
   return computeWeeklyVideoPacing(adapted, opts);
 }
 
+export function resolvePersonaVoiceId(
+  personaId: PersonaId,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const perPersonaKey = `ELEVENLABS_VOICE_ID_${personaId.toUpperCase()}`;
+  const perPersona = env[perPersonaKey]?.trim();
+  if (perPersona) return perPersona;
+  const globalDefault = env["ELEVENLABS_VOICE_ID"]?.trim();
+  if (globalDefault) return globalDefault;
+  return PERSONA_VIDEO_BIBLES[personaId].defaultVoiceId;
+}
+
+export interface LegacyVideoPaidAdapter {
+  execute(
+    tool: "media_video" | "elevenlabs",
+    payload: Record<string, unknown>,
+    opts?: { dryRun?: boolean; preferredProvider?: string },
+  ): Promise<{ ok: boolean; externalRef?: string | null; data?: Record<string, unknown>; error?: string; reason?: string }>;
+}
+
 export interface RenderVideoVoiceoverInput {
   readonly asset: StoredVideoAsset;
   readonly store: MarketingStore;
   readonly personaId?: PersonaId;
   readonly voiceId?: string;
   readonly leakGuard?: LeakGuard;
-  readonly paidAdapters?: {
-    execute(
-      tool: "media_video" | "elevenlabs",
-      payload: Record<string, unknown>,
-      opts?: { dryRun?: boolean; preferredProvider?: string },
-    ): Promise<{ ok: boolean; externalRef?: string | null; data?: Record<string, unknown>; error?: string; reason?: string }>;
-  };
+  readonly paidAdapters?: PaidAdapterRegistry | LegacyVideoPaidAdapter;
+  readonly spend?: SpendAuthInput;
+  readonly idempotencyKey?: string;
+  readonly env?: Record<string, string | undefined>;
   readonly dryRun?: boolean;
 }
 
@@ -1267,6 +1290,9 @@ export interface RenderVideoVoiceoverResult {
   readonly ok: boolean;
   readonly asset: StoredVideoAsset;
   readonly renderRef: string | null;
+  readonly audioBase64?: string;
+  readonly audioBytes?: number;
+  readonly mimeType?: string;
   readonly lint: VideoScriptLintResult;
   readonly reason?: string;
 }
@@ -1275,7 +1301,7 @@ export async function renderVideoVoiceover(
   input: RenderVideoVoiceoverInput,
 ): Promise<RenderVideoVoiceoverResult> {
   const personaId = input.personaId ?? inferPersonaFromStoredVideo(input.asset);
-  const bible = PERSONA_VIDEO_BIBLES[personaId];
+  const resolvedVoiceId = input.voiceId?.trim() || resolvePersonaVoiceId(personaId, input.env);
   const manifest = storedVideoToScriptManifest(input.asset, { personaId });
   const lint = lintVideoScript(manifest, input.leakGuard);
   if (!lint.pass) {
@@ -1302,21 +1328,80 @@ export async function renderVideoVoiceover(
   }
 
   let renderRef: string | null;
+  let audioBase64: string | undefined;
+  let audioBytes: number | undefined;
+  let mimeType: string | undefined;
   if (input.paidAdapters) {
-    const res = await input.paidAdapters.execute(
-      "media_video",
-      {
+    const promptOrScript = `${input.asset.hook}\n${input.asset.script}`.trim();
+    const isRegistry = "listStatus" in input.paidAdapters;
+    let res: { ok: boolean; externalRef?: string | null; data?: Record<string, unknown> | null; error?: string; reason?: string };
+    if (isRegistry) {
+      const registry = input.paidAdapters;
+      const estimatedCents = registry.estimateCostCents("media_video", {
         kind: "voiceover",
-        promptOrScript: `${input.asset.hook}\n${input.asset.script}`.trim(),
+        promptOrScript,
         durationSec: manifest.durationSec,
         aspectRatio: "9:16",
-        voiceId: input.voiceId ?? bible.defaultVoiceId,
-        text: `${input.asset.hook}\n${input.asset.script}`.trim(),
-        title: input.asset.title,
-        assetId: input.asset.id,
-      },
-      { dryRun: input.dryRun, preferredProvider: "elevenlabs" },
-    );
+        voiceId: resolvedVoiceId,
+      });
+      const campaign = input.spend
+        ? null
+        : await input.store.getCampaign(input.asset.campaignId).catch(() => null);
+      const spend: SpendAuthInput =
+        input.spend ??
+        (campaign
+          ? spendAuthFromCampaign(campaign, estimatedCents, {
+              tier: 3,
+              useSlopCash: false,
+              env: input.env,
+            })
+          : {
+              tier: 3,
+              amountCents: estimatedCents,
+              perTaskCapCents: Math.max(estimatedCents, 500),
+              dailySpentCents: 0,
+              dailyCapCents: Math.max(estimatedCents, 5000),
+              monthlySpentCents: 0,
+              monthlyCapCents: Math.max(estimatedCents, 25_000),
+              billingArmed: !input.dryRun,
+              lockdown: false,
+              useSlopCash: false,
+              slopCashEnabled: false,
+            });
+      const ctx: AdapterExecuteContext = {
+        spend,
+        idempotencyKey: input.idempotencyKey ?? `voice:${input.asset.id}`,
+        campaignId: input.asset.campaignId,
+        preferredProvider: "elevenlabs",
+        ...(input.dryRun ? { forceDryRun: true } : {}),
+      };
+      res = await registry.execute(
+        "media_video",
+        {
+          kind: "voiceover",
+          promptOrScript,
+          durationSec: manifest.durationSec,
+          aspectRatio: "9:16",
+          voiceId: resolvedVoiceId,
+        },
+        ctx,
+      );
+    } else {
+      res = await (input.paidAdapters).execute(
+        "media_video",
+        {
+          kind: "voiceover",
+          promptOrScript,
+          durationSec: manifest.durationSec,
+          aspectRatio: "9:16",
+          voiceId: resolvedVoiceId,
+          text: promptOrScript,
+          title: input.asset.title,
+          assetId: input.asset.id,
+        },
+        { dryRun: input.dryRun, preferredProvider: "elevenlabs" },
+      );
+    }
     if (!res.ok) {
       return {
         ok: false,
@@ -1326,7 +1411,23 @@ export async function renderVideoVoiceover(
         reason: res.error ?? res.reason ?? "elevenlabs_render_failed",
       };
     }
-    const maybeRef = res.data?.audioUrl ?? res.data?.renderRef ?? res.data?.id ?? res.externalRef;
+    const dataObj = res.data ?? undefined;
+    if (typeof dataObj?.audioBase64 === "string" && dataObj.audioBase64.trim()) {
+      audioBase64 = dataObj.audioBase64.trim();
+    }
+    if (typeof dataObj?.audioBytes === "number" && Number.isFinite(dataObj.audioBytes)) {
+      audioBytes = dataObj.audioBytes;
+    }
+    if (typeof dataObj?.mimeType === "string" && dataObj.mimeType.trim()) {
+      mimeType = dataObj.mimeType.trim();
+    }
+    const maybeRef =
+      dataObj?.audioUrl ??
+      dataObj?.videoUrl ??
+      dataObj?.renderRef ??
+      dataObj?.id ??
+      (audioBase64 ? `data:${mimeType ?? "audio/mpeg"};base64,${audioBase64}` : undefined) ??
+      res.externalRef;
     renderRef = typeof maybeRef === "string" && maybeRef.trim() ? maybeRef.trim() : `voice:${input.asset.id}`;
   } else {
     renderRef = `voice:dryrun:${input.asset.id}`;
@@ -1340,6 +1441,9 @@ export async function renderVideoVoiceover(
     ok: true,
     asset: updated,
     renderRef,
+    ...(audioBase64 ? { audioBase64 } : {}),
+    ...(audioBytes !== undefined ? { audioBytes } : {}),
+    ...(mimeType ? { mimeType } : {}),
     lint,
   };
 }

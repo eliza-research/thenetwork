@@ -6,8 +6,8 @@ export interface SigV4Credentials {
 }
 
 export interface SigV4VerifyOptions {
-  /** Expected region (e.g. "auto" or "us-east-1"). If omitted, any region in the credential scope is accepted. */
-  region?: string;
+  /** Expected region or accepted region aliases (e.g. "auto" or ["auto", "us-east-1"]). If omitted, any region in the credential scope is accepted. */
+  region?: string | readonly string[];
   /** Expected AWS service (default "s3"). */
   service?: string;
   /** Optional clock time in ms to enforce X-Amz-Expires on query-presigned URLs. */
@@ -129,6 +129,14 @@ export function verifySigV4(
   return { ok: false, reason: "missing_auth" };
 }
 
+function regionMatches(actual: string, expected: string | readonly string[] | undefined): boolean {
+  if (expected === undefined) return true;
+  if (typeof expected === "string") {
+    return actual === expected || (expected === "auto" && (actual === "us-east-1" || actual === ""));
+  }
+  return expected.includes(actual);
+}
+
 function verifyHeaderSigV4(
   req: Request,
   url: URL,
@@ -136,10 +144,10 @@ function verifyHeaderSigV4(
   authHeader: string,
   credList: readonly SigV4Credentials[],
   expectedService: string,
-  expectedRegion: string | undefined,
+  expectedRegion: string | readonly string[] | undefined,
 ): SigV4VerifyResult {
   const m =
-    /^AWS4-HMAC-SHA256\s+Credential=([^/\s,]+)\/(\d{8})\/([^/\s,]+)\/([^/\s,]+)\/aws4_request,\s*SignedHeaders=([a-z0-9;-]+),\s*Signature=([0-9a-fA-F]{64})$/.exec(
+    /^AWS4-HMAC-SHA256\s+Credential=([^/\s,]+)\/(\d{8})\/([^/\s,]*)\/([^/\s,]+)\/aws4_request,\s*SignedHeaders=([a-z0-9;-]+),\s*Signature=([0-9a-fA-F]{64})$/.exec(
       authHeader.trim(),
     );
   if (!m) return { ok: false, reason: "malformed_auth" };
@@ -156,7 +164,7 @@ function verifyHeaderSigV4(
 
   const cred = credList.find((c) => c.accessKeyId === accessKeyId);
   if (!cred) return { ok: false, reason: "unknown_access_key" };
-  if (expectedRegion && region !== expectedRegion) return { ok: false, reason: "region_mismatch" };
+  if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
 
   const amzDate = req.headers.get("x-amz-date");
@@ -213,7 +221,7 @@ function verifyQuerySigV4(
   url: URL,
   credList: readonly SigV4Credentials[],
   expectedService: string,
-  expectedRegion: string | undefined,
+  expectedRegion: string | readonly string[] | undefined,
   nowMs: number | undefined,
 ): SigV4VerifyResult {
   const alg = url.searchParams.get("X-Amz-Algorithm");
@@ -227,13 +235,13 @@ function verifyQuerySigV4(
     return { ok: false, reason: "malformed_auth" };
   }
 
-  const credMatch = /^([^/]+)\/(\d{8})\/([^/]+)\/([^/]+)\/aws4_request$/.exec(credential);
+  const credMatch = /^([^/]+)\/(\d{8})\/([^/]*)\/([^/]+)\/aws4_request$/.exec(credential);
   if (!credMatch) return { ok: false, reason: "malformed_auth" };
 
   const [, accessKeyId, date, region, service] = credMatch as unknown as [string, string, string, string, string];
   const cred = credList.find((c) => c.accessKeyId === accessKeyId);
   if (!cred) return { ok: false, reason: "unknown_access_key" };
-  if (expectedRegion && region !== expectedRegion) return { ok: false, reason: "region_mismatch" };
+  if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
 
   if (expiresRaw !== null && nowMs !== undefined) {

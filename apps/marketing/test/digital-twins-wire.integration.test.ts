@@ -1229,10 +1229,15 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     );
     expect(blooioSms.ok, blooioSms.reason).toBe(true);
 
-    const ghUserRes = await fetch(`${mockServer.url}/discovery/github/users/nyc_builder_1`);
+    const ghSearchRes = await fetch(`${mockServer.url}/discovery/github?q=location:nyc`);
+    expect(ghSearchRes.status).toBe(200);
+    const ghSearch = (await ghSearchRes.json()) as { items?: Array<{ login: string }> };
+    const seededLogin = ghSearch.items?.[0]?.login;
+    expect(seededLogin).toBeTruthy();
+    const ghUserRes = await fetch(`${mockServer.url}/discovery/github/users/${encodeURIComponent(seededLogin!)}`);
     expect(ghUserRes.status).toBe(200);
     const ghUser = (await ghUserRes.json()) as { login: string };
-    expect(ghUser.login).toBe("nyc_builder_1");
+    expect(ghUser.login).toBe(seededLogin);
 
     const wdaBridge = new DeviceBridge({
       clock,
@@ -1491,7 +1496,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
         service: "tremendous",
         url: `${server.url}/api/webhooks/tremendous`,
         secret: webhookSecret,
-        events: ["REWARDS.DELIVERED"],
+        events: ["REWARDS.DELIVERY.SUCCEEDED"],
       }),
     });
     expect(regWh.status).toBe(201);
@@ -1499,14 +1504,18 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     const orderRes = await fetch(`${mockServer.url}/ops/tremendous/api/v2/orders`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ external_id: "trm_reg_ext_1", reward: { value: { denomination: 25 } } }),
+      body: JSON.stringify({ external_id: "trm_reg_ext_1", reward: { value: { denomination: 25 }, products: ["Q24BD9EZ332JT"] } }),
     });
     expect(orderRes.status).toBe(200);
-    const orderData = (await orderRes.json()) as { order: { id: string } };
+    const orderData = (await orderRes.json()) as { order: { id: string; rewards?: Array<{ id: string }> } };
+    const expectedTargetId = orderData.order.rewards?.[0]?.id ?? orderData.order.id;
     const audits = await store.listOperatorAudit(20);
     expect(
       audits.some(
-        (a) => a.action === "tremendous_webhook" && a.targetId === orderData.order.id && a.actor === "webhook:tremendous",
+        (a) =>
+          a.action === "tremendous_webhook" &&
+          (a.targetId === expectedTargetId || a.targetId === orderData.order.id) &&
+          a.actor === "webhook:tremendous",
       ),
     ).toBe(true);
   });

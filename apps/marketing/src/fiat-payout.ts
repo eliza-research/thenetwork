@@ -88,7 +88,22 @@ export function createLiveFiatPayoutTransport(
   const stripeKey = opts.env.STRIPE_SECRET_KEY?.trim() ?? "";
   const tremendousKey = opts.env.TREMENDOUS_API_KEY?.trim() ?? "";
   const stripeBase = (opts.stripeBaseUrl ?? opts.env.STRIPE_API_BASE_URL ?? "https://api.stripe.com").replace(/\/+$/, "");
-  const tremendousBase = (opts.tremendousBaseUrl ?? opts.env.TREMENDOUS_API_BASE_URL ?? "https://api.tremendous.com").replace(/\/+$/, "");
+  const explicitTremendousBase = (opts.tremendousBaseUrl ?? opts.env.TREMENDOUS_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const resolveTremendousBase = (claim: FiatPayoutClaim): string => {
+    if (explicitTremendousBase) return explicitTremendousBase;
+    const isSandbox =
+      claim.realm === "sandbox" ||
+      opts.env.TREMENDOUS_ENV?.trim().toLowerCase() === "sandbox" ||
+      tremendousKey.startsWith("TEST_");
+    return isSandbox ? "https://testflight.tremendous.com" : "https://api.tremendous.com";
+  };
+  const tremendousCampaignId = opts.env.TREMENDOUS_CAMPAIGN_ID?.trim() || "";
+  const tremendousProductsEnv = (opts.env.TREMENDOUS_PRODUCTS ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const tremendousProducts =
+    tremendousProductsEnv.length > 0 ? tremendousProductsEnv : ["Q24BD9EZ332JT"];
   const timeoutMs = opts.timeoutMs ?? DEFAULT_LIVE_FIAT_TIMEOUT_MS;
   const settledByCorrelation = new Map<string, string>();
 
@@ -115,7 +130,7 @@ export function createLiveFiatPayoutTransport(
         }
         let res: Response;
         try {
-          res = await fetchFn(`${tremendousBase}/api/v2/orders`, {
+          res = await fetchFn(`${resolveTremendousBase(claim)}/api/v2/orders`, {
             method: "POST",
             headers: {
               "content-type": "application/json",
@@ -129,6 +144,9 @@ export function createLiveFiatPayoutTransport(
                 value: { denomination: Number((claim.amountCents / 100).toFixed(2)), currency_code: "USD" },
                 delivery: { method: "EMAIL" },
                 recipient: { email: claim.destinationRef, name: claim.workerId },
+                ...(tremendousCampaignId
+                  ? { campaign_id: tremendousCampaignId }
+                  : { products: tremendousProducts }),
               },
             }),
             redirect: "error",
@@ -195,7 +213,7 @@ export function createLiveFiatPayoutTransport(
         let res: Response;
         try {
           res = await fetchFn(
-            `${tremendousBase}/api/v2/orders?external_id=${encodeURIComponent(claim.correlation)}`,
+            `${resolveTremendousBase(claim)}/api/v2/orders?external_id=${encodeURIComponent(claim.correlation)}`,
             {
               method: "GET",
               headers: { authorization: `Bearer ${tremendousKey}` },

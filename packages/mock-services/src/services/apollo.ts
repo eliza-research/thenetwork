@@ -172,6 +172,45 @@ function toStringList(value: unknown): string[] {
   return [];
 }
 
+function obfuscateLastName(lastName: string): string {
+  const trimmed = lastName.trim();
+  if (!trimmed) return "";
+  if (trimmed.length <= 2) return `${trimmed[0]}*`;
+  return `${trimmed.slice(0, 2)}***${trimmed[trimmed.length - 1]}`;
+}
+
+function sanitizeApolloApiSearchPerson(person: ApolloPersonRecord): Record<string, unknown> {
+  return {
+    id: person.id,
+    ...(person.person_id ? { person_id: person.person_id } : {}),
+    ...(person.citizen_id ? { citizen_id: person.citizen_id } : {}),
+    first_name: person.first_name,
+    last_name_obfuscated: obfuscateLastName(person.last_name),
+    title: person.title,
+    headline: person.headline,
+    has_email: Boolean(person.email),
+    has_city: Boolean(person.city),
+    has_state: Boolean(person.state),
+    has_country: Boolean(person.country),
+    has_direct_phone: person.phone_numbers && person.phone_numbers.length > 0 ? "Yes" : "No",
+    city: person.city,
+    state: person.state,
+    country: person.country,
+    organization_id: person.organization_id,
+    organization: {
+      id: person.organization.id,
+      name: person.organization.name,
+      has_industry: Boolean(person.organization.industry),
+      has_phone: true,
+      has_city: Boolean(person.organization.city),
+      has_state: Boolean(person.organization.state),
+      has_country: Boolean(person.organization.country),
+      has_employee_count: Boolean(person.organization.estimated_num_employees),
+    },
+    ...(person.is_high_school_minor ? { is_high_school_minor: true } : {}),
+  };
+}
+
 function sanitizeApolloPerson(
   person: ApolloPersonRecord,
   opts: { revealPhone?: boolean; revealPersonalEmails?: boolean } = {},
@@ -380,7 +419,10 @@ export async function handleApolloRequest(
     const totalEntries = matched.length;
     const totalPages = Math.max(1, Math.ceil(totalEntries / perPage));
     const offset = (page - 1) * perPage;
-    const slice = matched.slice(offset, offset + perPage).map((p) => sanitizeApolloPerson(p));
+    const isApiSearch = subPath === "/mixed_people/api_search";
+    const slice = matched.slice(offset, offset + perPage).map((p) =>
+      isApiSearch ? sanitizeApolloApiSearchPerson(p) : sanitizeApolloPerson(p),
+    );
 
     return {
       service: "apollo",
@@ -419,12 +461,20 @@ export async function handleApolloRequest(
 
     ctx.state.apollo.matchCalls += 1;
     const lookupId = strField(body, "id").trim();
+    const waterfallEmailParam =
+      body.run_waterfall_email !== undefined
+        ? String(body.run_waterfall_email)
+        : url.searchParams.get("run_waterfall_email");
+    const waterfallPhoneParam =
+      body.run_waterfall_phone !== undefined
+        ? String(body.run_waterfall_phone)
+        : url.searchParams.get("run_waterfall_phone");
     ctx.state.apollo.matchRequests.push({
       id: lookupId,
       ...(typeof body.reveal_personal_emails === "boolean" ? { reveal_personal_emails: body.reveal_personal_emails } : {}),
       ...(typeof body.reveal_phone_number === "boolean" ? { reveal_phone_number: body.reveal_phone_number } : {}),
-      run_waterfall_email: url.searchParams.get("run_waterfall_email"),
-      run_waterfall_phone: url.searchParams.get("run_waterfall_phone"),
+      run_waterfall_email: waterfallEmailParam,
+      run_waterfall_phone: waterfallPhoneParam,
     });
     if (lookupId === "rate-limit") {
       return {
@@ -604,7 +654,7 @@ export async function handleApolloRequest(
     };
   }
 
-  if (req.method === "POST" && subPath === "/organizations/search") {
+  if (req.method === "POST" && (subPath === "/organizations/search" || subPath === "/mixed_companies/search")) {
     const keywords = strField(body, "q_organization_name").trim().toLowerCase() || strField(body, "q_keywords").trim().toLowerCase();
     const locations = toStringList(body.organization_locations);
     const page = Math.max(1, Math.floor(numField(body, "page", 1)));

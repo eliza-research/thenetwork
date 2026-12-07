@@ -209,7 +209,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "tremendous",
-    match: (u) => u.hostname.toLowerCase() === "api.tremendous.com",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "api.tremendous.com" || h === "testflight.tremendous.com";
+    },
     rewrite: (u, base) => `${base}/ops/tremendous${suffix(u)}`,
   },
   {
@@ -224,7 +227,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "rentahuman",
-    match: (u) => u.hostname.toLowerCase() === "rentahuman.ai",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "rentahuman.ai" || h === "www.rentahuman.ai";
+    },
     rewrite: (u, base) => `${base}/ops/rentahuman${suffix(u)}`,
   },
   {
@@ -254,7 +260,10 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "kling",
-    match: (u) => u.hostname.toLowerCase() === "api.klingai.com",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "api.klingai.com" || h === "api-singapore.klingai.com";
+    },
     rewrite: (u, base) => `${base}/ops/kling${suffix(u)}`,
   },
   {
@@ -269,8 +278,13 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   },
   {
     id: "osm_tiles",
-    match: (u) => u.hostname.toLowerCase() === "tile.openstreetmap.org",
+    match: (u) => /^(?:[abc]\.)?tile\.openstreetmap\.org$/i.test(u.hostname),
     rewrite: (u, base) => `${base}/tiles${suffix(u)}`,
+  },
+  {
+    id: "webhooks_slack",
+    match: (u) => u.hostname.toLowerCase() === "hooks.slack.com",
+    rewrite: (u, base) => `${base}/webhooks-sink${suffix(u)}`,
   },
   {
     id: "work_comms_daily",
@@ -321,6 +335,15 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "social_discord",
     match: (u) => u.hostname.toLowerCase() === "discord.com" && u.pathname.startsWith("/api/"),
     rewrite: (u, base) => `${base}/social/discord${suffix(u)}`,
+  },
+  {
+    id: "social_youtube_api",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      if (h === "youtube.googleapis.com") return true;
+      return h === "www.googleapis.com" && (u.pathname.startsWith("/youtube/") || u.pathname.startsWith("/upload/youtube/"));
+    },
+    rewrite: (u, base) => `${base}/social/youtube_shorts${suffix(u)}`,
   },
   {
     id: "ads_meta",
@@ -435,7 +458,7 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "nyc_opendata",
     match: (u) => u.hostname.toLowerCase() === "data.cityofnewyork.us",
     rewrite: (u, base) =>
-      u.pathname.includes("fudw-fenu")
+      u.pathname.includes("fudw-fenu") || u.pathname.includes("fudw-fgrp")
         ? `${base}/municipal/nyc.json${u.search}`
         : `${base}/discovery/opendata/nyc${u.search}`,
   },
@@ -461,9 +484,9 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "chicago_opendata",
     match: (u) => u.hostname.toLowerCase() === "data.cityofchicago.org",
     rewrite: (u, base) =>
-      u.pathname.includes("nrmj-3kcf")
-        ? `${base}/municipal/chicago.json${u.search}`
-        : `${base}/discovery/opendata/chicago${u.search}`,
+      u.pathname.includes("4ijn-s7e5") || u.pathname.includes("nrmj-3kcf") || u.pathname.includes("r5kz-chrr")
+        ? `${base}/discovery/opendata/chicago${u.search}`
+        : `${base}/municipal/chicago.json${u.search}`,
   },
   {
     id: "austin_opendata",
@@ -593,6 +616,18 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/web/exchange/leasebreak${suffix(u)}`,
   },
   {
+    id: "exchange_hotpads",
+    match: (u) => /^(?:www\.)?hotpads\.com$/i.test(u.hostname),
+    rewrite: (u, base) => `${base}/web/exchange/hotpads${suffix(u)}`,
+  },
+  {
+    id: "exchange_fb_marketplace",
+    match: (u) =>
+      /^(?:www\.|m\.)?facebook\.com$/i.test(u.hostname) &&
+      (u.pathname === "/marketplace" || u.pathname.startsWith("/marketplace/")),
+    rewrite: (u, base) => `${base}/web/exchange/fb-marketplace${suffix(u, "/marketplace")}`,
+  },
+  {
     id: "dating_hinge",
     match: (u) => /^(?:www\.|api\.|prod-api\.)?hinge\.co$/i.test(u.hostname),
     rewrite: (u, base) =>
@@ -645,7 +680,13 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     id: "exchange_upwork",
     match: (u) => /^(?:www\.|api\.)?upwork\.com$/i.test(u.hostname),
     rewrite: (u, base) => {
-      if (u.pathname.startsWith("/api/") || u.pathname.startsWith("/proposals") || u.pathname.startsWith("/contracts")) {
+      if (
+        u.pathname === "/graphql" ||
+        u.pathname.startsWith("/graphql/") ||
+        u.pathname.startsWith("/api/") ||
+        u.pathname.startsWith("/proposals") ||
+        u.pathname.startsWith("/contracts")
+      ) {
         return `${base}/exchange/upwork${suffix(u)}`;
       }
       return `${base}/exchange/upwork/jobs${u.search}`;

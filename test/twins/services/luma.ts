@@ -100,6 +100,8 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
     events: Map<string, LumaStoredEvent>;
     guests: Map<string, LumaStoredGuest>;
     idempotency: Map<string, { bodyText: string; response: Record<string, unknown> }>;
+    cancelTokens: Map<string, { eventId: string; expiresAtMs: number }>;
+    cancelledEventIds: Set<string>;
     eventSeq: number;
   }
 
@@ -156,6 +158,8 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
       events,
       guests: new Map(),
       idempotency: new Map(),
+      cancelTokens: new Map(),
+      cancelledEventIds: new Set(),
       eventSeq: 1,
     };
   };
@@ -164,6 +168,8 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
     st.events.clear();
     st.guests.clear();
     st.idempotency.clear();
+    st.cancelTokens.clear();
+    st.cancelledEventIds.clear();
     st.eventSeq = 1;
     seedCalendarEventsInto(st.events);
   });
@@ -309,22 +315,96 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
           return jsonResponse({ message: "Guest not found" }, 404);
         }
         return jsonResponse({
-          id: guest.id,
-          api_id: guest.id,
-          event_id: guest.event_id,
-          approval_status: guest.approval_status,
-          phone_number: guest.phone_number,
-          user_first_name: guest.user_first_name,
-          user_name: guest.user_name,
-          registration_answers: guest.registration_answers,
+          guest: {
+            id: guest.id,
+            api_id: guest.id,
+            event_id: guest.event_id,
+            status: guest.approval_status,
+            approval_status: guest.approval_status,
+            phone_number: guest.phone_number,
+            user_first_name: guest.user_first_name,
+            user_name: guest.user_name,
+            name: guest.user_name,
+            registration_answers: guest.registration_answers,
+            custom_answers: guest.registration_answers,
+          },
         });
       }
 
-      if (req.method === "GET" && url.pathname === "/v1/calendar/list-events") {
+      if (req.method === "POST" && url.pathname === "/v1/events/cancel/request") {
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(bodyText) as Record<string, unknown>;
+        } catch {
+          return jsonResponse({ message: "Invalid JSON body" }, 400);
+        }
+        const eventId =
+          (typeof payload.event_id === "string" && payload.event_id.trim()) ||
+          (typeof payload.event_api_id === "string" && payload.event_api_id.trim()) ||
+          "";
+        if (!eventId) {
+          return jsonResponse({ message: "event_id is required" }, 400);
+        }
+        if (!st.events.has(eventId)) {
+          return jsonResponse({ message: "Event not found" }, 404);
+        }
+        const token = `luma_cancel_tok_${eventId}_${st.eventSeq++}`;
+        const expiresAtMs = clock.now() + 15 * 60_000;
+        st.cancelTokens.set(token, { eventId, expiresAtMs });
+        return jsonResponse({
+          ok: true,
+          event_id: eventId,
+          cancellation_token: token,
+          expires_at: new Date(expiresAtMs).toISOString(),
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/events/cancel") {
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(bodyText) as Record<string, unknown>;
+        } catch {
+          return jsonResponse({ message: "Invalid JSON body" }, 400);
+        }
+        const eventId =
+          (typeof payload.event_id === "string" && payload.event_id.trim()) ||
+          (typeof payload.event_api_id === "string" && payload.event_api_id.trim()) ||
+          "";
+        const cancellationToken =
+          typeof payload.cancellation_token === "string" ? payload.cancellation_token.trim() : "";
+        if (!eventId || !cancellationToken) {
+          return jsonResponse({ message: "event_id and cancellation_token are required" }, 400);
+        }
+        if (!st.events.has(eventId)) {
+          return jsonResponse({ message: "Event not found" }, 404);
+        }
+        const pending = st.cancelTokens.get(cancellationToken);
+        if (!pending || pending.eventId !== eventId || clock.now() > pending.expiresAtMs) {
+          return jsonResponse({ message: "Invalid or expired cancellation_token" }, 400);
+        }
+        st.cancelTokens.delete(cancellationToken);
+        st.cancelledEventIds.add(eventId);
+        return jsonResponse({
+          ok: true,
+          event_id: eventId,
+          api_id: eventId,
+          status: "cancelled",
+          should_refund: Boolean(payload.should_refund),
+        });
+      }
+
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/v1/calendars/events/list" ||
+          url.pathname === "/v1/organizations/events/list" ||
+          url.pathname === "/v1/calendar/list-events")
+      ) {
         const calId = url.searchParams.get("calendar_api_id")?.trim() || undefined;
         const limitRaw = Number(url.searchParams.get("pagination_limit") ?? "20");
         const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(100, Math.floor(limitRaw)) : 20;
-        const matched = [...st.events.values()].filter((ev) => !calId || ev.calendar_api_id === calId);
+        const matched = [...st.events.values()].filter(
+          (ev) => !st.cancelledEventIds.has(ev.id) && (!calId || ev.calendar_api_id === calId),
+        );
         const page = matched.slice(0, limit);
         return jsonResponse({
           entries: page.map((ev) => ({
@@ -373,6 +453,12 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
       timestampHeader,
       headers: {
         "content-type": "application/json",
+        ...(format === "provider"
+          ? {
+              "webhook-signature": signatureHeader,
+              "webhook-timestamp": timestampHeader,
+            }
+          : {}),
         "x-luma-signature": signatureHeader,
         "x-luma-timestamp": timestampHeader,
       },

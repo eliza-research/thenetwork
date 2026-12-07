@@ -55,6 +55,16 @@ describe("Observatory console bug fixes and injectable Lab clock", () => {
       const { MapView, resolveTileUrl, isDarkTheme } = await import("../web/map.ts");
 
       expect(resolveTileUrl("https://tile.example/{z}/{x}/{y}.png")).toBe("http://127.0.0.1:9999/tiles/{z}/{x}/{y}.png");
+      // Also verify <meta name="observatory-tile-url"> fallback when __OBS_TILE_URL__ is unset
+      const savedTileUrl = (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__;
+      delete (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__;
+      const meta = window.document.createElement("meta");
+      meta.setAttribute("name", "observatory-tile-url");
+      meta.setAttribute("content", "http://127.0.0.1:4900/tiles/{z}/{x}/{y}.png");
+      window.document.head.append(meta);
+      expect(resolveTileUrl("https://tile.example/{z}/{x}/{y}.png")).toBe("http://127.0.0.1:4900/tiles/{z}/{x}/{y}.png");
+      meta.remove();
+      (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__ = savedTileUrl;
       expect(isDarkTheme()).toBe(false);
 
       const el = window.document.createElement("div");

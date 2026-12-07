@@ -1,5 +1,6 @@
 import { escapeXml, jsonResponse, parseJsonBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
+import { buildHnAlgoliaSearchPayload } from "./jobs.ts";
 
 const DISCOVERY_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 
@@ -448,69 +449,40 @@ export async function handleDiscoveryRequest(
     path === "/discovery/hn/api/v1/search" ||
     path === "/discovery/hn/api/v1/search_by_date"
   ) {
-    const query = (url.searchParams.get("query") ?? "").trim();
-    const hitsPerPage = Math.max(1, Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? limit) || limit));
-    const qLower = query.toLowerCase();
-    const l2 = getLayer2State(ctx.state);
-    const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
-    const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
-    const tokens = qLower
-      .replace(/who(?:'s| is)? hiring|who wants to be hired/g, " ")
-      .split(/[\s,]+/)
-      .filter((t) => t.length >= 2);
-    const allComments = [...l2.hnComments.values()];
-    const byKind = wantsSeeking
-      ? allComments.filter((c) => c.threadKind === "seeking")
-      : wantsHiring
-        ? allComments.filter((c) => c.threadKind === "hiring")
-        : allComments;
-    const matched = byKind.filter((c) => {
-      if (tokens.length === 0) return true;
-      const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
-      return tokens.some((t) => hay.includes(t));
-    });
-    const chosen = (matched.length > 0 ? matched : byKind).slice(0, hitsPerPage);
-    const hits = chosen.map((c) => ({
-      objectID: c.objectID,
-      story_id: c.storyId,
-      story_title: c.storyTitle,
-      title: c.title,
-      author: c.author,
-      comment_text: c.commentText,
-      url: c.url,
-      points: c.points,
-      created_at_i: Math.floor(c.createdAtMs / 1000),
-      created_at: new Date(c.createdAtMs).toISOString(),
-    }));
+    const payload = buildHnAlgoliaSearchPayload(ctx, url, limit);
     return {
       service: "discovery",
-      response: jsonResponse({ hits, nbHits: hits.length, page: 0, nbPages: 1 }, 200, rateHeaders),
+      response: jsonResponse(payload, 200, rateHeaders),
       rateLimit: rateMeta,
     };
   }
 
   if (path === "/discovery/github" || path === "/discovery/github/search/users") {
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+    const ghPerPage = Math.max(
+      1,
+      Math.min(100, Number(url.searchParams.get("per_page") ?? url.searchParams.get("limit") ?? limit) || limit),
+    );
     const l2 = getLayer2State(ctx.state);
     const allUsers = [...l2.githubUsers.values()];
-    const cleaned = q.replace(/location:|language:|is:|type:/g, " ").split(/[\s,+]+/).filter((t) => t.length >= 2);
+    const cleaned = q
+      .replace(/location:|language:|is:|type:|in:/g, " ")
+      .split(/[\s,+"]+/)
+      .filter((t) => t.length >= 2);
     const matched = allUsers.filter((u) => {
       if (cleaned.length === 0) return true;
       const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login}`.toLowerCase();
       return cleaned.some((t) => hay.includes(t));
     });
-    const chosen = (matched.length > 0 ? matched : allUsers).slice(0, limit);
+    const chosen = (matched.length > 0 ? matched : allUsers).slice(0, ghPerPage);
     const items = chosen.map((u) => ({
+      login: u.login,
       id: u.id,
       node_id: `MDQ6VXNlcj${u.id}`,
-      login: u.login,
-      name: u.name,
-      location: u.location,
-      hireable: u.hireable,
-      html_url: u.html_url,
-      url: `https://api.github.com/users/${u.login}`,
       avatar_url: `https://avatars.githubusercontent.com/u/${u.id}?v=4`,
       gravatar_id: "",
+      url: `https://api.github.com/users/${u.login}`,
+      html_url: u.html_url,
       followers_url: `https://api.github.com/users/${u.login}/followers`,
       following_url: `https://api.github.com/users/${u.login}/following{/other_user}`,
       gists_url: `https://api.github.com/users/${u.login}/gists{/gist_id}`,
@@ -524,14 +496,14 @@ export async function handleDiscoveryRequest(
       user_view_type: "public",
       site_admin: false,
       score: 1,
-      bio: u.bio,
-      followers: u.followers,
-      public_repos: u.public_repos,
-      skills: [...u.skills],
     }));
     return {
       service: "discovery",
-      response: jsonResponse({ total_count: items.length, incomplete_results: false, items }, 200, rateHeaders),
+      response: jsonResponse(
+        { total_count: matched.length > 0 ? matched.length : allUsers.length, incomplete_results: false, items },
+        200,
+        rateHeaders,
+      ),
       rateLimit: rateMeta,
     };
   }
@@ -539,27 +511,21 @@ export async function handleDiscoveryRequest(
   const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(path);
   if (ghUserMatch) {
     const login = decodeURIComponent(ghUserMatch[1]!);
+    const loginLower = login.toLowerCase();
     const l2 = getLayer2State(ctx.state);
-    const found = l2.githubUsers.get(login);
-    if (found) {
+    const found =
+      l2.githubUsers.get(login) ??
+      [...l2.githubUsers.values()].find((u) => u.login.toLowerCase() === loginLower);
+    if (!found) {
       return {
         service: "discovery",
         response: jsonResponse(
           {
-            id: found.id,
-            login: found.login,
-            name: found.name,
-            company: found.company,
-            blog: found.blog,
-            location: found.location,
-            email: found.email,
-            bio: found.bio,
-            hireable: found.hireable,
-            followers: found.followers,
-            public_repos: found.public_repos,
-            html_url: found.html_url,
+            message: "Not Found",
+            documentation_url: "https://docs.github.com/rest/users/users#get-a-user",
+            status: "404",
           },
-          200,
+          404,
           rateHeaders,
         ),
         rateLimit: rateMeta,
@@ -569,18 +535,22 @@ export async function handleDiscoveryRequest(
       service: "discovery",
       response: jsonResponse(
         {
-          id: 9001,
-          login,
-          name: login.replace(/[_-]+/g, " "),
-          company: "@meridian-systems",
-          blog: `https://${login}.example`,
-          location: "New York, NY",
-          email: `${login}@meridian.example`,
-          bio: "Open-source maintainer and local NYC builder.",
-          hireable: true,
-          followers: 420,
-          public_repos: 34,
-          html_url: `https://github.com/${login}`,
+          id: found.id,
+          node_id: `MDQ6VXNlcj${found.id}`,
+          login: found.login,
+          name: found.name,
+          company: found.company,
+          blog: found.blog,
+          location: found.location,
+          email: found.email,
+          bio: found.bio,
+          hireable: found.hireable,
+          followers: found.followers,
+          public_repos: found.public_repos,
+          html_url: found.html_url,
+          url: `https://api.github.com/users/${found.login}`,
+          avatar_url: `https://avatars.githubusercontent.com/u/${found.id}?v=4`,
+          type: "User",
         },
         200,
         rateHeaders,
@@ -591,12 +561,21 @@ export async function handleDiscoveryRequest(
 
   if (path === "/discovery/arxiv") {
     const q = url.searchParams.get("search_query") ?? "cs.AI";
-    const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+    const arxivMax = Math.max(
+      1,
+      Math.min(50, Number(url.searchParams.get("max_results") ?? url.searchParams.get("limit") ?? limit) || limit),
+    );
+    const startIdx = Math.max(0, Math.floor(Number(url.searchParams.get("start") ?? "0") || 0));
+    const count = Math.min(arxivMax, 10);
+    const feedUpdated = new Date(nowMs).toISOString();
+    const entries = Array.from({ length: count }, (_, idx) => {
+      const i = startIdx + idx;
       const entryIso = new Date(nowMs - (i + 1) * 86_400_000).toISOString();
-      const entryUrl = `http://arxiv.org/abs/2611.000${i + 1}`;
-      return `<entry><id>${entryUrl}</id><updated>${entryIso}</updated><published>${entryIso}</published><title>${escapeXml(`Local Graph Coordination ${i + 1} (${q})`)}</title><author><name>Dr. Maya Patel ${i + 1}</name></author><summary>Research paper summary for ${escapeXml(q)}.</summary><link href="${entryUrl}" rel="alternate" type="text/html"/></entry>`;
+      const entryUrl = `http://arxiv.org/abs/2611.${String(i + 1).padStart(5, "0")}`;
+      const pdfUrl = `https://arxiv.org/pdf/2611.${String(i + 1).padStart(5, "0")}v1`;
+      return `<entry><id>${entryUrl}</id><updated>${entryIso}</updated><published>${entryIso}</published><title>${escapeXml(`Local Graph Coordination ${i + 1} (${q})`)}</title><author><name>Dr. Maya Patel ${i + 1}</name></author><summary>Research paper summary for ${escapeXml(q)}.</summary><link href="${entryUrl}" rel="alternate" type="text/html"/><link title="pdf" href="${pdfUrl}" rel="related" type="application/pdf"/><arxiv:primary_category xmlns:arxiv="http://arxiv.org/schemas/atom" term="cs.AI" scheme="http://arxiv.org/schemas/atom"/><category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/></entry>`;
     }).join("");
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">${entries}</feed>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom"><id>http://arxiv.org/api/query</id><title>ArXiv Query: ${escapeXml(q)}</title><updated>${feedUpdated}</updated><opensearch:totalResults>${count}</opensearch:totalResults><opensearch:startIndex>${startIdx}</opensearch:startIndex><opensearch:itemsPerPage>${arxivMax}</opensearch:itemsPerPage>${entries}</feed>`;
     return {
       service: "discovery",
       response: new Response(xml, {
@@ -780,9 +759,18 @@ export async function handleDiscoveryRequest(
 
   if (path === "/discovery/openalex") {
     const q = url.searchParams.get("search") ?? "jordan";
+    const oaPerPage = Math.max(
+      1,
+      Math.min(
+        50,
+        Number(url.searchParams.get("per-page") ?? url.searchParams.get("per_page") ?? url.searchParams.get("limit") ?? limit) ||
+          limit,
+      ),
+    );
+    const hasKey = Boolean(url.searchParams.get("api_key") || req.headers.get("authorization"));
     const today = new Date(nowMs).toISOString().slice(0, 10);
     const updatedIso = new Date(nowMs).toISOString();
-    const results = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
+    const results = Array.from({ length: Math.min(oaPerPage, 10) }, (_, i) => {
       const inst = {
         id: `https://openalex.org/I${100 + i}`,
         ror: `https://ror.org/00000000${i + 1}`,
@@ -863,10 +851,10 @@ export async function handleDiscoveryRequest(
             count: results.length,
             db_response_time_ms: 8,
             page: 1,
-            per_page: limit,
+            per_page: oaPerPage,
             groups_count: null,
-            cost_usd: 0,
-            notice: "OpenAlex API",
+            cost_usd: 0.001,
+            notice: hasKey ? "OpenAlex API" : "OpenAlex API (anonymous pool)",
             x_query: {
               oql: `get authors where text has ${q}`,
               x_new_oql: `get authors where text has ${q}`,
@@ -874,7 +862,7 @@ export async function handleDiscoveryRequest(
                 get_rows: "authors",
                 filter_rows: [{ column_id: "text.search", value: q, operator: "has" }],
               },
-              url: `/authors?filter=text.search%3A${encodeURIComponent(q)}&per_page=${limit}`,
+              url: `/authors?filter=text.search%3A${encodeURIComponent(q)}&per_page=${oaPerPage}`,
               order: "best matches first",
               order_default: true,
             },
@@ -883,38 +871,75 @@ export async function handleDiscoveryRequest(
           group_by: [],
         },
         200,
-        rateHeaders,
+        {
+          ...rateHeaders,
+          "x-ratelimit-cost-usd": "0.001",
+          "x-ratelimit-limit-usd": hasKey ? "1.0" : "0.1",
+          "x-ratelimit-remaining-usd": hasKey ? "0.999" : "0.099",
+        },
       ),
       rateLimit: rateMeta,
     };
   }
 
   if (path === "/discovery/sec") {
+    const rawUa = req.headers.get("user-agent");
+    if (rawUa !== null) {
+      const trimmedUa = rawUa.trim();
+      const lowerUa = trimmedUa.toLowerCase();
+      const isDefaultRuntimeUa = lowerUa === "node" || lowerUa === "undici";
+      if (!isDefaultRuntimeUa && (!trimmedUa || !trimmedUa.includes("@"))) {
+        return {
+          service: "discovery",
+          response: jsonResponse(
+            {
+              error: "sec_fair_access_user_agent_required",
+              message: "SEC EDGAR requires a User-Agent header with application name and contact email (e.g. AppName contact@domain.com).",
+            },
+            403,
+            rateHeaders,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
     const q = url.searchParams.get("q") ?? "robotics";
+    const secSize = Math.max(
+      1,
+      Math.min(50, Number(url.searchParams.get("size") ?? url.searchParams.get("limit") ?? limit) || limit),
+    );
+    const secFrom = Math.max(0, Math.floor(Number(url.searchParams.get("from") ?? "0") || 0));
     const fileDate = new Date(nowMs - 86_400_000).toISOString().slice(0, 10);
-    const hits = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
-      _index: "edgar_file",
-      _id: `formd_${ctx.state.seed}_${i + 1}`,
-      _score: 10 - i,
-      _source: {
-        ciks: [`000190000${i + 1}`],
-        display_names: [`Acme Labs ${i + 1} Inc.`],
-        entity_name: `Acme Labs ${i + 1} Inc.`,
-        biz_locations: ["New York, NY"],
-        biz_states: ["NY"],
-        inc_states: ["DE"],
-        form: "D",
-        root_forms: ["D"],
-        file_type: "D",
-        file_num: [`021-50000${i + 1}`],
-        film_num: [`2610000${i + 1}`],
-        adsh: `000190000${i + 1}-26-00000${i + 1}`,
-        items: [],
-        sics: ["7372"],
-        sequence: String(i + 1),
-        file_date: fileDate,
-      },
-    }));
+    const hitCount = Math.min(secSize, 10);
+    const hits = Array.from({ length: hitCount }, (_, idx) => {
+      const i = secFrom + idx;
+      const cik = `00019000${String(i + 1).padStart(2, "0")}`;
+      return {
+        _index: "edgar_file",
+        _id: `formd_${ctx.state.seed}_${i + 1}`,
+        _score: Math.max(1, 10 - idx),
+        _source: {
+          ciks: [cik],
+          display_names: [`Acme Labs ${i + 1} Inc.  (CIK ${cik})`],
+          biz_locations: ["New York, NY"],
+          biz_states: ["NY"],
+          inc_states: ["DE"],
+          form: "D",
+          root_forms: ["D"],
+          file_type: "D",
+          file_num: [`021-50000${i + 1}`],
+          film_num: [`2610000${i + 1}`],
+          adsh: `${cik}-26-00000${i + 1}`,
+          items: [],
+          sics: ["7372"],
+          sequence: i + 1,
+          file_date: fileDate,
+          period_ending: fileDate,
+          xsl: null,
+          file_description: "Form D Notice of Exempt Offering of Securities",
+        },
+      };
+    });
     return {
       service: "discovery",
       response: jsonResponse(
@@ -942,8 +967,8 @@ export async function handleDiscoveryRequest(
                 must_not: [],
               },
             },
-            from: 0,
-            size: hits.length,
+            from: secFrom,
+            size: secSize,
             _source: { exclude: [] },
             aggregations: {
               form_filter: { terms: { field: "root_forms", size: 10 } },
@@ -962,18 +987,33 @@ export async function handleDiscoveryRequest(
 
   if (path === "/discovery/propublica") {
     const q = url.searchParams.get("q") ?? "community";
-    const organizations = Array.from({ length: Math.min(limit, 3) }, (_, i) => {
-      const ein = 120000000 + i;
+    const stateFilter = (url.searchParams.get("state[id]") ?? "NY").trim().toUpperCase() || "NY";
+    const curPage = Math.max(0, Math.floor(Number(url.searchParams.get("page") ?? "0") || 0));
+    const cityByState: Record<string, string> = {
+      NY: "New York",
+      CA: "San Francisco",
+      IL: "Chicago",
+      FL: "Miami",
+      TX: "Austin",
+    };
+    const orgCity = cityByState[stateFilter] ?? "New York";
+    const organizations = Array.from({ length: Math.min(limit, 5) }, (_, i) => {
+      const ein = 120000000 + curPage * 25 + i;
       const einStr = String(ein);
       return {
         ein,
         strein: `${einStr.slice(0, 2)}-${einStr.slice(2)}`,
-        name: `Local Arts & Community Foundation ${i + 1}`,
-        sub_name: `Local Arts & Community Foundation ${i + 1}`,
-        city: "New York",
-        state: "NY",
+        name: `Local Arts & Community Foundation ${curPage * 25 + i + 1}`,
+        sub_name: `Local Arts & Community Foundation ${curPage * 25 + i + 1}`,
+        city: orgCity,
+        state: stateFilter,
+        ntee_code: "A20",
+        raw_ntee_code: "A20",
         subseccd: 3,
         has_subseccd: true,
+        have_filings: true,
+        have_extracts: true,
+        have_pdfs: true,
         score: 10 - i,
       };
     });
@@ -984,8 +1024,8 @@ export async function handleDiscoveryRequest(
           total_results: organizations.length,
           organizations,
           num_pages: 1,
-          cur_page: 0,
-          page_offset: 0,
+          cur_page: curPage,
+          page_offset: curPage * 25,
           per_page: 25,
           search_query: q,
           data_source: "ProPublica Nonprofit Explorer API",
@@ -999,13 +1039,19 @@ export async function handleDiscoveryRequest(
   }
 
   if (path === "/discovery/clinicaltrials") {
+    const ctPageSize = Math.max(
+      1,
+      Math.min(50, Number(url.searchParams.get("pageSize") ?? url.searchParams.get("limit") ?? limit) || limit),
+    );
+    const locn = (url.searchParams.get("query.locn") ?? "").trim();
+    const ctCity = locn || "New York";
     const today = new Date(nowMs).toISOString().slice(0, 10);
-    const studies = Array.from({ length: Math.min(limit, 2) }, (_, i) => ({
+    const studies = Array.from({ length: Math.min(ctPageSize, 10) }, (_, i) => ({
       protocolSection: {
         identificationModule: {
-          nctId: `NCT0900000${i + 1}`,
+          nctId: `NCT090000${String(i + 1).padStart(2, "0")}`,
           orgStudyIdInfo: { id: `NYC-2026-00${i + 1}` },
-          organization: { fullName: "NYC Medical Center", class: "OTHER" },
+          organization: { fullName: `${ctCity} Medical Center`, class: "OTHER" },
           briefTitle: `Longevity Study ${i + 1}`,
           officialTitle: `A Clinical Study of Healthy Longevity and Sleep ${i + 1}`,
         },
@@ -1027,10 +1073,10 @@ export async function handleDiscoveryRequest(
             type: "PRINCIPAL_INVESTIGATOR",
             investigatorFullName: `Dr. Elena Vance ${i + 1}`,
             investigatorTitle: "Professor of Sleep Medicine",
-            investigatorAffiliation: "NYC Medical Center",
+            investigatorAffiliation: `${ctCity} Medical Center`,
           },
-          leadSponsor: { name: "NYC Medical Center", class: "OTHER" },
-          collaborators: [{ name: "New York Research Institute", class: "OTHER" }],
+          leadSponsor: { name: `${ctCity} Medical Center`, class: "OTHER" },
+          collaborators: [{ name: `${ctCity} Research Institute`, class: "OTHER" }],
         },
         oversightModule: {
           oversightHasDmc: true,
@@ -1074,15 +1120,15 @@ export async function handleDiscoveryRequest(
           maximumAge: "65 Years",
           stdAges: ["ADULT"],
           samplingMethod: "NON_PROBABILITY_SAMPLE",
-          studyPopulation: "NYC community volunteers",
+          studyPopulation: `${ctCity} community volunteers`,
         },
         contactsLocationsModule: {
-          overallOfficials: [{ name: `Dr. Elena Vance ${i + 1}`, affiliation: "NYC Medical Center", role: "PRINCIPAL_INVESTIGATOR" }],
+          overallOfficials: [{ name: `Dr. Elena Vance ${i + 1}`, affiliation: `${ctCity} Medical Center`, role: "PRINCIPAL_INVESTIGATOR" }],
           locations: [
             {
-              facility: "NYC Medical Center",
+              facility: `${ctCity} Medical Center`,
               status: "RECRUITING",
-              city: "New York",
+              city: ctCity,
               state: "New York",
               zip: "10016",
               country: "United States",
