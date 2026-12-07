@@ -49,6 +49,8 @@ describe("posting close command", () => {
       "we filled it please",
       "filled it thank you",
       "I hired someone for it, thanks!",
+      "I filled it, thx",
+      "filled it pls",
     ]) {
       const step = readPostingText(text, ctx);
       expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
