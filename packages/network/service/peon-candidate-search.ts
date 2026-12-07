@@ -139,8 +139,10 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
 export function peonSearchCommand(text: string): SearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
     .replace(/^((?:confirm |cancel )?)peon job search(?=\s|$)/, "$1job search");
-  const action = /^(confirm|cancel) job search (search_[a-p]{16})\.?$/.exec(normalized);
-  if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
+  const confirm = /^confirm job search (search_[a-p]{16})(?:\.|(?:,?\s+(?:please|thanks|thank you)(?:\s+(?:so much|very much|a lot))?[.!]?))?$/.exec(normalized);
+  if (confirm) return { kind: "confirm", reference: confirm[1]! };
+  const action = /^cancel job search (search_[a-p]{16})\.?$/.exec(normalized);
+  if (action) return { kind: "cancel", reference: action[1]! };
   const draftText = normalized.replace(/[.!]$/, "").replace(/^peon job search(?=\s|$)/, "job search");
   if (draftText === "job search") return { kind: "draft" };
   if (draftText.startsWith("job search ")) return { kind: "draft", terms: fieldsOf(draftText.slice("job search ".length)) };
