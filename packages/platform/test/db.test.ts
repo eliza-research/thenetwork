@@ -701,6 +701,6 @@ describe("migration file names", () => {
   test("a .sql file that does not match NNNN_name.sql is refused, not skipped", () => {
     expect(() => checkMigrationFileNames(["0126_add_thing.sql", "README.md"])).not.toThrow();
     expect(() => checkMigrationFileNames(["0126_add-thing.sql"])).toThrow(/0126_add-thing\.sql/);
-    expect(() => checkMigrationFileNames(["126_add_thing.sql", "0127_Add_Thing.SQL"])).toThrow(/126_add_thing\.sql, 0127_Add_Thing\.SQL/);
+    expect(() => checkMigrationFileNames(["126_add_thing.sql", "0127_Add_Thing.SQL"])).toThrow(/0127_Add_Thing\.SQL, 126_add_thing\.sql/);
   });
 });
