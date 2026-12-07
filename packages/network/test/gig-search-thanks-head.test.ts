@@ -9,6 +9,8 @@ describe("peon gig search thanks head", () => {
     expect(peonGigSearchCommand("PEON GIG SEARCH photography")).toMatchObject({ kind: "draft" });
     for (const text of [
       "thanks, peon gig search photography",
+      "please peon gig search photography",
+      "pls, peon gig search photography",
       "thanks so much, peon gig search photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo",
       "thank you, gig search photography",
       "thx, peon gig search",
@@ -21,6 +23,11 @@ describe("peon gig search thanks head", () => {
     ).toEqual(
       peonGigSearchCommand("PEON GIG SEARCH photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo"),
     );
+    expect(
+      peonGigSearchCommand("please peon gig search photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo"),
+    ).toEqual(
+      peonGigSearchCommand("PEON GIG SEARCH photography; rate $50/hr; mode onsite; areas brooklyn; skills event_photo"),
+    );
   });
 
   test("keeps quoted, refused, and conditional forms unread", () => {
@@ -29,6 +36,8 @@ describe("peon gig search thanks head", () => {
       "no thanks, peon gig search photography",
       "\"thanks, peon gig search photography\"",
       "thanks, don't peon gig search photography",
+      "please don't peon gig search photography",
+      "no please, peon gig search photography",
       "if you can, thanks, peon gig search photography",
       "thanks for the peon gig search photography",
     ]) {

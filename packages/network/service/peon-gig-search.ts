@@ -138,7 +138,7 @@ function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTe
   };
 }
 
-const THANKS_HEAD = /^(?:(?:thanks|thank you)(?: (?:so much|very much|a lot))?|thx|ty)[, ]+/;
+const THANKS_HEAD = /^(?:(?:thanks|thank you)(?: (?:so much|very much|a lot))?|thx|ty|please|pls)[, ]+/;
 
 export function peonGigSearchCommand(text: string): GigSearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
