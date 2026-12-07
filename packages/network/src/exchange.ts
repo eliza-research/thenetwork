@@ -391,7 +391,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     }
   }
 
-  const boundary = checkChildcareOrRideshareBoundary(raw, ctx.defaultCity);
+  const boundary = checkChildcareOrRideshareBoundary(command, ctx.defaultCity);
   if (boundary.blocked) {
     return {
       kind: "refused",
@@ -406,11 +406,15 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  if ((!CREATE_PREFIX_RE.test(raw) || FREE_TIME_REPLY_RE.test(raw)) && !NATURAL_OFFER_RE.test(raw) && !SPARE_SEAT_RE.test(raw) && !SWAP_RE.test(raw) && !ISO_RE.test(raw)) {
+  if ((!CREATE_PREFIX_RE.test(command) || FREE_TIME_REPLY_RE.test(command)) && !NATURAL_OFFER_RE.test(command) && !SPARE_SEAT_RE.test(command) && !SWAP_RE.test(command) && !ISO_RE.test(command)) {
     return { kind: "none" };
   }
 
-  if (VERB_USE_RE.test(raw) && !PRICE_RE.test(raw)) return { kind: "none" };
+  if (VERB_USE_RE.test(command) && !PRICE_RE.test(command)) return { kind: "none" };
+
+  if (/^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i.test(raw) && /^wanted\s+(?:this|that|her)\s+to\b/i.test(command)) {
+    return { kind: "none" };
+  }
 
   if (!exchangeCommandAllowed(ctx.source)) {
     return {
@@ -428,7 +432,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  const contraband = checkExchangeContraband(raw);
+  const contraband = checkExchangeContraband(command);
   if (!contraband.ok) {
     return {
       kind: "refused",
@@ -441,13 +445,13 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  const isSpareSeat = SPARE_SEAT_RE.test(raw);
-  const isSwap = SWAP_RE.test(raw);
-  const isIso = ISO_RE.test(raw);
-  const isFree = FREE_RE.test(raw);
-  const isSplit = SPLIT_COST_RE.test(raw);
+  const isSpareSeat = SPARE_SEAT_RE.test(command);
+  const isSwap = SWAP_RE.test(command);
+  const isIso = ISO_RE.test(command);
+  const isFree = FREE_RE.test(command);
+  const isSplit = SPLIT_COST_RE.test(command);
 
-  const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree);
+  const { category, subCategory } = classifyCategoryAndSub(command, isSpareSeat, isSwap, isFree);
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(subCategory))) {
     return {
       kind: "refused",
@@ -456,7 +460,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  const fha = checkFhaCompliance(raw, subCategory);
+  const fha = checkFhaCompliance(command, subCategory);
   if (category === "housing" && !fha.ok) {
     return {
       kind: "refused",
@@ -472,7 +476,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  const sharedRoommateGenderPref = extractGenderPref(raw);
+  const sharedRoommateGenderPref = extractGenderPref(command);
   if (sharedRoommateGenderPref !== null && !exchangeGenderPrefAllowed(toSpecExchangeSubCategory(subCategory))) {
     return {
       kind: "refused",
@@ -498,7 +502,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
           ? "iso"
           : "paid_in_person";
 
-  const parsedPrice = parsePriceCents(raw);
+  const parsedPrice = parsePriceCents(command);
   const priceCents = mode === "free" || mode === "swap" ? 0 : parsedPrice;
   if (priceCents !== null && !exchangePriceAllowed(toSpecExchangeMode(mode), priceCents)) {
     return {
@@ -508,7 +512,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  const { city, neighborhood } = inferCityAndNeighborhood(raw, ctx.defaultCity);
+  const { city, neighborhood } = inferCityAndNeighborhood(command, ctx.defaultCity);
   if (!exchangeHousingPricePlausible({ category, subCategory, mode, side, city, priceCents })) {
     return {
       kind: "refused",
@@ -523,7 +527,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
   const tagLane = category === "housing" ? "Housing" : "Exchange";
-  const extracted = extractTagsDeterministic(raw, {
+  const extracted = extractTagsDeterministic(command, {
     lane: tagLane,
     isMinor: false,
   });
@@ -534,7 +538,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     ...(isSpareSeat ? ["event_type:spare_seat"] : []),
   ])].slice(0, 10);
 
-  const cleanedTitle = raw
+  const cleanedTitle = command
     .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter)\s*[:,-]?\s*/i, "")
     .trim()
     .slice(0, 120);
@@ -548,8 +552,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
         category,
         subCategory,
         mode,
-        title: cleanedTitle || raw.slice(0, 120),
-        summary: raw.slice(0, 400),
+        title: cleanedTitle || command.slice(0, 120),
+        summary: command.slice(0, 400),
         city,
         ...(neighborhood ? { neighborhood } : {}),
         priceCents,

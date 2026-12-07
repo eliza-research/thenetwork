@@ -75,6 +75,25 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand reads a polite listing create without keeping the courtesy in the title", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    for (const text of [
+      "please list my bike for $50",
+      "list my bike for $50 please",
+      "thanks, list my bike for $50",
+      "list my bike for $50, thanks",
+    ]) {
+      const parsed = parseExchangeCommand(text, ctx);
+      expect(parsed.kind, text).toBe("command");
+      if (parsed.kind !== "command" || parsed.command.kind !== "create") throw new Error(text);
+      expect(parsed.command.draft.title, text).toBe("my bike for $50");
+      expect(parsed.command.draft.priceCents, text).toBe(5000);
+    }
+    expect(parseExchangeCommand("she said please list my bike for $50", ctx)).toEqual({ kind: "none" });
+    expect(parseExchangeCommand("please don't list my bike for $50", ctx)).toEqual({ kind: "none" });
+    expect(parseExchangeCommand("please wanted her to sell it", ctx)).toEqual({ kind: "none" });
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
