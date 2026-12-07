@@ -3,12 +3,14 @@ import {
   dateActivityAllowed,
   devLoopbackUrl,
   extractTagsDeterministic,
+  fromLocal,
   getCity,
   HOUR,
   localParts,
   LUMA_API_BASE,
   MEETUP_GRAPHQL_ENDPOINT,
   resolveDevLoopbackUrl,
+  timeZoneOf,
   type City,
   type ExternalRecKind,
   type ExternalRecProviderId,
@@ -74,7 +76,7 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function isDateOnlyString(raw: unknown): boolean {
+function isDateOnlyString(raw: unknown): raw is string {
   return typeof raw === "string" && DATE_ONLY_RE.test(raw.trim());
 }
 
@@ -96,6 +98,21 @@ function parseEventDateTime(raw: unknown, nowMs: number | undefined): { startsAt
   }
   const startsAt = parseIsoMs(trimmed);
   return { startsAt, isPast: isEventPast(startsAt, nowMs) };
+}
+
+function localEventStartBound(startDate: unknown, location: unknown, city: City): number | undefined {
+  if (!isDateOnlyString(startDate) || !location || typeof location !== "object") return;
+  const place = location as Record<string, unknown>;
+  if (place["@type"] !== "Place" || !place.address || typeof place.address !== "object") return;
+  const address = place.address as Record<string, unknown>;
+  const locality = typeof address.addressLocality === "string" ? address.addressLocality.trim().toLowerCase() : "";
+  const region = typeof address.addressRegion === "string" ? address.addressRegion.trim().toLowerCase() : "";
+  const spec = getCity(city);
+  if (address.addressCountry !== "US" || !region || !spec?.externalSlugs?.eventbrite?.startsWith(`${region}--`)) return;
+  if (![spec.name, spec.shortName, ...spec.aliases].some(name => name.toLowerCase() === locality)) return;
+  const date = new Date(startDate.trim());
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== startDate.trim()) return;
+  return fromLocal(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate() + 1, 0, timeZoneOf(city));
 }
 
 function isEventPast(startsAt: number | undefined, nowMs: number | undefined): boolean {
@@ -571,8 +588,9 @@ export function parseEventbriteCityJsonLd(
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const evUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     if (!title || !evUrl) continue;
+    const startsBefore = localEventStartBound(ev.startDate, ev.location, city);
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
-    if (isPast) continue;
+    if (startsBefore !== undefined ? isEventPast(startsBefore, nowMs) : isPast) continue;
     const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
     const category = typeof ev.category === "string" ? ev.category : undefined;
@@ -591,6 +609,7 @@ export function parseEventbriteCityJsonLd(
       url: evUrl,
       ...(venue ? { venue } : {}),
       ...(startsAt !== undefined ? { startsAt } : {}),
+      ...(startsBefore !== undefined ? { startsBefore } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
       tags: extractEventTags([title, summary, category, venue], kind, "eventbrite"),
       vettedAllAges: false,

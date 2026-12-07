@@ -205,6 +205,7 @@ export interface ExternalRecommendation {
   readonly url: string;
   readonly venue?: string;
   readonly startsAt?: number;
+  readonly startsBefore?: number;
   readonly endsAt?: number;
   readonly priceCents?: number | null;
   readonly audienceCeiling: AudienceCeiling;
@@ -238,6 +239,7 @@ export interface RawExternalCandidate {
   readonly url: string;
   readonly venue?: string;
   readonly startsAt?: number;
+  readonly startsBefore?: number;
   readonly endsAt?: number;
   readonly priceCents?: number | null;
   readonly category?: string;
@@ -603,6 +605,7 @@ export function screenExternalRecommendation(
       url: urlCheck.url,
       ...(raw.venue ? { venue: raw.venue.trim() } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
+      ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),
       ...(raw.priceCents !== undefined ? { priceCents: raw.priceCents } : {}),
       audienceCeiling,
@@ -796,7 +799,7 @@ export function rankExternalRecs(
     if (dedup.has(rec.id)) continue;
     if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
       if (rec.startsAt === undefined) {
-        if (!memberCtx.allowNoStartTimeEvents) continue;
+        if (!memberCtx.allowNoStartTimeEvents || (rec.startsBefore !== undefined && rec.startsBefore <= nowMs)) continue;
       } else if (rec.startsAt <= nowMs) {
         continue;
       }
