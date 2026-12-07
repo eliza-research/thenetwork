@@ -9,6 +9,9 @@ describe("saved-fact list with a show-me request", () => {
     expect(memberFactCommand("Show me my facts.")).toEqual({ kind: "list", page: 1 });
     expect(memberFactCommand("show me my facts page 2")).toEqual({ kind: "list", page: 2 });
     expect(memberFactCommand("show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("show me my saved facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("show me my stored facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("show my current facts page 2")).toEqual({ kind: "list", page: 2 });
   });
 
   test("another person's facts and quoted or conditional forms do not list", () => {
