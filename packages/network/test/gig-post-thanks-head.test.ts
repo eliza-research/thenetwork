@@ -11,6 +11,8 @@ describe("gig post thanks head", () => {
   test("a thanks-headed gig post text is a gig post command", async () => {
     for (const direct of [
       "thanks, post a new gig",
+      "thx, post a new gig",
+      "ty, post a new gig",
       "thank you, post a new gig",
       "thanks so much, create a gig",
       "thank you very much, post a gig for a photographer",
