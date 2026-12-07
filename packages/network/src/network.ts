@@ -920,6 +920,8 @@ const ABOUT_SOMEONE = /\b(he|she|they|him|her|them|his|hers|their|my date|the da
 /** A bare acknowledgement ("thx", "ok") answers logistics, not an earlier unsolicited message. */
 const ACK_ONLY = /^(?:ok(?:ay)?|(?=(k+))\1|thx|thanks?(?: you)?|ty|cool|great|nice|perfect|got it|sounds good|will do|see you(?: then| there)?|yep|yup|sure|[\s.!,:;)(-]|\p{Extended_Pictographic})+$/iu;
 
+const INVITE_VOUCH_CONFIRM = /^(?:(?:please|pls|thanks|thank you|thx)[ \t]*,?[ \t]+)?confirm[ \t]+invite(?:[ \t]*,?[ \t]+(?:please|pls|thanks|thank you|thx))?\s*[.!]?$/i;
+const INVITE_VOUCH_CANCEL = /^(?:(?:please|pls|thanks|thank you|thx)[ \t]*,?[ \t]+)?cancel[ \t]+invite(?:[ \t]*,?[ \t]+(?:please|pls|thanks|thank you|thx))?\s*[.!]?$/i;
 const BOOKING_CANCEL = /^(?:please )?(?:cancel|call off) (?:my|the|this|our) (?:meeting|date|plan|booking)(?: on (\d{4}-\d{2}-\d{2}) at ((?:[01]\d|2[0-3]):[0-5]\d))?(?: please)?[.!]?$/i;
 const EXACT_ATTENDANCE_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t be able to) (?:make it to|attend) (?:my|the|this|our) (?:meeting|date|plan|booking) on (\d{4}-\d{2}-\d{2}) at ((?:[01]\d|2[0-3]):[0-5]\d)(?: anymore)?(?:, sorry)?[.!]?$/i;
 const STANDALONE_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:(?:need|have) to (?:cancel|call it off)|(?:can'?t|cannot|won'?t be able to) (?:make it|come)(?: anymore)?|have to bail)(?:, sorry)?[.!]?$/i;
@@ -7730,7 +7732,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
-    if (directInviteVouch(body) || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
+    if (directInviteVouch(body) || INVITE_VOUCH_CONFIRM.test(body) || INVITE_VOUCH_CANCEL.test(body)) return true;
     const bring = parseBringAFriendCommand(body);
     if (bring?.friendName) return true;
     const m = this.members.get(msg.memberId);
@@ -7787,7 +7789,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (this.inviteVouchReply(m, question) === "sent") m.pendingInviteDraft = draft;
       return;
     }
-    if (/^cancel invite\s*[.!]?$/i.test(body)) {
+    if (INVITE_VOUCH_CANCEL.test(body)) {
       m.pendingInviteDraft = undefined;
       this.inviteVouchReply(m, this.copy.inviteCancelled);
       return;
@@ -7799,7 +7801,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return;
     }
     draft.riskLanguage ||= inviteVouchRisk(body);
-    const confirmed = /^confirm invite\s*[.!]?$/i.test(body);
+    const confirmed = INVITE_VOUCH_CONFIRM.test(body);
     const evidenceValid = !!draft.evidence && memberInviteEvidenceValid(draft.evidence.durationMonths, draft.evidence.depth);
     if (memberInviteConfirmationReady(direct, true, evidenceValid, confirmed) && draft.evidence) {
       m.pendingInviteDraft = undefined;

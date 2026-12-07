@@ -434,6 +434,26 @@ describe("invite vouch confirm and cancel accept a final mark", () => {
     expect(requests).toHaveLength(0);
   });
 
+  test("a polite confirm issues the link and a polite cancel clears the draft", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    await w.say("rae", "\"CONFIRM INVITE please\"");
+    expect(requests).toHaveLength(0);
+    const from = w.mark();
+    await w.say("rae", "CONFIRM INVITE please");
+    expect(requests).toHaveLength(1);
+    expect(w.to("rae", from).some(message => /You can forward this invite link/.test(message.body))).toBe(true);
+    await w.say("rae", "Invite my friend Sam");
+    await w.say("rae", "1 year, well");
+    const cancelFrom = w.mark();
+    await w.say("rae", "CANCEL INVITE, thanks");
+    expect(w.to("rae", cancelFrom).some(message => message.body === "I cleared your invitation request.")).toBe(true);
+    await w.say("rae", "please CONFIRM INVITE");
+    expect(requests).toHaveLength(1);
+  });
+
   test("two final marks and a question stay unconfirmed", async () => {
     const { w, requests } = inviteWorld();
     await w.onboard("rae");
