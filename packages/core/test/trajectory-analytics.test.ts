@@ -429,6 +429,51 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await ringProcessB.shredPerson(personId);
     expect(await ringProcessA.resolveDek(created.dekRef)).toBeUndefined();
   });
+  it("redacts a batch already flushing when the person is shredded mid-flush", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 15, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const personId = "66666666-6666-4666-8666-666666666666";
+    let releaseDek!: () => void;
+    const dekGate = new Promise<void>(resolve => { releaseDek = resolve; });
+    let dekCalls = 0;
+    const keyRing = {
+      async getOrCreateDek({ personId: subjectId }: { personId?: string }) {
+        dekCalls++;
+        await dekGate;
+        return { dekRef: `person:${subjectId}:v1`, key: Buffer.alloc(32, 7) };
+      },
+      async resolveDek() { return undefined; },
+      async shredPerson() {},
+    };
+    const writer = new BufferedTrajectoryWriter({
+      blobStore, manifestStore, keyRing, clock, workerId: "api-1", flushIntervalMs: 0,
+    });
+    for (const spanId of ["sp-shred-1", "sp-shred-2"]) {
+      writer.record({
+        schemaVersion: 1, traceId: "trace-shred-race", spanId, app: "ntwrk", city: "nyc",
+        kind: "llm", name: "llm.chat_completions", startedAt: clock.now(), durationMs: 10,
+        entityType: "member", entityId: "m1", personId, status: "ok",
+        payload: { note: "payload recorded before the shred" },
+      });
+    }
+    const flushing = writer.flush();
+    await writer.shredPerson(personId);
+    releaseDek();
+    await flushing;
+
+    expect(dekCalls).toBe(1);
+    const manifest = await manifestStore.getByTraceId("ntwrk", "trace-shred-race");
+    expect(manifest?.personId).toBeNull();
+    expect(manifest?.flags).toContain("shredded");
+    const spans = await writer.readTrace("ntwrk", "trace-shred-race", { decrypt: true });
+    expect(spans).toHaveLength(2);
+    for (const span of spans) {
+      expect(span.payloadState).toBe("redacted");
+      expect(span.payload).toBeUndefined();
+      expect(span.flags).toContain("shredded");
+    }
+  });
 });
 
 describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
