@@ -7,6 +7,8 @@ describe("phone change link request", () => {
     for (const text of [
       "CHANGE NUMBER",
       "please change my number",
+      "Thanks, change my number",
+      "Thank you, change my number",
       "change my number please",
       "change my number, please",
       "update my phone number, thanks",
