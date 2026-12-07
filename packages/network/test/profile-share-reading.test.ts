@@ -13,6 +13,10 @@ test("a polite SHARE or UNSHARE answer reads as that answer", () => {
   expect(profileShareCommand("please unshare")).toBe("unshare");
   expect(profileShareCommand("thank you, unshare")).toBe("unshare");
   expect(profileShareCommand("unshare, thanks")).toBe("unshare");
+  expect(profileShareCommand("share:")).toBe("share");
+  expect(profileShareCommand("share;")).toBe("share");
+  expect(profileShareCommand("unshare:")).toBe("unshare");
+  expect(profileShareCommand("thanks! share")).toBe("share");
 });
 
 test("phrases that are not a direct share answer stay unread", () => {

@@ -577,7 +577,7 @@ export function smsDomainCommand(text: string): DomainCommand | null {
 }
 
 export function profileShareCommand(text: string): "share" | "unshare" | undefined {
-  const m = /^\s*(?:(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[\s,]+)?(unshare|share)(?:[\s,.!]+(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))*[\s.,!?-]*$/i.exec(text);
+  const m = /^\s*(?:(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?)[\s,!]+)?(unshare|share)(?:[\s,.!]+(?:please|pls|thx|(?:thanks|thank you)(?:\s+(?:so much|very much|a lot))?))*\W*$/i.exec(text);
   return m ? (m[1]!.toLowerCase() as "share" | "unshare") : undefined;
 }
 
