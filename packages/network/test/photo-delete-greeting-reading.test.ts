@@ -23,6 +23,7 @@ test("a greeting-headed delete of a named photo reads as a delete", () => {
   expect(readPhotoMessage("hi, could you delete photo 2", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
   expect(readPhotoMessage("hey, delete photo 2, thanks", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
   expect(readPhotoMessage("hey delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("hi! delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
 });
 
 test("a greeting head does not turn other photo talk into a delete", () => {
