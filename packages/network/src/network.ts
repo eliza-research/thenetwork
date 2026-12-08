@@ -928,6 +928,7 @@ const DAY_TIME_CANCEL = /^(?:please )?(?:sorry[, ]+)?(?:i )?(?:cancel|call off)(
 const ATTENDANCE_DAY_TIME_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t be able to) (?:make it|make|come|attend)\s+(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: at)?(?: (\d{1,2})(?::(\d{2}))?\s*(am|pm)| (\d{1,2}):(\d{2}))(?: anymore)?(?:, sorry)?[.!]?$/i;
 const QUALIFIED_ATTENDANCE = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t|will not)\b[^.;!?]*\b(?:if|unless|assuming|in case)\b/i;
 const KEEP_BOOKING = /^(?:please )?(?:(?:i|we) (?:don'?t|do not) need to|(?:there(?: is|'s) )?no need to|(?:don'?t|do not)) (?:cancel|call off|call it off)\b[^.;!?]*(?:[.!]*)$/i;
+const KEEP_COURTESY_HEAD = /^(?:(?:thanks|thank you)(?: (?:so much|very much|a lot))?|thx|ty|please|sorry)(?:\s*[,!]\s*|\s+)/i;
 type BookingCancellation = { localStart?: string; altLocalStart?: string; day?: string; time?: string; altTime?: string; needsExactStart?: boolean };
 
 function parseCancelClock(match: RegExpExecArray): BookingCancellation {
@@ -1037,7 +1038,12 @@ function declinesProbeAlongsideSwap(body: string): boolean {
 
 /** The source text for a booked reply, with independent transfer and attendance evidence. */
 export function bookedReplyKeepsMeeting(body: string): boolean {
-  const text = body.trim().replace(/[‘’ʼ`´]/g, "'");
+  let text = body.trim().replace(/[‘’ʼ`´]/g, "'");
+  let stripped = text.replace(KEEP_COURTESY_HEAD, "");
+  while (stripped !== text) {
+    text = stripped;
+    stripped = text.replace(KEEP_COURTESY_HEAD, "");
+  }
   return KEEP_BOOKING.test(text) || QUALIFIED_ATTENDANCE.test(text);
 }
 
