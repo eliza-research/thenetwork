@@ -235,4 +235,21 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parsed.rateMinCents).toBe(7500);
     expect(parsed.skills).toEqual(expect.arrayContaining(["react", "typescript", "figma"]));
   });
+  test("parseExchangeCommand reads a six-digit price in full instead of dropping it", () => {
+    const priceOf = (text: string) => {
+      const parsed = parseExchangeCommand(text, { age: 29, source: "thread", defaultCity: "nyc" });
+      if (parsed.kind !== "command" || parsed.command.kind !== "create") {
+        throw new Error(`expected exchange create command for: ${text}`);
+      }
+      return parsed.command.draft.priceCents;
+    };
+    // Same $100,000 amount in every spelling must land on the draft.
+    expect(priceOf("sell my car $100000")).toBe(10_000_000);
+    expect(priceOf("sell my car $100000.50")).toBe(10_000_050);
+    expect(priceOf("sell my car $100,000")).toBe(10_000_000);
+    expect(priceOf("sell my car $100k")).toBe(10_000_000);
+    // Controls: amounts that already parsed keep their values.
+    expect(priceOf("sell my bike $99999")).toBe(9_999_900);
+    expect(priceOf("sell my bike $50")).toBe(5_000);
+  });
 });
