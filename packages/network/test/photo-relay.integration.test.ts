@@ -331,6 +331,7 @@ test.skipIf(!pgAvailable)("a connected agent can only ask: the proposal is texte
   expect(await service.photoHoldings(people.ari.personId,"slop",phones.maya)).toBeUndefined();
   const ready=(await offers("ari","maya")).at(-1)!;
   expect(ready.phase).toBe("ready");
+  expect((await say("ari","which photos has Maya seen")).reply).toContain("You have 2 photos with me: 1");
   expect((await say("ari","take back photo 1 from Maya")).reply).toBe("Done. Maya can't open it again, but I can't undo what they already saw.");
   expect((await offers("ari","maya")).at(-1)).toEqual({id:ready.id,phase:"revoked"});
   expect((await items(ready.id)).map(x=>x.state)).toEqual(["revoked"]);
