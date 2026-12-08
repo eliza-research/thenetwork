@@ -534,4 +534,24 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+  test("an unsent proposal does not count toward theme repetition", () => {
+    const build = (unsent: boolean) => {
+      const input = emptyInput(NOW);
+      input.members.push(baseMember("u1", { homeCity: "nyc" }), baseMember("u2", { homeCity: "nyc" }), baseMember("u3", { homeCity: "nyc" }));
+      input.recentProposals.push({
+        id: "prev_pottery", kind: "intro", participants: ["u1", "u3"], alternates: [],
+        objective: "Coffee chat around pottery", category: "hobby", city: "nyc", score: 0.6,
+        components: { fit: 0.6, mutualBenefit: 0.6, warmPath: 0, novelty: 0.8, timingFit: 0.8, activationCost: 0.1, interruptionCost: 0.1, load: 0, repetition: 0, socialRisk: 0, confidence: 0.8 },
+        exploration: false, explanations: {}, generator: "intent_to_capability", createdAt: NOW - 3 * DAY,
+      });
+      if (unsent) input.unsentProposalIds = ["prev_pottery"];
+      const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+      const cand: Candidate = { ...makeScored("z", ["u1", "u2"], 0.6).c, evidence: {}, objective: "Coffee chat around pottery", anchor: { type: "interest", id: "nyc:pottery", label: "pottery" } };
+      const fresh: Candidate = { ...cand, objective: "Chess in the park", anchor: undefined };
+      return computeComponents(w, cand).repetition - computeComponents(w, fresh).repetition;
+    };
+    expect(build(false)).toBeGreaterThanOrEqual(0.08);
+    expect(build(true)).toBeLessThan(0.01);
+  });
+
 });
