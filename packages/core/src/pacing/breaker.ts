@@ -51,6 +51,7 @@ export interface BreakerSnapshot {
   readonly halfOpenSuccesses: number;
   readonly halfOpenProbeInFlight: boolean;
   readonly halfOpenProbeGrantedAtMs: number | null;
+  readonly halfOpenProbeGrant: number | null;
   readonly activeSafetySignals: readonly string[];
   readonly window: BreakerWindowCounters;
 }
@@ -61,6 +62,7 @@ export interface BreakerDeliveryOutcome {
   readonly hardBounce?: boolean;
   readonly spamComplaint?: boolean;
   readonly stopped?: boolean;
+  readonly probeGrant?: number;
 }
 
 export interface BreakerDispatchCheck {
@@ -69,6 +71,7 @@ export interface BreakerDispatchCheck {
   readonly throttled: boolean;
   readonly waitMs: number;
   readonly reason?: string;
+  readonly probeGrant?: number;
 }
 
 export class MultiSignalCircuitBreaker {
@@ -101,6 +104,8 @@ export class MultiSignalCircuitBreaker {
   private halfOpenSuccesses: number;
   private halfOpenProbeInFlight: boolean;
   private halfOpenProbeGrantedAtMs: number | null;
+  private halfOpenProbeGrant: number | null;
+  private halfOpenProbeGrantSeq: number;
   private readonly activeSafetySignals: Set<string>;
   private window: {
     attempts: number;
@@ -149,6 +154,9 @@ export class MultiSignalCircuitBreaker {
       init?.halfOpenProbeInFlight === true ? (init?.halfOpenProbeGrantedAtMs ?? null) : null;
     this.halfOpenProbeInFlight = restoredProbeGrantedAtMs !== null;
     this.halfOpenProbeGrantedAtMs = restoredProbeGrantedAtMs;
+    this.halfOpenProbeGrant =
+      restoredProbeGrantedAtMs !== null ? (init?.halfOpenProbeGrant ?? null) : null;
+    this.halfOpenProbeGrantSeq = this.halfOpenProbeGrant ?? 0;
     this.activeSafetySignals = new Set(init?.activeSafetySignals ?? []);
     this.window = {
       attempts: init?.window.attempts ?? 0,
@@ -200,7 +208,8 @@ export class MultiSignalCircuitBreaker {
       this.halfOpenSuccesses = 0;
       this.halfOpenProbeInFlight = true;
       this.halfOpenProbeGrantedAtMs = nowMs;
-      return { allowed: true, state: "half_open", throttled: true, waitMs: 0 };
+      this.halfOpenProbeGrant = ++this.halfOpenProbeGrantSeq;
+      return { allowed: true, state: "half_open", throttled: true, waitMs: 0, probeGrant: this.halfOpenProbeGrant };
     }
 
     if (this.halfOpenProbeInFlight) {
@@ -208,6 +217,7 @@ export class MultiSignalCircuitBreaker {
       if (grantedAt !== null && nowMs - grantedAt >= this.halfOpenProbeTimeoutMs) {
         this.halfOpenProbeInFlight = false;
         this.halfOpenProbeGrantedAtMs = null;
+        this.halfOpenProbeGrant = null;
       } else {
         return {
           allowed: false,
@@ -221,10 +231,19 @@ export class MultiSignalCircuitBreaker {
 
     this.halfOpenProbeInFlight = true;
     this.halfOpenProbeGrantedAtMs = nowMs;
-    return { allowed: true, state: "half_open", throttled: true, waitMs: 0 };
+    this.halfOpenProbeGrant = ++this.halfOpenProbeGrantSeq;
+    return { allowed: true, state: "half_open", throttled: true, waitMs: 0, probeGrant: this.halfOpenProbeGrant };
   }
 
   recordDelivery(outcome: BreakerDeliveryOutcome): BreakerSnapshot {
+    if (
+      this.state === "half_open" &&
+      outcome.probeGrant !== undefined &&
+      (!this.halfOpenProbeInFlight || outcome.probeGrant !== this.halfOpenProbeGrant)
+    ) {
+      return this.snapshot();
+    }
+
     const isHttpFailure =
       !outcome.ok &&
       (outcome.status === undefined || outcome.status === 429 || outcome.status >= 500);
@@ -293,6 +312,7 @@ export class MultiSignalCircuitBreaker {
     if (this.state === "half_open") {
       this.halfOpenProbeInFlight = false;
       this.halfOpenProbeGrantedAtMs = null;
+      this.halfOpenProbeGrant = null;
       if (isHttpFailure || outcome.hardBounce || outcome.spamComplaint) {
         this.trip("http_error", "half_open_probe_failed", false);
         return this.snapshot();
@@ -379,6 +399,7 @@ export class MultiSignalCircuitBreaker {
     this.halfOpenSuccesses = 0;
     this.halfOpenProbeInFlight = false;
     this.halfOpenProbeGrantedAtMs = null;
+    this.halfOpenProbeGrant = null;
     this.activeSafetySignals.clear();
     this.window = {
       attempts: 0,
@@ -404,6 +425,7 @@ export class MultiSignalCircuitBreaker {
     this.halfOpenSuccesses = 0;
     this.halfOpenProbeInFlight = false;
     this.halfOpenProbeGrantedAtMs = null;
+    this.halfOpenProbeGrant = null;
   }
 
   private trip(signal: BreakerSignalKind, reason: string, manualReset: boolean): void {
@@ -423,6 +445,7 @@ export class MultiSignalCircuitBreaker {
     this.halfOpenSuccesses = 0;
     this.halfOpenProbeInFlight = false;
     this.halfOpenProbeGrantedAtMs = null;
+    this.halfOpenProbeGrant = null;
   }
 
   snapshot(): BreakerSnapshot {
@@ -440,6 +463,7 @@ export class MultiSignalCircuitBreaker {
       halfOpenSuccesses: this.halfOpenSuccesses,
       halfOpenProbeInFlight: this.halfOpenProbeInFlight,
       halfOpenProbeGrantedAtMs: this.halfOpenProbeGrantedAtMs,
+      halfOpenProbeGrant: this.halfOpenProbeGrant,
       activeSafetySignals: [...this.activeSafetySignals].sort(),
       window: { ...this.window },
     };

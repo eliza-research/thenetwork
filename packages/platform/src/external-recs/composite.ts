@@ -455,6 +455,7 @@ export class CompositeExternalRecProvider {
         blockedReason ??= breakerCheck.reason ?? "circuit_open";
         continue;
       }
+      const probeGrant = breakerCheck.probeGrant;
 
       const aimd = this.aimds.get(provider.id)!;
       const aimdCheck = aimd.canDispatch();
@@ -489,7 +490,7 @@ export class CompositeExternalRecProvider {
         result = await provider.fetchCandidates({ ...query, limit: CACHE_POOL_LIMIT }, ctx);
       } catch (err) {
         const latencyMs = Math.max(0, this.clock.now() - startMs);
-        breaker.recordDelivery({ ok: false, status: 503 });
+        breaker.recordDelivery({ ok: false, status: 503, probeGrant });
         aimd.record({
           ok: false,
           status: 503,
@@ -522,7 +523,7 @@ export class CompositeExternalRecProvider {
 
       if (!result.ok) {
         const status = result.status || 503;
-        breaker.recordDelivery({ ok: false, status });
+        breaker.recordDelivery({ ok: false, status, probeGrant });
         aimd.record({
           ok: false,
           status,
@@ -538,7 +539,7 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
-      breaker.recordDelivery({ ok: true, status: result.status || 200 });
+      breaker.recordDelivery({ ok: true, status: result.status || 200, probeGrant });
       aimd.record({
         ok: true,
         status: result.status || 200,
