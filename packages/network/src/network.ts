@@ -675,6 +675,8 @@ const BARE_YES_NO_RE = /^(?:yes|yeah|yep|yup|ya|sure|definitely|absolutely|bet|f
 const BARE_OPTION_KEYS_RE = /^(?:(?:option\s+)?[a-d](?:\s*(?:,|or|and|\/|&)\s*(?:option\s+)?[a-d])*)[.!?]*$/i;
 const EXTRA_CLAUSE_RE = /[;\n]|\b(?:but|also|actually|except|though|however|because|moved|live|living|sober|halal|kosher|allerg|years?\s+old)\b/i;
 const BARE_SURVEY_YES_NO_RE = /^(?:yes|yeah|yep|yup|no|nope|nah)[.!?]*$/i;
+const SURVEY_OOPS_HEAD = /^(?:oops)(?:[.!?])?[, ]+/i;
+const SURVEY_POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
 
 export function classifyVenueRejection(body: string): VenueRejectionReason {
   const t = body.trim().toLowerCase();
@@ -9727,8 +9729,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const offerAcceptedAt = this.currentRescheduleOfferAcceptedAt(m, now, receivedAt);
     if (offerAcceptedAt !== undefined && offerAcceptedAt > surveyAcceptedAt) return undefined;
     const trimmed = body.trim();
-    if (!BARE_SURVEY_YES_NO_RE.test(trimmed)) return undefined;
-    const yn = consentOf(trimmed).answer;
+    const direct = trimmed.replace(SURVEY_OOPS_HEAD, "").replace(SURVEY_POLITE_TAIL, "$1");
+    if (!BARE_SURVEY_YES_NO_RE.test(direct)) return undefined;
+    const yn = consentOf(direct).answer;
     if (yn !== "yes" && yn !== "no") return undefined;
     return { worthwhile: yn === "yes", app: this.app.id, code: interruptionFeedbackCode(this.app.id, m.id, survey.opportunityId) };
   }
