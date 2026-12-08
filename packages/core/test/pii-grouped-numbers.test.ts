@@ -19,6 +19,23 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
     expect(maskPii("iban de89370400440532013000")).toBe("iban [number]");
   });
 
+  it.each([
+    ["tabs", "\t"],
+    ["dots", "."],
+    ["double spaces", "  "],
+    ["non-breaking spaces", "\u00a0"],
+  ])("masks card numbers and IBANs grouped with %s", (_label, separator) => {
+    const card = ["4111", "1111", "1111", "1111"].join(separator);
+    const iban = ["DE89", "3704", "0044", "0532", "0130", "00"].join(separator);
+    expect(maskPii(`Use card ${card}. Done!`)).toBe("Use card [number]. Done!");
+    expect(maskPii(`Use IBAN ${iban}. Done!`)).toBe("Use IBAN [number]. Done!");
+  });
+
+  it("preserves year and ISO date lists with repeated spaces", () => {
+    expect(maskPii("Years 1996    2000    2004    2008")).toBe("Years 1996    2000    2004    2008");
+    expect(maskPii("Dates 2026-12-08    2026-12-09")).toBe("Dates 2026-12-08    2026-12-09");
+  });
+
   it("preserves ZIP codes, ISO dates, SSNs, phone labels, and long ungrouped runs", () => {
     expect(maskPii("zip 10001 on 2026-12-08")).toBe("zip 10001 on 2026-12-08");
     expect(maskPii("ssn 123-45-6789")).toBe("ssn [REDACTED_SSN]");
