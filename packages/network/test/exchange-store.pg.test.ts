@@ -7,6 +7,7 @@ import {
   createExchangeItem,
   exchangeMemberSafetyProblem,
   handleExchangeStaff,
+  publishExchangeDraft,
   renewExchangeItem,
   resolveExchangeMemberQualityBand,
   resolveMemberQualityBand,
@@ -383,6 +384,34 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       ]) {
         expect(parseExchangeCommand(text, ctx), text).toEqual({ kind: "none" });
       }
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
+  test("housing price floor applies at the store boundary, not only in text parsing", async () => {
+    const url = await migratedDb("exchange_store_housing_floor");
+    const sql = new SQL({ url, max: 4 });
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values ('ntwrk', 'mem_hf', 'Hal', 'nyc', 30)`;
+      const draft: ParsedExchangeDraft = {
+        ...BASE_DRAFT, category: "housing", subCategory: "housing_apt", mode: "paid_in_person",
+        title: "Sunny one bedroom", summary: "Available now, deposit by wire.", priceCents: 20_000,
+      };
+      // A below-floor draft (e.g. from MCP profile extras) must not publish active.
+      const created = await sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+        memberId: "mem_hf", memberAge: 30, qualityBand: "Q2Standard", draft, status: "draft", now: NOW,
+      }));
+      expect(created.ok).toBe(true);
+      if (!created.ok) throw new Error(created.reason);
+      const published = await sql.begin(tx => publishExchangeDraft(tx as unknown as SQL, created.item.ref, "mem_hf", 30, NOW));
+      expect(published).toEqual({ ok: false, reason: "price_outlier_scam" });
+      // Direct active creation below the floor is refused too.
+      const direct = await sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+        memberId: "mem_hf", memberAge: 30, qualityBand: "Q2Standard", draft, status: "active", now: NOW,
+      }));
+      expect(direct).toEqual({ ok: false, reason: "price_outlier_scam" });
     } finally {
       await sql.close();
       await dropDb(url);
