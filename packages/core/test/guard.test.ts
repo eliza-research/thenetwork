@@ -43,6 +43,13 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "try example.click/offer",
     "see rb dot gy slash abc",
     "go example dot zip",
+    "see school.edu",
+    "see agency.gov",
+    "see base.mil",
+    "see org.int",
+    "see data.agency.gov",
+    "go school dot edu",
+    "see agency . gov",
   ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
     expect(findLeaks(text)).toContain("contact:url");
   });
@@ -60,6 +67,8 @@ describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
     "great.at 7pm",
     "we use node.js/typescript at work",
     "check config.json/schema for details",
+    "the meeting is on friday. gov workers welcome",
+    "education matters. edu is short for it",
   ])("keeps ordinary prose clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
