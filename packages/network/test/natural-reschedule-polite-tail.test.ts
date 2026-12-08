@@ -21,6 +21,8 @@ describe("natural reschedule request with a polite tail", () => {
       "move my meeting from Saturday to Sunday ty",
       "move my meeting from Saturday to Sunday, many thanks",
       "move my meeting from Saturday to Sunday many thank you!",
+      "move my meeting from Saturday to Sunday thanks please",
+      "move my meeting from Saturday to Sunday please thanks so much",
       "move it to Sunday, many thanks",
     ]) {
       expect(parseNaturalRescheduleRequest(text, { now: NOW, receivedAt: NOW, tz: TZ, bookings: BOOKINGS })).toEqual(EXPECTED);
