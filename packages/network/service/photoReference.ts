@@ -647,7 +647,9 @@ function draftOf(t: string, original: string, ctx: ReaderContext, draft: ReaderD
 }
 
 function holdingsOf(t: string, ctx: ReaderContext): PhotoReading | null {
-  const h = t.replace(/\?+$/, "").replace(/ please$/, "").trim();
+  const h = t.replace(/\?+$/, "")
+    .replace(/(?:,?\s+(?:pls|thx|ty|many\s+(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?|(?:thanks|thank you|thx)\s+(?:so much|very much|a lot))|\s+please)+$/, "")
+    .trim();
   if (/^(?:(?:show|list|see)(?: me)? )?my (?:photos|pics|pictures)$/.test(h)
     || /^(?:what|which) (?:photos|pics|pictures) (?:do you have|have you got)(?: of me)?$/.test(h)
     || /^who (?:has|can see|has seen) my (?:photos|pics|pictures)$/.test(h)) return { kind: "holdings", firstName: null };
