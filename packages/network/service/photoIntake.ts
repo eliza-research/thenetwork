@@ -40,8 +40,13 @@ function photoDeleteRequest(text: string): boolean {
 }
 
 export function photoConsentReply(text: string): "yes" | "no" | undefined {
-  const m = /^\s*(?:(no)[\s,.:!-]+photos?[.!]?\s*[-—–]\s*(?!(?:if|unless|later|tomorrow)\b)(?-i:[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)|(yes|no)[\s,.:!-]+photos?)[\s.!]*$/i.exec(text);
-  return m ? ((m[1] ?? m[2])!.toLowerCase() as "yes" | "no") : undefined;
+  const bare = /^\s*(yes|no)[\s,.:!-]+photos?[\s.!]*$/i.exec(text);
+  if (bare) return bare[1]!.toLowerCase() as "yes" | "no";
+  const signed = /^\s*no[\s,.:!-]+photos?[.!]?\s*[-—–]\s*([A-Za-z]+(?:\s[A-Za-z]+)?)[\s.!]*$/i.exec(text);
+  if (!signed) return undefined;
+  const tail = signed[1]!;
+  if (/^(?:if|unless|later|tomorrow)\b/i.test(tail)) return undefined;
+  return /^[A-Z][a-z]+(?:\s[A-Z][a-z]+)?$/.test(tail) ? "no" : undefined;
 }
 
 export type PhotoIntakeOutcome =
