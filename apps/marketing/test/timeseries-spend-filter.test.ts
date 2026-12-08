@@ -17,6 +17,7 @@ describe("filtered time-series spend", () => {
         ],
       }),
     };
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- invoked via .call(fake) below
     const getTimeSeries = MarketingAnalyticsRuntime.prototype.getTimeSeries as unknown as (
       this: typeof fake,
       granularity: string,
