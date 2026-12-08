@@ -4,7 +4,7 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /(?<!\$)\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|attendees?|participants?|members?|runners?|exhibitors?|performers?|volunteers?|stalls?|sponsors?|food\s+trucks?|tickets?|seats?|workshops?|stages?|photos?|items?|products?|dishes?|beers?|cocktails?|mocktails?|prizes?|raffle\s+prizes?|pages?|seniors?|singles?|bands?|djs?)\b)|(?:and|or|&)[\s-]*(?:older|up|over))/gi,
   /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?!\s+(?:tax|fees?|tip|people|guests?|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|attendees?|participants?|members?|runners?|exhibitors?|performers?|volunteers?|stalls?|sponsors?|food\s+trucks?|tickets?|seats?|workshops?|stages?|photos?|items?|products?|dishes?|beers?|cocktails?|mocktails?|prizes?|raffle\s+prizes?|pages?|seniors?|singles?|bands?|djs?))/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
-  /\b(?:minimum|min\.)\s+age\s*:?\s*(\d{1,3})\b/gi,
+  /\b(?:minimum|min\.?)\s+age\s*:?\s*(\d{1,3})\b/gi,
   /\bover[ -](\d{1,3})s\b/gi,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
