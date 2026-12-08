@@ -150,7 +150,7 @@ const COFOUNDER_TAIL = "(?:\\s+(?:for\\s+(?:my|our|a|an)\\s+[^.?!\"']{1,60}|in\\
 const COFOUNDER_OBJECT = `(?:a|an)\\s+${COFOUNDER_MOD}co[- ]?founder${COFOUNDER_TAIL}`;
 const COFOUNDER_STATEMENT = new RegExp(`^(?:i\\s+(?:want|need)(?:\\s+to\\s+find)?|i(?:'d|\\s+would)\\s+(?:like|love)(?:\\s+to\\s+find)?|(?:i(?:'m|\\s+am)\\s+)?(?:looking|searching)\\s+for)\\s+${COFOUNDER_OBJECT}[.!]?$`);
 const COFOUNDER_ASK = new RegExp(`^(?:(?:can|could|would)\\s+you\\s+)?(?:please\\s+)?(?:find\\s+me|help\\s+me\\s+find)\\s+${COFOUNDER_OBJECT}[.?!]?$`);
-const COFOUNDER_POLITE_HEAD = /^(?:please|pls|thanks|thank you|thx|ty)(?: (?:so much|very much|a lot))?[, ]+/;
+const COFOUNDER_POLITE_HEAD = /^(?:please|pls|thanks|thank you|thx|ty)(?: (?:so much|very much|a lot))?(?:[ ,]*[,.!?—–-][ ,]*|[ ,]+)/;
 const COFOUNDER_CONDITIONAL = /\b(?:if|unless|whether)\b/;
 
 const RX = {
