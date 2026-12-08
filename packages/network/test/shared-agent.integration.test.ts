@@ -698,7 +698,7 @@ test("signed solo concierge offers current public listings without recruiting an
       if (!joined.ok) throw new Error("Concierge fixture join failed");
       const member = joined.membership.memberId;
       await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-        values ('friends', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'matchable', 'said', 'confirmed', ${new Date(clock.now())})`;
+        values ('friends', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'agent_private', 'said', 'confirmed', ${new Date(clock.now())})`;
     }
 
     const listing = (guid: string, title: string, categories: string, from: string, to: string, location = "McCarren Park", coordinates = "40.7206,-73.9518") => ({
