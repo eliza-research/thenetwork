@@ -679,6 +679,26 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand("Correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
     expect(memberFactCommand("remove fact 3..")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
+    expect(memberFactCommand("thanks, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("thank you, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("thanks so much, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("thx, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("ty, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("thanks! show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("thanks, show my facts page 2")).toEqual({ kind: "list", page: 2 });
+    expect(memberFactCommand("thanks, what do you know about me?")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("thanks, remove fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("thank you, delete fact 3.")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("thx, remove fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("thanks, set fact scope #1 to private")).toEqual({ kind: "scope", ref: "1", scope: "agent_private" });
+    expect(memberFactCommand("ty, set fact scope #1 to matching.")).toEqual({ kind: "scope", ref: "1", scope: "matchable" });
+    expect(memberFactCommand(`thanks, confirm fact edit pfc_${"a".repeat(32)}`)).toEqual({ kind: "confirm", draft: `pfc_${"a".repeat(32)}` });
+    expect(memberFactCommand(`thanks, cancel fact edit pfc_${"b".repeat(32)}!`)).toEqual({ kind: "cancel", draft: `pfc_${"b".repeat(32)}` });
+    expect(memberFactCommand("thanks, correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
+    expect(memberFactCommand("thx, edit fact 2 to coffee in Mission")).toEqual({ kind: "correct", ref: "2", value: "coffee in Mission" });
+    expect(memberFactCommand("thanks")).toBeUndefined();
+    expect(memberFactCommand("thank you")).toBeUndefined();
+    expect(memberFactCommand("thanks, I love hiking")).toBeUndefined();
 
     expect(profileReadRequest("check my profile")).toBeDefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
