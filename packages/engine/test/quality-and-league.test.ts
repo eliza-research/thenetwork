@@ -276,4 +276,35 @@ describe("league gap uses the pair gate standings", () => {
     // Screening/generators call without standings and must reach the same verdict.
     expect(pairReason(w, "a", "b", "social", "Intro")).toBeNull();
   });
+
+  test("exact profile standings win when a member has two same-lane profiles", () => {
+    const input = emptyInput();
+    input.members.push(baseMember("a", { homeCity: "nyc", age: 30 }), baseMember("b", { homeCity: "nyc", age: 30 }));
+    input.presence.push(
+      { memberId: "a", city: "nyc", type: "home", areas: ["west village"] },
+      { memberId: "b", city: "nyc", type: "home", areas: ["west village"] },
+    );
+    input.facets.push(facet("a", 0, "fact", "senior operator", ["rung:career:9"], "matchable"));
+    input.facets.push(facet("b", 0, "fact", "operator", [], "matchable"));
+    const q = { provenanceScore: 30, specificityScore: 10, hygieneScore: 10, completionScore: 10, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 100 };
+    input.qualityByMember = { a: q, b: q };
+    const vectors: PackVectors = {
+      memberships: (_w, id) => id === "a"
+        ? [{ id: "a-offering", lane: "Mentor", side: "Offering", market: "nyc", capacity: 3 }]
+        : [
+          { id: "b-seeking", lane: "Mentor", side: "Seeking", market: "nyc", capacity: 3 },
+          { id: "b-offering", lane: "Mentor", side: "Offering", market: "nyc", capacity: 3 },
+        ],
+      tags: () => ({ interests: [], seeks: [], offers: [] }),
+      standing: (_w, entity) => ({ standing: entity.id === "b-offering" ? 50 : 90, uncertainty: 0 }),
+    };
+    const w = new World(input, resolveConfig({ seed: 1 }), localEmbed, { ...networkPack, vectors });
+    const admitted = w.match.profile("b-seeking");
+    expect(admitted?.standing).toBe(90);
+    // The member-level fallback is not seat-aware: it picks b's Offering profile (50),
+    // so callers holding the admitted profiles must pass their exact standings.
+    expect(w.match.profileIn("b", "Mentor")?.standing).toBe(50);
+    expect(pairReason(w, "a", "b", "professional", "Mentor")).toBe("league_gap_uncompensated");
+    expect(pairReason(w, "a", "b", "professional", "Mentor", [90, admitted!.standing])).toBeNull();
+  });
 });
