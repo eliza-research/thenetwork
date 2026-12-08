@@ -267,6 +267,8 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         const startsAt = parseIsoMs(ev.dateTime);
         if (isEventPast(startsAt, nowMs)) continue;
         const venueObj = ev.venue && typeof ev.venue === "object" ? (ev.venue as Record<string, unknown>) : undefined;
+        const venueCity = typeof venueObj?.city === "string" ? venueObj.city : undefined;
+        if (venueCity && !cityMatchesAddress(venueCity, query.city)) continue;
         const venue = stripInlineContacts(cleanExternalSnippet(venueObj?.name, 100));
         const neighborhood = typeof venueObj?.neighborhood === "string" ? venueObj.neighborhood : undefined;
         const category = typeof ev.category === "string" ? ev.category : undefined;
