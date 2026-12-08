@@ -675,8 +675,8 @@ const BARE_YES_NO_RE = /^(?:yes|yeah|yep|yup|ya|sure|definitely|absolutely|bet|f
 const BARE_OPTION_KEYS_RE = /^(?:(?:option\s+)?[a-d](?:\s*(?:,|or|and|\/|&)\s*(?:option\s+)?[a-d])*)[.!?]*$/i;
 const EXTRA_CLAUSE_RE = /[;\n]|\b(?:but|also|actually|except|though|however|because|moved|live|living|sober|halal|kosher|allerg|years?\s+old)\b/i;
 const BARE_SURVEY_YES_NO_RE = /^(?:yes|yeah|yep|yup|no|nope|nah)[.!?]*$/i;
-const SURVEY_OOPS_HEAD = /^(?:oops)(?:[.!?])?[, ]+/i;
-const SURVEY_POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
+const SURVEY_OOPS_HEAD = /^(?:oops)(?:[.!?])?[,\s]+/i;
+const SURVEY_POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]*)$/i;
 
 export function classifyVenueRejection(body: string): VenueRejectionReason {
   const t = body.trim().toLowerCase();

@@ -122,6 +122,25 @@ test("newer delivered interruption survey takes bare YES over an older reschedul
   expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
 });
 
+test.each([
+  [" OOPS, YEP! ", [true]],
+  ["oops. NOPE", [false]],
+  ["oops, yes please!", [true]],
+  ["oops, yes please!!", [true]],
+  ["oops,\nyes", [true]],
+  ["oops, \"yes\"", []],
+  ["oops, ", []],
+])("oops-headed direct reply variants: %j", async (body, expected) => {
+  const { sim } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    rescheduleOfferOffsetMs: 2 * HOUR,
+    deliverSurvey: true,
+    deliverReschedule: true,
+  });
+  await sim.say("r2", body);
+  expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual(expected);
+});
+
 test("current delivered interruption survey accepts an oops-headed plain YES reply", async () => {
   const { sim } = await bookWithSurvey({
     surveySentOffsetMs: 10 * MINUTE,
