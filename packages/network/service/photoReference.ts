@@ -741,8 +741,8 @@ function splitFromTarget(tail: string[], ctx: ReaderContext): Target | null {
 }
 
 function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const plain = t.replace(/^please,?\s+/, "").replace(/(?:,?\s+(?:please|pls|thanks|thank you|thx))+$/, "");
-  let core = t.replace(/\?+$/, "").replace(/(?:,?\s+(?:please|pls|thanks|thank you|thx))+$/, "");
+  const plain = t.replace(/^please,?\s+/, "").replace(/(?:,?\s+(?:please|pls|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?|thanks|thank you|thx|ty))+$/, "");
+  let core = t.replace(/\?+$/, "").replace(/(?:,?\s+(?:please|pls|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?|thanks|thank you|thx|ty))+$/, "");
   for (;;) {
     const stripped = core.replace(/^(?:hey|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
     if (stripped === core) break;
