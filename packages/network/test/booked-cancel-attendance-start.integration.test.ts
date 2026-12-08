@@ -86,10 +86,14 @@ test("a pls, thx, ty, or many-thanks tailed cancellation reads the same as the b
   expect(explicitBookingCancellation("I can't make it thx")).toEqual({});
   expect(explicitBookingCancellation("I can't come Sunday 10 AM, many thanks")).toEqual({ day: "sunday", time: "10:00" });
   expect(explicitBookingCancellation("cancel Saturday 10 AM ty")).toEqual({ day: "saturday", time: "10:00" });
+  expect(explicitBookingCancellation("cancel my meeting thx so much")).toEqual({});
+  expect(explicitBookingCancellation("I can't come Sunday 10 AM ty so much")).toEqual({ day: "sunday", time: "10:00" });
+  expect(explicitBookingCancellation("I can't come Sunday 10 AM. Many thanks.")).toEqual({ day: "sunday", time: "10:00" });
 });
 
 test("a ty or many-thanks tailed non-cancellation stays unread", () => {
   expect(explicitBookingCancellation("cancel my meeting ty?")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting. Many thanks?")).toBeUndefined();
   expect(explicitBookingCancellation("cancel my meeting many thanks if it rains")).toBeUndefined();
   expect(explicitBookingCancellation("cancel my meeting if it rains ty")).toBeUndefined();
   expect(explicitBookingCancellation("don't cancel my meeting ty")).toBeUndefined();
@@ -112,6 +116,15 @@ test("a many-thanks tailed cancellation naming a start with no matching booking 
   const { x, oppId } = await bookedPair();
   const before = x.sent.length;
   await x.say("a", "I can't come Sunday 10 AM, many thanks");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+  expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
+});
+
+test("a separately punctuated many-thanks tail still selects the named booking", async () => {
+  const { x, oppId } = await bookedPair();
+  const before = x.sent.length;
+  await x.say("a", "I can't come Sunday 10 AM. Many thanks.");
   expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
   expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
   expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
