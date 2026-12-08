@@ -25,6 +25,8 @@ test("a thx, ty, or many-thanks tailed no more photos text stops later photo off
   expect(readPhotoMessage("no more photos many thanks so much", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more pics thx", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("don't send me any more photos ty", ctx).kind).toBe("no_more_photos");
+  expect(readPhotoMessage("no more photos,ty", ctx).kind).toBe("no_more_photos");
+  expect(readPhotoMessage("don't send me any more photos,ty", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("stop sending me photos many thanks", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("i don't want any more photos thx", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no photos from matches ty", ctx).kind).toBe("no_more_photos");
