@@ -688,6 +688,8 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand("thanks, show my facts page 2")).toEqual({ kind: "list", page: 2 });
     expect(memberFactCommand("thanks, what do you know about me?")).toEqual({ kind: "list", page: 1 });
     expect(memberFactCommand("thanks, remove fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("Thanks. Remove fact 3.")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("Thank you. Show my facts.")).toEqual({ kind: "list", page: 1 });
     expect(memberFactCommand("thank you, delete fact 3.")).toEqual({ kind: "remove", ref: "3" });
     expect(memberFactCommand("thx, remove fact 3")).toEqual({ kind: "remove", ref: "3" });
     expect(memberFactCommand("thanks, set fact scope #1 to private")).toEqual({ kind: "scope", ref: "1", scope: "agent_private" });
