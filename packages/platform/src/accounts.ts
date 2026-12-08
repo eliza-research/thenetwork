@@ -87,7 +87,7 @@ export function homeCityOf(value: unknown): City | undefined {
   const city = value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
   if (!city) return undefined;
   if (isCity(city) && LAUNCH_CITIES.includes(city)) return city;
-  const aliased = HOME_CITY_ALIASES[city];
+  const aliased = Object.hasOwn(HOME_CITY_ALIASES, city) ? HOME_CITY_ALIASES[city] : undefined;
   if (aliased) return aliased;
   const resolved = resolveCity(city);
   return isCity(resolved) ? resolved : undefined;
