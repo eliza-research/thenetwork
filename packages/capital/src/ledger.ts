@@ -306,7 +306,7 @@ export class CapitalLedger {
         break;
       }
       case "organized": {
-        const source = `organized|${ev.organizer}|${ev.planId}`;
+        const source = tupleKey("organized", ev.organizer, ev.planId);
         if (!organizingCapitalSourceOpen(ev.publicVenue, this.credited.has(source))) break;
         const attendees = uniq(ev.attendees.filter(a => a !== ev.organizer && this.isEligible(a)));
         if (!organizingCapitalQuorum(attendees.length, c.organizing.minAttendees)) break;
@@ -316,7 +316,7 @@ export class CapitalLedger {
       }
       case "need_answered": {
         const by = ev.confirmedBy === "staff" ? [] : [ev.confirmedBy];
-        const source = `need|${ev.member}|${ev.needId}`;
+        const source = tupleKey("need", ev.member, ev.needId);
         if (!needCapitalSourceOpen(this.credited.has(source), by[0] === ev.member, !by.length || this.isEligible(by[0]!))) break;
         if (this.credit(ev.member, "needs_answered", c.credit.needs_answered, ev, by, by, "answered a Network need", out, { label: ev.label })) this.credited.add(source);
         break;
@@ -486,6 +486,7 @@ export const pairChosen = (origin: PlanOrigin | undefined, verification: readonl
 export const memberControlled = (e: LedgerEntry) =>
   e.category === "help" || e.category === "needs_answered" || (e.category === "attendance" && pairChosen(e.provenance.origin, e.provenance.verification));
 
-const planKey = (m: MemberId, p: string) => `${m}|${p}`;
+const tupleKey = (...parts: string[]) => JSON.stringify(parts);
+const planKey = (m: MemberId, p: string) => tupleKey(m, p);
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const round = (x: number) => Math.round(x * 1000) / 1000;
