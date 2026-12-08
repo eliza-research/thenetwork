@@ -700,3 +700,33 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     expect(m).toBeDefined();
   });
 });
+
+describe("trajectory trace across flush chunks", () => {
+  it("readTrace returns spans from every chunk and the manifest aggregates them", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore: new MemoryTrajectoryBlobStore(),
+      manifestStore,
+      clock,
+      workerId: "api-1",
+      flushIntervalMs: 0,
+      maxBatchSpans: 50,
+    });
+    const span = (spanId: string, startedAt: number): TrajectorySpan => ({
+      schemaVersion: 1, traceId: "trace-retry", spanId, app: "slop", city: "nyc", kind: "llm",
+      name: "llm.chat", startedAt, durationMs: 100, status: "ok",
+      metrics: { model: "m", inputTokens: 10, outputTokens: 5, costMicros: 7 },
+    });
+    writer.record(span("attempt-1", clock.now()));
+    await writer.flush();
+    writer.record(span("attempt-2", clock.now() + 60_000));
+    await writer.flush();
+    const spans = await writer.readTrace("slop", "trace-retry");
+    expect(spans.map(s => s.spanId)).toEqual(["attempt-1", "attempt-2"]);
+    const manifest = await manifestStore.getByTraceId("slop", "trace-retry");
+    expect(manifest?.spanCount).toBe(2);
+    expect(manifest?.inputTokens).toBe(20);
+    expect(manifest?.startedAt).toBe(clock.now());
+  });
+});

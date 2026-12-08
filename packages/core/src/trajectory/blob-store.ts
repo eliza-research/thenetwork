@@ -197,6 +197,26 @@ export function trajectoryBlobStoreFromEnv(
   return new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR ?? "runs/trajectories");
 }
 
+/** One trace can span several flush chunks; the manifest row for a trace aggregates them. */
+export function aggregateManifestRows(rows: readonly TrajectoryManifestRow[]): TrajectoryManifestRow | undefined {
+  if (rows.length === 0) return undefined;
+  const sorted = [...rows].sort((a, b) => a.startedAt - b.startedAt);
+  const first = sorted[0]!;
+  const latest = sorted[sorted.length - 1]!;
+  const startedAt = first.startedAt;
+  const endedAt = Math.max(...sorted.map(r => r.startedAt + r.durationMs));
+  return {
+    ...latest,
+    spanCount: sorted.reduce((sum, r) => sum + r.spanCount, 0),
+    inputTokens: sorted.reduce((sum, r) => sum + r.inputTokens, 0),
+    outputTokens: sorted.reduce((sum, r) => sum + r.outputTokens, 0),
+    costMicros: sorted.reduce((sum, r) => sum + r.costMicros, 0),
+    durationMs: Math.max(0, endedAt - startedAt),
+    flags: [...new Set(sorted.flatMap(r => r.flags))].sort(),
+    startedAt,
+  };
+}
+
 export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   private readonly rows: TrajectoryManifestRow[] = [];
 
@@ -228,8 +248,7 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async getByTraceId(appId: TrajectoryApp, traceId: string): Promise<TrajectoryManifestRow | undefined> {
-    const matches = await this.query({ appId, traceId, limit: 1 });
-    return matches[0];
+    return aggregateManifestRows(await this.query({ appId, traceId, limit: 1000 }));
   }
 
   async clearPerson(personId: string): Promise<void> {
@@ -353,8 +372,7 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async getByTraceId(appId: TrajectoryApp, traceId: string): Promise<TrajectoryManifestRow | undefined> {
-    const rows = await this.query({ appId, traceId, limit: 1 });
-    return rows[0];
+    return aggregateManifestRows(await this.query({ appId, traceId, limit: 1000 }));
   }
 
   async clearPerson(personId: string): Promise<void> {
