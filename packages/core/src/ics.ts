@@ -95,8 +95,10 @@ export function buildMeetupIcs(input: MeetupIcsInput): string {
   const leaks = checkMeetupIcsLeaks(input);
   if (leaks.length) throw new MeetupIcsLeakError(leaks);
   const startMs = Math.floor(input.startMs);
-  const endMs = input.endMs !== undefined && Number.isFinite(input.endMs) && input.endMs > startMs
-    ? Math.floor(input.endMs)
+  const requestedEndMs = Math.floor(input.endMs ?? NaN);
+  // iCalendar timestamps omit fractional seconds.
+  const endMs = Number.isFinite(requestedEndMs) && Math.floor(requestedEndMs / 1000) > Math.floor(startMs / 1000)
+    ? requestedEndMs
     : startMs + CALENDAR_DEFAULT_DURATION_MS;
   const dtstampMs = Math.floor(input.dtstampMs);
   const sequence = input.sequence !== undefined && Number.isSafeInteger(input.sequence) && input.sequence >= 0

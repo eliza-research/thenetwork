@@ -16,6 +16,40 @@ describe("ics bounds and calendar URL hardening", () => {
     expect(ics).toContain(`DTEND:${expectedEnd}`);
   });
 
+  it("falls back to default duration when endMs truncates to the same UTC second as startMs", () => {
+    const startMs = 1_700_000_000_000;
+    const expectedStart = new Date(startMs).toISOString().replace(/[-:]|\.\d{3}/g, "");
+    const expectedDefaultEnd = new Date(startMs + CALENDAR_DEFAULT_DURATION_MS).toISOString().replace(/[-:]|\.\d{3}/g, "");
+
+    for (const [s, e] of [
+      [startMs, startMs + 999],
+      [startMs + 0.2, startMs + 0.8],
+    ]) {
+      const ics = buildMeetupIcs({
+        uid: "meetup-1",
+        dtstampMs: startMs,
+        startMs: s,
+        endMs: e,
+        summary: "Coffee",
+        location: "Cafe",
+      });
+      expect(ics).toContain(`DTSTART:${expectedStart}`);
+      expect(ics).toContain(`DTEND:${expectedDefaultEnd}`);
+    }
+
+    const crossSecond = buildMeetupIcs({
+      uid: "meetup-1",
+      dtstampMs: startMs,
+      startMs: startMs + 999,
+      endMs: startMs + 1000,
+      summary: "Coffee",
+      location: "Cafe",
+    });
+    const expectedCrossEnd = new Date(startMs + 1000).toISOString().replace(/[-:]|\.\d{3}/g, "");
+    expect(crossSecond).toContain(`DTSTART:${expectedStart}`);
+    expect(crossSecond).toContain(`DTEND:${expectedCrossEnd}`);
+  });
+
   it("leak-checks the location while keeping an allowlisted venue address", () => {
     const startMs = 1_700_000_000_000;
     expect(() => buildMeetupIcs({
