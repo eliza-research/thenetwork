@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { businessSeats } from "@thenetwork/engine";
-import { POSTING_COPY, postingFacts, readPostingText, type JobPosting } from "../src/jobs.ts";
+import { isPostingCommand, POSTING_COPY, postingFacts, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { Mini } from "./mini.ts";
 
 const stored: JobPosting = {
@@ -34,6 +34,17 @@ describe("posting close command", () => {
     for (const question of ["delete my data analyst post?", "cancel my data analyst post?", "please close my data analyst post?"]) {
       expect(readPostingText(question, ctx), question).toBeUndefined();
     }
+  });
+
+  test("a dotted job title still reads as a close command", () => {
+    for (const valid of [
+      "Close my node.js developer posting",
+      "Close my v2.0 release posting",
+      "Delete my node.js developer post please",
+    ]) {
+      expect(isPostingCommand(valid), valid).toBe(true);
+    }
+    expect(isPostingCommand("Close my job posting? I might be closing the wrong posting.")).toBe(false);
   });
 
   test("a filled text reads back the close with the filled reason", () => {
