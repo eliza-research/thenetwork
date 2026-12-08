@@ -551,7 +551,6 @@ const sleep = (ms: number, signal: AbortSignal | undefined, host: string) => new
  * Parse the JSON value out of a model reply. A ```json fenced block wins; otherwise <think> blocks
  * (an unclosed one runs to the end of the reply) are dropped and the first balanced `{...}` that
  * parses is returned (else the first balanced `[...]` that parses). Prose around it,
-
  * `{placeholders}` and later values are ignored. Errors carry
  * only the reply length, never its text (core-9, core-12).
  */
