@@ -283,6 +283,10 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     expect(memberAfterAvail.quietHours).toEqual([22.5, 8]);
     expect(memberAfterAvail.stated?.windows.length).toBeGreaterThan(0);
 
+    // MCP accepts any HH:MM minute; the handler must not reject the whole save.
+    const quarter = w.net.setMemberAvailability("a", { days: ["Tue"], windows: ["evening"], quietHours: { start: "22:15", end: "07:45" } }, w.clock.now());
+    expect(quarter.ok).toBe(true);
+    expect(quarter.quietHours).toEqual([22.25, 7.75]);
     expect(w.net.setMemberAvailability("a", { quietHours: { start: "99:00", end: "08:00" } }, w.clock.now()).ok).toBe(false);
     expect(w.net.setMemberAvailability("a", { days: ["Tue"], timezone: "Mars/Olympus" }, w.clock.now()).ok).toBe(false);
 

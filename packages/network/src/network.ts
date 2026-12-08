@@ -10509,14 +10509,14 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private static parseQuietHour(raw: string): number | undefined {
     const cleaned = raw.trim().toLowerCase().replace(/\s+/g, " ");
-    const military = /^(\d{1,2}):(00|30)$/.exec(cleaned);
+    const military = /^(\d{1,2}):([0-5]\d)$/.exec(cleaned);
     if (military) {
       const h = Number(military[1]);
-      return h >= 0 && h < 24 ? h + (military[2] === "30" ? 0.5 : 0) : undefined;
+      return h >= 0 && h < 24 ? h + Number(military[2]) / 60 : undefined;
     }
-    const meridiem = /^(1[0-2]|[1-9])(?::(00|30))? ?(am|pm)$/.exec(cleaned);
+    const meridiem = /^(1[0-2]|[1-9])(?::([0-5]\d))? ?(am|pm)$/.exec(cleaned);
     if (meridiem) {
-      return (Number(meridiem[1]) % 12) + (meridiem[3] === "pm" ? 12 : 0) + (meridiem[2] === "30" ? 0.5 : 0);
+      return (Number(meridiem[1]) % 12) + (meridiem[3] === "pm" ? 12 : 0) + Number(meridiem[2] ?? 0) / 60;
     }
     if (/^\d{1,2}$/.test(cleaned)) {
       const h = Number(cleaned);
