@@ -30,7 +30,7 @@ describe("extractCofounderDetails: own role is never read from the seeking claus
       role: "product",
       seekingRole: "technical",
     });
-    expect(extractCofounderDetails("I'm an engineer, looking for a business cofounder")).toEqual({
+    expect(extractCofounderDetails("I'm an engineer, looking for a generalist cofounder")).toEqual({
       role: "technical",
       seekingRole: "business",
     });
