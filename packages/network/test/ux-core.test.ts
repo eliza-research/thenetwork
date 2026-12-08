@@ -89,6 +89,14 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       expect(bike.command.draft.mode).toBe("paid_in_person");
       expect(bike.command.draft.priceCents).toBe(30000);
     }
+    for (const giveaway of ["list free parking spot in Brooklyn", "free shipping boxes for pickup"]) {
+      const result = parseExchangeCommand(giveaway, ctx);
+      expect(result.kind).toBe("command");
+      if (result.kind === "command" && result.command.kind === "create") {
+        expect(result.command.draft.mode).toBe("free");
+        expect(result.command.draft.priceCents).toBe(0);
+      }
+    }
     const couch = parseExchangeCommand("free couch, pickup in Brooklyn", ctx);
     expect(couch.kind).toBe("command");
     if (couch.kind === "command" && couch.command.kind === "create") {
