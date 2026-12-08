@@ -848,6 +848,7 @@ export class AutonomousCorporation {
     // 8. F65: Treasury settlement, payouts, assembly votes, and cost_per_mau_daily persistence
     const totalRevenueCents = input.baseRevenueCents + sponsorshipSettledCents + demandBidClearedCents;
     const totalOperatingCostsCents = input.infraCostCents + computePaidCents + missionPaidCents + videoCallSpentCents;
+    const cashBeforeMeterCents = this.treasury.getState().cashCents;
     const meterRes = this.treasury.meterCashflow(totalRevenueCents, totalOperatingCostsCents, input.activeMau);
 
     if (meterRes.ok && totalRevenueCents > 0) {
@@ -857,7 +858,7 @@ export class AutonomousCorporation {
         appId,
         entryType: "revenue",
         amountCents: totalRevenueCents,
-        balanceAfterCents: this.treasury.getState().cashCents,
+        balanceAfterCents: cashBeforeMeterCents + totalRevenueCents,
         currency: "USD",
         idempotencyKey: `${dayId}_rev`,
         referenceId: dayId,
