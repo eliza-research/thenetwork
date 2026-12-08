@@ -28,6 +28,14 @@ describe("phone change link request with an extended polite head or tail", () =>
     }
   });
 
+  test("a ty-headed request and a thanks-headed request with a sentence mark still ask for the link", () => {
+    for (const core of cores) {
+      for (const head of ["ty, ", "thanks! ", "thanks. "]) {
+        expect(phoneChangeLinkRequest(`${head}${core}`), head + core).toBe(true);
+      }
+    }
+  });
+
   test("a request naming a new number, another thing, or extra words does not ask for the link", () => {
     for (const text of [
       "thx, change my number to +12125550100",
