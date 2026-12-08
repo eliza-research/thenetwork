@@ -11,10 +11,10 @@ describe("ledger keys with '|' in ids", () => {
     join(ledger, "a|b", 1);
     join(ledger, "a", 2);
     join(ledger, "peer", 3);
-    ledger.record({ type: "plan_accepted", id: "accept-1", t: 4, member: "a|b", planId: "c", startsAt: 100 });
-    ledger.record({ type: "plan_accepted", id: "accept-2", t: 5, member: "a", planId: "b|c", startsAt: 100 });
-    ledger.record({ type: "plan_attended", id: "attend-1", t: 6, member: "a|b", planId: "c", counterparts: ["peer"], verifiedBy: ["checkin"] });
-    ledger.record({ type: "plan_attended", id: "attend-2", t: 7, member: "a", planId: "b|c", counterparts: ["peer"], verifiedBy: ["checkin"] });
+    ledger.record({ type: "plan_accepted", kind: "plan", id: "accept-1", t: 4, member: "a|b", planId: "c", startsAt: 100 });
+    ledger.record({ type: "plan_accepted", kind: "plan", id: "accept-2", t: 5, member: "a", planId: "b|c", startsAt: 100 });
+    ledger.record({ type: "plan_attended", id: "attend-1", t: 6, member: "a|b", planId: "c", counterparts: ["peer"], verifiedBy: ["checkin"], origin: "engine", publicVenue: true });
+    ledger.record({ type: "plan_attended", id: "attend-2", t: 7, member: "a", planId: "b|c", counterparts: ["peer"], verifiedBy: ["checkin"], origin: "engine", publicVenue: true });
     expect(ledger.balance("a|b")).toBeGreaterThan(0);
     expect(ledger.balance("a")).toBeGreaterThan(0);
   });
