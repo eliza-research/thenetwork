@@ -1010,7 +1010,11 @@ const NOT_HOME = /\b(used to live(?: in)?|moved (?:away )?from|grew up in|work(i
 /** A third person stated as living at the place that follows ("my sister lives in …"), with no first-person subject sharing it. */
 const THIRD_PERSON_HOME = /\b(?:he|she|they|brothers?|sisters?|friends?|partners?|husbands?|wives|sons?|daughters?|moms?|dads?|mothers?|fathers?|parents?|kids?|child|children|coworkers?|colleagues?|roommates?|boyfriends?|girlfriends?)\b[^,;:]*\b(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/;
 function thirdPersonHome(before: string): boolean {
-  return THIRD_PERSON_HOME.test(before) && !/\b(?:i|i'm|im|we|we're)\b/.test(before);
+  // A first-person word earlier in the sentence ("I told my sister who lives
+  // in ...") does not share the living predicate; only a joint subject does
+  // ("my sister and I live in ...", "I and my sister live in ...").
+  return THIRD_PERSON_HOME.test(before)
+    && !/\b(?:(?:i|we)\s+and\s+[^,;:]*?|[^,;:]*?\band\s+(?:i|we)\s+)(?:are\s+|is\s+)?(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/.test(before);
 }
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;

@@ -11,6 +11,8 @@ describe("areaOf city scoping", () => {
     expect(areaOf("My sister lives in Williamsburg", "nyc").area).toBeUndefined();
     expect(extractProfile("My sister lives in Williamsburg", "nyc").area).toBeUndefined();
     expect(areaOf("He is based in Greenpoint", "nyc").area).toBeUndefined();
+    expect(areaOf("I told my sister who lives in Williamsburg", "nyc").area).toBeUndefined();
+    expect(extractProfile("I told my sister who lives in Williamsburg", "nyc").area).toBeUndefined();
     expect(areaOf("My sister and I live in Williamsburg", "nyc").area).toBe("Williamsburg");
     expect(areaOf("Williamsburg", "nyc").area).toBe("Williamsburg");
     expect(areaOf("meet in Greenpoint", "nyc").area).toBe("Greenpoint");
