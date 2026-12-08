@@ -423,7 +423,9 @@ jobs:
           SINCE: ${{ needs.plan.outputs.since }}
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          args=(--kind "$KIND" --shard "$SHARD" --max-workers 4)
+          max_workers=4
+          if [[ "$KIND" == browser ]]; then max_workers=2; fi
+          args=(--kind "$KIND" --shard "$SHARD" --max-workers "$max_workers")
           if [[ "$MODE" == changed ]]; then
             if [[ "$SINCE" != HEAD^1 ]]; then
               git fetch --no-tags --depth=1 origin "$SINCE"
