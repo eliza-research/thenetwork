@@ -486,7 +486,7 @@ export function relayAffirmsIt(text: string): boolean {
   return RELAY_AFFIRMED_IT.test(text.replace(/[’‘`´]/g, "'"));
 }
 
-const CONTACT_ITEM_END = String.raw`(?!\s+(?!(?:number|address|info|information|details|to|with|and|or|so|because|please|pls|now|asap|too|also|again|tonight|today|tomorrow|later|soon|right|first|if|when|whenever|once|after|before|but|then|thanks|thank|he|she|they|i|we|you|it|as|in|on|at|for|by|via|unless|until|till|already|over|only|just|instead|every|each|any|anytime|this|next|since|ok|okay|lol|here|there|though)\b)\p{L})`;
+const CONTACT_ITEM_END = String.raw`(?!\s+(?!(?:number|address|info|information|details|to|with|and|or|so|because|please|pls|now|asap|too|also|again|tonight|today|tomorrow|later|soon|right|first|if|when|whenever|once|after|before|but|then|thanks|thank|thx|ty|many(?=\s+thanks\b)|he|she|they|i|we|you|it|as|in|on|at|for|by|via|unless|until|till|already|over|only|just|instead|every|each|any|anytime|this|next|since|ok|okay|lol|here|there|though)\b)\p{L})`;
 const CONTACT_REQ = new RegExp(
   String.raw`\b(?:send|give|share|pass|forward|text)\s+(?<leadingRecipient>${PRIVATE_RELAY_RECIPIENT})\s+my\s+(?:${CONTACT_SWAP_NAME}|email)\b${CONTACT_ITEM_END}`
   + String.raw`|\b(?:share|send|give|pass|forward|text)\s+my\s+(?:${CONTACT_SWAP_NAME}|email)\s+(?:with|to)\s+(?<trailingRecipient>${PRIVATE_RELAY_RECIPIENT})`
@@ -723,13 +723,13 @@ const PRIVATE_RENEWAL_CORRECTION = /^\s*(?:(?:actually|sorry)[,\s:]+)?/iu;
 const INDEPENDENT_RENEWAL_STATUS = /^(?:(?:i am|we are) (?:running late|at (?:work|home|the office|the station)|on (?:my|our) way)|(?:i|we) have (?:arrived|left)|(?:i|we)(?:'ll| will) be there|the (?:restaurant|caf[eé]|venue|office|station) is (?:open|closed))$/u;
 const UNRESOLVED_RENEWAL_PAYLOAD = /\b(?:it|this|that|either|both|instead|ask(?:ing)?|confirm(?:ing)?|wait(?:ing)?|delay(?:ing)?|get back to you|transfer|decid(?:e|ed|ing)|(?:re)?think(?:ing)?|reconsider(?:ing)?|not ready|maybe|perhaps|doubts?|hesitant|torn|conflicted|on the fence|recipient|destination|permission|approval|consent|private)\b/u;
 const RENEW_PRIVATE_ITEM = new RegExp(String.raw`\bsend\s+(it|${CONTACT_RELAY_ITEM}|${PHOTO_RELAY_ITEM})\b`, "giu");
-const PRIVATE_RELAY_COURTESY = /^(?:[,\s]+(?:now|please|pls|kindly|thanks|thank you|no (?:rush|worries|problem)))*\s*$/i;
+const PRIVATE_RELAY_COURTESY = /^(?:[,\s]+(?:now|please|pls|kindly|many thanks|thanks|thank you|thx|ty|no (?:rush|worries|problem)))*\s*$/i;
 const FLEXIBLE_PRIVATE_TIMING = String.raw`whenever|any\s*time`;
 const RECURRING_PRIVATE_CONDITION = String.raw`${FLEXIBLE_PRIVATE_TIMING}|(?:(?:each\s+and\s+)?every(?:\s+single)?|each)\s*time`;
 const CONDITION_SUBJECT = String.raw`(?!(?:be|been|have|probably|definitely|also|really|just|not|never|i|we|you|u|it|going|able)\b)${OTHER}`;
 const PRIVATE_CONDITION_MARKER = String.raw`if|when|${RECURRING_PRIVATE_CONDITION}|unless|once|after|until|provided|as\s+long\s+as|in\s+case|in\s+the\s+event|on\s+(?:the\s+)?condition|subject\s+to|assuming|supposing|as\s+soon\s+as(?!\s+(?:you|u|possible)\b)|(?:should|were)\s+${CONDITION_SUBJECT}\s+(?=\p{L})`;
 const TRAILING_PRIVATE_CONDITION = new RegExp(
-  String.raw`^[\s,:–—-]*(?:(?:and|but|now|please|kindly|pls|just|thanks)[\s,:–—-]+)*(?:(?:wait|hold(?:\s+(?:it|off|on))?)\s+(?=(?:until|till)\b))?(\(\s*)?((?:only\s+)?(?:${PRIVATE_CONDITION_MARKER}|till)\b.*)$`,
+  String.raw`^[\s,:–—-]*(?:(?:and|but|now|please|kindly|pls|just|many thanks|thanks|thx|ty)[\s,:–—-]+)*(?:(?:wait|hold(?:\s+(?:it|off|on))?)\s+(?=(?:until|till)\b))?(\(\s*)?((?:only\s+)?(?:${PRIVATE_CONDITION_MARKER}|till)\b.*)$`,
   "iu",
 );
 const POLITE_PRIVATE_CONDITION = new RegExp(
