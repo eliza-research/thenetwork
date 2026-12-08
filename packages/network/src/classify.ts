@@ -150,6 +150,7 @@ const COFOUNDER_TAIL = "(?:\\s+(?:for\\s+(?:my|our|a|an)\\s+[^.?!\"']{1,60}|in\\
 const COFOUNDER_OBJECT = `(?:a|an)\\s+${COFOUNDER_MOD}co[- ]?founder${COFOUNDER_TAIL}`;
 const COFOUNDER_STATEMENT = new RegExp(`^(?:i\\s+(?:want|need)(?:\\s+to\\s+find)?|i(?:'d|\\s+would)\\s+(?:like|love)(?:\\s+to\\s+find)?|(?:i(?:'m|\\s+am)\\s+)?(?:looking|searching)\\s+for)\\s+${COFOUNDER_OBJECT}[.!]?$`);
 const COFOUNDER_ASK = new RegExp(`^(?:(?:can|could|would)\\s+you\\s+)?(?:please\\s+)?(?:find\\s+me|help\\s+me\\s+find)\\s+${COFOUNDER_OBJECT}[.?!]?$`);
+const COFOUNDER_POLITE_HEAD = /^(?:please|pls|thanks|thank you|thx|ty)(?: (?:so much|very much|a lot))?[, ]+/;
 const COFOUNDER_CONDITIONAL = /\b(?:if|unless|whether)\b/;
 
 const RX = {
@@ -395,11 +396,12 @@ export function classify(body: string): Classified {
   if (COFOUNDER_WORD.test(low)) {
     // A whole-message grammar excludes quoted, negated, hypothetical and third-person claims.
     // Unclear mentions stay out of the generic people-request path.
+    const cofounderLow = low.replace(COFOUNDER_POLITE_HEAD, "");
     return {
       ...out,
       kind: "cofounder_goal",
-      cofounderAffirmed: (COFOUNDER_STATEMENT.test(low) || COFOUNDER_ASK.test(low)) && !COFOUNDER_CONDITIONAL.test(low)
-        && !NEG_WANT.test(low.replace(/\bwho\b[^.!?]*?(?=,?\s*(?:but\b|or not\b|never mind\b)|,\s*(?:not\b|no longer\b)|$)/, " ").replace(/, not (?:a side project|a part-time helper|a one-time advisor|an employee|a freelancer|a contractor|a hobby|an advisor|an investor|marketing|just talk|design)(?=[,.!?]|$)/, " ")),
+      cofounderAffirmed: (COFOUNDER_STATEMENT.test(cofounderLow) || COFOUNDER_ASK.test(cofounderLow)) && !COFOUNDER_CONDITIONAL.test(cofounderLow)
+        && !NEG_WANT.test(cofounderLow.replace(/\bwho\b[^.!?]*?(?=,?\s*(?:but\b|or not\b|never mind\b)|,\s*(?:not\b|no longer\b)|$)/, " ").replace(/, not (?:a side project|a part-time helper|a one-time advisor|an employee|a freelancer|a contractor|a hobby|an advisor|an investor|marketing|just talk|design)(?=[,.!?]|$)/, " ")),
     };
   }
   const directPeopleAsk = !x.negatedAsk && sents.some(s => RX.directPeopleAsk.test(normText(s.text)));
