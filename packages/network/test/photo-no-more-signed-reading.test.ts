@@ -21,6 +21,7 @@ test("a signed NO MORE PHOTOS text reads as no more photos", () => {
   expect(readPhotoMessage("no more photos - Alice Smith", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos — Alice\u00a0Smith", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos - Alice  Smith", ctx).kind).toBe("no_more_photos");
+  expect(readPhotoMessage("no more photos — Alice\tSmith", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos. - Alice", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos - Alice.", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more pics - Alice", ctx).kind).toBe("no_more_photos");
@@ -33,6 +34,7 @@ test("a signature tail does not turn other talk into no more photos", () => {
   expect(readPhotoMessage("no more photos - alice", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos - tomorrow", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos - Alice?", ctx).kind).toBe("none");
+  expect(readPhotoMessage("no more photos? — Alice", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos - Alice if it rains", ctx).kind).toBe("none");
   expect(readPhotoMessage("No more photos — If Necessary", ctx).kind).toBe("none");
   expect(readPhotoMessage("No more photos — Unless Necessary", ctx).kind).toBe("none");
