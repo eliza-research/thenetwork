@@ -635,6 +635,31 @@ function isBlockedIpv4Octets(a: number, b: number, c: number, d: number): boolea
   return false;
 }
 
+function expandIpv6Hextets(host: string): number[] | null {
+  if (host.includes(".")) return null;
+  const halves = host.split("::");
+  if (halves.length > 2) return null;
+  const parsePart = (part: string): number[] | null => {
+    if (!part) return [];
+    const groups = part.split(":");
+    const out: number[] = [];
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+      out.push(parseInt(g, 16));
+    }
+    return out;
+  };
+  const left = parsePart(halves[0] ?? "");
+  const right = halves.length === 2 ? parsePart(halves[1] ?? "") : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
 function isBlockedCanonicalHost(canonical: string): boolean {
   const host = canonical.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!host) return true;
@@ -681,6 +706,36 @@ function isBlockedCanonicalHost(canonical: string): boolean {
         Number(mappedDotted[3]),
         Number(mappedDotted[4]),
       );
+    }
+
+    // NAT64 well-known prefix 64:ff9b::/96 (RFC 6052) and local-use 64:ff9b:1::/48 (RFC 8215)
+    const hextets = expandIpv6Hextets(host);
+    if (hextets && hextets[0] === 0x0064 && hextets[1] === 0xff9b) {
+      const h2 = hextets[2] ?? 0;
+      const h3 = hextets[3] ?? 0;
+      const h4 = hextets[4] ?? 0;
+      const h5 = hextets[5] ?? 0;
+      const h6 = hextets[6] ?? 0;
+      const h7 = hextets[7] ?? 0;
+      if (h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) {
+        if (isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff)) {
+          return true;
+        }
+      } else if (h2 === 0x0001) {
+        if (h3 === 0 && h4 === 0 && h5 === 0) {
+          if (isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff)) {
+            return true;
+          }
+        } else {
+          if (
+            isBlockedIpv4Octets((h3 >> 8) & 0xff, h3 & 0xff, (h4 >> 8) & 0xff, (h5 >> 8) & 0xff) ||
+            ((h6 !== 0 || h7 !== 0) &&
+              isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff))
+          ) {
+            return true;
+          }
+        }
+      }
     }
   }
 

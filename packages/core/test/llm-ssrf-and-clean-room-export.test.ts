@@ -38,6 +38,11 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
       "[::a9fe:a9fe]",
       "[fd00:ec2::254]",
       "[0:0:0:0:0:ffff:a9fe:a9fe]",
+      "[64:ff9b::a9fe:a9fe]",
+      "[64:ff9b::169.254.169.254]",
+      "[64:ff9b::1]",
+      "[64:ff9b:1::a9fe:a9fe]",
+      "[64:ff9b:1:a9fe:a900:fe00::]",
       "2852039166",
       "0xa9fea9fe",
       "0251.0376.0251.0376",
@@ -46,6 +51,10 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
     for (const host of blockedHosts) {
       expect(isBlockedLlmHost(host)).toBe(true);
     }
+
+    // Benign public IPv4 embedded in NAT64 prefixes should remain allowed
+    expect(isBlockedLlmHost("[64:ff9b::8.8.8.8]")).toBe(false);
+    expect(isBlockedLlmHost("[64:ff9b:1:808:800:800::]")).toBe(false);
 
     const poisonedAllowlist = [
       ...blockedHosts,
@@ -86,6 +95,8 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
       "https://[fd00:ec2::254]/v1",
       "https://[::169.254.169.254]/v1",
       "https://[::ffff:0:1]/v1",
+      "https://[64:ff9b::a9fe:a9fe]/v1",
+      "https://[64:ff9b:1::a9fe:a9fe]/v1",
       "https://2852039166/v1",
       "https://0xa9fea9fe/v1",
       "https://100.100.100.200/latest",
