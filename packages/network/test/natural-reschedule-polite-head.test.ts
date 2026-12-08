@@ -17,6 +17,9 @@ describe("natural reschedule request with a polite head", () => {
       "thanks, can we move Saturday to Sunday?",
       "please push Saturday to Sunday",
       "thanks so much, reschedule my meeting from Saturday to Sunday",
+      "thanks! move my meeting from Saturday to Sunday",
+      "thanks. move my meeting from Saturday to Sunday",
+      "ty, move my meeting from Saturday to Sunday",
     ]) {
       expect(parseNaturalRescheduleRequest(text, { now: NOW, receivedAt: NOW, tz: TZ, bookings: BOOKINGS })).toEqual(EXPECTED);
       expect(parseNamedRescheduleRequest(text, { now: NOW, receivedAt: NOW, tz: TZ, bookings: BOOKINGS })).toEqual(EXPECTED);
@@ -29,6 +32,7 @@ describe("natural reschedule request with a polite head", () => {
       "thanks, she said move my meeting from Saturday to Sunday",
       "thanks, move my meeting from Saturday to Sunday if it rains",
       "thanks, don't move my meeting from Saturday to Sunday",
+      "thanks! don't move my meeting from Saturday to Sunday",
       "thanks, I don't want to move Saturday to Sunday",
     ]) {
       expect(parseNaturalRescheduleRequest(text, { now: NOW, receivedAt: NOW, tz: TZ, bookings: BOOKINGS })).toBeUndefined();
