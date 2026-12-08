@@ -24,7 +24,7 @@ function intake(replies: string[]) {
 }
 
 test("a ty or many-thanks tailed ADD PHOTOS text gets the upload link", async () => {
-  for (const text of ["ADD PHOTOS", "add photos ty", "ADD PHOTOS, ty!", "add photos,ty", "upload my photos, ty", "add photos, many thanks", "add photos many thanks", "upload my photos many thank you", "add a photo, many thx", "Add photos, many thanks so much!", "add photos! many thanks."]) {
+  for (const text of ["ADD PHOTOS", "add photos ty", "add photos ty so much", "ADD PHOTOS, ty!", "add photos,ty", "upload my photos, ty", "add photos, many thanks", "add photos many thanks", "upload my photos many thank you", "add a photo, many thx", "Add photos, many thanks so much!", "add photos! many thanks."]) {
     const replies: string[] = [];
     expect(await intake(replies).addRequest("+12125550100", text, "ref-1"), text).toBe(true);
     expect(replies, text).toHaveLength(1);
