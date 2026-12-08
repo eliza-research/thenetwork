@@ -98,6 +98,9 @@ test("a signed non-cancellation stays unread", () => {
   expect(explicitBookingCancellation("she said cancel my meeting - Sam")).toBeUndefined();
   expect(explicitBookingCancellation("I'm not cancelling - Sam")).toBeUndefined();
   expect(explicitBookingCancellation("I can't make it - Sunday")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting — On Sunday")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting — This Sunday")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting — Next Sunday")).toBeUndefined();
   expect(explicitBookingCancellation("cancel my meeting -")).toBeUndefined();
 });
 
@@ -114,5 +117,13 @@ test("a signed cancellation naming a start with no matching booking reports none
   await x.say("a", "I can't come Sunday 10 AM - Alice");
   expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
   expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+  expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
+});
+
+test("a day phrase after the dash is not a signature and leaves the booking", async () => {
+  const { x, oppId } = await bookedPair();
+  const before = x.sent.length;
+  await x.say("a", "cancel my meeting — On Sunday");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
   expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
 });
