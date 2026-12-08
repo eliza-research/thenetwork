@@ -39,6 +39,7 @@ import {
 } from "../src/index.ts";
 import { parseRescheduleCommand } from "../src/rescheduling.ts";
 import { venueBookingLink } from "../src/venue-booking-link.ts";
+import { contributionHistoryRequest } from "../service/contribution-history.ts";
 import { memberFactCommand } from "../service/member-fact-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { profileReadRequest, savedProfileText } from "../service/profile-read.ts";
@@ -726,6 +727,19 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
 
     const solo = soloConciergeRequest("anything fun tonight in Mission", "sf");
     expect(solo).toMatchObject({ period: "tonight", area: "Mission District", mentioned: true });
+
+    expect(contributionHistoryRequest("the contribution history")).toBe(1);
+    expect(contributionHistoryRequest("my contribution history")).toBe(1);
+    expect(contributionHistoryRequest("The contribution history.")).toBe(1);
+    expect(contributionHistoryRequest("the contribution history?")).toBe(1);
+    expect(contributionHistoryRequest("their contribution history")).toBeUndefined();
+    expect(contributionHistoryRequest("his contribution history")).toBeUndefined();
+    expect(contributionHistoryRequest("her contribution history")).toBeUndefined();
+    expect(contributionHistoryRequest("the contribution history page 2")).toBeUndefined();
+    expect(contributionHistoryRequest("the contribution history about me")).toBeUndefined();
+    expect(contributionHistoryRequest("she said the contribution history")).toBeUndefined();
+    expect(contributionHistoryRequest("show my contribution history")).toBe(1);
+    expect(contributionHistoryRequest("what have i contributed")).toBe(1);
   });
 
   test("already-onboarded teenAdmitted 17yo on friends opens social people_request cleanly while initial teen onboarding completes without solo venue spam", async () => {
