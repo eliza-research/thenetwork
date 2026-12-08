@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { businessSeats } from "@thenetwork/engine";
-import { POSTING_COPY, postingFacts, readPostingText, type JobPosting } from "../src/jobs.ts";
+import { POSTING_COPY, parsePosting, postingFacts, postingFromDraft, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { Mini } from "./mini.ts";
 
 const stored: JobPosting = {
@@ -137,4 +137,12 @@ describe("posting close command", () => {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
   });
+  test("a posting with no stated seniority still saves a level the matcher can use", () => {
+    const draft = { ...parsePosting("We're hiring a data analyst, 2 openings, $90k-$120k, hybrid in Brooklyn, must have SQL"), id: "job-2" };
+    const posting = postingFromDraft(draft, "mgr", 2);
+    expect(posting?.seniority).toBeDefined();
+    const tags = postingFacts(posting!).facets.flatMap(f => f.tags);
+    expect(tags.some(t => t.includes("seniority"))).toBe(true);
+  });
+
 });
