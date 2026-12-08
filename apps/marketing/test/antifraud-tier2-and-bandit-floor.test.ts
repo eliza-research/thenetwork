@@ -216,12 +216,14 @@ describe("Issue #1683: marketingPolicy tier>=2 alignment, hardened Sybil cluster
     if (!baseArm) throw new Error("Expected default NYC bandit arm");
 
     // Immature (< D14) or Sybil-quarantined outcomes must NOT credit Thompson Sampling alpha
+    // nor inflate beta by miscounting withheld joins as failures
     const immature = recordBanditObservation(
       baseArm,
       { exposures: 10, verifiedT2Joins: 5, verifiedT3Matches: 2, outcomeMaturityDays: 7 },
       new Date(baseMs + 7 * 86_400_000).toISOString(),
     );
     expect(immature.alpha).toBe(baseArm.alpha);
+    expect(immature.beta).toBe(baseArm.beta);
     expect(immature.verifiedT2Joins).toBe(0);
 
     const sybilObs = recordBanditObservation(
@@ -230,6 +232,7 @@ describe("Issue #1683: marketingPolicy tier>=2 alignment, hardened Sybil cluster
       new Date(baseMs + 14 * 86_400_000).toISOString(),
     );
     expect(sybilObs.alpha).toBe(baseArm.alpha);
+    expect(sybilObs.beta).toBe(baseArm.beta);
     expect(sybilObs.verifiedT2Joins).toBe(0);
 
     const mature = recordBanditObservation(
@@ -238,6 +241,7 @@ describe("Issue #1683: marketingPolicy tier>=2 alignment, hardened Sybil cluster
       new Date(baseMs + 14 * 86_400_000).toISOString(),
     );
     expect(mature.alpha).toBe(baseArm.alpha + 5);
+    expect(mature.beta).toBe(baseArm.beta + 5);
     expect(mature.verifiedT2Joins).toBe(5);
 
     // 50% agency payout holdback until Day-15 retention (<= 15% no-show)

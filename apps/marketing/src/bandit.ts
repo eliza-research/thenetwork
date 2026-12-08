@@ -564,7 +564,9 @@ export function recordBanditObservation(
   const addSpend = finiteNonNegInt(obs.spentCents);
 
   const nextAlpha = Number((arm.alpha + addT2 + addT3 * policy.t3QualityWeight).toFixed(4));
-  const failures = Math.max(0, addExposures - addT2);
+  // Defer Beta failure updates whenever an observation is immature (< D14) or Sybil-quarantined,
+  // so withheld joins are never miscounted as failures that bias the arm's posterior downward.
+  const failures = rewardEligible ? Math.max(0, addExposures - addT2) : 0;
   const nextBeta = Number((arm.beta + failures).toFixed(4));
 
   const updated: BanditArm = {
