@@ -741,13 +741,18 @@ function splitFromTarget(tail: string[], ctx: ReaderContext): Target | null {
 }
 
 function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const plain = t.replace(/^please,?\s+/, "").replace(/(?:,?\s+(?:please|pls|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?|thanks|thank you|thx|ty))+$/, "");
-  let core = t.replace(/\?+$/, "").replace(/(?:,?\s+(?:please|pls|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?|thanks|thank you|thx|ty))+$/, "");
+  const politeTail = /(?:,?\s+(?:please|pls|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?|thanks|thank you|thx|ty))+$/;
+  const plain = t.replace(/^please,?\s+/, "").replace(politeTail, "");
+  let core = t.replace(/\?+$/, "");
   for (;;) {
     const stripped = core.replace(/^(?:hey|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
     if (stripped === core) break;
     core = stripped;
   }
+  const explicit = /^take (.+) back from (.+)$/.exec(core);
+  const keepExplicit = explicit !== null && splitTakeBackRef(wordsOf(explicit[1]!), ctx)
+    && splitFromTarget(wordsOf(explicit[2]!), ctx) !== null;
+  if (!keepExplicit) core = core.replace(politeTail, "");
   if (core !== plain && (/^take (?:it|that|them) back$/.test(core) || /^(?:unsend|take back) (?:it|that|them|those)$/.test(core))) return null;
   const back = /^take back (.+)$/.exec(core);
   const split = /^take (.+) back(?: from (.+))?$/.exec(core);

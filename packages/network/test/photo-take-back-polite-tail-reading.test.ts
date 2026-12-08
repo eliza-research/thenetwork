@@ -28,6 +28,17 @@ test("a ty or many-thanks tailed take-back withdraws the photo", () => {
   expect(readPhotoMessage("take photo 1 back from Maya many thanks", ctx)).toMatchObject({ kind: "take_back", threadId: "t1", numbers: [1] });
 });
 
+test("a named recipient can be called Ty", () => {
+  const tyContext: ReaderContext = {
+    ...ctx,
+    photos: [{ ...ctx.photos[0]!, sharedWith: ["ty"] }],
+    threads: [{ threadId: "t2", recipientMemberId: "ty", firstName: "Ty" }],
+    currentThreadId: "t2",
+  };
+  expect(readPhotoMessage("take photo 1 back from Ty", tyContext)).toMatchObject({ kind: "take_back", threadId: "t2", numbers: [1] });
+  expect(readPhotoMessage("take photo 1 back from Ty ty", tyContext)).toMatchObject({ kind: "take_back", threadId: "t2", numbers: [1] });
+});
+
 test("a polite tail does not turn other talk into a take-back", () => {
   expect(readPhotoMessage("take 2 steps back ty", ctx).kind).toBe("none");
   expect(readPhotoMessage("take back what I said many thanks", ctx).kind).toBe("none");
