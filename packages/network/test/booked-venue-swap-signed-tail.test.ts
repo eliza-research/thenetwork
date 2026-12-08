@@ -41,6 +41,9 @@ test("unit: signed non-swaps stay non-swaps", () => {
     "let's meet somewhere else tomorrow - Sam",
     "let's meet somewhere else at 8 - Sam",
     "let's meet somewhere else, just kidding - Sam",
+    "let's meet somewhere else — Just Kidding",
+    "let's meet somewhere else — Never Mind",
+    "let's meet somewhere else - Jk",
     "let's not meet somewhere else - Sam",
     "should we go somewhere else? - Sam",
     "I don't want to go somewhere else - Sam",
@@ -81,5 +84,13 @@ test("a signed somewhere-else request in the booked reply swaps the booked venue
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
   await sim.say("v1", "let's meet somewhere else - Sam");
   expect(sim.net.opps.get(oppId)!.venueId).not.toBe(originalVenueId);
+  expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+});
+
+test("a retracted somewhere-else request in the booked reply keeps the booked venue", async () => {
+  const { sim, oppId } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+  await sim.say("v1", "let's meet somewhere else — Just Kidding");
+  expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
   expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
 });
