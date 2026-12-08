@@ -2,9 +2,10 @@ import {
   canBeMatched,
   DAY,
   externalAttributionLabel,
+  externalDailyMemberCap,
   externalDefaultMinInNetwork,
   externalDefaultWaitHours,
-  externalFallbackBudgetAllowed,
+  externalWeeklyMemberCap,
   externalFallbackTriggered,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
@@ -628,8 +629,8 @@ export class ExternalFallbackOrchestrator {
     return externalFallbackTriggered(input.inNetworkCount, minInNetwork, input.hoursWaited, waitHours);
   }
 
-  async checkBudget(tx: SQL | null, appId: AppId, memberId: MemberId, now = this.clock.now()): Promise<boolean> {
-    if (!tx) return true;
+  async checkBudget(tx: SQL | null, appId: AppId, memberId: MemberId, now = this.clock.now()): Promise<number> {
+    if (!tx) return Number.POSITIVE_INFINITY;
     try {
       const dayAgo = new Date(now - DAY);
       const weekAgo = new Date(now - 7 * DAY);
@@ -639,9 +640,12 @@ export class ExternalFallbackOrchestrator {
           count(*) filter (where created_at >= ${weekAgo})::int as weekly
         from network.external_rec_feedback
         where app_id = ${appId} and member_id = ${memberId} and action = 'shown'`;
-      return externalFallbackBudgetAllowed(Number(row?.daily ?? 0), Number(row?.weekly ?? 0), false);
+      return Math.min(
+        externalDailyMemberCap - Number(row?.daily ?? 0),
+        externalWeeklyMemberCap - Number(row?.weekly ?? 0),
+      );
     } catch (err) {
-      if (isMissingRelation(err)) return true;
+      if (isMissingRelation(err)) return Number.POSITIVE_INFINITY;
       throw err;
     }
   }
@@ -665,12 +669,12 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: "age_disallowed", recs: [], publicLinks: [] };
     }
 
-    const budgetOk = input.replay ? true : await this.checkBudget(tx, input.appId, input.memberId, now);
-    if (!budgetOk) {
+    const remaining = input.replay ? Number.POSITIVE_INFINITY : await this.checkBudget(tx, input.appId, input.memberId, now);
+    if (remaining <= 0) {
       return { triggered: false, blockedReason: "budget_exceeded", recs: [], publicLinks: [] };
     }
 
-    const limit = Math.max(1, Math.min(5, input.limit ?? 3));
+    const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
     const offset = Math.max(0, input.offset ?? 0);
 
     const res = await this.provider.query({

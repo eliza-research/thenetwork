@@ -154,6 +154,28 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(orch.hasActiveSession("ntwrk", "m-adult" as MemberId)).toBe(false);
   });
 
+  test("ExternalFallbackOrchestrator caps a page at the remaining daily/weekly budget", async () => {
+    const clock = new SimClock(START_MS);
+    const orch = new ExternalFallbackOrchestrator({ clock, allowLiveNetwork: false });
+    const tx = Object.assign(
+      async (strings: TemplateStringsArray) => (strings.join(" ").includes("as daily") ? [{ daily: 2, weekly: 9 }] : []),
+      { array: () => [] },
+    );
+    const res = await orch.fetchRecommendations(tx as never, {
+      appId: "ntwrk",
+      memberId: "m-adult" as MemberId,
+      memberAge: 28,
+      city: "nyc",
+      domain: "friendship",
+      candidateTags: ["interest:hiking"],
+      inNetworkCount: 0,
+      hoursWaited: 48,
+      memberRequested: true,
+      limit: 3,
+    });
+    expect(res.recs).toHaveLength(1);
+  });
+
   test("groupWarmSharedExternalEventPeers pairs >=2 adult members only and excludes minors", () => {
     const groups = groupWarmSharedExternalEventPeers(
       [
