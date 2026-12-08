@@ -1037,6 +1037,8 @@ function privateRelayTimingIsUncertain(text: string, ordinaryBody: { start: numb
   });
 }
 
+const RELAY_SIGNATURE_TAIL = /^\s*[-—–]\s*(?!(?:if|unless|wait|no|never|tomorrow|today|tonight|later|thanks|thank|please|pls|sorry|actually|maybe|stop|cancel|scratch|hold|hmm|lol|yes|ok|okay|sure|now|asap|first|only|when|after|before|until|once|next|this)\b)(?-i:[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s*$/i;
+
 function relayRecipientIsComplete(text: string, request: RegExpMatchArray, trailingRecipient: string | undefined): boolean {
   const after = text.slice(request.index! + request[0].length);
   if (UNPARSED_RELAY_DESTINATION.test(after) && !detachedRelayStatement(after)) {
@@ -1048,6 +1050,7 @@ function relayRecipientIsComplete(text: string, request: RegExpMatchArray, trail
   const tail = after.split(RELAY_SENTENCE, 1)[0]!;
   const continuation = tail.replace(/^[\s,:–—]+/u, "");
   return continuation === "" || privateCourtesy(tail) || TRAILING_PRIVATE_CONDITION.test(tail)
+    || (RELAY_SIGNATURE_TAIL.test(tail) && after[tail.length] !== "?")
     || (/^\s*[,–—]/u.test(tail) && independentRenewalFollowup(continuation));
 }
 
