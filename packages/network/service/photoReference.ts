@@ -646,8 +646,10 @@ function draftOf(t: string, original: string, ctx: ReaderContext, draft: ReaderD
   return { kind: "draft", hasReference, yes, no, result: hasReference ? r.result : null, numbers: hasReference ? numbersOf(r.result.chosen) : [], wantsSet: r.wantsSet, why: r.why };
 }
 
-function holdingsOf(t: string, ctx: ReaderContext): PhotoReading | null {
-  const h = t.replace(/\?+$/, "").replace(/ please$/, "").trim();
+function holdingsOf(t: string, ctx: ReaderContext, original: string): PhotoReading | null {
+  const signed = /[-—–]\s*(?!(?:[Ii]f|[Uu]nless)\b)([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)[.!]?\s*$/.exec(original);
+  const unsigned = signed ? t.replace(new RegExp(`[.!?]?\\s*[-—–]\\s*[a-z]+${signed[1]!.includes(" ") ? "\\s+[a-z]+" : ""}$`), "") : t;
+  const h = unsigned.replace(/\?+$/, "").replace(/ please$/, "").trim();
   if (/^(?:(?:show|list|see)(?: me)? )?my (?:photos|pics|pictures)$/.test(h)
     || /^(?:what|which) (?:photos|pics|pictures) (?:do you have|have you got)(?: of me)?$/.test(h)
     || /^who (?:has|can see|has seen) my (?:photos|pics|pictures)$/.test(h)) return { kind: "holdings", firstName: null };
@@ -787,6 +789,6 @@ export function readPhotoMessage(text: string, ctx: ReaderContext): PhotoReading
   if (/^photos ok$/.test(t)) return { kind: "photos_ok" };
   if (NO_MORE.test(t)) return { kind: "no_more_photos" };
   const share = parseRelayRequest(text).kind === "contact_share" && !(ctx.draft && relayAffirmsIt(text));
-  return holdingsOf(t, ctx) ?? nameOf(t, text, ctx) ?? deleteOf(t, text, ctx) ?? takeBackOf(t, text, ctx)
+  return holdingsOf(t, ctx, text) ?? nameOf(t, text, ctx) ?? deleteOf(t, text, ctx) ?? takeBackOf(t, text, ctx)
     ?? (hedged(t) || share ? NONE : sendOf(t, text, ctx) ?? (ctx.draft ? draftOf(t, text, ctx, ctx.draft) : NONE));
 }
