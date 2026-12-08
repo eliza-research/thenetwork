@@ -70,6 +70,39 @@ test("a take-back in a polite question frame or after a filler still withdraws t
   expect(readPhotoMessage("sorry, unsend them", ctx).kind).toBe("none");
 });
 
+test("a hi- or hello-headed take-back with the photo reference between take and back withdraws the photo", () => {
+  expect(readPhotoMessage("hi, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("hello, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("hi, take that photo back", ctx)).toMatchObject({ kind: "take_back", numbers: [1, 2] });
+  expect(readPhotoMessage("hello, take that photo back", ctx)).toMatchObject({ kind: "take_back", numbers: [1, 2] });
+  expect(readPhotoMessage("hi, take my photo back", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("hello, take my photo back", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("hi, take the photo back", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("hello, take the beach one back", ctx)).toMatchObject({ kind: "take_back", numbers: [2] });
+  expect(readPhotoMessage("hi, take the last one back", ctx)).toMatchObject({ kind: "take_back", numbers: [2] });
+  expect(readPhotoMessage("hi, take 1 and 2 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1, 2] });
+  expect(readPhotoMessage("hi take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("hi, take photo 1 back from Maya", ctx)).toMatchObject({ kind: "take_back", threadId: "t1", numbers: [1] });
+  expect(readPhotoMessage("hi, take photo 1 back please", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("hello, please take back the photo", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("hello, take back the beach one", ctx)).toMatchObject({ kind: "take_back", numbers: [2] });
+  expect(readPhotoMessage("hi, can you take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("hello, can you take my photo back?", ctx).kind).toBe("take_back");
+});
+
+test("a hi- or hello-headed bare-pronoun or non-photo take-back still withdraws nothing", () => {
+  expect(readPhotoMessage("hi, take it back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hello, take that back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hi, take back that", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hello, unsend that", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hi, take back those", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hello, take them back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hi, take back what I said", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hello, take 2 steps back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hi, take one back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("hello, take photo 1 back from Jordan", ctx).kind).toBe("none");
+});
+
 test("non-photo take-back phrases and non-match targets withdraw nothing", () => {
   expect(readPhotoMessage("take back what I said", ctx).kind).toBe("none");
   expect(readPhotoMessage("take my words back", ctx).kind).toBe("none");
