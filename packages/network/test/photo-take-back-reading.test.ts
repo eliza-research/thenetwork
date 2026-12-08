@@ -125,3 +125,10 @@ test("non-photo take-back phrases and non-match targets withdraw nothing", () =>
   expect(readPhotoMessage("take photo 1 back from Jordan thanks", ctx).kind).toBe("none");
   expect(readPhotoMessage("send photo 1 to Maya", ctx).kind).toBe("send");
 });
+
+test("an intensified apology head still withdraws the photo", () => {
+  expect(readPhotoMessage("really sorry, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("i'm really sorry, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("sorry about this, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("really sorry, take it back", ctx).kind).toBe("none");
+});
