@@ -47,6 +47,17 @@ test("unit: sorry-headed venue-change keywords still swap", () => {
   ]) expect(venueSwapIntent(text)).toBe(true);
 });
 
+test("unit: a negated statement about the original venue still swaps", () => {
+  for (const text of [
+    "swap the venue. the original venue doesn't work for me",
+    "sorry, let's meet somewhere else. the original venue doesn't work for me",
+    "sorry, let's meet somewhere else. the original venue does not work",
+    "sorry, let's meet somewhere else. the original place is not good",
+    "sorry, let's meet somewhere else. the original venue isn't great",
+    "sorry, let's meet somewhere else. the original venue never works",
+  ]) expect(venueSwapIntent(text)).toBe(true);
+});
+
 test("unit: sorry-headed non-swaps stay non-swaps", () => {
   for (const text of [
     "sorry, let's meet somewhere else if it rains",
@@ -68,6 +79,8 @@ test("unit: sorry-headed non-swaps stay non-swaps", () => {
     "sorry, let's meet somewhere else. forget it",
     "sorry, let's meet somewhere else. Actually, the original venue works for me.",
     "sorry, let's meet somewhere else. Actually, let's keep the original place.",
+    "sorry, let's meet somewhere else. the original venue is fine",
+    "sorry, let's meet somewhere else. the original place works",
   ]) expect(venueSwapIntent(text)).toBe(false);
 });
 
@@ -108,5 +121,16 @@ test("a sorry-headed somewhere-else request with a same-reply correction keeps t
   await sim.say("v1", "sorry, let's meet somewhere else. Actually, the original venue works for me.");
 
   expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+  expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+});
+
+test("a negative statement about the original venue preserves the swap request", async () => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", "Swap the venue. The original venue doesn't work for me.");
+
+  expect(sim.net.opps.get(oppId)!.venueId).not.toBe(originalVenueId);
   expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
 });
