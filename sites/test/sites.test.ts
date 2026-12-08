@@ -775,6 +775,11 @@ test("toE164 accepts US numbers only (the join page client)", () => {
   expect(toE164("+44 20 7946 0958")).toBeNull();
   expect(toE164("012 555 0123")).toBeNull();
   expect(toE164("555-0123")).toBeNull();
+    expect(toE164("(212) 555-0101")).toBe("+12125550101");
+    expect(toE164("+1 212 555 0101")).toBe("+12125550101");
+    expect(toE164("212+5550101")).toBeNull();
+    expect(toE164("++12125550101")).toBeNull();
+    expect(toE164("1+2125550101")).toBeNull();
 });
 
 test("retired Settings URLs refuse an old static account page over HTTP", async () => {
