@@ -108,8 +108,11 @@ export function inviteReviewReference(value: string | undefined): string | undef
   return value?.length === 36 && /^mir_[a-f0-9]{32}$/.test(value) ? value : undefined;
 }
 
+const SORRY_HEAD = /^(?:(?:i['’]m|i am|im)\s+)?(?:so\s+|really\s+|very\s+)?sorry(?:[ ,]*[,.!?—–-][ ,]*|[ ,]+)/i;
+
 export function inviteReviewCommand(text: string): string | undefined {
-  return /^check invite (mir_[0-9a-f]{32})[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
+  const stripped = text.trim().replace(SORRY_HEAD, "");
+  return /^check invite (mir_[0-9a-f]{32})[.!]?$/i.exec(stripped)?.[1]?.toLowerCase();
 }
 
 /** The one exact review token the contact scan may omit from the issuer's private reply. */
