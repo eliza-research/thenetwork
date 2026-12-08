@@ -12878,6 +12878,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const missingTitle = !merged.title;
     const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
+    if (!missingRate && !gigRateInRange(merged)) {
+      m.gigPosting = { ...merged, asks, asked: "rate", ready: false };
+      m.awaiting = { kind: "gig_posting", at: this.now() };
+      const bounds = merged.rateUnit === "hourly" ? "between $15 and $500 an hour"
+        : merged.rateUnit === "daily" ? "between $100 and $4,000 a day"
+          : "between $25 and $50,000 fixed";
+      return reply(`That pay rate is outside the range I can post. What is the pay rate (${bounds})?`);
+    }
     const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
     if (missingTitle || missingRate || missingArea) {
       const asked: GigPostingDraft["asked"] = missingTitle ? "title" : missingRate ? "rate" : "area";
