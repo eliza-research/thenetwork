@@ -568,7 +568,7 @@ export function smsDomainCommand(text: string): DomainCommand | null {
   if (!cmd) return null;
   if (cmd.action === "list") return cmd;
   const norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'").replace(/\s+/g, " ")
-    .replace(/(?:[, ]+(?:ty|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?))+([.!?]*)$/i, "$1");
+    .replace(/(?:[, ]+(?:ty|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?))+\s*([.!?]*)$/i, "$1");
   if (PARTICIPATION_CATEGORY_SUFFIX_RE.test(norm)) return null;
   const prefix = DOMAIN_COMMAND_PREFIX_RE.exec(norm);
   if (norm.split(/\s+/).length > 12 || !prefix) return null;

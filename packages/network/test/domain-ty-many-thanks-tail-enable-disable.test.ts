@@ -14,6 +14,8 @@ describe("ty or many-thanks tailed domain enable/disable command", () => {
     expect(smsDomainCommand("turn on business many thank you")).toEqual({ action: "enable", domains: ["business"] });
     expect(smsDomainCommand("enable friendships many thx")).toEqual({ action: "enable", domains: ["friendship"] });
     expect(smsDomainCommand("enable business many thanks so much")).toEqual({ action: "enable", domains: ["business"] });
+    expect(smsDomainCommand("ENABLE BUSINESS TY !")).toEqual({ action: "enable", domains: ["business"] });
+    expect(smsDomainCommand("enable business many thanks !")).toEqual({ action: "enable", domains: ["business"] });
   });
 
   test("reads every domain in a ty or many-thanks tailed disable command", () => {
@@ -31,6 +33,7 @@ describe("ty or many-thanks tailed domain enable/disable command", () => {
 
   test("still refuses category, quoted, reported, and conditional texts", () => {
     expect(smsDomainCommand("turn off dating suggestions ty")).toBeNull();
+    expect(smsDomainCommand("turn off dating suggestions, ty !")).toBeNull();
     expect(smsDomainCommand("turn on dating suggestions many thanks")).toBeNull();
     expect(smsDomainCommand("she said disable dating ty")).toBeNull();
     expect(smsDomainCommand('"disable dating ty"')).toBeNull();
