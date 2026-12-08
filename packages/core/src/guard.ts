@@ -278,7 +278,7 @@ const NANP = /^1?[2-9]\d\d[2-9]\d{6}$/;
  * word excuses a number only when it has no explicit `+` prefix and is not a North American number:
  * "my id 2125550102" and "id +44 7911 123456" are caught, while "order #1234567890" and "ref 555-0102" stay clean.
  */
-function isPhone(text: string, m: RegExpExecArray): boolean {
+export function isPhone(text: string, m: RegExpExecArray): boolean {
   const before = text.slice(Math.max(0, m.index - 24), m.index);
   const digits = m[0].replace(/\D/g, "");
   if (/#\s*$|\b(?:order|conf|confirmation|ref|reference|booking|ticket|tracking|invoice|receipt|account|acct|case|id)\b[\s:#.no]*$/.test(before)

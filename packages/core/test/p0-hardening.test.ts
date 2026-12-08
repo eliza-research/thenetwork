@@ -381,6 +381,15 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(maskPii("Unicode dash 123–45–6789")).toBe("Unicode dash [REDACTED_SSN]");
   });
 
+  it("7b. maskPii keeps year lists and labelled references the leak guard excuses, and still masks real phones", () => {
+    expect(maskPii("years 2020 2021 2022 were fine")).toBe("years 2020 2021 2022 were fine");
+    expect(maskPii("ref 555-0102")).toBe("ref 555-0102");
+    expect(maskPii("ticket 555-0102 please")).toBe("ticket 555-0102 please");
+    expect(maskPii("call 212-555-0102")).toBe("call [phone]");
+    expect(maskPii("my id 2125550102")).toBe("my id [phone]");
+    expect(maskPii("call (212) 555-0102 anytime")).toBe("call ([phone] anytime");
+  });
+
   it("8. ReviewJudgeWorker: non-collapsing city scaling, immutable minor frontier lock, and non-terminal budget_reached recovery", async () => {
     // 8a. City scaling never collapses when explicit app cap or explicit per-city cap is configured
     const explicitAppLimits = reviewJudgeLimitsFromEnv({
