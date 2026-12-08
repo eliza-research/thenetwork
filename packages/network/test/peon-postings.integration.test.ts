@@ -609,6 +609,10 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "hiring 2 data analysts $90k-$120k? is that enough",
       "hiring a data analyst $90k-$120k? what do you think",
       "hiring a data analyst, $90k-$120k? or $100k-$130k",
+      "hiring a data analyst $90.5k-$120k? or should I wait",
+      "hiring a data analyst $90.5k-$120k? what do you think",
+      "hiring 2 data analysts $90.5k-$120k? is that enough",
+      "hiring a data analyst $90k-$120.5k? or should I wait",
       "Hiring a data analyst is expensive, $90k-$120k",
       "Hiring 2 baristas, $18-$22/hr",
     ]) {
@@ -623,6 +627,7 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "Hiring a data analyst in Brooklyn, $90k-$120k",
       "Hiring a senior data analyst: $90k-$120k, remote",
       "Hiring a data analyst, $90k-$120k, remote. Questions? DM me",
+      "Hiring a data analyst, $90.5k-$120.5k, remote",
     ]) {
       expect(isPostingCommand(valid), valid).toBe(true);
       const step = readPostingText(valid, { postings: [], newId: "job-new", storedPosting: () => undefined });
