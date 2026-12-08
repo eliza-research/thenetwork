@@ -64,6 +64,11 @@ const LOOKS = /\b(?:hot|hotter|hottest|sexy|sexier|sexiest|cute|cuter|cutest|pre
 const CODES = [/\bp(?:h|ri|of|dr)_[a-z0-9]+/, /\b[0-9a-f]{16,}\b/, /https?:\/\//, /\bwww\./];
 const PLURAL = `(?:${PHOTO_PLURALS.join("|")})`;
 const NO_MORE = new RegExp(`^(?:no more ${PLURAL}|(?:don't|dont|do not) send me (?:any )?(?:more )?${PLURAL}|stop sending me ${PLURAL}|no ${PLURAL} from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?${PLURAL}(?: from matches)?)$`);
+const PHOTOS_OK_HEAD = /^(?:sorry),?\s+/;
+const PHOTOS_OK_TAIL = /,?\s+please$/;
+function photosOkPreference(t: string): string {
+  return t.replace(PHOTOS_OK_HEAD, "").replace(PHOTOS_OK_TAIL, "");
+}
 const HEDGE_START = /^(?:should i|do you think|is it ok (?:to|if)|would it be|what if|maybe|if)\b/;
 const HEDGE_WORDS = /\b(?:later|eventually|at some point|one day|tomorrow|after (?:the date|we meet)|or not)\b/;
 const HEDGE_QUESTION = /^(?:should|would|could i|is it|do you|can i)\b/;
@@ -784,7 +789,7 @@ function hedged(t: string): boolean {
 export function readPhotoMessage(text: string, ctx: ReaderContext): PhotoReading {
   const t = normalized(text);
   if (!t) return NONE;
-  if (/^photos ok$/.test(t)) return { kind: "photos_ok" };
+  if (/^photos ok$/.test(t) || /^photos ok$/.test(photosOkPreference(t))) return { kind: "photos_ok" };
   if (NO_MORE.test(t)) return { kind: "no_more_photos" };
   const share = parseRelayRequest(text).kind === "contact_share" && !(ctx.draft && relayAffirmsIt(text));
   return holdingsOf(t, ctx) ?? nameOf(t, text, ctx) ?? deleteOf(t, text, ctx) ?? takeBackOf(t, text, ctx)
