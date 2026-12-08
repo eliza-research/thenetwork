@@ -547,7 +547,7 @@ export function computeTimeSeries(
       if (!m) continue;
       if ((m.invitedBy ? "referral" : "organic") !== filter.channel) continue;
     }
-    if (filter.desireLane && resolveDesireLane({ appId: filter.appId }) !== filter.desireLane) continue;
+    if (filter.desireLane && resolveDesireLane({ appId: filter.appId && filter.appId !== "all" ? filter.appId : undefined }) !== filter.desireLane) continue;
     if (filter.campaignId || filter.entrySurface) continue;
     const iso = new Date(item.t).toISOString();
     const bucket = granularity === "hour"
