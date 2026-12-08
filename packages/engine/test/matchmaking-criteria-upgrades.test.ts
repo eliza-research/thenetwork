@@ -12,6 +12,7 @@ import type { Candidate, EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
+import { chooseTimeOptions } from "../src/attention.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -534,4 +535,16 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+  test("a fixed event slot is checked at its own time only, not extended", () => {
+    const start = fromLocal(2026, 11, 17, 19, "America/New_York");
+    const window = { start, end: start + HOUR };
+    const member = {
+      memberId: "u1", tz: "America/New_York",
+      away: [{ start: start + 1.5 * HOUR, end: start + 4 * HOUR }],
+    };
+    const out = chooseTimeOptions([member], NOW, { tz: "America/New_York", window, fixed: true });
+    expect(out.slots).toHaveLength(1);
+    expect(out.slots[0]!.slot).toEqual(window);
+  });
+
 });
