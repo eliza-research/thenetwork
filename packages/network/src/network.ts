@@ -868,7 +868,7 @@ export interface BringAFriendCommand {
 
 const BRING_A_FRIEND_NEG_RE = /\b(?:don'?t|do\s+not|not|can'?t|cannot|won'?t|no)\s+(?:want\s+to\s+)?(?:bring(?:ing)?|add(?:ing)?)\b/i;
 const BRING_A_FRIEND_NAMED_RE = /\b(?:(?:[Cc]an|[Cc]ould|[Mm]ay)\s+[Ii]|[Ii](?:'d|\s+would)\s+like\s+to|[Ii]\s+want\s+to|[Ww]anna)?\s*(?:[Bb]ring|[Aa]dd)\s+(?:my\s+)?(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+([A-Z][a-z]{1,24})\b|\B\+1\s+(?:my\s+(friend|buddy|pal|coworker|colleague|roommate|cousin|sister|brother|sibling)\s+)?([A-Z][a-z]{1,24})\b/;
-const BRING_A_FRIEND_ASK_RE = /^\s*bring\s+my\s+(?:\+1|plus[- ]?one|friend\b(?!['’]s))|\b(?:(?:can|could|may)\s+i\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|bring\s+(?:a\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i(?:'d|\s+would)\s+like\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i\s+want\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|add\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one)\b)/i;
+const BRING_A_FRIEND_ASK_RE = /^\s*bring\s+my\s+(?:\+1|plus[- ]?one(?!['’]s)|friend\b(?!['’]s))|\b(?:(?:can|could|may)\s+i\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|bring\s+(?:a\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i(?:'d|\s+would)\s+like\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|i\s+want\s+to\s+bring\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one|friend\b(?!['’]s))|add\s+(?:a\s+|my\s+)?(?:\+1|plus[- ]?one)\b)/i;
 
 function relationshipForKinWord(raw?: string): MemberInviteRequest["relationship"] {
   const w = (raw ?? "").toLowerCase();

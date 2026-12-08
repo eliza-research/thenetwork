@@ -20,6 +20,9 @@ test("an oops-headed unnamed bring-a-friend request starts the same +1 name ques
   expect(parseBringAFriendCommand("oops, don't bring my friend")).toBeUndefined();
   expect(parseBringAFriendCommand("oops, I don't want to bring my friend")).toBeUndefined();
   expect(parseBringAFriendCommand("oops, bring my friend's camera")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, bring my plus-one's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, bring my plus-one\u2019s jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, bring my friend\u2019s jacket")).toBeUndefined();
   expect(parseBringAFriendCommand("oops")).toBeUndefined();
   expect(parseBringAFriendCommand("oopsie, bring my friend")).toBeUndefined();
   expect(parseBringAFriendCommand("whoops, bring my friend")).toBeUndefined();
@@ -42,4 +45,19 @@ test("an oops-headed unnamed bring-a-friend request starts the same +1 name ques
   await w.say("adult", "CONFIRM INVITE");
   expect(requests).toHaveLength(1);
   expect(requests[0]).toMatchObject({ inviterId: "adult", firstName: "Maya", relationship: "friend" });
+});
+
+test("an oops-headed possessive plus-one phrase does not open a +1 invite", async () => {
+  const world = new Mini([{ id: "adult", name: "Example Member", age: 29, area: "Williamsburg" }], {
+    growth: true,
+    memberInviteTurnAllowed: () => true,
+    issueMemberInvite: () => {
+      throw new Error("Unexpected invite issuance");
+    },
+  });
+  await world.onboard("adult");
+  await world.say("adult", "oops, bring my plus-one's jacket");
+  expect(world.to("adult").map(message => message.body)).not.toEqual(
+    expect.arrayContaining([expect.stringContaining("Want to bring a +1?")]),
+  );
 });
