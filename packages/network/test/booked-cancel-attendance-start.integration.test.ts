@@ -77,6 +77,9 @@ test("a greeting-headed cancellation reads the same as the bare form", () => {
   expect(explicitBookingCancellation("hi, I can't make it Saturday at 7:00")).toEqual({ day: "saturday", time: "07:00", altTime: "19:00" });
   expect(explicitBookingCancellation("hey, sorry, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
   expect(explicitBookingCancellation("hey! cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("hey. cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("hey. I can't come Sunday 10 AM")).toEqual({ day: "sunday", time: "10:00" });
+  expect(explicitBookingCancellation("hi. I can't make it Saturday at 7:00")).toEqual({ day: "saturday", time: "07:00", altTime: "19:00" });
 });
 
 test("a greeting-headed non-cancellation stays unread", () => {
@@ -85,6 +88,8 @@ test("a greeting-headed non-cancellation stays unread", () => {
   expect(explicitBookingCancellation("hey, if I can't make it, start without me")).toBeUndefined();
   expect(explicitBookingCancellation("hey, can you cancel it for someone else")).toBeUndefined();
   expect(explicitBookingCancellation("hey, I can't make it if it rains")).toBeUndefined();
+  expect(explicitBookingCancellation("hey. I'm not cancelling")).toBeUndefined();
+  expect(explicitBookingCancellation("hey. tell them I can't make it")).toBeUndefined();
 });
 
 test("a greeting-headed refusal naming the booked start cancels the meeting", async () => {
@@ -98,6 +103,15 @@ test("a greeting-headed refusal naming a start with no matching booking reports 
   const { x, oppId } = await bookedPair();
   const before = x.sent.length;
   await x.say("a", "Hey, I can't come Sunday 10 AM");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+  expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
+});
+
+test("a period-separated greeting-headed refusal naming a start with no matching booking reports none and leaves the booking", async () => {
+  const { x, oppId } = await bookedPair();
+  const before = x.sent.length;
+  await x.say("a", "Hey. I can't come Sunday 10 AM");
   expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
   expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
   expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);

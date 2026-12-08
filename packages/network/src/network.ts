@@ -950,7 +950,7 @@ function parseCancelClock(match: RegExpExecArray): BookingCancellation {
 
 export function explicitBookingCancellation(text: string): BookingCancellation | undefined {
   const command = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ")
-    .replace(/^(?:hey|hi|hello)(?:\s*[,!]\s*|\s+)/i, "");
+    .replace(/^(?:hey|hi|hello)(?:\s*[,.!]\s*|\s+)/i, "");
   const booking = BOOKING_CANCEL.exec(command) ?? EXACT_ATTENDANCE_CANCEL.exec(command);
   if (booking) return booking[1] ? { localStart: `${booking[1]} ${booking[2]}` } : {};
   const dayTime = DAY_TIME_CANCEL.exec(command) ?? ATTENDANCE_DAY_TIME_CANCEL.exec(command);
