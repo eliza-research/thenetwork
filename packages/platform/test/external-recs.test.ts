@@ -554,7 +554,18 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
                     description: "Sunday morning book discussion",
                     eventUrl: "https://www.meetup.com/nyc-books/events/m1/",
                     dateTime: "2026-11-22T15:00:00Z",
-                    venue: { name: "McNally Jackson Cafe" },
+                    venue: { name: "McNally Jackson Cafe", city: "New York" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m2",
+                    title: "Boston Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/boston-books/events/m2/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Some Hall", city: "Boston" },
                   },
                 },
               }],
