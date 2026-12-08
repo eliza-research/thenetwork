@@ -224,6 +224,29 @@ for (const s of stores) {
       expect((await store.getMembership(person.id, "peon"))?.state).toBe("active");
     });
 
+    test("START does not reactivate a membership paused by disabling its domain", async () => {
+      if (!(store instanceof PgPeopleStore)) return;
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "friends", phone);
+      expect((await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Sam", age: 29, consent: consentOf("friends"),
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      expect((await callApi(c, "friends", "POST", "/api/me/domains", { enable: ["dating"] }, cookie)).status).toBe(200);
+      expect((await store.getMembership(person.id, "slop"))?.state).toBe("active");
+      expect((await callApi(c, "friends", "POST", "/api/me/domains", { disable: ["dating"] }, cookie)).status).toBe(200);
+      expect((await store.getMembership(person.id, "slop"))?.state).toBe("paused");
+
+      const start = await store.recordCarrierStart({
+        e164: phone, app: "slop", line: null, state: "opted_in",
+        source: "keyword:start", wording: "START keyword", ref: "test-start", at: c.clock.t,
+      }, c.api.accounts.phoneHash(phone));
+      expect(start).toBe("recorded");
+      expect((await store.getMembership(person.id, "slop"))?.state).toBe("paused");
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+    });
+
     test("minors are hard-refused on dating/business expansion and ageLowered immediately revokes dating & business", async () => {
       const c = makeCtx(store);
       const teenPhone = newPhone();
