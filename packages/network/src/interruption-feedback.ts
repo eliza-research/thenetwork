@@ -20,7 +20,7 @@ export function interruptionFeedbackKey(app: string, memberId: string, opportuni
   return `${interruptionFeedbackPrefix}${interruptionFeedbackCode(app, memberId, opportunityId)}:${memberId}`;
 }
 
-const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
+const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)(?:[.!?])?[, ]+/i;
 const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
 
 export function interruptionFeedbackAnswer(line: string): { worthwhile: boolean; app: string; code: string } | undefined {

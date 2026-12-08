@@ -205,6 +205,9 @@ test("a polite WORTH reply still parses as a direct survey answer", () => {
   const code = "abcdefghijklmnop";
   expect(interruptionFeedbackAnswer(`WORTH YES FRIENDS ${code}`)).toEqual({ worthwhile: true, app: "friends", code });
   expect(interruptionFeedbackAnswer(`thanks, WORTH YES FRIENDS ${code}`)).toEqual({ worthwhile: true, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`thanks! WORTH YES FRIENDS ${code}`)).toEqual({ worthwhile: true, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`please! WORTH YES FRIENDS ${code}`)).toEqual({ worthwhile: true, app: "friends", code });
+  expect(interruptionFeedbackAnswer(`thanks. WORTH YES FRIENDS ${code}`)).toEqual({ worthwhile: true, app: "friends", code });
   expect(interruptionFeedbackAnswer(`thank you, WORTH NO FRIENDS ${code}`)).toEqual({ worthwhile: false, app: "friends", code });
   expect(interruptionFeedbackAnswer(`WORTH YES FRIENDS ${code} please`)).toEqual({ worthwhile: true, app: "friends", code });
   expect(interruptionFeedbackAnswer(`WORTH NO FRIENDS ${code}, thanks`)).toEqual({ worthwhile: false, app: "friends", code });
