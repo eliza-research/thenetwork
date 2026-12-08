@@ -1,10 +1,10 @@
 import type { NetworkEvent } from "./types.ts";
 
 const EXPLICIT_EVENT_MIN_AGES = [
-  /(?<!\$)\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|(?:and|or|&)[\s-]*(?:older|up|over))/gi,
-  /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?!\s+(?:tax|fees?|tip|people|guests?|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?))/gi,
+  /(?<!\$)\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|attendees?|participants?|members?|runners?|exhibitors?|performers?|volunteers?|stalls?|sponsors?|food\s+trucks?|tickets?|seats?|workshops?|stages?|photos?|items?|products?|dishes?|beers?|cocktails?|mocktails?|prizes?|raffle\s+prizes?|pages?|seniors?|singles?|bands?|djs?)\b)|(?:and|or|&)[\s-]*(?:older|up|over))/gi,
+  /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?!\s+(?:tax|fees?|tip|people|guests?|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|attendees?|participants?|members?|runners?|exhibitors?|performers?|volunteers?|stalls?|sponsors?|food\s+trucks?|tickets?|seats?|workshops?|stages?|photos?|items?|products?|dishes?|beers?|cocktails?|mocktails?|prizes?|raffle\s+prizes?|pages?|seniors?|singles?|bands?|djs?))/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
-  /\b(?:minimum|min\.?)\s+age\s*:?\s*(\d{1,3})\b/gi,
+  /\b(?:minimum|min\.)\s+age\s*:?\s*(\d{1,3})\b/gi,
   /\bover[ -](\d{1,3})s\b/gi,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
@@ -16,8 +16,8 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)\s+)\bmust\s+be\s+at\s+least\s+(\d{1,3})\b(?!\s*%)(?!\s+(?:people|guests?|attendees|members?|players?|characters?|items?|songs?|books?|tickets?|vendors?|minutes?|hours?|days?|weeks?|months?|dollars?|percent|degrees?|miles?|km|ft|feet|inches?|lbs?|kg|words?)\b)(?!\s+(?:years?|yrs?)\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,
 ];
 const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b/gi;
-const ADULT_21_CUES = /\b(?:(?<!\$)21\s*\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
-const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|(?<!\$)18\s*\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
+const ADULT_21_CUES = /\b(?:(?<!\$)21\s*\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|attendees?|participants?|members?|runners?|exhibitors?|performers?|volunteers?|stalls?|sponsors?|food\s+trucks?|tickets?|seats?|workshops?|stages?|photos?|items?|products?|dishes?|beers?|cocktails?|mocktails?|prizes?|raffle\s+prizes?|pages?|seniors?|singles?|bands?|djs?)\b)|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
+const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|(?<!\$)18\s*\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|attendees?|participants?|members?|runners?|exhibitors?|performers?|volunteers?|stalls?|sponsors?|food\s+trucks?|tickets?|seats?|workshops?|stages?|photos?|items?|products?|dishes?|beers?|cocktails?|mocktails?|prizes?|raffle\s+prizes?|pages?|seniors?|singles?|bands?|djs?)\b)|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
 
 export function listedEventMinimumAge(
   event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
