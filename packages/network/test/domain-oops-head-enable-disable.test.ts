@@ -24,6 +24,12 @@ describe("oops-headed domain enable/disable commands", () => {
     });
   });
 
+  test("reads a period-headed oops command", () => {
+    expect(smsDomainCommand("Oops. Turn off dating")).toEqual({ action: "disable", domains: ["dating"] });
+    expect(smsDomainCommand("Oops. Turn on business")).toEqual({ action: "enable", domains: ["business"] });
+    expect(smsDomainCommand("oops. turn off dating")).toEqual({ action: "disable", domains: ["dating"] });
+  });
+
   test("enables a domain when the command starts with oops", () => {
     expect(smsDomainCommand("oops, turn on business")).toEqual({ action: "enable", domains: ["business"] });
     expect(smsDomainCommand("oops, enable business")).toEqual({ action: "enable", domains: ["business"] });
@@ -39,6 +45,8 @@ describe("oops-headed domain enable/disable commands", () => {
 
   test("oops-headed non-commands stay unread", () => {
     expect(smsDomainCommand("oops")).toBeNull();
+    expect(smsDomainCommand("oops.")).toBeNull();
+    expect(smsDomainCommand("oops. I love dating")).toBeNull();
     expect(smsDomainCommand("oops, I love dating")).toBeNull();
     expect(smsDomainCommand("oops, show me dating")).toBeNull();
     expect(smsDomainCommand("whoops, turn off dating")).toBeNull();
