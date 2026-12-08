@@ -123,11 +123,22 @@ describe("proof payout anti-fraud gate", () => {
     expect(after?.status).toBe("paid");
   });
 
-  // Tier 1-3 tasks must NEVER bypass anti-fraud vesting holds or the $20 consumer lifetime cap;
-  // only Tier 4 contractor/wage tasks are exempt from the consumer referral lifetime cap.
-  test("tier-1 payout enforces the $20 consumer lifetime cap and D7/D14 vesting hold (no tier: 4 bypass)", async () => {
-    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+  // Tier 0-1 tasks are strictly non-payable ($0); Tier 2-3 tasks must NEVER bypass
+  // anti-fraud vesting holds or the $20 consumer lifetime cap; only Tier 4 contractor/wage
+  // tasks are exempt from the consumer referral lifetime cap.
+  test("tier-1 payout is strictly blocked ($0) and tier-2 payout enforces the $20 consumer lifetime cap (no tier: 4 bypass)", async () => {
+    const t1 = await setupWorker("postpaid", "approved", {
       tier: 1,
+      amountCents: 500,
+    });
+    const t1Res = await t1.engine.submitAndEvaluateProof({ taskId: t1.task.id, ...inventedProof });
+    expect(t1Res.approved).toBe(true);
+    expect(t1Res.payoutAuthorized).toBe(false);
+    expect(t1Res.payoutError ?? "").toContain("vesting_tier_not_payable");
+    expect((await t1.store.getTask(t1.task.id))?.status).not.toBe("paid");
+
+    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+      tier: 2,
       amountCents: 2_500,
     });
     const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
@@ -159,20 +170,20 @@ describe("proof payout anti-fraud gate", () => {
     expect((await t4.store.getTask(t4.task.id))?.status).toBe("paid");
   });
 
-  test("prior consumer-bonus lifetime total enforces the $20 cap on tier-1..3 tasks but not tier-4 contractor wages", async () => {
-    const t1 = await setupWorker("postpaid", "approved", {
-      tier: 1,
+  test("prior consumer-bonus lifetime total enforces the $20 cap on tier-2..3 tasks but not tier-4 contractor wages", async () => {
+    const t2 = await setupWorker("postpaid", "approved", {
+      tier: 2,
       amountCents: 1_500,
       extraClaims: [
         { amountCents: 1_000, status: "approved" },
         { amountCents: 500, status: "vesting" },
       ],
     });
-    const t1Res = await t1.engine.submitAndEvaluateProof({ taskId: t1.task.id, ...inventedProof });
-    expect(t1Res.approved).toBe(true);
-    expect(t1Res.payoutAuthorized).toBe(false);
-    expect(t1Res.payoutError ?? "").toContain("lifetime_person_cap_exceeded_2000c");
-    expect((await t1.store.getTask(t1.task.id))?.status).not.toBe("paid");
+    const t2Res = await t2.engine.submitAndEvaluateProof({ taskId: t2.task.id, ...inventedProof });
+    expect(t2Res.approved).toBe(true);
+    expect(t2Res.payoutAuthorized).toBe(false);
+    expect(t2Res.payoutError ?? "").toContain("lifetime_person_cap_exceeded_2000c");
+    expect((await t2.store.getTask(t2.task.id))?.status).not.toBe("paid");
 
     const t4 = await setupWorker("postpaid", "approved", {
       tier: 4,
@@ -235,7 +246,7 @@ describe("proof payout anti-fraud gate", () => {
 
   test("prepaid worker above the MVNO cap is still blocked", async () => {
     const { store, engine, task } = await setupWorker("prepaid", "approved", {
-      tier: 1,
+      tier: 2,
       amountCents: 10_000,
     });
     const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });

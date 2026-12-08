@@ -43,6 +43,7 @@ import {
   maxOpTouchesPerDay,
   maxPlatformReportRisk,
   maxUnansweredCold,
+  minPayableVestingTier,
   minIntakeQualityScore,
   mvnoBonusCapCents,
   queuePressurePaused,
@@ -351,7 +352,7 @@ export function evaluateAntiFraudPayout(input: AntiFraudPolicyInput): AntiFraudP
   );
 
   if (allowed) return { allowed: true };
-  if (input.tier < 1) return { allowed: false, reason: "vesting_tier_not_payable" };
+  if (input.tier < minPayableVestingTier) return { allowed: false, reason: "vesting_tier_not_payable" };
   if (input.amountCents <= 0) return { allowed: false, reason: "non_positive_amount" };
   if (isVoip) return { allowed: false, reason: "voip_blocked" };
   if (isPrepaidOrMvno && input.amountCents > mvnoBonusCapCents) {

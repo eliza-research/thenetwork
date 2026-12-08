@@ -13,6 +13,8 @@ export const marketingAdultAge: number = 18;
 /** Story: Hire and pay only verified adult participants within campaign limits / Only verified adults aged 18 through 120 may participate in paid marketing tasks (spec/marketingPolicy.md) */
 export const marketingMaxAge: number = 120;
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) */
+export const minPayableVestingTier: number = 2;
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) */
 export const mvnoBonusCapCents: number = 200;
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) */
 export const consumerLifetimeBonusCapCents: number = 2000;
@@ -20,6 +22,12 @@ export const consumerLifetimeBonusCapCents: number = 2000;
 export const w9AnnualThresholdCents: number = 50000;
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Bandit arms stay eligible only within CPA and STOP-rate ceilings (spec/marketingPolicy.md) */
 export const banditMaxStopRateBps: number = 500;
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) */
+export const banditMinStopSamples: number = 200;
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) */
+export const banditQ1Q2MaxCpaCents: number = 4500;
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) */
+export const banditSteadyStateMaxCpaCents: number = 2500;
 /** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / Cross-surface contact safety and cooldowns block minors, opt-outs, bans, quiet hours, and spam streaks (spec/marketingPolicy.md) */
 export const coldCooldownDays: number = 14;
 /** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / Cross-surface contact safety and cooldowns block minors, opt-outs, bans, quiet hours, and spam streaks (spec/marketingPolicy.md) */
@@ -137,7 +145,14 @@ export function lawCreatorProofRequiresLikenessRelease(hasEvidenceUrl: boolean, 
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) @throws {never} */
 //@ pure
 export function antiFraudPayoutAllowed(tier: number, amountCents: number, isPrepaidOrMvno: boolean, isVoip: boolean, priorLifetimeCents: number, annualWorkerCents: number, hasW9: boolean, mediaDuplicate: boolean, clusterQuarantined: boolean): boolean {
-  return tier >= 1 && amountCents > 0 && priorLifetimeCents >= 0 && annualWorkerCents >= 0 && !isVoip && (!isPrepaidOrMvno || amountCents <= mvnoBonusCapCents) && (tier >= 4 || exact_marketingPolicy(priorLifetimeCents + amountCents) <= consumerLifetimeBonusCapCents) && (exact_marketingPolicy(annualWorkerCents + amountCents) <= w9AnnualThresholdCents || hasW9) && !mediaDuplicate && !clusterQuarantined;
+  return tier >= minPayableVestingTier && amountCents > 0 && priorLifetimeCents >= 0 && annualWorkerCents >= 0 && !isVoip && (!isPrepaidOrMvno || amountCents <= mvnoBonusCapCents) && (tier >= 4 || exact_marketingPolicy(priorLifetimeCents + amountCents) <= consumerLifetimeBonusCapCents) && (exact_marketingPolicy(annualWorkerCents + amountCents) <= w9AnnualThresholdCents || hasW9) && !mediaDuplicate && !clusterQuarantined;
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawTier0AndTier1NeverPaid(tier: number, amountCents: number, isPrepaidOrMvno: boolean, isVoip: boolean, priorLifetimeCents: number, annualWorkerCents: number, hasW9: boolean, mediaDuplicate: boolean, clusterQuarantined: boolean): boolean {
+  //@ ensures \result === true
+  return !(tier < minPayableVestingTier) || !antiFraudPayoutAllowed(tier, amountCents, isPrepaidOrMvno, isVoip, priorLifetimeCents, annualWorkerCents, hasW9, mediaDuplicate, clusterQuarantined);
 }
 
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters (spec/marketingPolicy.md) @throws {never} */
@@ -212,6 +227,25 @@ export function stopRateExceedsCeiling(contactedCount: number, stoppedCount: num
 export function lawStopRateAtCeilingDoesNotTrigger(contactedCount: number, stoppedCount: number, maxStopRateBps: number): boolean {
   //@ ensures \result === true
   return !(exact_marketingPolicy(stoppedCount * 10000) === exact_marketingPolicy(contactedCount * maxStopRateBps)) || !stopRateExceedsCeiling(contactedCount, stoppedCount, maxStopRateBps);
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function banditStopKillSampleReady(contactedCount: number, minStopSamples: number, wilsonLcbExceedsCeiling: boolean): boolean {
+  return contactedCount >= minStopSamples || wilsonLcbExceedsCeiling;
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function banditStopKillTriggered(contactedCount: number, stoppedCount: number, maxStopRateBps: number, minStopSamples: number, wilsonLcbExceedsCeiling: boolean): boolean {
+  return contactedCount > 0 && banditStopKillSampleReady(contactedCount, minStopSamples, wilsonLcbExceedsCeiling) && (wilsonLcbExceedsCeiling || stopRateExceedsCeiling(contactedCount, stoppedCount, maxStopRateBps));
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) @throws {never} */
+//@ pure
+export function lawSmallSampleNoiseDoesNotTriggerBanditStopKill(contactedCount: number, stoppedCount: number, maxStopRateBps: number): boolean {
+  //@ ensures \result === true
+  return !(contactedCount < banditMinStopSamples) || !banditStopKillTriggered(contactedCount, stoppedCount, maxStopRateBps, banditMinStopSamples, false);
 }
 
 /** Story: Enforce agent subscription caps and the global STOP fence / Agent turns and direct outreach stop immediately on STOP, ban, lockdown, or cap exhaustion (spec/marketingPolicy.md) @throws {never} */
