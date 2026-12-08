@@ -124,8 +124,13 @@ function anchoredPairs(ctx: GenCtx): AnchoredRun {
       const partnerIntents = (w.get(partner.memberId)?.intents ?? [])
         .filter(i => i.category !== "help" && wantHas(intentWant(w, i), partner));
       const profileOffers = memberTags(w, profile.memberId).offers;
-      const partnerIntent = partnerIntents.length
+      const bestPartnerIntent = partnerIntents.length
         ? partnerIntents.reduce((best, i) => (coverage(intentWant(w, i).seeks, profileOffers) > coverage(intentWant(w, best).seeks, profileOffers) ? i : best))
+        : undefined;
+      // Only cap/count a partner intent the pair actually serves (coverage > 0);
+      // an unserved intent stays unmet instead of being marked served.
+      const partnerIntent = bestPartnerIntent && coverage(intentWant(w, bestPartnerIntent).seeks, profileOffers) > 0
+        ? bestPartnerIntent
         : undefined;
       const used = perIntent.get(intent.id) ?? 0;
       const partnerUsed = partnerIntent ? perIntent.get(partnerIntent.id) ?? 0 : 0;
