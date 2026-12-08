@@ -64,6 +64,45 @@ test("a bare clock time matches the booked start at either reading", async () =>
   expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
 });
 
+test("a greeting-headed cancellation reads the same as the bare form", () => {
+  expect(explicitBookingCancellation("hey, cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("hi, cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("hello, cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("hey, cancel my meeting on 2026-12-10 at 18:00")).toEqual({ localStart: "2026-12-10 18:00" });
+  expect(explicitBookingCancellation("hey, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
+  expect(explicitBookingCancellation("hey, I can't make it to my meeting on 2026-12-10 at 18:00")).toEqual({ localStart: "2026-12-10 18:00" });
+  expect(explicitBookingCancellation("hey, I need to cancel")).toEqual({});
+  expect(explicitBookingCancellation("hey, I have to bail")).toEqual({});
+  expect(explicitBookingCancellation("hey, cancel my meeting on Saturday")).toEqual({ day: "saturday" });
+  expect(explicitBookingCancellation("hi, I can't make it Saturday at 7:00")).toEqual({ day: "saturday", time: "07:00", altTime: "19:00" });
+  expect(explicitBookingCancellation("hey, sorry, cancel my meeting tomorrow")).toEqual({ day: "tomorrow" });
+  expect(explicitBookingCancellation("hey! cancel my meeting")).toEqual({});
+});
+
+test("a greeting-headed non-cancellation stays unread", () => {
+  expect(explicitBookingCancellation("hey, I'm not cancelling")).toBeUndefined();
+  expect(explicitBookingCancellation("hey, tell them I can't make it")).toBeUndefined();
+  expect(explicitBookingCancellation("hey, if I can't make it, start without me")).toBeUndefined();
+  expect(explicitBookingCancellation("hey, can you cancel it for someone else")).toBeUndefined();
+  expect(explicitBookingCancellation("hey, I can't make it if it rains")).toBeUndefined();
+});
+
+test("a greeting-headed refusal naming the booked start cancels the meeting", async () => {
+  const { x, oppId } = await bookedPair();
+  await x.say("a", "Hey, I can't make it Saturday at 10:00");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
+  expect(x.sent.filter(s => s.to === "b").map(s => s.body)).toContain("Quick update: this one is off now, sorry about that. I'll look for another time.");
+});
+
+test("a greeting-headed refusal naming a start with no matching booking reports none and leaves the booking", async () => {
+  const { x, oppId } = await bookedPair();
+  const before = x.sent.length;
+  await x.say("a", "Hey, I can't come Sunday 10 AM");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+  expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
+});
+
 test("a bare clock time matching neither reading leaves the booking", async () => {
   const { x, oppId } = await bookedPair();
   const before = x.sent.length;
