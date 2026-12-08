@@ -23,6 +23,19 @@ test("an oops-headed unnamed bring-a-friend request starts the same +1 name ques
   expect(parseBringAFriendCommand("oops, bring my plus-one's jacket")).toBeUndefined();
   expect(parseBringAFriendCommand("oops, bring my plus-one\u2019s jacket")).toBeUndefined();
   expect(parseBringAFriendCommand("oops, bring my friend\u2019s jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, can I bring my plus-one's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, bring a plus-one's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, I'd like to bring my plus-one's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, I want to bring my plus-one's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, add my plus-one's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, bring my +1's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, bring my +1\u2019s jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("can I bring my plus-one's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("bring my +1's jacket")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, can I bring my plus-one")).toEqual({});
+  expect(parseBringAFriendCommand("oops, bring a plus-one")).toEqual({});
+  expect(parseBringAFriendCommand("oops, add my plus-one")).toEqual({});
+  expect(parseBringAFriendCommand("oops, bring my +1")).toEqual({});
   expect(parseBringAFriendCommand("oops")).toBeUndefined();
   expect(parseBringAFriendCommand("oopsie, bring my friend")).toBeUndefined();
   expect(parseBringAFriendCommand("whoops, bring my friend")).toBeUndefined();
@@ -57,6 +70,10 @@ test("an oops-headed possessive plus-one phrase does not open a +1 invite", asyn
   });
   await world.onboard("adult");
   await world.say("adult", "oops, bring my plus-one's jacket");
+  expect(world.to("adult").map(message => message.body)).not.toEqual(
+    expect.arrayContaining([expect.stringContaining("Want to bring a +1?")]),
+  );
+  await world.say("adult", "oops, can I bring my plus-one's jacket");
   expect(world.to("adult").map(message => message.body)).not.toEqual(
     expect.arrayContaining([expect.stringContaining("Want to bring a +1?")]),
   );
