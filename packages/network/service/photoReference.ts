@@ -744,7 +744,7 @@ function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReadi
   const plain = t.replace(/^please,?\s+/, "").replace(/(?:,?\s+(?:please|pls|thanks|thank you|thx))+$/, "");
   let core = t.replace(/\?+$/, "").replace(/(?:,?\s+(?:please|pls|thanks|thank you|thx))+$/, "");
   for (;;) {
-    const stripped = core.replace(/^(?:hey|hi|hello|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
+    const stripped = core.replace(/^(?:hey|hi|hello|sorry|actually|ok|okay|wait|please|pls)[,.!]?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
     if (stripped === core) break;
     core = stripped;
   }
