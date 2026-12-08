@@ -72,3 +72,47 @@ test("a bare clock time matching neither reading leaves the booking", async () =
   expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
   expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
 });
+
+test("a sorry-headed cancellation reads the same as the bare form", () => {
+  expect(explicitBookingCancellation("sorry, cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("sorry, cancel my meeting on 2026-12-10 at 18:00")).toEqual({ localStart: "2026-12-10 18:00" });
+  expect(explicitBookingCancellation("sorry, call off my meeting")).toEqual({});
+  expect(explicitBookingCancellation("sorry, please cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("sorry, cancel my date")).toEqual({});
+  expect(explicitBookingCancellation("sorry, cancel my meeting.")).toEqual({});
+  expect(explicitBookingCancellation("sorry cancel my meeting")).toEqual({});
+});
+
+test("a sorry-headed non-cancellation stays unread", () => {
+  expect(explicitBookingCancellation("sorry, I'm not cancelling")).toBeUndefined();
+  expect(explicitBookingCancellation("sorry, tell them I can't make it")).toBeUndefined();
+  expect(explicitBookingCancellation("sorry, if I can't make it, start without me")).toBeUndefined();
+  expect(explicitBookingCancellation("sorry, can you cancel it for someone else")).toBeUndefined();
+  expect(explicitBookingCancellation("sorry, I can't make it if it rains")).toBeUndefined();
+  expect(explicitBookingCancellation("sorry, don't cancel my meeting")).toBeUndefined();
+  expect(explicitBookingCancellation("sorry, cancel my meeting if it rains")).toBeUndefined();
+});
+
+const localStart = (at: number) => {
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).format(at);
+  return { date, time };
+};
+
+test("a sorry-headed cancellation naming the booked start cancels the meeting", async () => {
+  const { x, oppId } = await bookedPair();
+  const { date, time } = localStart(x.meetings[0]!.at);
+  await x.say("a", `Sorry, cancel my meeting on ${date} at ${time}`);
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
+  expect(x.sent.filter(s => s.to === "b").map(s => s.body)).toContain("Quick update: this one is off now, sorry about that. I'll look for another time.");
+});
+
+test("a sorry-headed cancellation naming a start with no matching booking reports none and leaves the booking", async () => {
+  const { x, oppId } = await bookedPair();
+  const before = x.sent.length;
+  const { date, time } = localStart(x.meetings[0]!.at + 24 * 60 * 60 * 1000);
+  await x.say("a", `Sorry, cancel my meeting on ${date} at ${time}`);
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+  expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
+});
