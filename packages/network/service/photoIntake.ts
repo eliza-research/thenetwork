@@ -36,7 +36,7 @@ function photoAddRequest(text: string): boolean {
 }
 
 function photoDeleteRequest(text: string): boolean {
-  return /^\s*(?:(?:please|pls)[\s,]+)?(?:delete|remove|erase)\s+(?:all\s+(?:of\s+)?(?:my\s+)?(?:photos?|pics?|pictures?)|(?:my\s+)?(?:photos|pics|pictures))(?:[\s,.!]+(?:please|pls|thanks|thank you|thx))*[\s.!]*$/i.test(text);
+  return /^\s*(?:oops[\s,.!]+(?:(?:please|pls)[\s,]+)?|(?:please|pls)[\s,]+)?(?:delete|remove|erase)\s+(?:all\s+(?:of\s+)?(?:my\s+)?(?:photos?|pics?|pictures?)|(?:my\s+)?(?:photos|pics|pictures))(?:[\s,.!]+(?:please|pls|thanks|thank you|thx))*[\s.!]*$/i.test(text);
 }
 
 export function photoConsentReply(text: string): "yes" | "no" | undefined {
