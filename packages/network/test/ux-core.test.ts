@@ -252,4 +252,18 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(priceOf("sell my bike $99999")).toBe(9_999_900);
     expect(priceOf("sell my bike $50")).toBe(5_000);
   });
+  test("parseExchangeCommand refuses a price above the storage bound and keeps the boundary price", () => {
+    const over = parseExchangeCommand("sell my boat $21474836.48", { age: 29, source: "thread", defaultCity: "nyc" });
+    expect(over.kind).toBe("refused");
+    if (over.kind === "refused") {
+      expect(over.reason).toBe("price_invalid");
+    }
+    const boundary = parseExchangeCommand("sell my boat $21474836.47", { age: 29, source: "thread", defaultCity: "nyc" });
+    if (boundary.kind !== "command" || boundary.command.kind !== "create") {
+      throw new Error("expected exchange create command for the boundary price");
+    }
+    expect(boundary.command.draft.priceCents).toBe(2_147_483_647);
+    const kOverflow = parseExchangeCommand("sell my boat $21474837k", { age: 29, source: "thread", defaultCity: "nyc" });
+    expect(kOverflow.kind).toBe("refused");
+  });
 });

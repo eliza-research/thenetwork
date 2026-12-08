@@ -226,6 +226,7 @@ const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:
 const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
+const MAX_EXCHANGE_PRICE_CENTS = 2_147_483_647;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
 const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|(?:free|wanted|swap(?:ping)?|offer|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
@@ -505,6 +506,13 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
       kind: "refused",
       reason: "price_invalid",
       message: "Free and swap listings must have a $0 price, and paid listings cannot have a negative price.",
+    };
+  }
+  if (priceCents !== null && priceCents > MAX_EXCHANGE_PRICE_CENTS) {
+    return {
+      kind: "refused",
+      reason: "price_invalid",
+      message: "That price is above the largest amount a listing can store. Please enter a lower price.",
     };
   }
 
