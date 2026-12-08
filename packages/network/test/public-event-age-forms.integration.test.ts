@@ -173,3 +173,24 @@ test("listedEventMinimumAge reads must-be-at-least minimum ages without a to-ent
   expect(listedEventMinimumAge({ title: "Birthday Social", tags: ["social", "Party must be at least 8"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Pickup Game", tags: ["sports", "Must be at least 5 players"] })).toBe(0);
 });
+
+test("listedEventMinimumAge reads bare over-N age gates without a must-be tail", () => {
+  const cases: [string, number][] = [
+    ["Over 21 only", 21],
+    ["Over-21 only", 21],
+    ["Guests over 21 welcome", 21],
+    ["Over 21, ID required", 21],
+    ["Over 21. ID required.", 21],
+    ["Strictly over 21", 21],
+    ["Over 18 only", 18],
+  ];
+  for (const [title, want] of cases) {
+    expect(listedEventMinimumAge({ title, tags: [] })).toBe(want);
+  }
+  expect(listedEventMinimumAge({ title: "Over 21 people expected", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 attendees expected", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 guests", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 years in business", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 miles of trails", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 minutes long", tags: [] })).toBe(0);
+});
