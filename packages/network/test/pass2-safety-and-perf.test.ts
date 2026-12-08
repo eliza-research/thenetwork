@@ -60,7 +60,6 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       });
       expect(spot).toBeDefined();
       const picked = cityVenues.find(v => v.id === spot!.venue.id);
-
     expect(picked).toBeDefined();
       expect(picked!.allAges).toBe(true);
       expect(picked!.isAlcoholCentric).toBe(false);
