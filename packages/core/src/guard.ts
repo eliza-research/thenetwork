@@ -262,6 +262,11 @@ export function findContactKinds(
             found.add(name);
             break;
           }
+          // A match exempted as a year list can end inside the year it
+          // completed: resume the scan after that year, not inside it, or a
+          // longer list is flagged by the leftover digits ("0 2001 2002 2003").
+          const resumed = danglingYearEnd(c, m);
+          if (resumed !== null) re.lastIndex = resumed;
         }
         re.lastIndex = 0;
       } else if (re.test(c)) found.add(name);
@@ -274,6 +279,22 @@ const YEAR = /^(?:19|20)\d\d$/;
 /** Ten digits of a North American number, with or without the country code. */
 const NANP = /^1?[2-9]\d\d[2-9]\d{6}$/;
 /**
+ * The end index of a year completed by digits that dangle past a phone-pattern
+ * match, or null. The greedy phone pattern takes at most 15 digits, so a run
+ * of four years ("2020 2021 2022 2023", 16 digits) matches as "2020 2021 2022
+ * 202" and leaves a dangling "3": the final group is still a year when the
+ * digits right after the match complete it.
+ */
+function danglingYearEnd(text: string, m: RegExpExecArray): number | null {
+  const groups = m[0].split(/[^\d]+/).filter(Boolean);
+  if (groups.length < 2) return null;
+  const last = groups[groups.length - 1];
+  const following = text.slice(m.index + m[0].length).match(/^\d+/)?.[0] ?? "";
+  if (!following || !groups.slice(0, -1).every(g => YEAR.test(g)) || !YEAR.test(last + following)) return null;
+  return m.index + m[0].length + following.length;
+}
+
+/**
  * A phone-pattern match that is not an order number, a booking reference or a list of years. A label
  * word excuses a number only when it has no explicit `+` prefix and is not a North American number:
  * "my id 2125550102" and "id +44 7911 123456" are caught, while "order #1234567890" and "ref 555-0102" stay clean.
@@ -285,15 +306,7 @@ function isPhone(text: string, m: RegExpExecArray): boolean {
     && !m[0].startsWith("+") && !NANP.test(digits)) return false;
   const groups = m[0].split(/[^\d]+/).filter(Boolean);
   if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return false;
-  // The greedy phone pattern takes at most 15 digits, so a run of four years
-  // ("2020 2021 2022 2023", 16 digits) matches as "2020 2021 2022 202" and
-  // leaves a dangling "3". The final group is still a year when the digits
-  // right after the match complete it.
-  if (groups.length >= 2) {
-    const last = groups[groups.length - 1];
-    const following = text.slice(m.index + m[0].length).match(/^\d+/)?.[0] ?? "";
-    if (groups.slice(0, -1).every(g => YEAR.test(g)) && YEAR.test(last + following)) return false;
-  }
+  if (danglingYearEnd(text, m) !== null) return false;
   return true;
 }
 
