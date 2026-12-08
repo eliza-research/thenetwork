@@ -671,8 +671,12 @@ export class PgPeopleStore implements PeopleStore {
       if (!textUseAllowedAtAge(age ?? -1, false)) return "under_age";
       await store.addConsent(e);
       if (resolveConsent(await store.lastConsent(e.e164, e.app)) !== "opted_in") return "superseded";
+      // START restores consent; it does not re-enable a domain the member turned off.
+      const domain = APP_TO_DOMAIN[e.app];
       if (person) await tx`update platform.memberships set state='active'
-        where person_id=${person.id}::uuid and app_id=${e.app} and state='paused'`;
+        where person_id=${person.id}::uuid and app_id=${e.app} and state='paused'
+          and not exists (select 1 from platform.member_domains d
+            where d.person_id=${person.id}::uuid and d.domain=${domain} and d.enabled=false)`;
       return "recorded";
     });
   }
