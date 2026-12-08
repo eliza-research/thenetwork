@@ -3,6 +3,7 @@ import { constants as zlibConstants, zstdCompress, zstdDecompress } from "node:z
 import type { Clock } from "../clock.ts";
 import { findLeaks } from "../guard.ts";
 import { maskPii } from "../pii.ts";
+import { queryAllTraceManifestRows } from "./blob-store.ts";
 import { decryptTrajectoryPayload, encryptTrajectoryPayload } from "./keyring.ts";
 import type {
   DecryptedTrajectorySpan,
@@ -438,7 +439,7 @@ export class BufferedTrajectoryWriter {
     // read every chunk the manifest knows, not only the latest one.
     const chunks: { objectKey: string; byteOffset?: number; byteLength?: number }[] = [];
     if (this.manifestStore) {
-      const rows = await this.manifestStore.query({ appId, traceId, limit: 1000 });
+      const rows = await queryAllTraceManifestRows(this.manifestStore, appId, traceId);
       for (const row of rows) chunks.push({ objectKey: row.objectKey, byteOffset: row.byteOffset, byteLength: row.byteLength });
     }
     if (chunks.length === 0 && options.objectKey) {
