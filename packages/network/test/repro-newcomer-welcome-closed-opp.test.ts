@@ -58,3 +58,40 @@ test("a newcomer whose only intro closed still gets a welcome", async () => {
   // other compatible host instead of re-pairing the rejected one.
   expect(welcomes[0]).toMatchObject({ participants: ["new", "fallback"] });
 });
+
+test("a closed welcome does not trigger a second welcome", async () => {
+    const w = new Mini(
+          [
+                  person("preferred", "Anna Reed", "Williamsburg"),
+                  person("fallback", "Bea Lane", "Greenpoint"),
+                  person("spare", "Dana Cole", "Williamsburg"),
+                  person("inviter", "Cam Fox", "Williamsburg"),
+                ],
+      { inlineJudge: holdEveryItem.inline, plans: false },
+        );
+    await w.onboard("preferred", "fallback", "spare", "inviter");
+    w.clock.advance(8 * DAY);
+    w.add(person("new", "Dev Singh", "Williamsburg"));
+    w.members.find((member) => member.id === "new")!.invitedBy = "inviter";
+    await w.onboard("new");
+
+    // Wait for the first welcome to appear, then close it at review.
+    const appeared = await w.runUntil(
+          () => w.net.exportState().opps.some((row) => row.origin === "newcomer_welcome"),
+          2 * DAY,
+        );
+    expect(appeared).toBe(true);
+    const first = w.net.exportState().opps.find((row) => row.origin === "newcomer_welcome")!;
+    expect(first.stage).toBe("review");
+    expect(w.net.review(first.id, "reject", { reviewer: "sim_staff" })).toBe(true);
+    expect(w.net.exportState().opps.find((row) => row.id === first.id)?.stage).toBe("closed");
+
+    // Advance while other hosts are still eligible: no second welcome may appear.
+    // (The rejected welcome's host is on the 60-day pair-history cooldown, but
+    // "preferred" and the other host were never paired with the newcomer.)
+    await w.run(2 * DAY);
+    expect(
+          w.net.exportState().opps.filter((row) => row.origin === "newcomer_welcome"),
+        ).toHaveLength(1);
+});
+  
