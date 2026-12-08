@@ -1624,7 +1624,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           const mm = this.members.get(missingId);
           if (!mm) continue;
           this.projectReliability(mm, "provisional_no_show");
-          const hadNoShow = mm.noShows > 0 || (mm.strikes ?? 0) > 0;
+          const hadNoShow = mm.noShows > 0;
           mm.provisionalNoShow = true;
           mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           mm.completedSinceNoShow = 0;
@@ -7486,7 +7486,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!counterpartAbsence) this.helpFeedback(m, o, f);
       if (f.selfNoShow) {
         if (!o.noShowCounted?.includes(m.id)) {
-          const hadNoShow = m.noShows > 0 || (m.strikes ?? 0) > 0;
+          const hadNoShow = m.noShows > 0;
           const hadProvisional = !!o.provisionalStrikeMembers?.includes(m.id);
           this.projectReliability(m, "confirmed_no_show");
           if (!hadProvisional) {
@@ -8026,7 +8026,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const hadProvisional = !!o.provisionalStrikeMembers?.includes(p);
       this.projectReliability(x, "confirmed_no_show");
       if (!hadProvisional) {
-        const hadNoShow = x.noShows > 0 || (x.strikes ?? 0) > 0;
+        const hadNoShow = x.noShows > 0;
         x.strikes = (x.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
       } else {
         x.provisionalNoShow = false;
