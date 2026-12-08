@@ -136,7 +136,8 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   const [rawPresence, facets] = await Promise.all([
     tx`select member_id, city, type, from_at, to_at from network.presence where app_id=${app} and member_id=${id} and type='temporary'`,
     tx<{ kind: FacetKind; tags: string[]; value: string }[]>`select kind, tags, value from network.facets where app_id=${app} and member_id=${id}
-      and kind in ('interest','availability_pattern','boundary','preference') and status='confirmed' and privacy_scope in ('matchable','shareable')
+      and kind in ('interest','availability_pattern','boundary','preference') and status='confirmed'
+      and (privacy_scope in ('matchable','shareable') or (kind='availability_pattern' and privacy_scope='agent_private'))
       and (valid_from is null or valid_from <= ${new Date(now)}) and (valid_to is null or valid_to > ${new Date(now)}) and ${automatedFacetPredicate(tx)}`,
   ]);
   const trips = rawPresence.map(presenceOf).flatMap(p => {
