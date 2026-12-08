@@ -953,3 +953,28 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(sqlText).toContain("force row level security");
   });
 });
+
+describe("work-email webhook response values", () => {
+  it("underage webhook that matches nobody does not claim suppression", async () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
+    const audits: Array<{ ok: boolean }> = [];
+    const fakeService = {
+      env: { PLATFORM_ENV: "dev" },
+      clock,
+      audit: { write: async (row: { ok: boolean }) => { audits.push(row); } },
+      recordWorkEmailSafetySignal: async () => ({
+        ok: false, suppressedMembers: 0, cancelledOpps: 0, minorSignalPersisted: false,
+      }),
+    };
+    const req = new Request("https://example.test/webhooks/work-email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "alias@example.com", text: "I am 17, please stop" }),
+    });
+    const res = await (NetworkService.prototype as any).workEmailWebhook.call(fakeService, req);
+    const body = await res.json();
+    expect(body.suppressed).toBe(false);
+    expect(body.stopped).toBe(false);
+    expect(audits[0]?.ok).toBe(false);
+  });
+});
