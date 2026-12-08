@@ -148,8 +148,9 @@ export function romanceMutual(w: World, a: MemberId, b: MemberId): boolean {
 export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
   const rel = w.reliability[id];
   if (!rel) return "RelOk";
-  const legacyNoShowStrikes = rel.noShows <= 0 ? 0
-    : firstNoShowStrikes + Math.max(0, rel.noShows - 1) * repeatNoShowStrikes;
+  const noShows = Math.max(0, Math.round(rel.noShows));
+  const legacyNoShowStrikes = noShows <= 0 ? 0
+    : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const computedStrikes = legacyNoShowStrikes
     + Math.max(0, Math.round(rel.lateCancels4h ?? 0)) * lateCancel4hStrikes
     + Math.max(0, Math.round(rel.lateCancels24h ?? 0)) * lateCancel24hStrikes

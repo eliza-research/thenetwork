@@ -10,7 +10,7 @@ import {
   type ReliabilityEvidence,
 } from "@thenetwork/core";
 import { cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
-import { memberReliabilityMultiplier as networkReliabilityMultiplier, recordReliabilityChange, reliabilityTierOf } from "../../network/src/member-reliability.ts";
+import { memberReliabilityMultiplier as networkReliabilityMultiplier, recordReliabilityChange, reliabilityEvidenceMoreRestrictive, reliabilityTierOf } from "../../network/src/member-reliability.ts";
 import { parseExchangeCommand } from "../../network/src/exchange.ts";
 import { resolveConfig } from "../src/config.ts";
 import { cosine, localEmbed } from "../src/embed.ts";
@@ -540,6 +540,14 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(tierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
       expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, strikes: 2.6 })).toBe("RelConfirmRequired");
       expect(reliabilityTierOf({ noShows: 0, completedSinceLastNoShow: 0, lateCancels24h: 2.6 })).toBe("RelConfirmRequired");
+      expect(tierOf({ noShows: 1.4, completedSinceLastNoShow: 0 })).toBe("RelOk");
+      expect(reliabilityTierOf({ noShows: 1.4, completedSinceLastNoShow: 0 })).toBe("RelOk");
+      expect(tierOf({ noShows: 2.4, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");
+      expect(reliabilityTierOf({ noShows: 2.4, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");
+      expect(reliabilityEvidenceMoreRestrictive(
+        { noShows: 0, strikes: 5, completedSinceLastNoShow: 0 },
+        { noShows: 0, strikes: 5, completedSinceLastNoShow: 1.6 },
+      )).toBe(true);
     });
 
     it("folds curly apostrophes in localEmbed so contractions read as negations", () => {

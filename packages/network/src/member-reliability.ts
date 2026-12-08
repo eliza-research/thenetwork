@@ -21,8 +21,9 @@ export type MemberReliabilityChange = {
 };
 
 function rawStrikes(evidence: ReliabilityEvidence) {
-  const absent = evidence.noShows <= 0 ? 0
-    : firstNoShowStrikes + Math.max(0, evidence.noShows - 1) * repeatNoShowStrikes;
+  const noShows = Math.max(0, Math.round(evidence.noShows));
+  const absent = noShows <= 0 ? 0
+    : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const counted = absent + Math.max(0, Math.round(evidence.lateCancels4h ?? 0)) * lateCancel4hStrikes
     + Math.max(0, Math.round(evidence.lateCancels24h ?? 0)) * lateCancel24hStrikes
     + Math.max(0, Math.round(evidence.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
@@ -78,8 +79,8 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
 }
 
 export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: ReliabilityEvidence): boolean {
-  const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), a.completedSinceLastNoShow);
-  const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), b.completedSinceLastNoShow);
+  const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), Math.max(0, Math.round(a.completedSinceLastNoShow)));
+  const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), Math.max(0, Math.round(b.completedSinceLastNoShow)));
   return aEffective > bEffective || (aEffective === bEffective && !!a.provisionalNoShow && !b.provisionalNoShow);
 }
 
