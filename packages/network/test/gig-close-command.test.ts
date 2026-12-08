@@ -49,6 +49,19 @@ describe("gig close command", () => {
     expect(gigs.at(-1)).toMatchObject({ title: "mover", status: "closed" });
   });
 
+  test("an out-of-range gig rate gets a correction question before the read-back", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $10/hr");
+    expect(last()).not.toMatch(/Ready to post gig/);
+    expect(last()).toMatch(/between \$15 and \$500/);
+    await w.say("mgr", "$50/hr");
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "yes");
+    expect(last()).toMatch(/^Posted gig: mover\./);
+    expect(gigs).toHaveLength(1);
+  });
+
   test("only a direct close text is a gig close command", () => {
     for (const direct of ["close my mover gig", "close my mover gig please", "please close my mover gig", "take down the bartender gig.", "please take down the bartender gig.", "cancel my gig, thanks", "can you please close my mover gig", "could you please close my mover gig", "can you close my mover gig", "please, close my mover gig", "would you please close my mover gig", "would you close my mover gig", "I want to close my mover gig", "I'd like to close my mover gig", "I need to close my mover gig", "we want to close my mover gig", "delete my mover gig", "please delete my mover gig", "can you please delete my mover gig", "I want to delete my mover gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
