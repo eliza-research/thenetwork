@@ -457,7 +457,8 @@ const READ_ONLY_METHODS = new Set<string | symbol>([
   "teenIntrosEnabled", "teenState", "relayState", "auditLog", "pendingCounts", "checkRecipient",
 ]);
 
-const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:(?:can|could)\s+we|let['’]?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/i;
+const VENUE_SWAP_POLITE_HEAD = String.raw`(?:(?:thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much|a\s+lot))?|thx|ty|please)(?:\s*[,!.—]\s*|\s+)`;
+const VENUE_SWAP_INTENT_RX = new RegExp(String.raw`\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:${VENUE_SWAP_POLITE_HEAD})?(?:(?:can|could)\s+we|let['’]?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)`, "i");
 const CANCEL_INTENT_OVERRIDE_RX = /\b(?:can'?t make it|cannot make it|cancel|bail|call it off|not coming|won'?t make it)\b/i;
 
 function pendingReportHold(
@@ -694,7 +695,7 @@ function withoutNegatedVenueComplaints(t: string): string {
     .replace(/(?:\b\w+n['’]t|(?<!\b(?:why|if)\s+)\bnot|\bnever|\bno\s+need\s+to)\s+(?:ever\s+)?(?:(?:want|need|wish)\s+(?:(?:you|anyone|anybody)\s+)?to\s+|to\s+)?(?:swap|change)\s+(?:the\s+)?(?:venue|spot|place)\b/g, " ");
 }
 
-function venueSwapIntent(body: string): boolean {
+export function venueSwapIntent(body: string): boolean {
   return VENUE_SWAP_INTENT_RX.test(withoutNegatedVenueComplaints(body.trim().toLowerCase()));
 }
 
