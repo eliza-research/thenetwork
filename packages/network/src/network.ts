@@ -3033,11 +3033,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.probeDelivery) { const { [id]: _, ...rest } = o.probeDelivery; o.probeDelivery = rest; }
       if (o.review?.judgedRosters) o.review.judgedRosters = o.review.judgedRosters.filter(roster => !roster.split("|").includes(id));
       if (o.first === id) o.first = undefined;
+      if (o.via === id) o.via = undefined;
+      if (o.cofounderIntents?.[id]) { const { [id]: _, ...rest } = o.cofounderIntents; o.cofounderIntents = rest; }
+      if (o.reschedule && (o.reschedule.roster.includes(id) || o.reschedule.offered.includes(id)
+        || o.reschedule.accepted.includes(id) || o.reschedule.deliveredAt?.[id] !== undefined)) o.reschedule = undefined;
       if (o.roles) delete o.roles[id];
       if (o.anchor?.id.split(":").includes(id)) o.anchor = undefined;
       // Every per-member map and list too (network-consent-16): only declinedIds may keep the id.
       for (const k of ["offered", "picks", "turnAt", "sentAt", "bookedAt", "post", "feedbackPromptedAt", "lateArrivalReported", "settledAttendance", "seatProbeReplies"] as const) if (o[k]) delete (o[k] as Record<string, unknown>)[id];
-      for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "provisionalStrikeMembers", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
+      for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "provisionalStrikeMembers", "noAnswer", "askedAgain"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
       if (o.post) for (const v of Object.values(o.post)) {
         v.named = v.named.filter(x => x !== id);
         if (v.missing) v.missing = v.missing.filter(x => x !== id);
