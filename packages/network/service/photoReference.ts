@@ -65,7 +65,7 @@ const CODES = [/\bp(?:h|ri|of|dr)_[a-z0-9]+/, /\b[0-9a-f]{16,}\b/, /https?:\/\//
 const PLURAL = `(?:${PHOTO_PLURALS.join("|")})`;
 const NO_MORE = new RegExp(`^(?:no more ${PLURAL}|(?:don't|dont|do not) send me (?:any )?(?:more )?${PLURAL}|stop sending me ${PLURAL}|no ${PLURAL} from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?${PLURAL}(?: from matches)?)$`);
 const PHOTOS_OK_HEAD = /^(?:oops),?\s+/;
-const PHOTOS_OK_TAIL = /,?\s+please$/;
+const PHOTOS_OK_TAIL = /,?\s+(?:please|pls)$/;
 function photosOkPreference(t: string): string {
   return t.replace(PHOTOS_OK_HEAD, "").replace(PHOTOS_OK_TAIL, "");
 }

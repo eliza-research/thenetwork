@@ -36,3 +36,7 @@ test("an oops head does not turn other photo talk into a resume", () => {
   expect(readPhotoMessage("no more photos", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("oops, no more photos", ctx).kind).toBe("none");
 });
+
+test("a pls tail still resumes photo offers", () => {
+  expect(readPhotoMessage("oops, photos ok pls", ctx).kind).toBe("photos_ok");
+});
