@@ -235,4 +235,18 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parsed.rateMinCents).toBe(7500);
     expect(parsed.skills).toEqual(expect.arrayContaining(["react", "typescript", "figma"]));
   });
+
+  test("parseGigPosting reads a repeated-unit rate range and an an-hour rate", () => {
+    const repeated = parseGigPosting("need a mover in Brooklyn, $50/hr-$75/hr");
+    expect(repeated.rateUnit).toBe("hourly");
+    expect(repeated.rateMinCents).toBe(5000);
+    expect(repeated.rateMaxCents).toBe(7500);
+    const anHour = parseGigPosting("need a mover in Brooklyn, $50-$75 an hour");
+    expect(anHour.rateUnit).toBe("hourly");
+    expect(anHour.rateMinCents).toBe(5000);
+    expect(anHour.rateMaxCents).toBe(7500);
+    const plain = parseGigPosting("need a mover in Brooklyn, $50-$75/hr");
+    expect(plain.rateUnit).toBe("hourly");
+    expect(plain.rateMaxCents).toBe(7500);
+  });
 });
