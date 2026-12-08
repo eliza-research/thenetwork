@@ -5,7 +5,7 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?!\s+(?:tax|fees?|tip|people|guests?|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?))/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
   /\b(?:minimum|min\.?)\s+age\s*:?\s*(\d{1,3})\b/gi,
-  /\bover[ -](\d{1,3})s?(?!(?:\d|,\d))(?=\s*(?:only|welcome|adults?|event|party|night|show|entrance|admission|age|and\b|or\b|\+|$|[.,;:!?()]))/gi,
+  /\bover[ -](\d{1,3})s?(?!(?:\d|,\d))(?=\s*(?:only\b|welcome\b|adults?\b|event\b|party\b|night\b|show\b|entrance\b|admission\b|age\b|and\b|or\b|\+|$|[.,;:!?()]))/gi,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
   /\b(?:no\s+one|nobody)\s+under[ -](\d{1,3})s?\b(?!\s*(?:feet|ft|inches?|in\b|lbs?|pounds?|kg|cm|m\b|meters?|miles?|km)\b)(?!\s+(?:admitted\s+(?:for\s+)?free|(?:gets?\s+in|is|are)\s+free|free\b))/gi,
