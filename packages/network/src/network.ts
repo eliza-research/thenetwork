@@ -201,7 +201,7 @@ import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
-import { detectGigScam, gigCloseTarget, gigFromFacts, GIG_COPY, gigProblem, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { detectGigScam, gigCloseTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
 import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { gigSeatIdOf, isAnyBusinessSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./peon-hire-dispatch.ts";
