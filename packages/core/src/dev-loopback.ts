@@ -116,7 +116,14 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     stripped === "localhost" ||
     stripped.endsWith(".localhost") ||
     stripped.endsWith(".local") ||
-    stripped.endsWith(".internal")
+    stripped.endsWith(".internal") ||
+    stripped === "home.arpa" ||
+    stripped.endsWith(".home.arpa") ||
+    stripped.endsWith(".invalid") ||
+    stripped.endsWith(".test") ||
+    stripped.endsWith(".example") ||
+    stripped.endsWith(".onion") ||
+    stripped.endsWith(".alt")
   ) {
     return true;
   }
@@ -141,6 +148,9 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
     // 2001::/32 (Teredo), 2001:db8::/32 (documentation), 2002::/16 (6to4)
     if ((h0 === 0x2001 && (h1 === 0 || h1 === 0x0db8)) || h0 === 0x2002) return true;
+    // 2001:2::/48 (benchmarking, RFC 5180), 3fff::/20 (documentation, RFC 9637)
+    if (h0 === 0x2001 && h1 === 0x0002 && h2 === 0) return true;
+    if (h0 === 0x3fff && (h1 & 0xf000) === 0) return true;
     // fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
     if ((h0 & 0xfe00) === 0xfc00 || (h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0 || (h0 & 0xff00) === 0xff00) return true;
     // Also reject any ::1 / loopback if slipped past above
