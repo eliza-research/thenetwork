@@ -316,7 +316,7 @@ const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both tha
 const NEITHER_ANSWER = /^(?:neither|neither please|neither one|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
 const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
 const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[.!?]?$/i;
-const stripPolite = (value: string): string => value.replace(POLITE_HEAD, "").replace(POLITE_TAIL, "").trim();
+const stripPolite = (value: string): string => value.replace(/\s+/g, " ").replace(POLITE_HEAD, "").replace(POLITE_TAIL, "").trim();
 
 export function checkInConcern(text: string): boolean {
   return reportsHarm(folded(text), CONCERN);

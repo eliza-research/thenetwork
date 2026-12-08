@@ -64,6 +64,21 @@ test("ntwrk: 'thanks both' to the check-in question reports and blocks the pair"
   expect(w.sent.at(-1)).toMatchObject({ to: "a", body: copy.reported() });
 }, T);
 
+test("ntwrk: 'thank  you both' (double space) to the check-in question reports and blocks the pair", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
+  const id = await meetAndWaitForFeedback(w);
+  const mark = w.mark();
+  await w.say("a", "He made me really uncomfortable.");
+  expect(questions(w, mark)).toHaveLength(1);
+  expect(reports(w)).toEqual([]);
+
+  await w.say("a", "thank  you both");
+  expect(reports(w)).toEqual([["other", "check_in", "a", "b", id]]);
+  expect(blocked(w)).toBe(true);
+  expect(pending(w)).toBeUndefined();
+  expect(w.sent.at(-1)).toMatchObject({ to: "a", body: copy.reported() });
+}, T);
+
 test("ntwrk: 'thank you neither' to the check-in question opens nothing and closes the question", async () => {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
   await meetAndWaitForFeedback(w);
