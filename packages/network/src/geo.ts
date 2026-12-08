@@ -228,7 +228,7 @@ export function meetingSpot(
       if (!relaxExclude && opts?.excludeIds?.has(v.id)) return false;
       if (rosterHasMinor && (v.allAges !== true || v.isAlcoholCentric === true || (v.ageMin ?? 0) > teenFriendMinAge || v.isBarOnly || !v.alcoholOptional)) return false;
       if (!relaxPrefs && opts?.nonDrinker && (v.isBarOnly || !v.alcoholOptional)) return false;
-      if (!relaxPrefs && opts?.maxBudgetTier !== undefined && v.priceTier > opts.maxBudgetTier) return false;
+      if (opts?.maxBudgetTier !== undefined && v.priceTier > opts.maxBudgetTier) return false;
       return true;
     };
     const sources = city === "nyc" ? [source] : [source, seedVenuesForCity(city)];
