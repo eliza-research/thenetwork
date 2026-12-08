@@ -38,6 +38,16 @@ describe("monthly gathering follow-up with a polite head", () => {
     }
   });
 
+  test("reads a ty-headed attendance reply and a thanks-headed one with a sentence mark", () => {
+    for (const head of ["ty, ", "thanks! ", "thanks. "]) {
+      const text = `${head}GATHERING ATTENDED ${reference} 1 YES`;
+      expect(gatheringFollowupRequested(text), head).toBe(true);
+      expect(gatheringFollowupCommand(text), head)
+        .toEqual({ id, revision: 1, kind: "attendance", yes: true });
+    }
+    expect(gatheringFollowupCommand(`thanks! GATHERING ATTENDED ${reference} 1 YES?`)).toBeUndefined();
+  });
+
   test("reads a thanks-headed attendance reply with a no-break space after the comma", () => {
     const text = `thanks,\u00A0GATHERING ATTENDED ${reference} 1 YES`;
     expect(gatheringFollowupRequested(text)).toBe(true);

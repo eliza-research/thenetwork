@@ -14,7 +14,7 @@ import { currentGatheringMember, gatheringRsvpKey, gatheringRsvpReference, type 
 export type GatheringFollowupCommand = GatheringRsvpKey & (
   { kind: "attendance"; yes: boolean } | { kind: "reference" } | { kind: "preference"; reference: string; yes: boolean }
 );
-const POLITE_HEAD = /^(?:please|pls|(?:thanks|thx|thank you)(?: (?:so much|very much|a lot))?)[, \u00A0]+/i;
+const POLITE_HEAD = /^(?:please|pls|(?:thanks|thx|ty|thank you)(?: (?:so much|very much|a lot))?)[, \u00A0!.]+/i;
 
 export function gatheringFollowupRequested(text: string): boolean {
   return /^\s*gathering\s+(?:attended|reference|follow-up)\b/i.test(text.trim().replace(POLITE_HEAD, ""));
