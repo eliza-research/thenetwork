@@ -114,7 +114,10 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
       };
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
-      const reduced = strikes <= firstNoShowStrikes ? 0 : Math.max(0, strikes - repeatNoShowStrikes);
+      const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
+          ? repeatNoShowStrikes
+        : firstNoShowStrikes;
+        const reduced = Math.max(0, strikes - charged);
       return { ...before, strikes: reduced, provisionalNoShow: false };
     }
     case "clean_attendance": {
