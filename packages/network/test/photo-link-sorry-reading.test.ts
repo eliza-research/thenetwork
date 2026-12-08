@@ -11,6 +11,7 @@ test("a sorry-headed photo link request reads as the link request", () => {
   expect(photoLinkRequest("sorry! photo link.")).toBe(true);
   expect(photoLinkRequest("Sorry, PHOTO LINK!")).toBe(true);
   expect(photoLinkRequest("i'm sorry, photo link")).toBe(true);
+  expect(photoLinkRequest("I’m sorry, photo link")).toBe(true);
   expect(photoLinkRequest("sorry about that, photo link")).toBe(true);
 });
 
