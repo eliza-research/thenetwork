@@ -549,16 +549,20 @@ const sleep = (ms: number, signal: AbortSignal | undefined, host: string) => new
 
 /**
  * Parse the JSON value out of a model reply. A ```json fenced block wins; otherwise <think> blocks
- * are dropped and the first balanced `{...}` that parses is returned (else the first balanced
- * `[...]` that parses). Prose around it, `{placeholders}` and later values are ignored. Errors carry
+ * (an unclosed one runs to the end of the reply) are dropped and the first balanced `{...}` that
+ * parses is returned (else the first balanced `[...]` that parses). Prose around it,
+
+ * `{placeholders}` and later values are ignored. Errors carry
+ 
  * only the reply length, never its text (core-9, core-12).
  */
 export function parseJson<T = any>(text: string): T {
   for (const m of text.matchAll(/```json[ \t]*\r?\n?([\s\S]*?)```/gi)) {
     const v = firstJsonValue(m[1]!);
+    
     if (v !== NO_JSON) return v as T;
   }
-  const v = firstJsonValue(text.replace(/<think>[\s\S]*?<\/think>/gi, " "));
+  const v = firstJsonValue(text.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, " "));
   if (v === NO_JSON) throw new LLMError("no_json", `no JSON value in model output (${text.length} chars)`, { length: text.length });
   return v as T;
 }
