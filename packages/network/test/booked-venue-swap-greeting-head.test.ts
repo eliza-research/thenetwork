@@ -45,6 +45,14 @@ test("unit: greeting-headed venue-change keywords still swap", () => {
   ]) expect(venueSwapIntent(text)).toBe(true);
 });
 
+test("unit: a time-only keep still swaps", () => {
+  for (const text of [
+    "let's meet somewhere else. actually, let's keep this time",
+    "let's meet somewhere else. actually, let's keep the original time",
+    "hey, let's meet somewhere else. actually, let's keep this time",
+  ]) expect(venueSwapIntent(text)).toBe(true);
+});
+
 test("unit: greeting-headed non-swaps stay non-swaps", () => {
   for (const text of [
     "hey, let's meet somewhere else if it rains",
@@ -66,6 +74,8 @@ test("unit: greeting-headed non-swaps stay non-swaps", () => {
     "hey, let's meet somewhere else. forget it",
     "hey, let's meet somewhere else. Actually, the original venue works for me.",
     "hey, let's meet somewhere else. Actually, let's keep the original place.",
+    "hey, let's meet somewhere else. actually, let's keep the original venue",
+    "hey, let's meet somewhere else. actually, let's stay with the original spot",
   ]) expect(venueSwapIntent(text)).toBe(false);
 });
 
@@ -107,4 +117,20 @@ test("a greeting-headed somewhere-else request with a same-reply correction keep
 
   expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
   expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+});
+
+test.each([
+  "let's meet somewhere else. Actually, let's keep this time.",
+  "let's meet somewhere else. Actually, let's keep the original time.",
+])("a venue swap can keep the existing time: %s", async text => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", text);
+
+  const booking = sim.net.opps.get(oppId)!;
+  expect(booking.venueId).not.toBe(originalVenueId);
+  expect(booking.meetingAt).toBe(meetingAt);
+  expect(booking.stage).toBe("scheduled");
 });
