@@ -1,7 +1,13 @@
 const PHONE_CHANGE_PAGE = "/phone";
 
+const POLITE = "(?:please|pls|thx|(?:thanks|thank\\s+you)(?:\\s+(?:so|very)\\s+much|\\s+a\\s+lot)?)";
+const PHONE_CHANGE_REQUEST = new RegExp(
+  `^\\s*(?:${POLITE},?\\s+)?(?:change|update)\\s+(?:my\\s+)?(?:phone\\s+)?number(?:,?\\s+${POLITE})?[\\s.!?]*$`,
+  "i",
+);
+
 export function phoneChangeLinkRequest(text: string): boolean {
-  return /^\s*(?:please\s+)?(?:change|update)\s+(?:my\s+)?(?:phone\s+)?number[\s.!?]*$/i.test(text);
+  return PHONE_CHANGE_REQUEST.test(text);
 }
 
 export function phoneChangeLinkReply(origin: string): string {
