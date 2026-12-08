@@ -97,6 +97,15 @@ test("a take-back after an apology-phrase head still withdraws the photo", () =>
   expect(readPhotoMessage("so sorry, take photo 1 back from Jordan", ctx).kind).toBe("none");
 });
 
+test("reads a numbered take-back after compact apology punctuation", () => {
+  expect(readPhotoMessage("so sorry,take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("I’M SORRY,take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("I’M SORRY, TAKE PHOTO 1 BACK", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("sorry!take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("so sorry, take it back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("sorrytake photo 1 back", ctx).kind).toBe("none");
+});
+
 test("non-photo take-back phrases and non-match targets withdraw nothing", () => {
   expect(readPhotoMessage("take back what I said", ctx).kind).toBe("none");
   expect(readPhotoMessage("take my words back", ctx).kind).toBe("none");
