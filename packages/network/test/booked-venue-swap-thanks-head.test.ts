@@ -93,3 +93,16 @@ test("a thanks-headed conditional somewhere-else request does not swap the booke
   expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
   expect(sim.log("venue_pivoted")).toEqual([]);
 });
+
+test("a correction in the same booked reply keeps the original venue", async () => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", "Thanks, let's meet somewhere else. Actually, the original venue works for me.");
+  expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+});
+
+test("capitalization, curly apostrophes and whitespace keep direct requests working", () => {
+  expect(venueSwapIntent(" THANK YOU — LET'S MEET SOMEWHERE ELSE! ")).toBe(true);
+  expect(venueSwapIntent("   ")).toBe(false);
+});
