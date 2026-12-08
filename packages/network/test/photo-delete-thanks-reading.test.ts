@@ -43,3 +43,10 @@ test("a thanks head does not turn other texts into a delete", () => {
   expect(readPhotoMessage("thanks, send photo 1 to Maya", ctx).kind).toBe("send");
   expect(readPhotoMessage("thanks, take photo 1 back", ctx).kind).not.toBe("delete");
 });
+
+test("compact and repeated thanks punctuation still reads as a delete", () => {
+  expect(readPhotoMessage("thanks,delete photo 2", ctx)).toMatchObject({ kind: "delete", numbers: [2] });
+  expect(readPhotoMessage("many thanks, delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("thanks!! delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("thanks for the photo, delete photo 1", ctx).kind).toBe("none");
+});
