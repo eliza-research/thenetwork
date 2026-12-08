@@ -19,6 +19,8 @@ describe("signed relay SHARE request", () => {
       ["share my photos with Boris - René", "photo"],
       ["share my photos with Boris - Élodie", "photo"],
       ["share my photos with Boris - Anne-Marie", "photo"],
+      ["share my photos with Boris - O'Brien", "photo"],
+      ["share my photos with Boris - O’Brien", "photo"],
     ] as const) {
       expect(parseRelayRequest(text), text).toEqual({ kind, targetName: text.includes("my match") ? undefined : "Boris" });
     }
