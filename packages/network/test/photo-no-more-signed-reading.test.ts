@@ -19,6 +19,8 @@ test("a signed NO MORE PHOTOS text reads as no more photos", () => {
   expect(readPhotoMessage("NO MORE PHOTOS - Alice", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos — Alice", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos - Alice Smith", ctx).kind).toBe("no_more_photos");
+  expect(readPhotoMessage("no more photos — Alice\u00a0Smith", ctx).kind).toBe("no_more_photos");
+  expect(readPhotoMessage("no more photos - Alice  Smith", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos. - Alice", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more photos - Alice.", ctx).kind).toBe("no_more_photos");
   expect(readPhotoMessage("no more pics - Alice", ctx).kind).toBe("no_more_photos");
