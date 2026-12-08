@@ -647,8 +647,8 @@ function draftOf(t: string, original: string, ctx: ReaderContext, draft: ReaderD
 }
 
 function holdingsOf(t: string, ctx: ReaderContext, original: string): PhotoReading | null {
-  const signed = /[-—–]\s*(?!(?:[Ii]f|[Uu]nless)\b)([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)[.!]?\s*$/.exec(original);
-  const unsigned = signed ? t.replace(new RegExp(`[.!?]?\\s*[-—–]\\s*[a-z]+${signed[1]!.includes(" ") ? "\\s+[a-z]+" : ""}$`), "") : t;
+  const signed = /[-—–]\s*(?!(?:[Ii]f|[Uu]nless)\b)([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)[.!]?\s*$/.exec(original);
+  const unsigned = signed ? t.replace(new RegExp(`[.!?]?\\s*[-—–]\\s*[a-z]+${/\s/.test(signed[1]!) ? "\\s+[a-z]+" : ""}$`), "") : t;
   const h = unsigned.replace(/\?+$/, "").replace(/ please$/, "").trim();
   if (/^(?:(?:show|list|see)(?: me)? )?my (?:photos|pics|pictures)$/.test(h)
     || /^(?:what|which) (?:photos|pics|pictures) (?:do you have|have you got)(?: of me)?$/.test(h)

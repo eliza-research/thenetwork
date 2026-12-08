@@ -19,6 +19,8 @@ test("a signed MY PHOTOS holdings request reads as holdings", () => {
   expect(readPhotoMessage("MY PHOTOS - Alice", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("my photos — Alice", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("my photos - Alice Smith", ctx)).toEqual({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("my photos — Alice\u00a0Smith", ctx)).toEqual({ kind: "holdings", firstName: null });
+  expect(readPhotoMessage("my photos - Alice  Smith", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("show my photos - Alice", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("list my pictures - Alice", ctx)).toEqual({ kind: "holdings", firstName: null });
   expect(readPhotoMessage("who has my photos - Alice", ctx)).toEqual({ kind: "holdings", firstName: null });
