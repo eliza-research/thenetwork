@@ -926,6 +926,7 @@ const STANDALONE_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:(?:need|have) to (?:cancel|
 const ATTENDANCE_DAY_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:cancel|(?:need|have) to (?:cancel|call it off)|have to bail|(?:can'?t|cannot|won'?t be able to) (?:make it|make|come|attend)(?: to [^.?!;,]{1,80} on)?)\s+(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: anymore)?(?:, sorry)?[.!]?$/i;
 const DAY_TIME_CANCEL = /^(?:please )?(?:sorry[, ]+)?(?:i )?(?:cancel|call off)(?: (?:my|the|this|our))?(?: (?:meeting|date|plan|booking))?(?: on)?\s+(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: (?:meeting|date|plan|booking))?(?: at)?(?: (\d{1,2})(?::(\d{2}))?\s*(am|pm)| (\d{1,2}):(\d{2}))?(?: please)?[.!]?$/i;
 const ATTENDANCE_DAY_TIME_CANCEL = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t be able to) (?:make it|make|come|attend)\s+(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: at)?(?: (\d{1,2})(?::(\d{2}))?\s*(am|pm)| (\d{1,2}):(\d{2}))(?: anymore)?(?:, sorry)?[.!]?$/i;
+const BOOKING_CANCEL_SIGNED_TAIL = /\s*[-—–]\s*(?!(?:If|Unless|Today|Tonight|Tomorrow|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b)[A-Z][a-z]+(?:\s[A-Z][a-z]+)?[.!]?\s*$/;
 const QUALIFIED_ATTENDANCE = /^(?:sorry[, ]+)?(?:i )?(?:can'?t|cannot|won'?t|will not)\b[^.;!?]*\b(?:if|unless|assuming|in case)\b/i;
 const KEEP_BOOKING = /^(?:please )?(?:(?:i|we) (?:don'?t|do not) need to|(?:there(?: is|'s) )?no need to|(?:don'?t|do not)) (?:cancel|call off|call it off)\b[^.;!?]*(?:[.!]*)$/i;
 type BookingCancellation = { localStart?: string; altLocalStart?: string; day?: string; time?: string; altTime?: string; needsExactStart?: boolean };
@@ -949,7 +950,7 @@ function parseCancelClock(match: RegExpExecArray): BookingCancellation {
 }
 
 export function explicitBookingCancellation(text: string): BookingCancellation | undefined {
-  const command = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ");
+  const command = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ").replace(BOOKING_CANCEL_SIGNED_TAIL, "");
   const booking = BOOKING_CANCEL.exec(command) ?? EXACT_ATTENDANCE_CANCEL.exec(command);
   if (booking) return booking[1] ? { localStart: `${booking[1]} ${booking[2]}` } : {};
   const dayTime = DAY_TIME_CANCEL.exec(command) ?? ATTENDANCE_DAY_TIME_CANCEL.exec(command);

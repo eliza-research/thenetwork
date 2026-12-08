@@ -72,3 +72,47 @@ test("a bare clock time matching neither reading leaves the booking", async () =
   expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
   expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
 });
+
+test("a signed cancellation reads the same as the bare form", () => {
+  expect(explicitBookingCancellation("cancel my meeting - Sam")).toEqual({});
+  expect(explicitBookingCancellation("cancel my meeting — Sam")).toEqual({});
+  expect(explicitBookingCancellation("cancel my meeting – Alice Smith")).toEqual({});
+  expect(explicitBookingCancellation("cancel my meeting - Sam.")).toEqual({});
+  expect(explicitBookingCancellation("please cancel my meeting - Sam")).toEqual({});
+  expect(explicitBookingCancellation("call off my meeting - Sam")).toEqual({});
+  expect(explicitBookingCancellation("cancel my meeting on 2026-12-10 at 18:00 - Sam")).toEqual({ localStart: "2026-12-10 18:00" });
+  expect(explicitBookingCancellation("I can't make it - Sam")).toEqual({});
+  expect(explicitBookingCancellation("I can't come Sunday 10 AM - Sam")).toEqual({ day: "sunday", time: "10:00" });
+  expect(explicitBookingCancellation("cancel Saturday 10 AM - Sam")).toEqual({ day: "saturday", time: "10:00" });
+});
+
+test("a signed non-cancellation stays unread", () => {
+  expect(explicitBookingCancellation("cancel my meeting - sam")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting - tomorrow")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting - Sam?")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting - Sam if it rains")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting — If Necessary")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting — Unless Necessary")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting if it rains - Sam")).toBeUndefined();
+  expect(explicitBookingCancellation("don't cancel my meeting - Sam")).toBeUndefined();
+  expect(explicitBookingCancellation("she said cancel my meeting - Sam")).toBeUndefined();
+  expect(explicitBookingCancellation("I'm not cancelling - Sam")).toBeUndefined();
+  expect(explicitBookingCancellation("I can't make it - Sunday")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting -")).toBeUndefined();
+});
+
+test("a signed cancellation naming the booked start cancels the meeting", async () => {
+  const { x, oppId } = await bookedPair();
+  await x.say("a", "I can't make Saturday 10 AM - Alice");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("closed");
+  expect(x.sent.filter(s => s.to === "b").map(s => s.body)).toContain("Quick update: this one is off now, sorry about that. I'll look for another time.");
+});
+
+test("a signed cancellation naming a start with no matching booking reports none and leaves the booking", async () => {
+  const { x, oppId } = await bookedPair();
+  const before = x.sent.length;
+  await x.say("a", "I can't come Sunday 10 AM - Alice");
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("scheduled");
+  expect(x.sent.slice(before).filter(s => s.to === "a").map(s => s.body)).toContain("I couldn't find a matching upcoming meeting.");
+  expect(x.sent.slice(before).filter(s => s.to === "b")).toHaveLength(0);
+});
