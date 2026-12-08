@@ -71,6 +71,34 @@ describe("gig close command", () => {
     expect(last()).toMatch(/share the gig title\/task/);
   });
 
+  test("a gig question with decimal pay does not open a posting draft", async () => {
+    for (const question of [
+      "Need a mover in Brooklyn $50.50/hr? Or should I wait",
+      "Need a mover in Brooklyn $50.50/hr?",
+      "I want to post a new gig for a mover $50.50/hr? or should I wait",
+      "Could you please post a new gig for a mover $50.50/hr?",
+      "Hiring a freelance mover $50.50/hr? or should I wait",
+      "New gig: mover $50.50/hr?",
+      "Gig posting: mover $50.50/hr?",
+      "Looking for a freelance tutor $40.50/hr? or should I wait",
+    ]) {
+      expect(isGigCommand(question), question).toBe(false);
+    }
+    for (const statement of [
+      "Need a mover in Brooklyn $50.50/hr",
+      "Need a mover in Brooklyn $50.50/hr, remote. Questions? DM me",
+      "Hiring a freelance mover $50.50/hr",
+    ]) {
+      expect(isGigCommand(statement), statement).toBe(true);
+    }
+    const { w, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a mover in Brooklyn $50.50/hr? Or should I wait");
+    expect(last()).not.toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "need a mover in Brooklyn $50/hr");
+    expect(last()).toMatch(/Ready to post gig: mover/);
+  });
+
   test("a leading please still reads a gig post command and closes an open gig", async () => {
     for (const direct of ["please post a new gig", "please post a gig", "post a new gig", "could you please post a new gig", "can you please post a new gig", "could you post a new gig", "please, post a new gig", "would you please post a new gig", "would you post a new gig", "create a new gig", "could you please create a new gig", "please create a new gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
