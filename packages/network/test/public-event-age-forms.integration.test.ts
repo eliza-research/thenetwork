@@ -67,6 +67,9 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     { title: "Vinyl Listening Room", tags: ["music", "Minimum age: 21"] },
     { title: "Trivia Night", tags: ["games", "Min. age 21"] },
     { title: "Rooftop Jazz — Over 21s only", tags: ["music"] },
+    { title: "Rooftop Jazz — Over 21 only", tags: ["music"]},
+    { title: "Late Lounge", tags: ["nightlife", "Guests must be over 21"]},
+    { title: "Over-21 event", tags: ["music"]},
     { title: "Late Lounge (21s and over)", tags: ["nightlife"] },
     { title: "Rooftop Jazz — 21-and-over", tags: ["music"] },
     { title: "Late Lounge (21-and-older)", tags: ["nightlife"] },
@@ -94,6 +97,10 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "9-11 Memorial Walk", tags: ["history"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "10 to 12 Mile Trail Run", tags: ["running"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 21 people expected", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 18 only", tags: ["music"]})).toBe(18);
+  expect(listedEventMinimumAge({ title: "Over 21 days to go", tags: ["music"]})).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21,000 attendees expected", tags: ["music"]})).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21s people expected", tags: ["music"]})).toBe(0);
   expect(listedEventMinimumAge({ title: "21 songs and over an hour of music", tags: ["music"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Community Dinner — $25 plus tax", tags: ["food"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Early Bird $18 plus tax", tags: ["art"] })).toBe(0);
