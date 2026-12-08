@@ -33,7 +33,7 @@ test("a signed ADD PHOTOS text gets the upload link", async () => {
 });
 
 test("a signature tail does not turn other talk into an add request", async () => {
-  for (const text of ["add photos - alice", "add photos - tomorrow", "add photos - Alice?", "add photos - Alice if it rains", "Add photos — If Necessary", "Add photos — Unless Necessary", "she said add photos - Alice", "add photos -", "don't add photos - Alice"]) {
+  for (const text of ["add photos - alice", "add photos - tomorrow", "add photos - Alice?", "add photos - Alice if it rains", "Add photos — If Necessary", "Add photos — Unless Necessary", "Add photos — Later", "Add photos — Tomorrow", "she said add photos - Alice", "add photos -", "don't add photos - Alice"]) {
     const replies: string[] = [];
     expect(await intake(replies).addRequest("+12125550100", text, "ref-1"), text).toBe(false);
     expect(replies, text).toHaveLength(0);
