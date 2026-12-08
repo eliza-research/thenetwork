@@ -3306,7 +3306,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         m.appTags = [...keep, ...understoodTags];
       }
     }
-    x.desireIds.filter(t => !x.notWanted.includes(t)).forEach(t => { if (this.standingAddGate(m, { desireId: t, tags: [] }, false, true)) m.learned.desires.set(t, now); });
+    x.desireIds.filter(t => !x.notWanted.includes(t) && this.allowedCategories.has(allDesireById.get(t)?.category as Category))
+      .forEach(t => { if (this.standingAddGate(m, { desireId: t, tags: [] }, false, true)) m.learned.desires.set(t, now); });
     if (x.area && findCityNeighborhood(x.area, city)) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }
     else if (x.areaUnknown && !m.area && !m.areaUnknown) { m.areaUnknown = true; this.ctx.log("area_unknown", { memberId: m.id }); }
     if (x.eveningsOpen !== undefined) m.learned.eveningsOpen = x.eveningsOpen;
@@ -4098,7 +4099,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const m = this.members.get(memberId);
     for (const [desire, at] of m?.learned.desires ?? []) {
       const def = allDesireById.get(desire);
-      if (!def || stored.some(i => i.objective === def.text && standingIntentBlocksLearnedCopy(standingIntentPhaseAt(i, now)))) continue;
+      if (!def || !this.allowedCategories.has(def.category) || stored.some(i => i.objective === def.text && standingIntentBlocksLearnedCopy(standingIntentPhaseAt(i, now)))) continue;
       const key = `learned:${desire}`;
       const control = m?.intentControls?.[key];
       own.push({ key, intent: {
