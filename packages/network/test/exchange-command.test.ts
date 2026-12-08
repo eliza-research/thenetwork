@@ -22,6 +22,10 @@ describe("exchange create command", () => {
       "Free couch",
       "free bookshelf, pickup in Astoria",
       "Free Saturday afternoon, anyone up for tennis?",
+      "Post my bike for sale for $50. Anyone interested?",
+      "Selling my bike for $50, anyone interested?",
+      "Post my bike for sale! Anyone interested?",
+      "Sell my bike; anyone interested?",
     ]) {
       expect(kind(direct), direct).toBe("command");
     }
@@ -46,8 +50,27 @@ describe("exchange create command", () => {
       "Borrow a ladder?",
       "Can I sell my bike?",
       "How do I sell my bike?",
+      "Sell my bike??",
+      "SELL MY BIKE？",
     ]) {
       expect(kind(question), question).toBe("none");
+    }
+  });
+
+  test("reviewer cases: offer followed by a buyer question stays a create", () => {
+    const commandKind = (text: string) => {
+      const result = parseExchangeCommand(text, ctx);
+      return result.kind === "command" ? result.command.kind : result.kind;
+    };
+    for (const [text, expected] of [
+      ["Post my bike for sale for $50. Anyone interested?", "create"],
+      ["Selling my bike for $50, anyone interested?", "create"],
+      ["Sell my bike??", "none"],
+      ["SELL MY BIKE？", "none"],
+      ["Free couch", "create"],
+      ["List my listings?", "list_mine"],
+    ] as const) {
+      expect(commandKind(text), text).toBe(expected);
     }
   });
 });
