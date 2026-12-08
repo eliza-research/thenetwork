@@ -229,6 +229,7 @@ const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
 const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|(?:free|wanted|swap(?:ping)?|offer|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
+const QUESTION_CREATE_RE = /^(?:sell(?:ing)?|list|post|offer|wanted|iso|in\s+search\s+of|looking\s+for|swap(?:ping)?|barter|trade|giving\s+away|rent(?:ing)?\s+out|borrow(?:ing)?|sublet(?:ting)?)\b[^?]*\?$/i;
 
 function parsePriceCents(text: string): number | null {
   if (FREE_RE.test(text) && !PRICE_RE.test(text)) return 0;
@@ -538,6 +539,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter)\s*[:,-]?\s*/i, "")
     .trim()
     .slice(0, 120);
+
+  if (QUESTION_CREATE_RE.test(command)) return { kind: "none" };
 
   return {
     kind: "command",
