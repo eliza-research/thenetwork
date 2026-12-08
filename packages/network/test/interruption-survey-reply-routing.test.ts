@@ -122,6 +122,56 @@ test("newer delivered interruption survey takes bare YES over an older reschedul
   expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
 });
 
+test("current delivered interruption survey accepts a thanks-headed plain YES reply", async () => {
+  const { sim } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    rescheduleOfferOffsetMs: 2 * HOUR,
+    deliverSurvey: true,
+    deliverReschedule: true,
+  });
+
+  const mark = sim.mark();
+  await sim.say("r2", "thanks, yes");
+
+  expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([true]);
+  expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
+  expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
+});
+
+test("current delivered interruption survey accepts a thank-you-headed plain NO reply", async () => {
+  const { sim } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    rescheduleOfferOffsetMs: 2 * HOUR,
+    deliverSurvey: true,
+    deliverReschedule: true,
+  });
+
+  const mark = sim.mark();
+  await sim.say("r2", "thank you, no");
+
+  expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([false]);
+  expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
+  expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
+});
+
+test("current delivered interruption survey rejects non-direct thanks-headed replies", async () => {
+  for (const body of ["thanks, maybe", "thanks, tell them yes", "thx, if it was worth it, yes"]) {
+    const { sim } = await bookWithSurvey({
+      surveySentOffsetMs: 10 * MINUTE,
+      rescheduleOfferOffsetMs: 2 * HOUR,
+      deliverSurvey: true,
+      deliverReschedule: true,
+    });
+
+    const mark = sim.mark();
+    await sim.say("r2", body);
+
+    expect(sim.log("interruption_feedback")).toEqual([]);
+    expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(false);
+    expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeDefined();
+  }
+});
+
 test("expired or undelivered survey without an open offer rejects bare YES and explicit WORTH YES", async () => {
   for (const scenario of [
     { surveySentOffsetMs: 49 * HOUR, deliverSurvey: true },
