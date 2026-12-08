@@ -107,8 +107,8 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
         try { maxTokens = o.grow(maxTokens); } catch { /* keep the current budget */ }
       }
       if (run.phase === "Ready" && rawReply !== undefined) {
-        const snippet = rawReply.trim().slice(0, 600) || "(empty)";
-        const reason = (e instanceof Error ? e.message : String(e)).trim().slice(0, 400) || "invalid JSON";
+        const snippet = sliceWhole(rawReply.trim(), 600) || "(empty)";
+        const reason = sliceWhole((e instanceof Error ? e.message : String(e)).trim(), 400) || "invalid JSON";
         activeMessages = [
           ...messages,
           { role: "assistant", content: snippet },
@@ -124,6 +124,16 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
   }
   if (run.phase === "Exhausted") return { ok: false, error, attempts, stopped: false };
   return { ok: false, error, attempts: run.attemptsStarted, stopped: true };
+}
+
+/**
+ * Truncate to at most `limit` code units without splitting a surrogate pair: a
+ * trailing high surrogate is dropped rather than left unpaired.
+ */
+function sliceWhole(text: string, limit: number): string {
+  const cut = text.slice(0, limit);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
 /** Like tryChatJson, but returns the value or throws the last error. */
