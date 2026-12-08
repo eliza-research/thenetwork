@@ -64,6 +64,7 @@ const LOOKS = /\b(?:hot|hotter|hottest|sexy|sexier|sexiest|cute|cuter|cutest|pre
 const CODES = [/\bp(?:h|ri|of|dr)_[a-z0-9]+/, /\b[0-9a-f]{16,}\b/, /https?:\/\//, /\bwww\./];
 const PLURAL = `(?:${PHOTO_PLURALS.join("|")})`;
 const NO_MORE = new RegExp(`^(?:no more ${PLURAL}|(?:don't|dont|do not) send me (?:any )?(?:more )?${PLURAL}|stop sending me ${PLURAL}|no ${PLURAL} from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?${PLURAL}(?: from matches)?)$`);
+const DELETE_HEAD = /^(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?[,.!]?\s+/;
 const HEDGE_START = /^(?:should i|do you think|is it ok (?:to|if)|would it be|what if|maybe|if)\b/;
 const HEDGE_WORDS = /\b(?:later|eventually|at some point|one day|tomorrow|after (?:the date|we meet)|or not)\b/;
 const HEDGE_QUESTION = /^(?:should|would|could i|is it|do you|can i)\b/;
@@ -696,7 +697,7 @@ function nameOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
 }
 
 function deleteOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const core = t.replace(/^(?:(?:please|kindly),?\s+|(?:could|can|would|will) you\s+)+/, "").replace(/(?<!\?)(?:,?\s+(?:please|thanks|thank you))+$/, "");
+  const core = t.replace(DELETE_HEAD, "").replace(/^(?:(?:please|kindly),?\s+|(?:could|can|would|will) you\s+)+/, "").replace(/(?<!\?)(?:,?\s+(?:please|thanks|thank you))+$/, "");
   const m = /^(?:delete|remove|erase) (.+)$/.exec(core);
   if (!m) return null;
   const words = wordsOf(m[1]!.replace(/(?<=^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture))[,.!]? (?:please|pls|thanks|thank you|thx)$/, ""));
