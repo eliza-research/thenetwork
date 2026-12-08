@@ -27,6 +27,15 @@ test("a greeting-headed no more photos text stops later photo offers", () => {
   expect(readPhotoMessage("hey, no more photos, please", ctx).kind).toBe("no_more_photos");
 });
 
+test.each([
+  "HEY,   NO MORE PHOTOS!",
+  "hello, no more pictures",
+  "hey,no more photos",
+  "hi, no more photos,please",
+])("reads %s as a photo opt-out", (text) => {
+  expect(readPhotoMessage(text, ctx).kind).toBe("no_more_photos");
+});
+
 test("a greeting head does not turn other photo talk into a stop", () => {
   expect(readPhotoMessage("hey, no more photos from Maya", ctx).kind).toBe("none");
   expect(readPhotoMessage("hey, no more photos tomorrow", ctx).kind).toBe("none");

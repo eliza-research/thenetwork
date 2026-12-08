@@ -64,8 +64,8 @@ const LOOKS = /\b(?:hot|hotter|hottest|sexy|sexier|sexiest|cute|cuter|cutest|pre
 const CODES = [/\bp(?:h|ri|of|dr)_[a-z0-9]+/, /\b[0-9a-f]{16,}\b/, /https?:\/\//, /\bwww\./];
 const PLURAL = `(?:${PHOTO_PLURALS.join("|")})`;
 const NO_MORE = new RegExp(`^(?:no more ${PLURAL}|(?:don't|dont|do not) send me (?:any )?(?:more )?${PLURAL}|stop sending me ${PLURAL}|no ${PLURAL} from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?${PLURAL}(?: from matches)?)$`);
-const NO_MORE_HEAD = /^(?:hey|hi|hello),?\s+/;
-const NO_MORE_TAIL = /,?\s+please$/;
+const NO_MORE_HEAD = /^(?:hey|hi|hello)(?:,\s*|\s+)/;
+const NO_MORE_TAIL = /(?:,\s*|\s+)please$/;
 function noMorePreference(t: string): string {
   return t.replace(NO_MORE_HEAD, "").replace(NO_MORE_TAIL, "");
 }
