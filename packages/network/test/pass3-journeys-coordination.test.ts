@@ -679,6 +679,14 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand("Correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
     expect(memberFactCommand("remove fact 3..")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
+    expect(memberFactCommand("list my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("List my facts.")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("list my facts page 2")).toEqual({ kind: "list", page: 2 });
+    expect(memberFactCommand("list the facts")).toBeUndefined();
+    expect(memberFactCommand("list their facts")).toBeUndefined();
+    expect(memberFactCommand("list my fact")).toBeUndefined();
+    expect(memberFactCommand("list my facts about hiking")).toEqual({ kind: "invalid" });
+    expect(memberFactCommand("she said list my facts")).toBeUndefined();
 
     expect(profileReadRequest("check my profile")).toBeDefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
