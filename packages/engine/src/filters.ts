@@ -394,7 +394,11 @@ export function pairReason(
         if (tagReason) return tagReason;
       }
     }
-    const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standings?.[0], standings?.[1]);
+    // One pair gate, one verdict: callers that do not pass standings (screening, generators)
+    // get the same lane-profile standings the search gate passes, not the default 50.
+    const standingA = standings?.[0] ?? w.match.profileIn(a, lane)?.standing;
+    const standingB = standings?.[1] ?? w.match.profileIn(b, lane)?.standing;
+    const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standingA, standingB);
     if (leagueOrVampire) return leagueOrVampire;
   }
   // Optional geo hard filter (radius packs: mutual radius). Absent for networkPack.
@@ -566,7 +570,10 @@ function screeningReason(check: ScreeningCheck, w: World, c: Candidate, usage?: 
       return null;
     case "Pairs":
       for (let i = 0; i < c.participants.length; i++) for (let j = i + 1; j < c.participants.length; j++) {
-        const reason = pairReason(w, c.participants[i]!, c.participants[j]!, c.category, c.lane);
+        const pi = c.lane ? laneProfile(w, c, c.participants[i]!, c.lane) : undefined;
+        const pj = c.lane ? laneProfile(w, c, c.participants[j]!, c.lane) : undefined;
+        const reason = pairReason(w, c.participants[i]!, c.participants[j]!, c.category, c.lane,
+          pi && pj ? [pi.standing, pj.standing] : undefined);
         if (reason) return reason;
       }
       return c.participants.length < 2 ? null : laneReason(w, c);

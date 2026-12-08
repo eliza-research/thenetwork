@@ -29,9 +29,10 @@ import {
 } from "../../core/src/generated/qualityAndLeague.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
-import { memberQualityBandOf, memberVampireTierOf, pairLeagueAndVampireReason } from "../src/filters.ts";
+import { memberQualityBandOf, memberVampireTierOf, pairLeagueAndVampireReason, pairReason } from "../src/filters.ts";
+import type { PackVectors } from "../src/match/mod.ts";
 import { networkPack } from "../src/packs/network/index.ts";
-import { baseMember, emptyInput } from "../src/testkit.ts";
+import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import { World } from "../src/world.ts";
 
 const axis = (overrides: Partial<LeagueAxisProfile> = {}): LeagueAxisProfile => ({
@@ -248,5 +249,31 @@ describe("qualityAndLeague Story 4: adult league gaps, firewalls, and bilateral 
     const founder = axis({ economic: 30, domainRung: 70, discretion: 85, verifiedEvidence: true, trajectory: 80, crossCapitalOpen: true });
     expect(leaguePairAllowed("LeagueInvest", false, investor, founder)).toBe(true);
     expect(leaguePairAllowed("LeagueInvest", false, investor, { ...founder, domainRung: 40, trajectory: 50 })).toBe(false);
+  });
+});
+
+describe("league gap uses the pair gate standings", () => {
+  test("pairReason without explicit standings reads the lane profiles, not the default 50", () => {
+    const input = emptyInput();
+    input.members.push(baseMember("a", { homeCity: "nyc", age: 30 }), baseMember("b", { homeCity: "nyc", age: 30 }));
+    input.presence.push(
+      { memberId: "a", city: "nyc", type: "home", areas: ["west village"] },
+      { memberId: "b", city: "nyc", type: "home", areas: ["west village"] },
+    );
+    // a has a domain rung of 90; b has none, so b's league rung falls back to b's standing (90).
+    input.facets.push(facet("a", 0, "fact", "senior operator", ["rung:career:9"], "matchable"));
+    input.facets.push(facet("b", 0, "fact", "operator", [], "matchable"));
+    const q = { provenanceScore: 30, specificityScore: 10, hygieneScore: 10, completionScore: 10, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 100 };
+    input.qualityByMember = { a: q, b: q };
+    const vectors: PackVectors = {
+      memberships: (_w, id) => [{ id, lane: "Intro", side: "Peer", market: "nyc", capacity: 3 }],
+      tags: () => ({ interests: [], seeks: [], offers: [] }),
+      standing: () => ({ standing: 90, uncertainty: 0 }),
+    };
+    const w = new World(input, resolveConfig({ seed: 1 }), localEmbed, { ...networkPack, vectors });
+    // The search pair gate passes both standings and admits the pair (gap 0).
+    expect(pairReason(w, "a", "b", "social", "Intro", [90, 90])).toBeNull();
+    // Screening/generators call without standings and must reach the same verdict.
+    expect(pairReason(w, "a", "b", "social", "Intro")).toBeNull();
   });
 });
