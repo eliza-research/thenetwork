@@ -397,7 +397,7 @@ export class AnalyticsEngine {
       if (existing === undefined || e.occurredAt < existing) {
         stageMap.set(e.stage, e.occurredAt);
       }
-      if (e.churnReason) {
+      if (e.churnReason && e.churnReason !== "retained_core_value") {
         dropOffCounts.set(e.churnReason, (dropOffCounts.get(e.churnReason) ?? 0) + 1);
       }
     }
@@ -408,6 +408,10 @@ export class AnalyticsEngine {
     );
     for (const member of filteredMembers) {
       const reason = classifyChurnReason(member, nowMs);
+      // Drop-off shares are "% of drop-offs": retained members are not drop-offs, and a
+      // member inside the 7-day cold-start gate has not churned yet.
+      if (reason === "retained_core_value") continue;
+      if (reason === "churn_cold_start_no_match" && nowMs - member.joinedAt < 7 * DAY) continue;
       dropOffCounts.set(reason, (dropOffCounts.get(reason) ?? 0) + 1);
     }
 
