@@ -5920,7 +5920,8 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
-  liftHold(user: StaffUser, memberId: MemberId, note?: string, rt = this.main) {
+  async liftHold(user: StaffUser, memberId: MemberId, note?: string, rt = this.main) {
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const everywhere = crossAppSafety(user);
     return this.audited(rt, user, { type: "member", id: memberId }, { safety: "lift_hold" }, async () => {
       try {
@@ -6100,7 +6101,20 @@ export class NetworkService implements RuntimeHost {
   }
 
   /** Reports about this app's members (the console's "Reports after a date"), newest first. Never the reporter's words. */
-  safetyReports(rt: NetworkRuntime) { return rt.readState(n => n.safetyReports()); }
+  async safetyReports(rt: NetworkRuntime) {
+    // The console sends ?app= without a city: reports from every city runtime of the app.
+    const seen = new Set<string>();
+    const reports = [];
+    for (const r of this.runtimes.values()) {
+      if (r.app.id !== rt.app.id) continue;
+      for (const report of await r.readState(n => n.safetyReports())) {
+        if (seen.has(report.id)) continue;
+        seen.add(report.id);
+        reports.push(report);
+      }
+    }
+    return reports.sort((a, b) => b.at - a.at);
+  }
 
   /** The runtimes and member ids of a person, on every app (live memberships). A member from before the platform: this app only. */
   private async membersOfPerson(rt: NetworkRuntime, memberId: MemberId, knownPersonId?: string): Promise<{ personId?: string; members: { rt: NetworkRuntime; memberId: MemberId }[] }> {
@@ -6116,6 +6130,8 @@ export class NetworkService implements RuntimeHost {
   }
 
   async hold(user: StaffUser, rt: NetworkRuntime, memberId: MemberId, note: string, reportId?: string): Promise<ActionResult & { reach: string }> {
+    // The console sends ?app= without a city; the primary hold belongs in the member's runtime.
+    rt = await this.runtimeOfMember(rt.app.id, memberId) ?? rt;
     const origin = { app: rt.app.id, runtime: rt.id };
     const currentPerson = await this.personOfMember(rt, memberId);
     const archivedPerson = !currentPerson && reportId !== undefined
