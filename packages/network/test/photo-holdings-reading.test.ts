@@ -37,3 +37,9 @@ test("a selfies/images holdings question never reads anything else", () => {
   expect(readPhotoMessage("which selfies has Maya taken", ctx).kind).toBe("none");
   expect(readPhotoMessage("what shots do you have", ctx).kind).toBe("none");
 });
+
+test("an unresolved named holdings question does not become an unfiltered list", () => {
+  expect(readPhotoMessage("which selfies has Nora seen", ctx)).toEqual({ kind: "none" });
+  expect(readPhotoMessage("which images did Nora get", ctx)).toEqual({ kind: "none" });
+  expect(readPhotoMessage("which photos has Nora seen", ctx)).toEqual({ kind: "none" });
+});
