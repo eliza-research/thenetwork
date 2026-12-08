@@ -878,10 +878,13 @@ function relationshipForKinWord(raw?: string): MemberInviteRequest["relationship
 }
 
 /** Parse an explicit "+1 / bring a friend" request (adult-only, optionally naming the friend). */
+const BRING_A_FRIEND_OOPS_HEAD_RE = /^oops(?:\s*[,./!]\s*|\s+)/i;
+
 export function parseBringAFriendCommand(body: string): BringAFriendCommand | undefined {
   const trimmed = body.trim();
   if (!trimmed || BRING_A_FRIEND_NEG_RE.test(trimmed)) return undefined;
-  const named = BRING_A_FRIEND_NAMED_RE.exec(trimmed);
+  const unheaded = trimmed.replace(BRING_A_FRIEND_OOPS_HEAD_RE, "");
+  const named = BRING_A_FRIEND_NAMED_RE.exec(unheaded);
   if (named) {
     const kin = named[1] ?? named[3];
     const first = named[2] ?? named[4];
@@ -889,7 +892,7 @@ export function parseBringAFriendCommand(body: string): BringAFriendCommand | un
       return { friendName: first, relationship: relationshipForKinWord(kin) };
     }
   }
-  if (BRING_A_FRIEND_ASK_RE.test(trimmed)) return {};
+  if (BRING_A_FRIEND_ASK_RE.test(unheaded)) return {};
   return undefined;
 }
 

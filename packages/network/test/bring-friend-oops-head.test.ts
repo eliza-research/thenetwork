@@ -1,0 +1,45 @@
+import { expect, test } from "vitest";
+import { memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
+import { parseBringAFriendCommand } from "../src/network.ts";
+import { Mini } from "./mini.ts";
+
+test("an oops-headed unnamed bring-a-friend request starts the same +1 name question", async () => {
+  expect(parseBringAFriendCommand("bring my friend")).toEqual({});
+  expect(parseBringAFriendCommand("bring my +1")).toEqual({});
+  expect(parseBringAFriendCommand("oops, bring my friend")).toEqual({});
+  expect(parseBringAFriendCommand("oops, bring my +1")).toEqual({});
+  expect(parseBringAFriendCommand("oops, bring a friend")).toEqual({});
+  expect(parseBringAFriendCommand("oops, bring my plus-one")).toEqual({});
+  expect(parseBringAFriendCommand("oops, can I bring my friend?")).toEqual({});
+  expect(parseBringAFriendCommand("Oops, bring my friend")).toEqual({});
+  expect(parseBringAFriendCommand("Oops. Bring my friend.")).toEqual({});
+  expect(parseBringAFriendCommand("oops bring my friend")).toEqual({});
+  expect(parseBringAFriendCommand("oops! bring my friend")).toEqual({});
+  expect(parseBringAFriendCommand("oops, bring my friend Maya")).toEqual({ friendName: "Maya", relationship: "friend" });
+  expect(parseBringAFriendCommand("oops, bring my friend Sara")).toEqual({ friendName: "Sara", relationship: "friend" });
+  expect(parseBringAFriendCommand("oops, don't bring my friend")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, I don't want to bring my friend")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops, bring my friend's camera")).toBeUndefined();
+  expect(parseBringAFriendCommand("oops")).toBeUndefined();
+  expect(parseBringAFriendCommand("oopsie, bring my friend")).toBeUndefined();
+  expect(parseBringAFriendCommand("whoops, bring my friend")).toBeUndefined();
+
+  const requests: MemberInviteRequest[] = [];
+  const w = new Mini([{ id: "adult", name: "Rae Kim", age: 29, area: "Williamsburg" }], {
+    growth: true,
+    memberInviteTurnAllowed: () => true,
+    issueMemberInvite: req => {
+      requests.push(req);
+      return { status: "issued", url: memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, "E".repeat(43)) };
+    },
+  });
+  await w.onboard("adult");
+  await w.say("adult", "oops, bring my friend");
+  expect(w.to("adult").some(m => /Want to bring a \+1\? Reply with your friend's first name/.test(m.body))).toBe(true);
+  await w.say("adult", "Maya");
+  expect(w.to("adult").some(m => /How long and how well have you known Maya/.test(m.body))).toBe(true);
+  await w.say("adult", "2 years, well");
+  await w.say("adult", "CONFIRM INVITE");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ inviterId: "adult", firstName: "Maya", relationship: "friend" });
+});
