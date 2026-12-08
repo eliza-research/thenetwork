@@ -12856,7 +12856,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(waiting ?? {}),
       ...(parsed.title ? { title: parsed.title } : plainTitle && plainTitle.length >= 2 ? { title: plainTitle } : {}),
       ...(parsed.category ? { category: parsed.category } : {}),
-      ...(parsed.rateUnit ? { rateUnit: parsed.rateUnit } : {}),
+      ...(parsed.rateUnit ? { rateUnit: waiting?.asked === "rate" && waiting.rateUnit && !/(\/\s*(?:hr|hour|day)\b|per\s+(?:hour|day)\b|\b(?:hourly|daily|fixed|flat|total)\b)/i.test(body) ? waiting.rateUnit : parsed.rateUnit } : {}),
       ...(parsed.rateMinCents !== undefined ? { rateMinCents: parsed.rateMinCents } : {}),
       ...(parsed.rateMaxCents !== undefined ? { rateMaxCents: parsed.rateMaxCents } : {}),
       ...(parsed.mode ? { mode: parsed.mode } : {}),
@@ -12872,12 +12872,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       && (parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
     );
     const asks = isInlineEdit ? (waiting?.asks ?? 1) : (waiting?.asks ?? 0) + 1;
-    if (asks > 3) {
+    const missingTitle = !merged.title;
+    const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
+    const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
+    if (asks > 3 && (missingTitle || missingRate || missingArea || !gigRateInRange(merged))) {
       clear();
       return reply(POSTING_COPY.dropped);
     }
-    const missingTitle = !merged.title;
-    const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
     if (!missingRate && !gigRateInRange(merged)) {
       m.gigPosting = { ...merged, asks, asked: "rate", ready: false };
       m.awaiting = { kind: "gig_posting", at: this.now() };
@@ -12886,7 +12887,6 @@ export class ConsentNetwork implements NetworkUnderTest {
           : "between $25 and $50,000 fixed";
       return reply(`That pay rate is outside the range I can post. What is the pay rate (${bounds})?`);
     }
-    const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
     if (missingTitle || missingRate || missingArea) {
       const asked: GigPostingDraft["asked"] = missingTitle ? "title" : missingRate ? "rate" : "area";
       m.gigPosting = { ...merged, asks, asked, ready: false };
