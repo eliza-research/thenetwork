@@ -9,6 +9,8 @@ test("a signed YES PHOTOS answer reads as the agreement", () => {
   expect(photoConsentReply("yes photos - Sam Smith")).toBe("yes");
   expect(photoConsentReply("yes photos. - Sam")).toBe("yes");
   expect(photoConsentReply("  yes photos - Sam.  ")).toBe("yes");
+  expect(photoConsentReply("yes photos - René")).toBe("yes");
+  expect(photoConsentReply("yes photos - Mary-Jane")).toBe("yes");
 });
 
 test("a signature tail does not turn other talk into photo agreement", () => {
