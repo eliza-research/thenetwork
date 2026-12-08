@@ -7,6 +7,14 @@ describe("areaOf city scoping", () => {
     expect(areaOf("I live in Williamsburg", "sf").unknown).toBe(true);
     expect(extractProfile("I live in Williamsburg", "sf").area).toBeUndefined();
   });
+  it("does not learn a third person's neighborhood as the member's home", () => {
+    expect(areaOf("My sister lives in Williamsburg", "nyc").area).toBeUndefined();
+    expect(extractProfile("My sister lives in Williamsburg", "nyc").area).toBeUndefined();
+    expect(areaOf("He is based in Greenpoint", "nyc").area).toBeUndefined();
+    expect(areaOf("My sister and I live in Williamsburg", "nyc").area).toBe("Williamsburg");
+    expect(areaOf("Williamsburg", "nyc").area).toBe("Williamsburg");
+    expect(areaOf("meet in Greenpoint", "nyc").area).toBe("Greenpoint");
+  });
   it("resolves colliding names in the member's city", () => {
     expect(areaOf("I live in Midtown", "miami").area).toBe("Design District / Midtown");
     expect(areaOf("I live in Chinatown", "la").area).toBe("Arts District / DTLA");

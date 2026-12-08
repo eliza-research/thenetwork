@@ -1007,6 +1007,11 @@ export function publicPlanLocation(text: string, exactOrCity: boolean | CityId =
 const HOME_CTX = /\b(i live|i'?m living|living in|live in|based (in|out of)|i'?m (in|around|near|over in|up in|out in|down in|by)|im (in|around|near)|i'?m from|my (place|apartment|apt|neighborhood|hood) is|home is|i stay in|my area is|i'?m mostly (in|around)|around .* most of the week)\b/;
 /** Where a neighborhood is not home: "used to live in", "work in the", "moved from". Each can take "the". */
 const NOT_HOME = /\b(used to live(?: in)?|moved (?:away )?from|grew up in|work(ing)? in|office (is )?in|commute to|visiting|not in|never been to|far from)(?: the)?\s*$/;
+/** A third person stated as living at the place that follows ("my sister lives in …"), with no first-person subject sharing it. */
+const THIRD_PERSON_HOME = /\b(?:he|she|they|brothers?|sisters?|friends?|partners?|husbands?|wives|sons?|daughters?|moms?|dads?|mothers?|fathers?|parents?|kids?|child|children|coworkers?|colleagues?|roommates?|boyfriends?|girlfriends?)\b[^,;:]*\b(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/;
+function thirdPersonHome(before: string): boolean {
+  return THIRD_PERSON_HOME.test(before) && !/\b(?:i|i'm|im|we|we're)\b/.test(before);
+}
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
@@ -1160,14 +1165,14 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
       let best: { at: number; name: string } | undefined;
       for (const [rx, name] of cityAliases) {
         const m = rx.exec(s.text);
-        if (!m || NOT_HOME.test(s.text.slice(0, m.index))) continue;
+        if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || thirdPersonHome(s.text.slice(0, m.index))) continue;
         if (!best || m.index < best.at) best = { at: m.index, name };
       }
       if (best) return { area: best.name };
       const found = findNeighborhood(normalizedCity as City, s.text);
       if (found) {
         const idx = s.text.indexOf(found.name.toLowerCase());
-        if (idx < 0 || !NOT_HOME.test(s.text.slice(0, idx))) return { area: found.name };
+        if (idx < 0 || (!NOT_HOME.test(s.text.slice(0, idx)) && !thirdPersonHome(s.text.slice(0, idx)))) return { area: found.name };
       }
     }
   }
@@ -1177,7 +1182,7 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
     let best: { at: number; name: string } | undefined;
     for (const [rx, name] of ALL_AREA_ALIASES) {
       const m = rx.exec(s.text);
-      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || !AREA_NAMES.has(name)) continue;
+      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || thirdPersonHome(s.text.slice(0, m.index)) || !AREA_NAMES.has(name)) continue;
       // "Chelsea" is also a first name: only as a place ("in Chelsea", "near Chelsea").
       if (name === "Chelsea" && !/\b(in|near|around|by|from|to|of|at)\s*$/.test(s.text.slice(0, m.index)) && !(/^\W*$/.test(s.text.slice(0, m.index)) && /^\s*(?:$|[,.!]|area\b|near\b|by\b|side\b)/.test(s.text.slice(m.index + m[0].length)))) continue;
       if (!best || m.index < best.at) best = { at: m.index, name };
