@@ -24,6 +24,8 @@ describe("greeting-headed direct people requests", () => {
     "hello there can you connect me with a photographer?",
     "hey! can you connect me with a photographer?",
     "hey. can you connect me with a photographer?",
+    "hey: can you connect me with a photographer?",
+    "hey\tcan you connect me with a photographer?",
   ])("a greeting head keeps a direct connect/introduce ask a people request: %s", (text) => {
     const r = classify(text);
     expect(r.kind).toBe("people_request");
