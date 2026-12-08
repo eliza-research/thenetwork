@@ -27,6 +27,7 @@ async function meetAndWaitForFeedback(w: Mini, keep?: (booked: BookedOpp) => voi
 
 const questions = (w: Mini, from = 0) => w.to("a", from).filter(s => s.body.includes(copy.checkInSafetyAsk("Ben")));
 const pending = (w: Mini) => w.net.exportState().members.find(m => m.id === "a")?.pendingSafety;
+const pendingAck = (w: Mini) => w.net.exportState().members.find(m => m.id === "a")?.pendingAck;
 const reports = (w: Mini) => w.net.safetyReports().map(r => [r.kind, r.source, r.reporterId, r.subjectId, r.opportunityId]);
 const blocked = (w: Mini) => w.net.exportState().blocks.includes("a|b");
 
@@ -46,6 +47,34 @@ test("ntwrk: a check-in answer that describes a problem without report words ask
   expect(blocked(w)).toBe(true);
   expect(pending(w)).toBeUndefined();
   expect(w.sent.at(-1)).toMatchObject({ to: "a", body: copy.reported() });
+}, T);
+
+test("ntwrk: 'thanks both' to the check-in question reports and blocks the pair", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
+  const id = await meetAndWaitForFeedback(w);
+  const mark = w.mark();
+  await w.say("a", "He made me really uncomfortable.");
+  expect(questions(w, mark)).toHaveLength(1);
+  expect(reports(w)).toEqual([]);
+
+  await w.say("a", "thanks both");
+  expect(reports(w)).toEqual([["other", "check_in", "a", "b", id]]);
+  expect(blocked(w)).toBe(true);
+  expect(pending(w)).toBeUndefined();
+  expect(w.sent.at(-1)).toMatchObject({ to: "a", body: copy.reported() });
+}, T);
+
+test("ntwrk: 'thank you neither' to the check-in question opens nothing and closes the question", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
+  await meetAndWaitForFeedback(w);
+  const mark = w.mark();
+  await w.say("a", "Something felt off the whole time.");
+  expect(questions(w, mark)).toHaveLength(1);
+  await w.say("a", "thank you neither");
+  expect(reports(w)).toEqual([]);
+  expect(blocked(w)).toBe(false);
+  expect(pending(w)).toBeUndefined();
+  expect(pendingAck(w)?.text).toBe(copy.safetyNoAction);
 }, T);
 
 test("ntwrk: a no-show said in the check-in asks once, and 'block' blocks the pair without a report", async () => {

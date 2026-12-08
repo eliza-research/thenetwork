@@ -314,6 +314,9 @@ const CHOICE_JOIN = /\b(?:or|and)\b|[&/+]/i;
 const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
 const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
 const NEITHER_ANSWER = /^(?:neither|neither please|neither one|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
+const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
+const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[.!?]?$/i;
+const stripPolite = (value: string): string => value.replace(POLITE_HEAD, "").replace(POLITE_TAIL, "").trim();
 
 export function checkInConcern(text: string): boolean {
   return reportsHarm(folded(text), CONCERN);
@@ -334,8 +337,9 @@ export function checkInSafetyChoice(text: string): { report: boolean; block: boo
     if (r || b) namesChoice = true;
     if (asks) continue;
     if (!r && !b) {
-      if (BOTH_ANSWER.test(clause)) { askedReport = true; askedBlock = true; }
-      else if (NEITHER_ANSWER.test(clause) || (clause.split(/\s+/).length <= 3 && classifyYesNo(clause) === "no")) refusal = true;
+      const bare = stripPolite(clause);
+      if (BOTH_ANSWER.test(clause) || BOTH_ANSWER.test(bare)) { askedReport = true; askedBlock = true; }
+      else if (NEITHER_ANSWER.test(clause) || NEITHER_ANSWER.test(bare) || (bare.split(/\s+/).length <= 3 && classifyYesNo(bare) === "no")) refusal = true;
       continue;
     }
     const words = [r, b].filter((m): m is RegExpExecArray => m !== null).sort((x, y) => x.index - y.index);
