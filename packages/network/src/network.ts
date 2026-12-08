@@ -457,8 +457,10 @@ const READ_ONLY_METHODS = new Set<string | symbol>([
   "teenIntrosEnabled", "teenState", "relayState", "auditLog", "pendingCounts", "checkRecipient",
 ]);
 
-const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:(?:can|could)\s+we|let['’]?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/i;
+const VENUE_SWAP_GREETING_HEAD = String.raw`(?:(?:hey|hi|hello)(?:\s+there)?)(?:\s*[,!.—]\s*|\s+)`;
+const VENUE_SWAP_INTENT_RX = new RegExp(String.raw`\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:${VENUE_SWAP_GREETING_HEAD})?(?:(?:can|could)\s+we|let['’]?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)`, "i");
 const CANCEL_INTENT_OVERRIDE_RX = /\b(?:can'?t make it|cannot make it|cancel|bail|call it off|not coming|won'?t make it)\b/i;
+const VENUE_SWAP_CORRECTION_RX = /\b(?:never mind|scratch that|forget (?:it|that))\b(?=\s*(?:[.!?,;—–-]|$))|(?:the\s+)?original\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b[^.!?]*\b(?:works?|fine|good|great|ok(?:ay)?|perfect)\b|(?:actually|on second thought)\b[^.!?]*\b(?:keep|stay|stick with)\b[^.!?]*(?:original|that|this)\b/i;
 
 function pendingReportHold(
   reports: NetworkState["reports"],
@@ -694,8 +696,11 @@ function withoutNegatedVenueComplaints(t: string): string {
     .replace(/(?:\b\w+n['’]t|(?<!\b(?:why|if)\s+)\bnot|\bnever|\bno\s+need\s+to)\s+(?:ever\s+)?(?:(?:want|need|wish)\s+(?:(?:you|anyone|anybody)\s+)?to\s+|to\s+)?(?:swap|change)\s+(?:the\s+)?(?:venue|spot|place)\b/g, " ");
 }
 
-function venueSwapIntent(body: string): boolean {
-  return VENUE_SWAP_INTENT_RX.test(withoutNegatedVenueComplaints(body.trim().toLowerCase()));
+export function venueSwapIntent(body: string): boolean {
+  const t = withoutNegatedVenueComplaints(body.trim().toLowerCase());
+  const match = VENUE_SWAP_INTENT_RX.exec(t);
+  if (!match) return false;
+  return !VENUE_SWAP_CORRECTION_RX.test(t.slice(match.index + match[0].length));
 }
 
 function bookedVenueObjection(body: string, yn: string): VenueRejectionReason | undefined {
