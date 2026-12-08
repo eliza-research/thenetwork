@@ -30,7 +30,7 @@ import {
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { memberQualityBandOf, memberVampireTierOf, pairLeagueAndVampireReason, pairReason } from "../src/filters.ts";
-import type { PackVectors } from "../src/match/mod.ts";
+import type { EntityId, PackVectors } from "../src/match/mod.ts";
 import { networkPack } from "../src/packs/network/index.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import { World } from "../src/world.ts";
@@ -299,7 +299,7 @@ describe("league gap uses the pair gate standings", () => {
       standing: (_w, entity) => ({ standing: entity.id === "b-offering" ? 50 : 90, uncertainty: 0 }),
     };
     const w = new World(input, resolveConfig({ seed: 1 }), localEmbed, { ...networkPack, vectors });
-    const admitted = w.match.profile("b-seeking");
+    const admitted = w.match.profile("b-seeking" as EntityId);
     expect(admitted?.standing).toBe(90);
     // The member-level fallback is not seat-aware: it picks b's Offering profile (50),
     // so callers holding the admitted profiles must pass their exact standings.
