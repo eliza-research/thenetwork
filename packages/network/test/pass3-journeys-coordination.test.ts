@@ -524,6 +524,8 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(extractRedLineTags('My friend said "I have a peanut allergy"')).toEqual([]);
     expect(extractRedLineTags("I have a peanut allergy")).toEqual(["severe_allergen"]);
     expect(extractRedLineTags("My friend and I are vegan")).toEqual(["vegan"]);
+    expect(extractRedLineTags("I am vegan and my sister keeps halal")).toEqual(["vegan"]);
+    expect(extractRedLineTags("I am vegan and my brother has a peanut allergy")).toEqual(["vegan"]);
     expect(extractRedLineTags("no bars please, wheelchair access needed")).toEqual(
       expect.arrayContaining(["strict_sober", "wheelchair"]));
   });

@@ -1032,10 +1032,16 @@ function allergyClauseBefore(sentence: string, index: number): string {
   return sentence.slice(0, index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
 }
 
-/** The clause names someone else (or quotes them) and no first-person subject shares it. */
+/** The nearest subject before the match is someone else (or quoted speech), not the member. */
 function thirdPersonClause(before: string): boolean {
-  if (/\b(?:i|i'm|im|we|we're)\b/i.test(before) && !before.includes('"')) return false;
-  return ALLERGY_THIRD_PERSON.test(before) || before.includes('"');
+  if (before.includes('"')) return true;
+  const lastIndex = (rx: RegExp): number => {
+    let last = -1;
+    for (const m of before.matchAll(new RegExp(rx.source, "gi"))) last = m.index;
+    return last;
+  };
+  const third = lastIndex(ALLERGY_THIRD_PERSON);
+  return third >= 0 && third > lastIndex(/\b(?:i|i'm|im|we|we're)\b/i);
 }
 
 function severeAllergenStated(sentence: string): boolean {
