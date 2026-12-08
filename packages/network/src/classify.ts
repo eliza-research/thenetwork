@@ -1032,10 +1032,17 @@ function allergyClauseBefore(sentence: string, index: number): string {
   return sentence.slice(0, index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
 }
 
+/** The clause names someone else (or quotes them) and no first-person subject shares it. */
+function thirdPersonClause(before: string): boolean {
+  if (/\b(?:i|i'm|im|we|we're)\b/i.test(before) && !before.includes('"')) return false;
+  return ALLERGY_THIRD_PERSON.test(before) || before.includes('"');
+}
+
 function severeAllergenStated(sentence: string): boolean {
   const rx = new RegExp(SEVERE_ALLERGEN_RX.source, "gi");
   for (const m of sentence.matchAll(rx)) {
-    if (!ALLERGY_NEG_BEFORE.test(allergyClauseBefore(sentence, m.index))) return true;
+    const before = allergyClauseBefore(sentence, m.index);
+    if (!ALLERGY_NEG_BEFORE.test(before) && !thirdPersonClause(before)) return true;
   }
   return false;
 }
@@ -1053,12 +1060,14 @@ export function extractRedLineTags(body: string): string[] {
         if (severeAllergenStated(s.text)) tags.add(tag);
         continue;
       }
-      const m = rx.exec(s.text);
-      if (!m) continue;
-      const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
-      if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
-      if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
-      tags.add(tag);
+      for (const m of s.text.matchAll(new RegExp(rx.source, "gi"))) {
+        const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
+        if (thirdPersonClause(before)) continue;
+        if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
+        if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
+        tags.add(tag);
+        break;
+      }
     }
   }
   return [...tags];
