@@ -82,6 +82,18 @@ test.skipIf(!pgAvailable)("SHARE right after the link notice stores the grant", 
   } finally { await h.close(); }
 }, T);
 
+test.skipIf(!pgAvailable)("an oops-headed SHARE answer stores the grant and an oops-headed UNSHARE takes it back", async () => {
+  const h = await harness();
+  try {
+    const { p, sl } = await h.joinWithLinkNotice();
+    expect(await text(h.s, h.clock, p, "oops, SHARE")).toBe("handled");
+    expect(await h.grants()).toEqual([{ from_app: FR, to_app: "slop", fields: ["interests"] }]);
+    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).shareDone);
+    expect(await text(h.s, h.clock, p, "oops, UNSHARE")).toBe("handled");
+    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).unshareDone);
+  } finally { await h.close(); }
+}, T);
+
 test.skipIf(!pgAvailable)("SHARE after the other app writes again still stores the grant", async () => {
   const h = await harness();
   try {
