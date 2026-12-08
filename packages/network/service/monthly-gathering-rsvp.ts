@@ -24,6 +24,7 @@ const RSVP_REFERENCE = `${ID}|[a-p]{32}`;
 const RSVP_KEY = new RegExp(`^(?:${RSVP_REFERENCE})$`, "i");
 const RSVP = new RegExp(`^RSVP GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8}) YES( WITH GROUPING)?[.!]?$`, "i");
 const WITHDRAW = new RegExp(`^WITHDRAW GATHERING (${RSVP_REFERENCE}) ([1-9][0-9]{0,8})[.!]?$`, "i");
+const OOPS_HEAD = /^oops[,!. ]+/i;
 const UUID = new RegExp(`^${ID}$`, "i");
 const REFERENCE_LETTERS = "abcdefghijklmnop";
 export function gatheringRsvpReference(id: string): string {
@@ -41,7 +42,7 @@ export function gatheringRsvpKey(reference: string, revision: string): Gathering
 }
 
 export function gatheringRsvpCommand(text: string): GatheringRsvpCommand | undefined {
-  const normalized = text.trim();
+  const normalized = text.trim().replace(OOPS_HEAD, "");
   const affirmative = RSVP.exec(normalized);
   if (affirmative) return { id: gatheringIdFromReference(affirmative[1]!), revision: Number(affirmative[2]), choice: affirmative[3] ? "grouping" : "attending" };
   const withdrawal = WITHDRAW.exec(normalized);
