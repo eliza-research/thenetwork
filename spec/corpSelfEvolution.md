@@ -29,7 +29,7 @@ pure val initialCluster: DemandCluster = {
   surfaced: false
 }
 
-pure def canSurfaceCluster(c: DemandCluster): bool =
+pure def maySurfaceCluster(c: DemandCluster): bool =
   c.uniqueAdultCount >= minDemandClusterK
     and c.minorSignalCount == 0
     and not(c.piiPresent)
@@ -40,20 +40,25 @@ pure def surfaceCluster(c: DemandCluster): DemandCluster =
 
 pure def lawSmallClusterNeverSurfaced(uniqueAdultCount: int): bool =
   uniqueAdultCount < minDemandClusterK implies
-    not(canSurfaceCluster({ uniqueAdultCount: uniqueAdultCount, minorSignalCount: 0, piiPresent: false, injectionFenced: true, surfaced: false }))
+    not(maySurfaceCluster({ uniqueAdultCount: uniqueAdultCount, minorSignalCount: 0, piiPresent: false, injectionFenced: true, surfaced: false }))
 
 pure def lawAnyMinorSignalBlocksSurfacing(c: DemandCluster): bool =
-  c.minorSignalCount > 0 implies not(canSurfaceCluster(c))
+  c.minorSignalCount > 0 implies not(maySurfaceCluster(c))
 
 pure def lawAnyPiiBlocksSurfacing(c: DemandCluster): bool =
-  c.piiPresent implies not(canSurfaceCluster(c))
+  c.piiPresent implies not(maySurfaceCluster(c))
 
-pure def alwaysSurfacedClustersMeetFloor(c: DemandCluster): bool =
+pure def lawSurfacedClustersMeetFloor(c: DemandCluster): bool =
   c.surfaced implies (c.uniqueAdultCount >= minDemandClusterK and c.minorSignalCount == 0 and not(c.piiPresent))
 
 pure val uniqueAdultCountValues = Set(0, 10, 24, 25, 40)
-pure val minorSignalCountValues = Set(0, 1, 3)
-pure val piiPresentValues = Set(false, true)
+pure val cValues = Set(
+  { uniqueAdultCount: 0, minorSignalCount: 0, piiPresent: false, injectionFenced: false, surfaced: false },
+  { uniqueAdultCount: 10, minorSignalCount: 0, piiPresent: false, injectionFenced: true, surfaced: false },
+  { uniqueAdultCount: 25, minorSignalCount: 0, piiPresent: false, injectionFenced: true, surfaced: true },
+  { uniqueAdultCount: 40, minorSignalCount: 1, piiPresent: false, injectionFenced: true, surfaced: false },
+  { uniqueAdultCount: 40, minorSignalCount: 0, piiPresent: true, injectionFenced: true, surfaced: false }
+)
 ```
 
 ## Story: No new capability without the hard human scope gate
@@ -90,16 +95,16 @@ pure val initialScope: ScopeApproval = {
   capabilitiesActivatedThisHalfYear: 0
 }
 
-pure def canApproveScope(s: ScopeApproval): bool =
+pure def mayApproveScope(s: ScopeApproval): bool =
   s.phase == ScopePendingReview and s.ceoCtoSigned and s.complianceSigned
 
 pure def approveScope(s: ScopeApproval): ScopeApproval =
   { ...s, phase: ScopeApproved, humanScopeApproved: true }
 
-pure def canSynthesize(s: ScopeApproval): bool =
+pure def maySynthesize(s: ScopeApproval): bool =
   s.phase == ScopeApproved and s.humanScopeApproved
 
-pure def canActivateCapability(s: ScopeApproval): bool =
+pure def mayActivateCapability(s: ScopeApproval): bool =
   s.phase == ScopeApproved
     and s.humanScopeApproved
     and s.capabilitiesActivatedThisHalfYear < maxCapabilitiesPerHalfYear
@@ -107,21 +112,26 @@ pure def canActivateCapability(s: ScopeApproval): bool =
 pure def activateCapability(s: ScopeApproval): ScopeApproval =
   { ...s, phase: ScopeActivated, capabilitiesActivatedThisHalfYear: s.capabilitiesActivatedThisHalfYear + 1 }
 
-pure def alwaysSynthesisRequiresScopeApproval(s: ScopeApproval): bool =
+pure def lawSynthesisRequiresScopeApproval(s: ScopeApproval): bool =
   s.phase == ScopeActivated implies s.humanScopeApproved
 
-pure def alwaysActivationWithinHalfYearCap(s: ScopeApproval): bool =
+pure def lawActivationWithinHalfYearCap(s: ScopeApproval): bool =
   s.capabilitiesActivatedThisHalfYear <= maxCapabilitiesPerHalfYear
 
 pure def lawOneSignatureIsNotApproval(s: ScopeApproval): bool =
-  (s.ceoCtoSigned != s.complianceSigned) implies not(canApproveScope(s))
+  (s.ceoCtoSigned != s.complianceSigned) implies not(mayApproveScope(s))
 
 pure def lawCapBlocksThirdActivation(s: ScopeApproval): bool =
-  s.capabilitiesActivatedThisHalfYear >= maxCapabilitiesPerHalfYear implies not(canActivateCapability(s))
+  s.capabilitiesActivatedThisHalfYear >= maxCapabilitiesPerHalfYear implies not(mayActivateCapability(s))
 
-pure val capabilitiesActivatedValues = Set(0, 1, 2, 3)
-pure val ceoCtoSignedValues = Set(false, true)
-pure val complianceSignedValues = Set(false, true)
+pure val sValues = Set(
+  { phase: ScopeDraft, humanScopeApproved: false, ceoCtoSigned: false, complianceSigned: false, capabilitiesActivatedThisHalfYear: 0 },
+  { phase: ScopePendingReview, humanScopeApproved: false, ceoCtoSigned: true, complianceSigned: false, capabilitiesActivatedThisHalfYear: 0 },
+  { phase: ScopePendingReview, humanScopeApproved: false, ceoCtoSigned: true, complianceSigned: true, capabilitiesActivatedThisHalfYear: 0 },
+  { phase: ScopeApproved, humanScopeApproved: true, ceoCtoSigned: true, complianceSigned: true, capabilitiesActivatedThisHalfYear: 1 },
+  { phase: ScopeActivated, humanScopeApproved: true, ceoCtoSigned: true, complianceSigned: true, capabilitiesActivatedThisHalfYear: 2 },
+  { phase: ScopeRejected, humanScopeApproved: false, ceoCtoSigned: false, complianceSigned: false, capabilitiesActivatedThisHalfYear: 0 }
+)
 ```
 
 ## Story: Threat modeling and two alternatives before any human review
@@ -155,7 +165,7 @@ pure val initialMemo: ProposalMemo = {
   reviewable: false
 }
 
-pure def canEnterHumanReview(m: ProposalMemo): bool =
+pure def mayEnterHumanReview(m: ProposalMemo): bool =
   m.threatAssessmentComplete
     and m.fairHousingAssessed
     and m.licensingAssessed
@@ -168,16 +178,20 @@ pure def markReviewable(m: ProposalMemo): ProposalMemo =
 
 pure def lawIncompleteThreatModelNeverReviewable(m: ProposalMemo): bool =
   not(m.threatAssessmentComplete and m.fairHousingAssessed and m.licensingAssessed and m.insuranceAssessed and m.youthSafetyAssessed)
-    implies not(canEnterHumanReview(m))
+    implies not(mayEnterHumanReview(m))
 
 pure def lawFewerThanTwoAlternativesNeverReviewable(m: ProposalMemo): bool =
-  m.alternativesCount < minAlternatives implies not(canEnterHumanReview(m))
+  m.alternativesCount < minAlternatives implies not(mayEnterHumanReview(m))
 
-pure def alwaysReviewableImpliesThreatModeled(m: ProposalMemo): bool =
-  m.reviewable implies canEnterHumanReview(m)
+pure def lawReviewableImpliesThreatModeled(m: ProposalMemo): bool =
+  m.reviewable implies mayEnterHumanReview(m)
 
-pure val alternativesCountValues = Set(0, 1, 2, 3)
-pure val threatAssessmentCompleteValues = Set(false, true)
+pure val mValues = Set(
+  { threatAssessmentComplete: false, fairHousingAssessed: false, licensingAssessed: false, insuranceAssessed: false, youthSafetyAssessed: false, alternativesCount: 0, reviewable: false },
+  { threatAssessmentComplete: true, fairHousingAssessed: true, licensingAssessed: true, insuranceAssessed: true, youthSafetyAssessed: true, alternativesCount: 2, reviewable: true },
+  { threatAssessmentComplete: true, fairHousingAssessed: true, licensingAssessed: true, insuranceAssessed: true, youthSafetyAssessed: false, alternativesCount: 2, reviewable: false },
+  { threatAssessmentComplete: true, fairHousingAssessed: true, licensingAssessed: true, insuranceAssessed: true, youthSafetyAssessed: true, alternativesCount: 1, reviewable: false }
+)
 ```
 
 ## Story: Synthesize and verify changes only from fenced, clustered, scope-approved demand
@@ -444,7 +458,7 @@ pure val initialQaGate: QaGate = {
   graduatedToProduction: false
 }
 
-pure def canGraduateToProduction(q: QaGate): bool =
+pure def mayGraduateToProduction(q: QaGate): bool =
   q.allTestersVerifiedAdults
     and not(q.anyMinorTester)
     and q.receiptsComplete
@@ -454,18 +468,22 @@ pure def graduateToProduction(q: QaGate): QaGate =
   { ...q, graduatedToProduction: true }
 
 pure def lawAnyMinorTesterBlocksGraduation(q: QaGate): bool =
-  q.anyMinorTester implies not(canGraduateToProduction(q))
+  q.anyMinorTester implies not(mayGraduateToProduction(q))
 
 pure def lawAnyCriticalDefectBlocksGraduation(q: QaGate): bool =
-  q.criticalDefectCount > 0 implies not(canGraduateToProduction(q))
+  q.criticalDefectCount > 0 implies not(mayGraduateToProduction(q))
 
 pure def lawIncompleteReceiptsBlockGraduation(q: QaGate): bool =
-  not(q.receiptsComplete) implies not(canGraduateToProduction(q))
+  not(q.receiptsComplete) implies not(mayGraduateToProduction(q))
 
-pure def alwaysGraduationImpliesCleanQa(q: QaGate): bool =
-  q.graduatedToProduction implies canGraduateToProduction(q)
+pure def lawGraduationImpliesCleanQa(q: QaGate): bool =
+  q.graduatedToProduction implies mayGraduateToProduction(q)
 
-pure val criticalDefectCountValues = Set(0, 1, 4)
-pure val anyMinorTesterValues = Set(false, true)
-pure val receiptsCompleteValues = Set(false, true)
+pure val qValues = Set(
+  { allTestersVerifiedAdults: false, anyMinorTester: false, receiptsComplete: false, criticalDefectCount: 0, graduatedToProduction: false },
+  { allTestersVerifiedAdults: true, anyMinorTester: false, receiptsComplete: true, criticalDefectCount: 0, graduatedToProduction: true },
+  { allTestersVerifiedAdults: true, anyMinorTester: true, receiptsComplete: true, criticalDefectCount: 0, graduatedToProduction: false },
+  { allTestersVerifiedAdults: true, anyMinorTester: false, receiptsComplete: true, criticalDefectCount: 1, graduatedToProduction: false },
+  { allTestersVerifiedAdults: true, anyMinorTester: false, receiptsComplete: false, criticalDefectCount: 0, graduatedToProduction: false }
+)
 ```
