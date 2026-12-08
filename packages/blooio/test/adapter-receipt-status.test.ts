@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { BlooioAdapter } from "../src/adapters/blooio-adapter.ts";
+import { ChannelSendError } from "../src/types.ts";
 import type { BlooioClient } from "../src/blooio/client.ts";
 
 const adapterReturning = (raw: unknown) =>
@@ -8,14 +9,16 @@ const adapterReturning = (raw: unknown) =>
 const req = { to: "+12125550101", text: "hi", idempotencyKey: "k1", chatId: "chat-1", providerMessageId: "msg-1" };
 
 describe("BlooioAdapter receipt status", () => {
-  test("an unknown or missing provider status is queued, never sent", async () => {
+  test("an unknown or missing provider status is unknown, never accepted", async () => {
     for (const raw of [
       { data: { id: "msg-1", status: "undelivered" } },
       { data: { id: "msg-1" } },
       { data: { id: "msg-1", status: 42 } },
       {},
     ]) {
-      expect((await adapterReturning(raw).receipt(req)).status).toBe("queued");
+      const err = await adapterReturning(raw).receipt(req).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ChannelSendError);
+      expect((err as ChannelSendError).failure).toBe("unknown");
     }
   });
 

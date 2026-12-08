@@ -48,7 +48,10 @@ function normalizeReceiptStatus(raw: unknown): DeliveryStatus {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (s === "delivered" || s === "read" || s === "failed" || s === "sent" || s === "queued") return s;
   if (s === "pending" || s === "accepted") return "queued";
-  return "queued";
+  // An ambiguous lookup proves nothing about acceptance. Returning "queued"
+  // would make OutboundQueue record the send as accepted and stop polling,
+  // so surface it as unknown and let reconciliation look it up again.
+  throw new ChannelSendError("Blooio receipt lookup returned no known status", "unknown");
 }
 
 function normalizeReceiptTransport(raw: unknown): Transport | undefined {
