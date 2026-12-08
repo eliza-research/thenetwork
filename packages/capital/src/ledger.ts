@@ -61,6 +61,8 @@ export class CapitalLedger {
   private lastT = -Infinity;
 
   private store?: CapitalStore;
+  /** True only while replaying stored events, so legacy fractional review counts still reopen. */
+  private replaying = false;
 
   /**
    * With a `store`, the ledger replays the stored events and staff reads first (capital-5), then
@@ -70,7 +72,8 @@ export class CapitalLedger {
     this.cfg = resolveCapital(cfg);
     if (opts.store) {
       const { events, reads } = opts.store.load();
-      for (const e of events) this.record(e);
+      this.replaying = true;
+      try { for (const e of events) this.record(e); } finally { this.replaying = false; }
       this.staffReads.push(...reads);
       this.store = opts.store;
     }
@@ -79,7 +82,8 @@ export class CapitalLedger {
   /** A ledger rebuilt from an event log (duplicates are skipped). Same events, same entries. */
   static replay(events: Iterable<CapitalEvent>, cfg: CapitalConfigInput = {}): CapitalLedger {
     const L = new CapitalLedger(cfg);
-    for (const e of events) L.record(e);
+    L.replaying = true;
+    try { for (const e of events) L.record(e); } finally { L.replaying = false; }
     return L;
   }
 
@@ -136,7 +140,7 @@ export class CapitalLedger {
    * event throws `CapitalEventRejected` and changes nothing (it is listed in `rejected()`).
    */
   record(ev: CapitalEvent): LedgerEntry[] {
-    const bad = validateCapitalEvent(ev);
+    const bad = validateCapitalEvent(ev, { allowLegacyFractionalReviewItems: this.replaying });
     const validated = stepCapitalEvent(capitalEventInitial, { type: "validateLedgerEvent", valid: !bad });
     if (validated.phase === "InvalidCapitalEvent") this.reject(ev, bad!);
     const admitted = stepCapitalEvent(validated, { type: "checkLedgerSource", duplicate: this.seen.has(ev.id), inOrder: ev.t >= this.lastT });
