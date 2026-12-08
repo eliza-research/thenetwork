@@ -17,6 +17,10 @@ import type { NetworkRuntime } from "./runtime.ts";
 const LINK = "\u0000photo-check-link\u0000";
 const PHOTO_LINK = /^\s*(?:new\s+)?photo\s+link[\s.!]*$/i;
 
+export function photoReportReply(text: string): boolean {
+  return /^\s*report(?:[\s,.!]+(?:many\s+(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?|ty))?[\s.!]*$/i.test(text);
+}
+
 export const PHOTO_RELAY_TEXT = {
   propose: (name: string, line: string, link: string, notice: string) => `Send ${name} photo ${line}? See it: ${link} ${notice} Reply YES to send it, or tell me which one.`,
   proposeSet: (name: string, k: number, lines: string, link: string, notice: string) => `Send ${name} these ${k}: ${lines}? See them: ${link} ${notice} Reply YES to send all ${k}, or tell me which ones.`,
@@ -162,7 +166,7 @@ export class PhotoRelayFlow {
       await say(never ? PHOTO_RELAY_TEXT.never : PHOTO_RELAY_TEXT.photosOk);
       return true;
     }
-    const reported = /^\s*report[\s.!]*$/i.test(text) ? await this.readyOfferPrompted(who, e164, rowId, scene.draft) : undefined;
+    const reported = photoReportReply(text) ? await this.readyOfferPrompted(who, e164, rowId, scene.draft) : undefined;
     if (reported) {
       const done = await this.report(personId, who.app, reported, false);
       await say(!done ? PHOTO_RELAY_TEXT.askGone : done.filed ? PHOTO_RELAY_TEXT.reported : PHOTO_RELAY_TEXT.closed);
