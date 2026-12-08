@@ -665,6 +665,7 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "delete my data analyst posting?",
       "cancel my data analyst post?",
       "close my job posting, should I?",
+      "Close my job posting? I might close the wrong posting.",
       "close my job posting, or leave it open?",
       "close my data analyst posting, what do you think?",
       "We're hiring?",
