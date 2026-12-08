@@ -285,6 +285,15 @@ function isPhone(text: string, m: RegExpExecArray): boolean {
     && !m[0].startsWith("+") && !NANP.test(digits)) return false;
   const groups = m[0].split(/[^\d]+/).filter(Boolean);
   if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return false;
+  // The greedy phone pattern takes at most 15 digits, so a run of four years
+  // ("2020 2021 2022 2023", 16 digits) matches as "2020 2021 2022 202" and
+  // leaves a dangling "3". The final group is still a year when the digits
+  // right after the match complete it.
+  if (groups.length >= 2) {
+    const last = groups[groups.length - 1];
+    const following = text.slice(m.index + m[0].length).match(/^\d+/)?.[0] ?? "";
+    if (groups.slice(0, -1).every(g => YEAR.test(g)) && YEAR.test(last + following)) return false;
+  }
   return true;
 }
 
