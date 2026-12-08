@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR, SimClock, fromLocal } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
@@ -15,8 +16,8 @@ import { Mini } from "./mini.ts";
 // spec/meetingReschedule.md: "Queued offers and change notices require their exact current booking state at admission."
 // The member who asked for the new time, at three unanswered texts when the last vote lands, must still
 // learn the new time once they text again, before the original start; a cancelled booking sends no update.
-// The fixture imports the booking without its first booking notice, so the two Saturday reminders count
-// as unanswered texts at send time but the queue withholds them; on a real booking they are delivered.
+// The fixture records the delivered booking notice, so the two Saturday reminders really go out: Ari's three
+// unanswered texts are the acknowledgement of the request and those two reminders, all sent by the provider.
 const tz = "America/New_York";
 const day = (d: number, h: number) => fromLocal(2026, 11, d, h, tz);
 const updated = /^Everyone agreed\. Your meeting is now /;
@@ -104,17 +105,35 @@ async function run(name: string, cancelFirst: boolean) {
     await runtime().unitOfWork(net => {
       net.importState({ ...net.exportState(), members: fixture.net.exportState().members.map(member => ({ ...member, stated })), opps: [booking] });
     });
+    // The booking notice each member received when the booking was made (the reminders wait on it).
+    const sql = new SQL(url);
+    try {
+      for (const [index, id] of [ari, blair].entries()) {
+        const noticeId = `booking-notice:${id}`, body = "You're booked: Saturday 1 PM at Inwood Hill Park.";
+        await sql`insert into network.messages (id,app_id,member_id,direction,channel,body,type,status,opportunity_id,proactive,ts)
+          values (${noticeId},${app.id},${id},'outbound','imessage',${body},'proposal','sent',${booking.id},false,${new Date(now)})`;
+        await sql`insert into platform.outbound (id,app_id,member_id,line,to_address,kind,body,fingerprint,time_zone,status,
+            next_attempt_at,created_at,updated_at,sent_at,opportunity_id)
+          values (${noticeId},${app.id},${id},'+12125550480',${people[index]!.e164},'transactional',${body},${noticeId},${tz},'sent',
+            ${new Date(now)},${new Date(now)},${new Date(now)},${new Date(now)},${booking.id})`;
+      }
+    } finally {
+      await sql.close();
+    }
     const unanswered = (id: string) => runtime().unitOfWork(net => net.memberList().find(member => member.id === id)!.outbound);
     const toAri = () => calls.filter(call => call.to === people[0]!.e164);
 
     // Ari asks for Sunday the day before; Blair says yes two hours before the original Saturday start.
     await advance(meetingAt - 25 * HOUR);
+    const askedAt = clock.now();
     const asked = await say("ari-move", people[0]!.e164, "move it to Sunday at 2pm");
     expect(asked).toMatchObject({ outcome: "handled", replies: [expect.stringContaining("Your original booking stays unless everyone agrees")] });
     await advance(meetingAt - 2 * HOUR);
     const offer = calls.find(call => call.to === people[1]!.e164 && call.text.includes("RESCHEDULE YES"));
     expect(offer).toBeDefined();
     expect(await unanswered(ari)).toBe(3);
+    // The acknowledgement went out as the signed reply (accepted receipt); the two reminders went out through the provider.
+    expect(toAri().filter(call => call.at >= askedAt).map(call => call.text.split(" at ")[0])).toEqual(["Reminder: Saturday 1 PM", "Still good for Saturday 1 PM"]);
     const vote = /RESCHEDULE YES [a-p]{16}/.exec(offer!.text)![0];
     expect(await say("blair-yes", people[1]!.e164, vote)).toMatchObject({ outcome: "handled" });
     await advance(clock.now() + HOUR);
