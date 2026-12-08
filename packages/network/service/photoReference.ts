@@ -544,7 +544,8 @@ function asPhotoRequest(t: string, region: string[]): string {
   return span ? t.slice(0, span.index) + PHOTO_REQUEST + t.slice(span.index + span[0].length) : t;
 }
 
-function sendOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
+function sendOf(raw: string, original: string, ctx: ReaderContext): PhotoReading | null {
+  const t = raw.replace(/(?:(?:,\s*|\s+)(?:many\s+(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?|(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?|please|pls|ty))+\??$/, "");
   const all = wordsOf(t), ends = sentenceEnds(t);
   for (let v = 0; v < all.length; v++) {
     if (!VERBS.has(all[v]!)) continue;
