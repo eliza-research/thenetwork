@@ -785,7 +785,7 @@ export function readPhotoMessage(text: string, ctx: ReaderContext): PhotoReading
   const t = normalized(text);
   if (!t) return NONE;
   if (/^photos ok$/.test(t)) return { kind: "photos_ok" };
-  const signed = /[-—–]\s*(?!(?:[Ii]f|[Uu]nless)\b)([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)[.!]?\s*$/.exec(text);
+  const signed = /[-—–]\s*(?!(?:[Ii]f|[Uu]nless|[Ll]ater|[Tt]omorrow)\b)([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)[.!]?\s*$/.exec(text);
   const unsigned = signed ? t.replace(new RegExp(`[.!]?\\s*[-—–]\\s*[a-z]+${/\s/.test(signed[1]!) ? "\\s+[a-z]+" : ""}$`), "") : t;
   if (NO_MORE.test(t) || NO_MORE.test(unsigned)) return { kind: "no_more_photos" };
   const share = parseRelayRequest(text).kind === "contact_share" && !(ctx.draft && relayAffirmsIt(text));

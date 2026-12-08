@@ -33,6 +33,8 @@ test("a signature tail does not turn other talk into no more photos", () => {
   expect(readPhotoMessage("photos ok - Alice", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos - alice", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos - tomorrow", ctx).kind).toBe("none");
+  expect(readPhotoMessage("No more photos — Later", ctx).kind).toBe("none");
+  expect(readPhotoMessage("No more photos - Tomorrow", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos - Alice?", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos? — Alice", ctx).kind).toBe("none");
   expect(readPhotoMessage("no more photos - Alice if it rains", ctx).kind).toBe("none");
