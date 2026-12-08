@@ -36,6 +36,8 @@ test("unit: thanks-headed venue-change keywords still swap", () => {
     "thanks, swap the venue",
     "thanks, change the place",
     "thanks, a different place please",
+    "thanks, swap the venue — never mind the cost, I'll cover it",
+    "swap the venue — never mind the cost, I'll cover it",
   ]) expect(venueSwapIntent(text)).toBe(true);
 });
 
@@ -55,6 +57,9 @@ test("unit: thanks-headed non-swaps stay non-swaps", () => {
     "thanks, don't change the venue",
     "thanks, please don't change the spot",
     "thanks, no need to swap the spot, see you there",
+    "thanks, let's meet somewhere else. never mind",
+    "thanks, swap the venue. scratch that",
+    "thanks, let's meet somewhere else. forget it",
   ]) expect(venueSwapIntent(text)).toBe(false);
 });
 
