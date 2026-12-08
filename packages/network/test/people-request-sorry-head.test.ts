@@ -20,6 +20,12 @@ describe("sorry-headed direct people requests", () => {
     "Sorry. Could you introduce me to a climber?",
     "sorry! can you connect me with a photographer?",
     "sorry can you connect me with a photographer?",
+    "i'm so sorry, can you connect me with a photographer?",
+    "I am very sorry, could you introduce me to a climber?",
+    "I'm very sorry, can you connect me with a photographer?",
+    "I am so sorry, could you introduce me to a climber?",
+    "Sorry: can you connect me with a photographer?",
+    "SORRY — can you connect me with a photographer?",
   ])("a sorry head keeps a direct connect/introduce ask a people request: %s", (text) => {
     const r = classify(text);
     expect(r.kind).toBe("people_request");
@@ -40,6 +46,7 @@ describe("sorry-headed direct people requests", () => {
   test.each([
     "sorry, don't connect me with anyone",
     "sorry, I don't want to meet anyone new",
+    "sorry: don't connect me with anyone",
   ])("a negated sorry-headed ask stays out of people requests: %s", (text) => {
     expect(classify(text).kind).not.toBe("people_request");
   });
@@ -48,6 +55,9 @@ describe("sorry-headed direct people requests", () => {
     ["can you connect me with a photographer?", "sorry, can you connect me with a photographer?"],
     ["could you introduce me to a climber?", "sorry, could you introduce me to a climber?"],
     ["Great. Can you connect me with a photographer?", "Great. Sorry, can you connect me with a photographer?"],
+    ["can you connect me with a photographer?", "I’m so sorry, can you connect me with a photographer?"],
+    ["could you introduce me to a climber?", "I am very sorry, could you introduce me to a climber?"],
+    ["can you connect me with a photographer?", "Sorry: can you connect me with a photographer?"],
   ])("a sorry-headed ask opens a request like the bare ask: %s", async (bare, headed) => {
     const run = async (text: string) => {
       const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
