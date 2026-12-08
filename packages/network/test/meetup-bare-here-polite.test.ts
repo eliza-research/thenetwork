@@ -22,6 +22,11 @@ describe("bare here arrival with a polite head or tail", () => {
       "HERE,THX!",
       "here! Thanks.",
       "here. thanks",
+      "please, here",
+      "pls, here",
+      "ty, here",
+      "here, ty",
+      "here, pls",
     ]) {
       expect(parseArrivalText(text), text).toMatchObject({ state: "arrived" });
     }
