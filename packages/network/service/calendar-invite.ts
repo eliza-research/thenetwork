@@ -207,7 +207,7 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   const isVideo = current.work_channel === "ScheduledVideo" && !!current.video_url?.trim();
   const videoUrl = isVideo ? current.video_url!.trim() : undefined;
   const location = videoUrl ?? [current.venue, current.venue_area].filter(Boolean).join(", ");
-  const endAt = current.end_at && current.end_at > start
+  const endAt = current.end_at && current.end_at > start && utc(current.end_at) !== utc(start)
     ? current.end_at
     : isVideo
       ? start + 30 * 60_000
