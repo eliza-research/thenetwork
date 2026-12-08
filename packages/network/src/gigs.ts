@@ -258,6 +258,13 @@ export function parseGigPosting(body: string): GigPostingDraft {
   return d;
 }
 
+export function gigRateInRange(d: Pick<GigPostingDraft, "rateUnit" | "rateMinCents" | "rateMaxCents">): boolean {
+  if (d.rateMinCents === undefined) return false;
+  const specUnit = RATE_UNIT_MAP[d.rateUnit ?? "fixed"];
+  return gigRateAllowed(specUnit, d.rateMinCents)
+    && gigRateAllowed(specUnit, d.rateMaxCents ?? d.rateMinCents);
+}
+
 export function gigProblem(p: GigPosting, now: number): string | undefined {
   if (!/^[A-Za-z0-9_.-]{1,80}$/.test(p.id)) return "invalid_id";
   if (!p.title.trim() || p.title.length > 80) return "invalid_title";
