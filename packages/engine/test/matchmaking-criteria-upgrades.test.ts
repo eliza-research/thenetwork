@@ -534,4 +534,17 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+  test("part-of-day-first availability tags (evening:Tue) do not read as all-day", () => {
+    const input = emptyInput(NOW);
+    input.members.push(baseMember("u1", { homeCity: "nyc" }), baseMember("u2", { homeCity: "nyc" }), baseMember("u3", { homeCity: "nyc" }));
+    input.facets.push(
+      { id: "av1", memberId: "u1", kind: "availability_pattern", value: "evening:Tue", tags: ["evening:Tue"], scope: "agent_private", confidence: 1, provenance: "said" },
+      { id: "av2", memberId: "u2", kind: "availability_pattern", value: "morning:Tue", tags: ["morning:Tue"], scope: "agent_private", confidence: 1, provenance: "said" },
+      { id: "av3", memberId: "u3", kind: "availability_pattern", value: "evening:Tue", tags: ["evening:Tue"], scope: "agent_private", confidence: 1, provenance: "said" },
+    );
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+    expect(slotOverlapScore(w, ["u1", "u2"])).toBe(0);
+    expect(slotOverlapScore(w, ["u1", "u3"])).toBe(1);
+  });
+
 });

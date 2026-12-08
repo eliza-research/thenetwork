@@ -48,11 +48,17 @@ function parseSlotTokenMask(raw: string): number {
   }
   const parts = token.split(/[\s_:,-]+/).filter(Boolean);
   let mask = 0;
+  // Availability tags come in both orders: "free:mon_eve" and the
+  // producer's "evening:Tue" (part of day first).
+  let pendingPart: readonly number[] | undefined;
   for (let i = 0; i < parts.length; i++) {
     const days = SLOT_DAYS[parts[i]!];
-    if (!days) continue;
+    if (!days) {
+      pendingPart = SLOT_PARTS[parts[i]!] ?? pendingPart;
+      continue;
+    }
     const nextPart = parts[i + 1] ? SLOT_PARTS[parts[i + 1]!] : undefined;
-    const dayParts = nextPart ?? [0, 1, 2];
+    const dayParts = nextPart ?? pendingPart ?? [0, 1, 2];
     for (const d of days) for (const p of dayParts) mask |= 1 << (d * 3 + p);
     if (nextPart) i++;
   }
