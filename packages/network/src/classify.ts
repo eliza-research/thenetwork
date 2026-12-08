@@ -231,6 +231,7 @@ export function sentencesOf(t: string, preserveDecimals = false): { text: string
   return out.length ? out : [{ text: t, at: 0 }];
 }
 
+const PEOPLE_OOPS_HEAD = /^(?:oops|whoops)(?:[ ,]*[,.!?—–-][ ,]*|[ ,]+)/i;
 const POLITE_SAFETY_REQUEST = /^(?:please\s+)?(?:can|could)\s+you\s+(?:please\s+)?(?=(?:block|report)\s)/i;
 const FIRST_PERSON_SAFETY_REQUEST = /^(?:please\s+)?i(?:\s+(?:want|need)|'d like)\s+to\s+(?=(?:block|report)\s)/i;
 const FIRST_PERSON_NON_PERSON_HEAD = /^(?:a|an|the|some|any|all|every|this|that|it|one|two|three|four|five|six|seven|eight|nine|ten|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|today|tomorrow|tonight|weekend|weekday|lunch|dinner|breakfast|brunch|coffee|hour|hours|minute|minutes|min|mins|second|seconds|day|days|week|weeks|month|months|year|years|time|afternoon|morning|evening|night|noon|midnight|moment|calendar|schedule|agenda|plan|plans|event|events|meeting|meetings|appointment|appointments|session|sessions|class|classes|date|feedback|bug|bugs|issue|issues|problem|problems|complaint|complaints|review|reviews|out|off|up|spam|texts?|messages?|calls?|numbers?|notifications?|alerts?|emails?|ads?|bots?|accounts?|reminders?|updates?|invites?|links?|slots?|half|early|late|next|last|previous|following|upcoming|my|our|their|his|her|your|something|anything|nothing|everything|stuff|things?|people|persons?|everyone|everybody|anyone|anybody|someone|somebody|nobody|users?|strangers?|matches|dates)$/i;
@@ -402,7 +403,7 @@ export function classify(body: string): Classified {
         && !NEG_WANT.test(low.replace(/\bwho\b[^.!?]*?(?=,?\s*(?:but\b|or not\b|never mind\b)|,\s*(?:not\b|no longer\b)|$)/, " ").replace(/, not (?:a side project|a part-time helper|a one-time advisor|an employee|a freelancer|a contractor|a hobby|an advisor|an investor|marketing|just talk|design)(?=[,.!?]|$)/, " ")),
     };
   }
-  const directPeopleAsk = !x.negatedAsk && sents.some(s => RX.directPeopleAsk.test(normText(s.text)));
+  const directPeopleAsk = !x.negatedAsk && sents.some(s => RX.directPeopleAsk.test(normText(s.text).trim().replace(PEOPLE_OOPS_HEAD, "")));
   if (desire || directPeopleAsk || (RX.peopleAsk.test(t) && !x.negatedAsk)) {
     return { ...out, kind: "people_request", category: out.category ?? "social", directPeopleAsk };
   }
