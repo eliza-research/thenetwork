@@ -28,6 +28,18 @@ describe("sorry-headed domain enable/disable command", () => {
     expect(smsDomainCommand("sorry, turn off dating tomorrow")).toEqual(smsDomainCommand("turn off dating tomorrow"));
   });
 
+  test("an apology preserves an explicit enable command at the word limit", () => {
+    const command = "I would like to turn on dating and friendship and business again";
+    const expected = { action: "enable", domains: ["dating", "friendship", "business"] };
+    expect(smsDomainCommand(command)).toEqual(expected);
+    expect(smsDomainCommand("Sorry, " + command)).toEqual(expected);
+  });
+
+  test("recognizes uppercase and curly-apostrophe variants", () => {
+    expect(smsDomainCommand(" I’M SORRY, TURN ON BUSINESS ")).toEqual({ action: "enable", domains: ["business"] });
+    expect(smsDomainCommand("   ")).toBeNull();
+  });
+
   test("still refuses apologies and non-command texts", () => {
     expect(smsDomainCommand("sorry")).toBeNull();
     expect(smsDomainCommand("sorry, not now")).toBeNull();

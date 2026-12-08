@@ -556,6 +556,7 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
 }
 
 const PARTICIPATION_CATEGORY_SUFFIX_RE = /\b(?:suggestions|offers|matches|introductions|intros|stuff|ones|plans)\s*[.!?]*$/i;
+const DOMAIN_COMMAND_APOLOGY_RE = /^(?:(?:(?:so|very)\s+)?sorry|(?:i'?m|i\s+am)\s+sorry)[,!\s]+/i;
 const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:(?:(?:so|very)\s+)?sorry|(?:i'?m|i\s+am)\s+sorry)[,!\s]+)?(?:(?:please|can\s+you|could\s+you|i\s+want\s+to|i'?d\s+like\s+to|i\s+would\s+like\s+to|let'?s)\s+)?(?:(disable|turn\s+off|switch\s+off|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)|enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/i;
 
 const DOMAIN_COMMAND_ALIAS = `(?:my\\s+)?(?:${DOMAIN_ALIAS_PATTERNS.map(p => p.re.source).join("|")}|all\\s+(?:domains|three)|everything)`;
@@ -569,7 +570,9 @@ export function smsDomainCommand(text: string): DomainCommand | null {
   if (cmd.action === "list") return cmd;
   const norm = text.normalize("NFKC").trim().replace(/[‘’]/g, "'");
   const prefix = DOMAIN_COMMAND_PREFIX_RE.exec(norm);
-  if (norm.split(/\s+/).length > 12 || !prefix) return null;
+  const apology = DOMAIN_COMMAND_APOLOGY_RE.exec(norm);
+  const counted = apology ? norm.slice(apology[0].length) : norm;
+  if (counted.split(/\s+/).length > 12 || !prefix) return null;
   const rest = norm.slice(prefix[0].length);
   const optOut = prefix[1] ? DOMAIN_OPT_OUT_RE.exec(rest) : null;
   const object = DOMAIN_COMMAND_OBJECT_RE.exec(optOut ? rest.slice(optOut[0].length) : rest)?.[1] ?? optOut?.[1];
