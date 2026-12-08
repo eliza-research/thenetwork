@@ -47,6 +47,8 @@ test.each([
     expect.objectContaining({ lane, roles, kind: "intro", anchor: { type: "intent", id: expect.stringMatching(/^intent-(asker|partner)$/) } }),
   ]);
   expect(proposals[0]?.participants.toSorted()).toEqual(["asker", "partner"]);
+  // The pair serves both live intents; neither is unmet.
+  expect(unmatchedIntents).toEqual(new Set());
 });
 
 test("structured partner skills preserve the member's stated lane", () => {

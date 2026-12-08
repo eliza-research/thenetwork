@@ -119,9 +119,19 @@ function anchoredPairs(ctx: GenCtx): AnchoredRun {
       const covered = (i: Intent) => coverage(intentWant(w, i).seeks, offers);
       const intent = intents.reduce((best, i) => (covered(i) > covered(best) ? i : best));
       if (!pairPassesVectorGuard(w, profile.memberId, partner.memberId, intent)) continue;
+      // The pair also serves the partner's live intent in this lane/side (as Cofounder counts
+      // both sides): cap and count it too, or it reads as unmet and can exceed maxPerIntent.
+      const partnerIntents = (w.get(partner.memberId)?.intents ?? [])
+        .filter(i => i.category !== "help" && wantHas(intentWant(w, i), partner));
+      const profileOffers = memberTags(w, profile.memberId).offers;
+      const partnerIntent = partnerIntents.length
+        ? partnerIntents.reduce((best, i) => (coverage(intentWant(w, i).seeks, profileOffers) > coverage(intentWant(w, best).seeks, profileOffers) ? i : best))
+        : undefined;
       const used = perIntent.get(intent.id) ?? 0;
-      if (used >= w.cfg.maxPerIntent) continue;
+      const partnerUsed = partnerIntent ? perIntent.get(partnerIntent.id) ?? 0 : 0;
+      if (used >= w.cfg.maxPerIntent || partnerUsed >= w.cfg.maxPerIntent) continue;
       perIntent.set(intent.id, used + 1);
+      if (partnerIntent) perIntent.set(partnerIntent.id, partnerUsed + 1);
       paired.add(key);
       pairs.push({ profile, partner, value, intent, offer: coveringOffer(w, partner.memberId, intentWant(w, intent).seeks) });
     }
