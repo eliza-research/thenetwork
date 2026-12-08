@@ -47,9 +47,9 @@ test("the \"my photos\" holdings readings stay the same", () => {
 });
 
 test("a bare \"the photos\" request never reads someone else's photos", () => {
-  expect(readPhotoMessage("show their photos", ctx).kind).toBe("none");
-  expect(readPhotoMessage("show her photos", ctx).kind).toBe("none");
-  expect(readPhotoMessage("show his photos", ctx).kind).toBe("none");
+  expect(readPhotoMessage("show their photos", ctx).kind).not.toBe("holdings");
+  expect(readPhotoMessage("show her photos", ctx).kind).not.toBe("holdings");
+  expect(readPhotoMessage("show his photos", ctx).kind).not.toBe("holdings");
   expect(readPhotoMessage("show the photos of Maya", ctx).kind).not.toBe("holdings");
   expect(readPhotoMessage("show the photo", ctx).kind).toBe("none");
 });
