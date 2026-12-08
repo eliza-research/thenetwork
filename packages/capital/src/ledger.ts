@@ -232,7 +232,9 @@ export class CapitalLedger {
       }
       case "plan_accepted": {
         const k = planKey(ev.member, ev.planId);
-        if (!this.plans.has(k)) this.plans.set(k, { accepted: true, startsAt: ev.startsAt, confirmed: false, resolved: false, feedback: false });
+        const existing = this.plans.get(k);
+        if (!existing) this.plans.set(k, { accepted: true, startsAt: ev.startsAt, confirmed: false, resolved: false, feedback: false });
+        else if (!existing.resolved) existing.startsAt = ev.startsAt;
         break;
       }
       case "plan_confirmed": {

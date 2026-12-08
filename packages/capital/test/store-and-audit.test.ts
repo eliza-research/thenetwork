@@ -25,6 +25,22 @@ describe("CapitalLedger staff read timestamps and JsonlCapitalStore.load", () =>
     }
   });
 
+  it("judges a cancellation against the rescheduled start, not the original", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const ledger = new CapitalLedger();
+    const t0 = 1_000_000;
+    const startsAt = t0 + 7 * DAY;
+    ledger.record({ id: "join-1", t: t0, type: "member_joined", member: "m1", age: 30 });
+    ledger.record({ id: "acc-1", t: t0, type: "plan_accepted", member: "m1", planId: "p1", kind: "plan", startsAt });
+    ledger.record({ id: "conf-1", t: t0, type: "plan_confirmed", member: "m1", planId: "p1" });
+    // Reschedule accepted: re-emitted with the new start, then cancelled two days before it.
+    ledger.record({ id: "acc-2", t: t0 + DAY, type: "plan_accepted", member: "m1", planId: "p1", kind: "plan", startsAt: startsAt + 7 * DAY });
+    ledger.record({ id: "conf-2", t: t0 + DAY, type: "plan_confirmed", member: "m1", planId: "p1" });
+    const entries = ledger.record({ id: "cancel-1", t: startsAt + 5 * DAY, type: "plan_cancelled", member: "m1", planId: "p1" });
+    expect(entries).toEqual([]);
+    expect(ledger.balance("m1")).toBe(0);
+  });
+
   it("reports a contextual store error instead of TypeError when a JSONL line is null or non-object", () => {
     const dir = mkdtempSync(join(tmpdir(), "capital-store-"));
     try {
