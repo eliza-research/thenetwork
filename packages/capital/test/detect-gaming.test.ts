@@ -135,3 +135,35 @@ describe("detectGaming reciprocal ring", () => {
     });
   });
 });
+
+describe("detectGaming staged pair keys", () => {
+  it("does not merge two pairs whose ids join to the same pipe-separated key", () => {
+    const ledger = new CapitalLedger();
+    let seq = 0;
+    let t = 1_000;
+    const nextId = (prefix: string) => `${prefix}-${++seq}`;
+    // "a|b" + "c" and "a" + "b|c" both join to "a|b|c" under a "|" key.
+    const pairs: [string, string][] = [["a|b", "c"], ["a", "b|c"]];
+    for (const member of ["a|b", "c", "a", "b|c"]) {
+      ledger.record({ id: nextId("join"), t, type: "member_joined", member, age: 28 });
+      t += 10;
+    }
+    for (const [prefix, pair] of [["pa", pairs[0]!], ["pb", pairs[1]!]] as const) {
+      for (let i = 0; i < 4; i++) {
+        const planId = `${prefix}-${i}`;
+        const startsAt = t + HOUR;
+        for (const member of pair) {
+          ledger.record({ id: nextId("acc"), t, type: "plan_accepted", member, planId, kind: "plan", startsAt });
+        }
+        t = startsAt + HOUR;
+        for (const member of pair) {
+          ledger.record({ id: nextId("att"), t, type: "plan_attended", member, planId, origin: "member", publicVenue: true, counterparts: pair.filter(x => x !== member), verifiedBy: ["counterpart"] });
+        }
+        t += DAY;
+      }
+    }
+    // Each pair attended 4 plans, below stagedRepeat (6): no staged_meetup flag.
+    // On a "|" joined key the two pairs merge to 8 plans and flag the wrong pair.
+    expect(detectGaming(ledger.all(), t + HOUR)).toEqual([]);
+  });
+});

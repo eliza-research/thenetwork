@@ -27,7 +27,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const recent = entries.filter(e => e.sign === 1 && e.base > 0 && e.t <= now && now - e.t < d.windowDays * DAY && !reversed.has(e.id));
   const flags = new Map<string, GamingFlag>();
   const add = (f: GamingFlag) => {
-    const key = `${f.kind}|${[...f.members].sort().join(",")}`;
+    const key = tupleKey(f.kind, ...[...f.members].sort());
     if (!flags.has(key)) flags.set(key, { ...f, members: [...new Set(f.members)].sort() });
   };
 
@@ -64,7 +64,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (e.provenance.origin === "engine" || !v.length || v.some(x => x !== "counterpart")) continue;
     for (const cp of e.provenance.counterparts) {
       const [a, b] = [e.member, cp].sort() as [MemberId, MemberId];
-      const k = `${a}|${b}`;
+      const k = tupleKey(a, b);
       const p = stagedPairs.get(k) ?? { a, b, plans: new Set<string>() };
       p.plans.add(e.provenance.planId ?? e.provenance.eventId);
       stagedPairs.set(k, p);
@@ -73,12 +73,12 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const staged = [...stagedPairs.values()].filter(p => p.plans.size >= d.stagedRepeat);
   const stagedAttendance = new Set<string>();
   for (const p of staged) for (const planId of p.plans) {
-    stagedAttendance.add(`${p.a}|${planId}`);
-    stagedAttendance.add(`${p.b}|${planId}`);
+    stagedAttendance.add(tupleKey(p.a, planId));
+    stagedAttendance.add(tupleKey(p.b, planId));
   }
   const ringRelevant = (m: MemberId, confirmed: LedgerEntry[], singleConfirmer: boolean) => singleConfirmer
     ? confirmed.filter(e => e.category !== "attendance")
-    : confirmed.filter(e => e.category !== "attendance" || !stagedAttendance.has(`${m}|${e.provenance.planId ?? e.provenance.eventId}`));
+    : confirmed.filter(e => e.category !== "attendance" || !stagedAttendance.has(tupleKey(m, e.provenance.planId ?? e.provenance.eventId)));
 
   // reciprocal_ring
   for (const m of byMember.keys()) {
@@ -141,7 +141,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
       add({ kind: "vouch_ring", members: [e.member, ...e.provenance.counterparts, ...providers], t: now, evidence: { providers: providers.length } });
     }
     for (const p of providers) {
-      const k = `${e.member}|${p}`;
+      const k = tupleKey(e.member, p);
       const x = byProvider.get(k) ?? { voucher: e.member, provider: p, invitees: new Set<MemberId>() };
       e.provenance.counterparts.forEach(i => x.invitees.add(i));
       byProvider.set(k, x);
@@ -153,6 +153,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   return [...flags.values()];
 }
 
+const tupleKey = (...parts: string[]) => JSON.stringify(parts);
 const round = (x: number) => Math.round(x * 100) / 100;
 
 /** Strongly connected components of a directed graph (iterative Tarjan). */
