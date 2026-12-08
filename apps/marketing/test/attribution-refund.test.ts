@@ -21,6 +21,7 @@ describe("attribution spend", () => {
         ],
       }),
     };
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- invoked via .call(fake) below
     const getAttribution = MarketingAnalyticsRuntime.prototype.getAttribution as unknown as (
       this: typeof fake,
       model: string,
