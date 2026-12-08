@@ -38,6 +38,15 @@ describe("monthly gathering follow-up with a polite head", () => {
     }
   });
 
+  test("reads a thanks-headed attendance reply with a no-break space after the comma", () => {
+    const text = `thanks,\u00A0GATHERING ATTENDED ${reference} 1 YES`;
+    expect(gatheringFollowupRequested(text)).toBe(true);
+    expect(gatheringFollowupCommand(text))
+      .toEqual({ id, revision: 1, kind: "attendance", yes: true });
+    expect(gatheringFollowupCommand(`thanks,\u00A0GATHERING ATTENDED ${reference} 1 NO`))
+      .toEqual({ id, revision: 1, kind: "attendance", yes: false });
+  });
+
   test("keeps quoted, conditional, and question forms unread as commands", () => {
     for (const text of [
       `she said GATHERING ATTENDED ${reference} 1 YES please`,
