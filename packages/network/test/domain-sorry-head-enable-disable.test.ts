@@ -13,6 +13,8 @@ describe("sorry-headed domain enable/disable command", () => {
     expect(smsDomainCommand("sorry, turn off all domains")).toEqual({ action: "disable", domains: ["dating", "friendship", "business"] });
     expect(smsDomainCommand("sorry, can you turn off dating")).toEqual({ action: "disable", domains: ["dating"] });
     expect(smsDomainCommand("sorry, please turn off dating")).toEqual({ action: "disable", domains: ["dating"] });
+    expect(smsDomainCommand("Sorry. Turn off dating.")).toEqual({ action: "disable", domains: ["dating"] });
+    expect(smsDomainCommand("I'm sorry. Turn off dating.")).toEqual({ action: "disable", domains: ["dating"] });
   });
 
   test("reads a sorry-headed enable command like the bare form", () => {
