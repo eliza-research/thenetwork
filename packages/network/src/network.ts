@@ -10868,7 +10868,9 @@ export class ConsentNetwork implements NetworkUnderTest {
           return this.pairAllowed(a, b) ? [{ from: a, to: b, type: "would_interact_again" as const, strength: 0.8, explicit: false, createdAt: at }] : [];
         }),
       ],
-      recentProposals: recentDrafts.map(o => this.toProposal(o)), unsentProposalIds,
+      // Roles ride along: the contribution budget counts host/connector
+      // work from them, and toProposal alone would drop them.
+      recentProposals: recentDrafts.map(o => ({ ...this.toProposal(o), ...(o.roles ? { roles: o.roles } : {}) })), unsentProposalIds,
       safetyHolds: holds, feedback: this.feedback, interactions: this.interactions, reliability,
       ...(qualityByMember && Object.keys(qualityByMember).length ? { qualityByMember } : {}),
       ...(Object.keys(vampireByMember).length ? { vampireByMember } : {}),
