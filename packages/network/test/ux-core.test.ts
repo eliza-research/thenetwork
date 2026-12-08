@@ -248,5 +248,12 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     const plain = parseGigPosting("need a mover in Brooklyn, $50-$75/hr");
     expect(plain.rateUnit).toBe("hourly");
     expect(plain.rateMaxCents).toBe(7500);
+    const flat = parseGigPosting("need a mover in Brooklyn, $150 flat to $200 flat");
+    expect(flat.rateUnit).toBe("fixed");
+    expect(flat.rateMinCents).toBe(15000);
+    expect(flat.rateMaxCents).toBe(20000);
+    const conflict = parseGigPosting("need a mover in Brooklyn, $75 flat to $150/day");
+    expect(conflict.rateConflict).toBe(true);
+    expect(conflict.rateMinCents).toBeUndefined();
   });
 });
