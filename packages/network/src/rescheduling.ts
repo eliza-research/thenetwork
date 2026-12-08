@@ -42,6 +42,7 @@ export const describeBookingStart = (at: number, tz: string = NY): string => {
 const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2} (?:[01]\\d|2[0-3]):[0-5]\\d)";
 const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`, "i");
 const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
+const POLITE_HEAD = /^(?:please|pls|(?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?)[, ]+/i;
 
 const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tomorrow|tmrw|tmr";
 const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
@@ -181,7 +182,7 @@ export function parseNaturalRescheduleRequest(
 }
 
 function naturalRescheduleText(raw: string): string {
-  return raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+  return raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ").replace(POLITE_HEAD, "");
 }
 
 export function parseNamedRescheduleRequest(raw: string, context: Required<NaturalRescheduleRequestContext>): RescheduleCommand | undefined {
