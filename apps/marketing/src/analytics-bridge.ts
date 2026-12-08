@@ -879,9 +879,10 @@ export class MarketingAnalyticsRuntime {
       if (filter.campaignId && entry.campaignId !== filter.campaignId) continue;
       if (filter.fromMs !== undefined && entry.occurredAt < filter.fromMs) continue;
       if (filter.toMs !== undefined && entry.occurredAt > filter.toMs) continue;
+      // Entries are newest-first, so a refund precedes its commit: sum signed, clamp once below.
       spendByCampaign.set(
         entry.campaignId,
-        Math.max(0, (spendByCampaign.get(entry.campaignId) ?? 0) + entry.amountCents),
+        (spendByCampaign.get(entry.campaignId) ?? 0) + entry.amountCents,
       );
     }
     const indicesByCampaign = new Map<string, number[]>();
@@ -894,7 +895,7 @@ export class MarketingAnalyticsRuntime {
     }
     const allocatedExtra = new Array<number>(baseRows.length).fill(0);
     for (const [cid, indices] of indicesByCampaign.entries()) {
-      const totalExtra = spendByCampaign.get(cid) ?? 0;
+      const totalExtra = Math.max(0, spendByCampaign.get(cid) ?? 0);
       if (totalExtra <= 0 || indices.length === 0) continue;
       const signupTotal = indices.reduce((sum, idx) => sum + (baseRows[idx]?.verifiedAdultSignups ?? 0), 0);
       const visitTotal = indices.reduce((sum, idx) => sum + (baseRows[idx]?.visits ?? 0), 0);
