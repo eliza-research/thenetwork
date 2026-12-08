@@ -11207,7 +11207,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const known = this.knownProfiles();
     for (const m of this.members.values()) {
       if (m.stage !== "active" || now - m.joinedAt > 7 * DAY || now - m.joinedAt < DAY || m.minor || !this.eligible(m.id) || !m.invitedBy) continue;
-      if ([...this.opps.values()].some(o => o.participants.includes(m.id))) continue;
+      if ([...this.opps.values()].some(o => o.stage !== "closed" && o.participants.includes(m.id))) continue;
       const mine = known.get(m.id);
       if (!mine) continue;
       const host = [...this.members.values()].filter(x => x.id !== m.id && x.id !== m.invitedBy && x.invitedBy !== m.id
