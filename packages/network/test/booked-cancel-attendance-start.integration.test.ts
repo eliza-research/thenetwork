@@ -81,6 +81,11 @@ test("a sorry-headed cancellation reads the same as the bare form", () => {
   expect(explicitBookingCancellation("sorry, cancel my date")).toEqual({});
   expect(explicitBookingCancellation("sorry, cancel my meeting.")).toEqual({});
   expect(explicitBookingCancellation("sorry cancel my meeting")).toEqual({});
+  expect(explicitBookingCancellation("cancel my meeting, sorry")).toEqual({});
+  expect(explicitBookingCancellation("cancel my meeting on 2026-12-10 at 18:00, sorry")).toEqual({ localStart: "2026-12-10 18:00" });
+  expect(explicitBookingCancellation("cancel my meeting, sorry.")).toEqual({});
+  expect(explicitBookingCancellation("call off my meeting, sorry")).toEqual({});
+  expect(explicitBookingCancellation("sorry, cancel my meeting, sorry")).toEqual({});
 });
 
 test("a sorry-headed non-cancellation stays unread", () => {
@@ -91,6 +96,7 @@ test("a sorry-headed non-cancellation stays unread", () => {
   expect(explicitBookingCancellation("sorry, I can't make it if it rains")).toBeUndefined();
   expect(explicitBookingCancellation("sorry, don't cancel my meeting")).toBeUndefined();
   expect(explicitBookingCancellation("sorry, cancel my meeting if it rains")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting, sorry if it rains")).toBeUndefined();
 });
 
 const localStart = (at: number) => {
