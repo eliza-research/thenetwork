@@ -690,6 +690,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand(`hello, cancel fact edit pfc_${"b".repeat(32)}`)).toEqual({ kind: "cancel", draft: `pfc_${"b".repeat(32)}` });
     expect(memberFactCommand("hi, correct fact 2 to likes tea")).toEqual({ kind: "correct", ref: "2", value: "likes tea" });
     expect(memberFactCommand("hey, what do you know about me?")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("Hello. Show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("Hey. Remove fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("hello.")).toBeUndefined();
     expect(memberFactCommand("heyday show my facts")).toBeUndefined();
     expect(memberFactCommand("hello there")).toBeUndefined();
     expect(memberFactCommand("hey")).toBeUndefined();

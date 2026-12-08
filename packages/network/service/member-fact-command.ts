@@ -51,7 +51,7 @@ const normalizeRef = (token: string): string => (token.startsWith("#") ? token.s
 
 export function memberFactCommand(text: string): MemberFactCommand | undefined {
   const line = text.trim();
-  const stripped = line.replace(/^(?:hey|hi|hello)(?:\s*[,!]\s*|\s+)/i, "");
+  const stripped = line.replace(/^(?:hey|hi|hello)(?:\s*[,.!]\s*|\s+)/i, "");
   const command = stripped.replace(/[.!]$/, "");
   if (ALIAS.test(command)) return { kind: "list", page: 1 };
   if (!PREFIX.test(stripped)) return;
