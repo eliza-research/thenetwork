@@ -18,6 +18,8 @@ test("a signature tail does not turn other talk into a photo refusal", () => {
   expect(photoConsentReply("no photos - tomorrow")).toBeUndefined();
   expect(photoConsentReply("no photos - Alice?")).toBeUndefined();
   expect(photoConsentReply("no photos - Alice if it rains")).toBeUndefined();
+  expect(photoConsentReply("No photos — If Necessary")).toBeUndefined();
+  expect(photoConsentReply("No photos — Unless Necessary")).toBeUndefined();
   expect(photoConsentReply("she said no photos - Alice")).toBeUndefined();
   expect(photoConsentReply("no photos -")).toBeUndefined();
 });
