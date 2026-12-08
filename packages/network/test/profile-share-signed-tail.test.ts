@@ -39,6 +39,8 @@ describe("signed SHARE / UNSHARE answer", () => {
       "share - Alice if it rains",
       "Share — If Necessary",
       "Share — Unless Necessary",
+      "Share — Later",
+      "Unshare — Tomorrow",
       "please share",
       "thanks, share",
       "hey, share",
