@@ -6,15 +6,15 @@ const messages = [{ role: "user" as const, content: "hello" }];
 
 describe("defaultLLMCacheKey", () => {
   it("separates temperature, fallback, and singleRequest", () => {
-    const base = defaultLLMCacheKey("model", messages, { temperature: 0 });
-    expect(defaultLLMCacheKey("model", messages, { temperature: 1 })).not.toBe(base);
-    expect(defaultLLMCacheKey("model", messages, { temperature: 0, fallback: false })).not.toBe(base);
-    expect(defaultLLMCacheKey("model", messages, { temperature: 0, singleRequest: true })).not.toBe(base);
+    const base = defaultLLMCacheKey(messages, { temperature: 0 });
+    expect(defaultLLMCacheKey(messages, { temperature: 1 })).not.toBe(base);
+    expect(defaultLLMCacheKey(messages, { temperature: 0, fallback: false })).not.toBe(base);
+    expect(defaultLLMCacheKey(messages, { temperature: 0, singleRequest: true })).not.toBe(base);
   });
 
   it("shares a key across deadlineMs", () => {
-    expect(defaultLLMCacheKey("model", messages, { deadlineMs: 1000 })).toBe(
-      defaultLLMCacheKey("model", messages, { deadlineMs: 5000 }),
+    expect(defaultLLMCacheKey(messages, { deadlineMs: 1000 })).toBe(
+      defaultLLMCacheKey(messages, { deadlineMs: 5000 }),
     );
   });
 
