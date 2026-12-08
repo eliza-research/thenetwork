@@ -210,6 +210,22 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     expect(evaluateTagHardFilters(landlord, tenantWithPetDog, "Housing")).toBe("tag_hard_conflict");
   });
 
+  test("general pet allergy hard-conflicts with cat and dog owners", () => {
+    const allergic = [makeTag("pet:pet_allergy", { polarity: "avoids", filterMode: "hard" })];
+    for (const ownerTag of ["pet:has_cats", "pet:has_dogs"]) {
+      const owner = [makeTag(ownerTag)];
+      expect(evaluateTagHardFilters(allergic, owner, "Friend")).toBe("tag_hard_conflict");
+      expect(evaluateTagHardFilters(owner, allergic, "Friend")).toBe("tag_hard_conflict");
+      if (!tagMasksAdmit(buildTagBitmasks(allergic, "Friend"), buildTagBitmasks(owner, "Friend"))) {
+        expect(evaluateTagHardFilters(allergic, owner, "Friend")).not.toBeNull();
+      }
+    }
+    const catAllergic = [makeTag("pet:cat_allergy", { polarity: "avoids", filterMode: "hard" })];
+    expect(evaluateTagHardFilters(catAllergic, [makeTag("pet:has_dogs")], "Friend")).toBeNull();
+    const dogAllergic = [makeTag("pet:dog_allergy", { polarity: "avoids", filterMode: "hard" })];
+    expect(evaluateTagHardFilters(dogAllergic, [makeTag("pet:has_cats")], "Friend")).toBeNull();
+  });
+
   test("Zero-Tag Invariance, IDF weighting, hierarchy credit, complement boost, and soft-conflict floor", () => {
     const idf = buildTagIdfTable(
       [

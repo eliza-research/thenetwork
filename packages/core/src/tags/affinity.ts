@@ -269,7 +269,9 @@ function checkDirectionalHardFilters(
           if (partnerHasServiceAnimal && (sid === "pet:no_pets" || edge.dst === "pet:no_pets")) continue;
           if (seekerHasServiceAnimal && (p.tagId === "pet:no_pets" || edge.dst === "pet:no_pets")) continue;
           const pIds = [p.tagId, ...ancestorsOf(p.tagId).map(a => a.tagId)];
-          if (!pIds.includes(edge.dst)) continue;
+          const generalPetAllergy = p.tagId === "pet:pet_allergy"
+            && (edge.dst === "pet:cat_allergy" || edge.dst === "pet:dog_allergy");
+          if (!pIds.includes(edge.dst) && !generalPetAllergy) continue;
           const pIsSelfAvoidanceTag = p.tagId.includes("no_") || p.tagId.includes("allergy");
           const sIsSelfAvoidanceTag = s.tagId.includes("no_") || s.tagId.includes("allergy");
           if (p.polarity === "avoids" && !pIsSelfAvoidanceTag) continue;
