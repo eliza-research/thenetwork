@@ -1037,7 +1037,7 @@ function privateRelayTimingIsUncertain(text: string, ordinaryBody: { start: numb
   });
 }
 
-const RELAY_SIGNATURE_TAIL = /^\s*[-—–]\s*(?!(?:if|unless|wait|no|never|tomorrow|today|tonight|later|thanks|thank|please|pls|sorry|actually|maybe|stop|cancel|scratch|hold|hmm|lol|yes|ok|okay|sure|now|asap|first|only|when|after|before|until|once|next|this)\b)(?-i:\p{Lu}[\p{Ll}\p{M}]+(?:[-']\p{Lu}[\p{Ll}\p{M}]+)*(?:\s\p{Lu}[\p{Ll}\p{M}]+(?:[-']\p{Lu}[\p{Ll}\p{M}]+)*)?)\s*$/iu;
+const RELAY_SIGNATURE_TAIL = /^\s*[-—–]\s*(?!(?:if|unless|wait|no|never|tomorrow|today|tonight|later|thanks|thank|please|pls|sorry|actually|maybe|stop|cancel|scratch|hold|hmm|lol|yes|ok|okay|sure|now|asap|first|only|when|after|before|until|once|next|this)\b)(?-i:\p{Lu}(?:[\p{Ll}\p{M}]+|['’]\p{Lu}[\p{Ll}\p{M}]+)(?:[-'’]\p{Lu}[\p{Ll}\p{M}]+)*(?:\s\p{Lu}(?:[\p{Ll}\p{M}]+|['’]\p{Lu}[\p{Ll}\p{M}]+)(?:[-'’]\p{Lu}[\p{Ll}\p{M}]+)*)?)\s*$/iu;
 
 function relayRecipientIsComplete(text: string, request: RegExpMatchArray, trailingRecipient: string | undefined): boolean {
   const after = text.slice(request.index! + request[0].length);
