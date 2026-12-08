@@ -48,7 +48,7 @@ function normalizeReceiptStatus(raw: unknown): DeliveryStatus {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (s === "delivered" || s === "read" || s === "failed" || s === "sent" || s === "queued") return s;
   if (s === "pending" || s === "accepted") return "queued";
-  return "sent";
+  return "queued";
 }
 
 function normalizeReceiptTransport(raw: unknown): Transport | undefined {
