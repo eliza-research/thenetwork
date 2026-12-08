@@ -42,6 +42,7 @@ describe("courtesy-headed direct people requests", () => {
   test.each([
     ["can you connect me with a photographer?", "thanks, can you connect me with a photographer?"],
     ["could you introduce me to a climber?", "thanks, could you introduce me to a climber?"],
+    ["Great. Can you connect me with a photographer?", "Great. Thanks, can you connect me with a photographer?"],
   ])("a courtesy-headed ask opens a request like the bare ask: %s", async (bare, headed) => {
     const run = async (text: string) => {
       const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
