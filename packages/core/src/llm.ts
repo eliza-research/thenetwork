@@ -553,7 +553,6 @@ const sleep = (ms: number, signal: AbortSignal | undefined, host: string) => new
  * parses is returned (else the first balanced `[...]` that parses). Prose around it,
 
  * `{placeholders}` and later values are ignored. Errors carry
- 
  * only the reply length, never its text (core-9, core-12).
  */
 export function parseJson<T = any>(text: string): T {
