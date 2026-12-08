@@ -24,6 +24,27 @@ describe("cofounder goal affirmation", () => {
     }
   });
 
+  test("affirms a polite thanks-headed or thanks-tailed goal", () => {
+    for (const sample of [
+      "thanks, find me a cofounder",
+      "thank you, find me a cofounder",
+      "thanks so much, find me a cofounder",
+      "thx, find me a cofounder",
+      "thanks, help me find a cofounder",
+      "thanks, find me a technical cofounder",
+      "thanks, I'm looking for a cofounder",
+      "thank you, I want a cofounder",
+      "thanks, I want a cofounder for my startup",
+      "thanks, I need a cofounder",
+      "thanks, find me a cofounder who is not technical",
+      "find me a cofounder, thanks",
+      "I'm looking for a cofounder, thanks",
+      "I want a cofounder, thank you so much",
+    ]) {
+      expect(classify(sample).cofounderAffirmed, sample).toBe(true);
+    }
+  });
+
   test("still refuses negated and conditional goals", () => {
     for (const sample of [
       "I'm not looking for a cofounder",
@@ -56,6 +77,18 @@ describe("cofounder goal affirmation", () => {
       "I want a cofounder for my startup, not a part-time goal anymore",
       "I want a cofounder for my startup, not a part-time thing I need right now",
       "I want a cofounder for my startup, not a side project I care about anymore",
+    ]) {
+      expect(classify(sample).cofounderAffirmed, sample).toBe(false);
+    }
+  });
+
+  test("still refuses polite negated, conditional, and third-person goals", () => {
+    for (const sample of [
+      "thanks, find me a cofounder if we launch",
+      "thanks, I'm not looking for a cofounder",
+      "thanks, I want a cofounder unless things change",
+      "My friend is looking for a cofounder, thanks",
+      "thanks, find me a cofounder, or not",
     ]) {
       expect(classify(sample).cofounderAffirmed, sample).toBe(false);
     }
