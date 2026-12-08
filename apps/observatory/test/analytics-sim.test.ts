@@ -618,7 +618,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const state = {
       clock: { now: at },
       members: [
-        { id: "nyc-adult", city: "nyc", minor: false },
+        { id: "nyc-adult", city: "nyc", minor: false, invitedBy: "friend-1" },
         { id: "sf-minor", city: "sf", minor: true },
       ],
       feed: [
@@ -633,6 +633,11 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(stops({ city: "sf" })).toBe(1);
     expect(stops({ ageBand: "13-17" })).toBe(1);
     expect(stops({ city: "nyc", ageBand: "18+" })).toBe(1);
+    expect(stops({ channel: "referral" })).toBe(1);
+    expect(stops({ channel: "organic" })).toBe(1);
+    expect(stops({ desireLane: "nonexistent_lane" })).toBe(0);
+    expect(stops({ campaignId: "camp-1" })).toBe(0);
+    expect(stops({ entrySurface: "sms" })).toBe(0);
     expect(stops({})).toBe(4);
   });
 });
