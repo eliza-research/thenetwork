@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isDevLoopbackAllowed } from "../src/dev-loopback.ts"
+import { isDevLoopbackAllowed } from "../src/dev-loopback.ts";
 
 describe("isDevLoopbackAllowed deployed NODE_ENV spellings", () => {
   test.each([
