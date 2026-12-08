@@ -32,6 +32,7 @@ export interface MemberFactView {
 
 const PREFIX = /^(?:show[ \t]+my[ \t]+facts|(?:correct|edit)[ \t]+fact|(?:remove|delete)[ \t]+fact|set[ \t]+fact[ \t]+scope|confirm[ \t]+fact[ \t]+edit|cancel[ \t]+fact[ \t]+edit)\b/i;
 const LIST = /^show[ \t]+my[ \t]+facts(?:[ \t]+page[ \t]+([1-9]\d{0,15}))?$/i;
+const BARE_LIST = /^(?:my|the)[ \t]+facts[.!]?$/i;
 const ALIAS = /^what[ \t]+do[ \t]+you[ \t]+know[ \t]+about[ \t]+me\??$/i;
 const REF_TOKEN = "(pfr_[a-p]{32}|#?[1-9]\\d{0,3})";
 const CORRECT = new RegExp(`^(?:correct|edit)[ \\t]+fact[ \\t]+${REF_TOKEN}[ \\t]+to[ \\t]+(.+)$`, "i");
@@ -53,6 +54,7 @@ export function memberFactCommand(text: string): MemberFactCommand | undefined {
   const line = text.trim();
   const command = line.replace(/[.!]$/, "");
   if (ALIAS.test(command)) return { kind: "list", page: 1 };
+  if (BARE_LIST.test(line)) return { kind: "list", page: 1 };
   if (!PREFIX.test(line)) return;
   const list = LIST.exec(command);
   if (list) {
