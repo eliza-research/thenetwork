@@ -677,6 +677,21 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand(`Confirm fact edit pfc_${"a".repeat(32)}.`)).toEqual({ kind: "confirm", draft: `pfc_${"a".repeat(32)}` });
     expect(memberFactCommand(`Cancel fact edit pfc_${"b".repeat(32)}!`)).toEqual({ kind: "cancel", draft: `pfc_${"b".repeat(32)}` });
     expect(memberFactCommand("Correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
+    expect(memberFactCommand("sorry, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("so sorry, show my facts page 2")).toEqual({ kind: "list", page: 2 });
+    expect(memberFactCommand("i'm sorry, what do you know about me?")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("sorry, remove fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("i am sorry, delete fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("sorry, set fact scope #1 to private")).toEqual({ kind: "scope", ref: "1", scope: "agent_private" });
+    expect(memberFactCommand("very sorry, set fact scope #1 to matching")).toEqual({ kind: "scope", ref: "1", scope: "matchable" });
+    expect(memberFactCommand(`sorry, confirm fact edit pfc_${"a".repeat(32)}`)).toEqual({ kind: "confirm", draft: `pfc_${"a".repeat(32)}` });
+    expect(memberFactCommand(`so sorry, cancel fact edit pfc_${"b".repeat(32)}`)).toEqual({ kind: "cancel", draft: `pfc_${"b".repeat(32)}` });
+    expect(memberFactCommand("sorry, correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
+    expect(memberFactCommand("sorry")).toBeUndefined();
+    expect(memberFactCommand("sorry, I love hiking")).toBeUndefined();
+    expect(memberFactCommand("sorry, don't remove fact 3")).toBeUndefined();
+    expect(memberFactCommand("apologize, show my facts")).toBeUndefined();
+    expect(memberFactCommand("sorry, show my facts, please")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("remove fact 3..")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
 
