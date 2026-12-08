@@ -687,8 +687,14 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand(`sorry, confirm fact edit pfc_${"a".repeat(32)}`)).toEqual({ kind: "confirm", draft: `pfc_${"a".repeat(32)}` });
     expect(memberFactCommand(`so sorry, cancel fact edit pfc_${"b".repeat(32)}`)).toEqual({ kind: "cancel", draft: `pfc_${"b".repeat(32)}` });
     expect(memberFactCommand("sorry, correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
+    expect(memberFactCommand("I’m sorry, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("I’m sorry, what do you know about me?")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("Sorry. Show my facts.")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("I'm sorry. Remove fact 3.")).toEqual({ kind: "remove", ref: "3" });
     expect(memberFactCommand("sorry")).toBeUndefined();
     expect(memberFactCommand("sorry, I love hiking")).toBeUndefined();
+    expect(memberFactCommand("Sorry. I love hiking")).toBeUndefined();
+    expect(memberFactCommand("I’m sorry, I love hiking")).toBeUndefined();
     expect(memberFactCommand("sorry, don't remove fact 3")).toBeUndefined();
     expect(memberFactCommand("apologize, show my facts")).toBeUndefined();
     expect(memberFactCommand("sorry, show my facts, please")).toEqual({ kind: "invalid" });
