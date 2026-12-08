@@ -756,4 +756,15 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       expect(readPostingText(ignored, { ...ctx, postings: [] }), ignored).toBeUndefined();
     }
   });
+
+  test("a dotted job title still reads as an update command", () => {
+    for (const valid of [
+      "Update my node.js developer posting",
+      "Update my v2.0 release posting",
+      "Change my node.js developer role to remote",
+    ]) {
+      expect(isPostingCommand(valid), valid).toBe(true);
+    }
+    expect(isPostingCommand("Update my job posting? I might be editing the wrong posting.")).toBe(false);
+  });
 });
