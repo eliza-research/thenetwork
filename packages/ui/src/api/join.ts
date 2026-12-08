@@ -158,6 +158,7 @@ export async function startCloud(returnPath: string, prefill?: CloudJoinPrefill)
 
 /** Changes a US number to E.164 (+1XXXXXXXXXX), or null when it is not a 10-digit US number. */
 export function toE164(input: string): string | null {
+  if (input.trim().indexOf("+", 1) !== -1) return null;
   const digits = input.replace(/\D/g, "");
   const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
   if (national.length !== 10) return null;
