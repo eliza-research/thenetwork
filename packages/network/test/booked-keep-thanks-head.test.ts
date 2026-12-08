@@ -39,6 +39,8 @@ test("unit: thanks-headed keep replies preserve the booking", () => {
   expect(bookedReplyKeepsMeeting("thanks, sorry, don't cancel my meeting")).toBe(true);
   expect(bookedReplyKeepsMeeting("thanks, I can't make it if it rains")).toBe(true);
   expect(bookedReplyKeepsMeeting("thanks, I can't make it unless the rain stops")).toBe(true);
+  expect(bookedReplyKeepsMeeting("Thanks \u2014 I can't make it if it rains")).toBe(true);
+  expect(bookedReplyKeepsMeeting("Thanks. I can't make it if it rains")).toBe(true);
 });
 
 test("unit: a thanks-headed keep vetoes a booked decline", () => {
@@ -56,6 +58,14 @@ test("integration: a thanks-headed conditional reply to the day-of check-in leav
   const { w, id } = await checkInPair();
   const before = w.mark();
   await w.say("a", "Thanks, I can't make it if it rains");
+  expect(w.net.exportState().opps.find(o => o.id === id)?.stage).toBe("scheduled");
+  expect(w.sent.slice(before).filter(s => s.to === "b").map(s => s.body)).not.toContain("Quick update: this one is off now, sorry about that. I'll look for another time.");
+});
+
+test("integration: a thanks-headed conditional reply with an em dash to the day-of check-in leaves the booking scheduled", async () => {
+  const { w, id } = await checkInPair();
+  const before = w.mark();
+  await w.say("a", "Thanks \u2014 I can't make it if it rains");
   expect(w.net.exportState().opps.find(o => o.id === id)?.stage).toBe("scheduled");
   expect(w.sent.slice(before).filter(s => s.to === "b").map(s => s.body)).not.toContain("Quick update: this one is off now, sorry about that. I'll look for another time.");
 });
