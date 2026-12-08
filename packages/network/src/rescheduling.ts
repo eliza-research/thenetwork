@@ -340,7 +340,7 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   if (strict && strict.kind !== "format") return strict;
 
   if (opts.openRef) {
-    const voteText = text.replace(SORRY_HEAD, "");
+    const voteText = text.replace(SORRY_HEAD, "").replace(/,\s*sorry[.!]*$/i, "");
     if (SIMPLE_VOTE_YES.test(voteText)) return { kind: "vote", ref: opts.openRef, accepted: true };
     if (SIMPLE_VOTE_NO.test(voteText)) return { kind: "vote", ref: opts.openRef, accepted: false };
   }
