@@ -52,3 +52,17 @@ test("a polite tail does not turn other photo talk into a send", () => {
   expect(readPhotoMessage("no more photos ty", ctx).kind).toBe("none");
   expect(readPhotoMessage("photos ok ty", ctx).kind).toBe("none");
 });
+
+test("a recipient named Ty is not eaten as a polite tail", () => {
+  const tyCtx: ReaderContext = {
+    ...ctx,
+    threads: [{ threadId: "t3", recipientMemberId: "ty", firstName: "Ty" }],
+    currentThreadId: "t3",
+  };
+  for (const message of ["send photo 1 to Ty", "send photo 1 to TY!", "send photo 1 to Ty ty", "send photo 1 to TY, thanks!"]) {
+    expect(readPhotoMessage(message, tyCtx)).toMatchObject({
+      kind: "send", numbers: [1], target: { kind: "one", thread: { recipientMemberId: "ty" } },
+    });
+  }
+  expect(readPhotoMessage("send photo 1 to Maya ty so much", ctx)).toMatchObject({ kind: "send", numbers: [1] });
+});

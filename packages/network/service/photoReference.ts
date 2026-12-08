@@ -545,7 +545,16 @@ function asPhotoRequest(t: string, region: string[]): string {
 }
 
 function sendOf(raw: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const t = raw.replace(/(?:(?:,\s*|\s+)(?:many\s+(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?|(?:thanks|thank you|thx)(?:\s+(?:so much|very much|a lot))?|please|pls|ty))+\??$/, "");
+  let t = raw;
+  for (;;) {
+    const tail = /(?:,\s*|\s+)(many\s+(?:thanks|thank you|thx|ty)(?:\s+(?:so much|very much|a lot))?|(?:thanks|thank you|thx|ty)(?:\s+(?:so much|very much|a lot))?|please|pls)\??$/.exec(t);
+    if (!tail) break;
+    const before = t.slice(0, tail.index).trimEnd();
+    const prev = before.split(" ").pop() ?? "";
+    const first = tail[1]!.split(" ")[0]!;
+    if (RECIPIENT_PREPS.has(prev) && ctx.threads.some(th => normalized(th.firstName).split(" ")[0] === first)) break;
+    t = before;
+  }
   const all = wordsOf(t), ends = sentenceEnds(t);
   for (let v = 0; v < all.length; v++) {
     if (!VERBS.has(all[v]!)) continue;
