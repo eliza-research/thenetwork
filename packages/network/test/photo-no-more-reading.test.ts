@@ -32,6 +32,10 @@ test.each([
   "hello, no more pictures",
   "hey,no more photos",
   "hi, no more photos,please",
+  "hey there, no more photos",
+  "hello there, no more photos",
+  "good morning, no more photos",
+  "good evening, no more photos",
 ])("reads %s as a photo opt-out", (text) => {
   expect(readPhotoMessage(text, ctx).kind).toBe("no_more_photos");
 });
