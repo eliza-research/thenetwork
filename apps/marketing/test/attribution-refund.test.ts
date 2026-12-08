@@ -4,8 +4,11 @@ import { MarketingAnalyticsRuntime } from "../src/analytics-bridge.ts";
 describe("attribution spend", () => {
   it("nets refunds against commits regardless of entry order", async () => {
     const fake = {
-      cache: { get: async () => undefined, set: async () => undefined },
-      buildEngine: async () => ({
+      cache: {
+        get: () => Promise.resolve(undefined),
+        set: () => Promise.resolve(undefined),
+      },
+      buildEngine: () => Promise.resolve({
         engine: {
           computeAttribution: () => [{
             campaignId: "c1", visits: 10, verifiedAdultSignups: 2, spendCents: 0,
@@ -18,7 +21,12 @@ describe("attribution spend", () => {
         ],
       }),
     };
-    const res = await (MarketingAnalyticsRuntime.prototype as any).getAttribution.call(fake, "last_touch", {});
-    expect(res.rows[0].spendCents).toBe(600);
+    const getAttribution = MarketingAnalyticsRuntime.prototype.getAttribution as unknown as (
+      this: typeof fake,
+      model: string,
+      filter: Record<string, never>,
+    ) => Promise<{ rows: Array<{ spendCents: number }> }>;
+    const res = await getAttribution.call(fake, "last_touch", {});
+    expect(res.rows[0]?.spendCents).toBe(600);
   });
 });
