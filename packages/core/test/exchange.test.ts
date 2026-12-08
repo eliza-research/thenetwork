@@ -177,6 +177,17 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     }
 
     expect(checkChildcareOrRideshareBoundary("Selling a wooden dining table for $150", "nyc")).toEqual({ blocked: false });
+
+    // "Carpool to split fare" is the same cold paid-rideshare request as
+    // "carpool split fare" — the "to" between carpool and split fare must
+    // not let it through.
+    const carpoolTo = checkChildcareOrRideshareBoundary("Carpool to split fare to JFK tomorrow", "nyc");
+    expect(carpoolTo.blocked).toBe(true);
+    if (carpoolTo.blocked) {
+      expect(carpoolTo.kind).toBe("rideshare");
+      expect(carpoolTo.subCategory).toBe("rideshare_refused");
+    }
+    expect(checkChildcareOrRideshareBoundary("Carpool to split fare", "nyc").blocked).toBe(true);
   });
 });
 
