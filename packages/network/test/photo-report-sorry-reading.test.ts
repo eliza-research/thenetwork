@@ -9,6 +9,7 @@ test("a sorry-headed photo report answer reads as the report", () => {
   expect(photoReportReply("sorry! report.")).toBe(true);
   expect(photoReportReply("Sorry, REPORT!")).toBe(true);
   expect(photoReportReply("i'm sorry, report")).toBe(true);
+  expect(photoReportReply("  I’m sorry, report.  ")).toBe(true);
   expect(photoReportReply("so sorry, report")).toBe(true);
   expect(photoReportReply("sorry about that, report")).toBe(true);
 });
