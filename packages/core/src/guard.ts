@@ -276,12 +276,14 @@ const NANP = /^1?[2-9]\d\d[2-9]\d{6}$/;
 /**
  * A phone-pattern match that is not an order number, a booking reference or a list of years. A label
  * word excuses a number only when it has no explicit `+` prefix and is not a North American number:
- * "my id 2125550102" and "id +44 7911 123456" are caught, while "order #1234567890" and "ref 555-0102" stay clean.
+ * "my id 2125550102" and "id +44 7911 123456" are caught, while "order #1234567890", "ref 555-0102"
+ * and "order number is 0123456789" stay clean. The label may be followed by "number", "no", "ref" or
+ * "is" ("booking ref is …", "confirmation number is …"), so the lookback covers the whole phrase.
  */
 function isPhone(text: string, m: RegExpExecArray): boolean {
-  const before = text.slice(Math.max(0, m.index - 24), m.index);
+  const before = text.slice(Math.max(0, m.index - 32), m.index);
   const digits = m[0].replace(/\D/g, "");
-  if (/#\s*$|\b(?:order|conf|confirmation|ref|reference|booking|ticket|tracking|invoice|receipt|account|acct|case|id)\b[\s:#.no]*$/.test(before)
+  if (/#\s*$|\b(?:order|conf|confirmation|ref|reference|booking|ticket|tracking|invoice|receipt|account|acct|case|id)\b(?:[\s:#.]+(?:number|num|no|ref|reference|is|was)\b)*[\s:#.]*$/.test(before)
     && !m[0].startsWith("+") && !NANP.test(digits)) return false;
   const groups = m[0].split(/[^\d]+/).filter(Boolean);
   if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return false;

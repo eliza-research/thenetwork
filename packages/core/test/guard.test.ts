@@ -15,6 +15,8 @@ describe("LeakGuard phone reference exemptions", () => {
     "#2125550102",
     "ticket 12125550102",
     "id +44 7911 123456",
+    "my order number is 2125550102",
+    "order number is +44 7911 123456",
   ])("blocks phone number after a reference keyword: %s", text => {
     expect(findLeaks(text)).toContain("contact:phone");
   });
@@ -26,6 +28,12 @@ describe("LeakGuard phone reference exemptions", () => {
     "Tracking 940011189922385536",
     "Booking ref 555-0102",
     "Your order #555·0102 is confirmed.",
+    "my order number is 0123456789",
+    "booking ref is 0123456789",
+    "please note my confirmation number is 0123456789",
+    "case number 0123456789",
+    "ticket number is 0123456789",
+    "my account number is 0123456789",
   ])("keeps non-phone reference numbers clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
