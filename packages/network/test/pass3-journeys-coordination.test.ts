@@ -683,6 +683,7 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand(`Confirm fact edit pfc_${"a".repeat(32)}?`)).toEqual({ kind: "confirm", draft: `pfc_${"a".repeat(32)}` });
     expect(memberFactCommand(`Cancel fact edit pfc_${"b".repeat(32)}?`)).toEqual({ kind: "cancel", draft: `pfc_${"b".repeat(32)}` });
     expect(memberFactCommand("remove fact 3??")).toEqual({ kind: "invalid" });
+    expect(memberFactCommand("what do you know about me??")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("Correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
     expect(memberFactCommand("remove fact 3..")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
