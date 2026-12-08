@@ -15,6 +15,18 @@ describe("meetingSpot city fallback", () => {
     expect(chicagoIds.has(result.venue.id)).toBe(true);
   });
 
+  test("does not return an over-budget venue from the same-city relax retry", () => {
+    const overBudget = chicagoVenues.filter((v) => v.priceTier > 1);
+    expect(overBudget.length).toBeGreaterThan(0);
+    const result = meetingSpot(["West Loop", "River North"], "social", ["coffee"], false, "chicago", {
+      venues: overBudget,
+      maxBudgetTier: 1,
+    });
+    expect(overBudget.some((v) => v.id === result.venue.id)).toBe(false);
+    const picked = chicagoVenues.find((v) => v.id === result.venue.id);
+    if (picked) expect(picked.priceTier).toBeLessThanOrEqual(1);
+  });
+
   test("empty venues list for Chicago falls back to Chicago seed venues", () => {
     const result = meetingSpot(["West Loop", "River North"], "social", ["coffee"], false, "chicago", {
       venues: [],
