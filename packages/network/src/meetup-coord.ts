@@ -1213,6 +1213,7 @@ export class MeetupCoordinator {
   removeMember(memberId: MemberId, meetupId?: string): void {
     for (const m of this.meetups.values()) {
       if (meetupId !== undefined && m.meetupId !== meetupId && m.oppId !== meetupId) continue;
+      m.participants = m.participants.filter(id => id !== memberId);
       m.confirmed = m.confirmed.filter(id => id !== memberId);
       m.arrivedIds = m.arrivedIds.filter(id => id !== memberId);
       m.checkedInIds = m.checkedInIds.filter(id => id !== memberId);

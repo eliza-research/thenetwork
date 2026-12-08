@@ -905,6 +905,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
 
     coord.removeMember("a1", "m-group-remove");
     expect(rec.closed).toBe(false);
+    expect(rec.participants).toEqual(["b1", "c1"]);
     expect(rec.confirmed).toEqual(["b1", "c1"]);
     expect(rec.arrivedIds).toEqual(["b1"]);
     expect(rec.checkedInIds).toEqual(["b1", "c1"]);
