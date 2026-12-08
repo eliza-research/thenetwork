@@ -323,6 +323,8 @@ export class NetworkRuntime {
   private snapDirty = true;
   private joinedInviteeNames = new Map<string, string>();
   private initialInviteReceipts = new Map<string, InitialInviteReceipt>();
+  /** Committed sends on a member's streak that the queue ended without sending (refreshUnsentSends). */
+  private unsentSends = new Set<string>();
   private addrToMember = new Map<string, MemberId>();
   private memberToAddr = new Map<MemberId, string>();
   private memberToEmail = new Map<MemberId, string>();
@@ -1098,6 +1100,7 @@ export class NetworkRuntime {
           this.net.setGatheringRepeatSources(sources);
         }
         await this.refreshInitialInviteReceipts(state);
+        await this.refreshUnsentSends(state);
         if (legacyIntentReconciliationDue(!!state, state?.legacyIntentRowsReconciled === true)) this.unit.legacyIntentState = state;
         // The registry's switch wins: a network whose matching is not allowed never matches, whatever was stored.
         if (state && matchingDisabledByRegistry(this.matchingAllowed)) state.matchingEnabled = false;
@@ -1205,6 +1208,24 @@ export class NetworkRuntime {
       if (row.plan) this.initialInviteReceipts.set(row.id, receipt);
     }
     return exactPlanIds;
+  }
+
+  /**
+   * The sends on each member's streak that provably never left for a passing reason: the queue ended the row
+   * without a send time, a provider id or doubt, as expired, suppressed, over the person cap, or failed after
+   * the provider's retries ran out. A held, deferred, in-flight, unknown, parked or blocked row still counts,
+   * so a number that cannot be reached still meets the streak.
+   */
+  private async refreshUnsentSends(state: NetworkState | undefined) {
+    this.unsentSends.clear();
+    const owner = new Map((state?.members ?? []).flatMap(member =>
+      [...(member.outboundIds ?? []), ...(member.unsolIds ?? [])].map(id => [id, member.id] as const)));
+    if (!owner.size) return;
+    const rows = await this.scoped(tx => tx<{ id: string; member_id: string | null }[]>`select id,member_id
+      from platform.outbound where app_id=${this.app.id} and id=any(${tx.array([...owner.keys()], "TEXT")})
+        and ended_at is not null and sent_at is null and provider_message_id is null and in_doubt = false
+        and (status in ('expired','suppressed_ineligible','refused_person_cap') or (status = 'failed' and last_error like 'retryable%'))`);
+    for (const row of rows) if (row.member_id === owner.get(row.id)) this.unsentSends.add(row.id);
   }
 
   /** Read receipts for exact committed sends whose acceptance is still unresolved in Network state. */
@@ -1533,6 +1554,7 @@ export class NetworkRuntime {
         return { id, ts: t, direction: "outbound", channel: "imessage", from: "network", to: memberId, memberId, body, status: causal ? "collected" : "delivered", meta } satisfies SimMessage;
       },
       initialInviteReceipt: id => this.initialInviteReceipts.get(id),
+      notSent: id => this.unsentSends.has(id),
       snapshot: () => this.snap ?? { now: this.clock.now(), members: [], facets: [], intents: [], presence: [], edges: [], recentProposals: [] },
       verifiedJoinedInviteeName: (inviter, invitee) => this.joinedInviteeNames.get(`${inviter}\0${invitee}`),
       // A proposal record has no oracle in production; eventOf reads only the proposal and the source.

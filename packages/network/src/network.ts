@@ -755,6 +755,8 @@ interface MemberState {
   unanswered: number;
   /** Every outbound message since the member last wrote to us (the Blooio streak, attention 1.9). */
   outbound?: number;
+  /** The message ids of the last 20 of those, so a text the queue ended without sending gives its slot back (outstanding()). */
+  outboundIds?: string[];
   /** When the open ask (profiling, growth, weekly check-in) was sent; cleared by any inbound (one-question rule). */
   openAskAt?: number;
   /** Timestamps of the member's own messages (answers to the Network), for the learned send time. */
@@ -851,7 +853,9 @@ interface MemberState {
    * ("state", "plan", "check_in"), how many went out in a row with no answer, and whether the last
    * send was one. `askAt`/`askUsed`: the member's own last ask and the follow-ups used on it.
    */
-  unsol?: Record<string, number[]>; unsolStreak?: number; lastOutUnsol?: boolean; askAt?: number; askUsed?: number;
+  unsol?: Record<string, number[]>; unsolStreak?: number; lastOutUnsol?: boolean;
+  /** The message ids of the last 20 sends on `unsolStreak`, as `outboundIds` for `outbound`. */
+  unsolIds?: string[]; askAt?: number; askUsed?: number;
 }
 
 /** The PRD 32.9 reply window: a send this soon after the member's own message (at most 3 of them) is a reply. */
@@ -1687,7 +1691,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       // The member's own ask permits follow-ups. A logistics acknowledgement keeps the unsolicited streak.
       const initiated = !m.lastSent || nowIn - m.lastSent.at > DAY;
       if (initiated || MEMBER_ASK.test(body)) { m.askAt = nowIn; m.askUsed = 0; }
-      if (initiated || m.lastOutUnsol || !ACK_ONLY.test(body.trim())) m.unsolStreak = 0;
+      if (initiated || m.lastOutUnsol || !ACK_ONLY.test(body.trim())) { m.unsolStreak = 0; m.unsolIds = undefined; }
       m.lastInbound = nowIn; m.msgsIn++;
       this.invitesBeforeReply = new Set(m.pendingAsks.flatMap(invite => {
         if (!invite.opportunityId) return [];
@@ -1844,7 +1848,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** An inbound message answers everything pending and is the only thing that resets the unanswered rules. */
   private heardFrom(m: MemberState) {
-    m.pendingAsks = []; m.unanswered = unansweredInviteCountAfterInbound(m.unanswered, true); m.outbound = 0; m.openAskAt = undefined; m.reengaged = false;
+    m.pendingAsks = []; m.unanswered = unansweredInviteCountAfterInbound(m.unanswered, true); m.outbound = 0; m.outboundIds = undefined; m.openAskAt = undefined; m.reengaged = false;
     if (m.onlyWhenAsked) { m.onlyWhenAsked = false; this.ctx.log("outreach_resumed", { memberId: m.id }); }
   }
 
@@ -1870,6 +1874,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     member.msgsIn++;
     member.replies = [...(member.replies ?? []), now].slice(-60);
     member.unsolStreak = 0;
+    member.unsolIds = undefined;
     this.heardFrom(member);
   }
 
@@ -3070,6 +3075,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (x.lastSent) x.lastSent = { ...x.lastSent, body: scrub(x.lastSent.body) };
       if (x.pendingAck) x.pendingAck = { ...x.pendingAck, text: scrub(x.pendingAck.text) };
       if (x.pendingInviteJoins) x.pendingInviteJoins = x.pendingInviteJoins.filter(notice => notice.inviteeId !== id);
+      // A send id can name them (a drop notice). Dropping it only keeps that send on the streak.
+      if (x.outboundIds) x.outboundIds = x.outboundIds.filter(sendId => !sendId.includes(id));
+      if (x.unsolIds) x.unsolIds = x.unsolIds.filter(sendId => !sendId.includes(id));
     }
     const mine = (k: string) => k.split("|").includes(id);
     for (const s of [this.blocks, this.avoid]) for (const k of [...s]) if (mine(k)) s.delete(k);
@@ -6430,7 +6438,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // others, and have room on the Blooio streak for one more message.
     for (const id of o.participants) {
       const chk = this.checkRecipient(id, "reveal", { about: o.participants, proactive: !this.opts.probes && !o.primed.has(id), reply: false, opp: o });
-      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
+      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.outstanding(this.member(id)) }) ? undefined : "conversation_streak";
       if (why) {
         this.refuse(id, "reveal", why);
         o.status.set(id, "unavailable");
@@ -8925,7 +8933,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         member: this.view(m, now), items: [item], ledger: planLedger(m.id, m.planInvites ?? [], m.replies ?? []),
         // The plan ledger tracks allowance use. The Network separately tracks delivered unanswered invitations.
         unansweredCount: m.unanswered,
-        conversation: { outboundSinceInbound: m.outbound ?? 0, ...(m.lastInbound ? { lastInboundAt: m.lastInbound } : {}) },
+        conversation: { outboundSinceInbound: this.outstanding(m), ...(m.lastInbound ? { lastInboundAt: m.lastInbound } : {}) },
         now, mode: "digest", cfg: plans.planAllowanceConfig(DEFAULT_ATTENTION, this.pcfg),
         ...(pack ? { pack } : {}),
       });
@@ -9118,7 +9126,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         continue;
       }
       const chk = this.checkRecipient(id, "reveal", { about: [...seated, id], reply: false, opp: o });
-      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
+      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.outstanding(this.member(id)) }) ? undefined : "conversation_streak";
       if (why) { this.refuse(id, "reveal", why); o.status.set(id, "unavailable"); left.push(id); continue; }
       if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, "existingPlan", o))) {
         o.status.set(id, "unavailable");
@@ -10998,7 +11006,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.growthAsk(m, body, kind);
     };
     const ready = (m: MemberState) => this.growthAskCurrent(m) && now - m.lastGrowthAsk > 21 * DAY
-      && attention.canInterrupt({ outboundSinceInbound: m.outbound ?? 0 }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
+      && attention.canInterrupt({ outboundSinceInbound: this.outstanding(m) }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
     for (const r of unmet) {
       if (budget <= 0) return;
       const def = r.desireId ? allDesireById.get(r.desireId) : undefined;
@@ -11452,6 +11460,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       : o.hook?.t === "arrival_relay" ? `${arrivalRelayDeliveryPrefix}${encodeURIComponent(o.hook.oppId)}:${encodeURIComponent(o.hook.venueId)}:r${o.hook.scheduleRevision ?? 0}:`
       : o.hook?.t === "ask" && o.hook.engineQuestion ? engineQuestionDeliveryPrefix : "";
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
+    m.outboundIds = [...(m.outboundIds ?? []), delivery.id].slice(-20);
+    if (unsol) m.unsolIds = [...(m.unsolIds ?? []), delivery.id].slice(-20);
     const hook = o.hook;
     if (hook?.t === "feedback" && !this.ctx.initialInviteReceipt && delivery.status === "delivered") {
       const meeting = this.opps.get(hook.oppId);
@@ -11544,7 +11554,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   /** Why an unsolicited send may not go out now, or undefined. */
   private unsolicitedRefusal(m: MemberState, meta: SimMeta, kind: SendKind, now: number): string | undefined {
     const x = meta as SimMeta & { reengagement?: boolean };
-    const streak = m.unsolStreak ?? 0;
+    const streak = Math.max(0, (m.unsolStreak ?? 0) - this.unsentOf(m.unsolIds));
     if (streak >= 2 && !(x.reengagement === true && streak === 2)) return "two_unanswered";
     this.syncRecord(m);
     const sb = PRD_BUDGETS[m.state as ParticipationState] ?? PRD_BUDGETS.normal;
@@ -11984,8 +11994,21 @@ export class ConsentNetwork implements NetworkUnderTest {
     return t;
   }
 
+  /**
+   * The Blooio streak: messages since the member last wrote, less those the channel reports it ended without
+   * sending (they never reached the member and use no unanswered slot on the line). Unresolved sends count.
+   */
+  private outstanding(m: MemberState): number {
+    return Math.max(0, (m.outbound ?? 0) - this.unsentOf(m.outboundIds));
+  }
+
+  private unsentOf(ids: readonly string[] | undefined): number {
+    const notSent = this.ctx.notSent;
+    return notSent && ids ? ids.filter(id => notSent(id)).length : 0;
+  }
+
   private streakOpen(m: MemberState, kind: SendKind, timing: Timing): boolean {
-    const c = { outboundSinceInbound: m.outbound ?? 0 };
+    const c = { outboundSinceInbound: this.outstanding(m) };
     return timing === "slot" && kind !== "reengage" ? attention.canInterrupt(c) : attention.canSendLogistics(c);
   }
 
@@ -12227,7 +12250,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!m || (m.minor && !this.teenAdmitted(id)) || m.account || m.optedOut || m.stage === "new" || !this.trust.ok(id) || m.onlyWhenAsked || this.reportHeld(id)) return false;
     if (!this.canStartMatching(m)) return false;
     // Room on the Blooio streak for an interruption (at most 1 message unanswered), or logistics for a requester.
-    const c = { outboundSinceInbound: m.outbound ?? 0 };
+    const c = { outboundSinceInbound: this.outstanding(m) };
     if (!(asked ? attention.canSendLogistics(c) : attention.canInterrupt(c))) return false;
     if (!this.inNyc(id, this.now(), this.now() + 6 * DAY)) return false;
     return !this.busy(id, exceptOpp, false, opps) && !this.overBudget(m);

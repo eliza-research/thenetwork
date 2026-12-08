@@ -175,6 +175,8 @@ export interface NetworkContext {
   send(memberId: MemberId, body: string, opts?: { meta?: SimMeta; idempotencyKey?: string; reply?: boolean }): SimMessage;
   /** For a queue-backed channel, read the outcome of a prior committed send. Undefined means unresolved. */
   initialInviteReceipt?(messageId: string): InitialInviteReceipt | undefined;
+  /** For a queue-backed channel: the committed send ended without leaving (never accepted, not in doubt). */
+  notSent?(messageId: string): boolean;
   /**
    * Public view of joined members in core types, as a perfect onboarding/extraction would
    * capture it (stated interests, intents, presence, boundaries and private disclosures
