@@ -749,10 +749,16 @@ function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReadi
     if (stripped === core) break;
     core = stripped;
   }
-  const explicit = /^take (.+) back from (.+)$/.exec(core);
-  const keepExplicit = explicit !== null && splitTakeBackRef(wordsOf(explicit[1]!), ctx)
-    && splitFromTarget(wordsOf(explicit[2]!), ctx) !== null;
-  if (!keepExplicit) core = core.replace(politeTail, "");
+  const politeTailOne = /(?:,?\s+(?:please|pls|many (?:thanks|thank you|thx)(?: (?:so much|very much|a lot))?|thanks|thank you|thx|ty))$/;
+  for (;;) {
+    const explicit = /^take (.+) back from (.+)$/.exec(core);
+    const keepExplicit = explicit !== null && splitTakeBackRef(wordsOf(explicit[1]!), ctx)
+      && splitFromTarget(wordsOf(explicit[2]!), ctx) !== null;
+    if (keepExplicit) break;
+    const stripped = core.replace(politeTailOne, "");
+    if (stripped === core) break;
+    core = stripped;
+  }
   if (core !== plain && (/^take (?:it|that|them) back$/.test(core) || /^(?:unsend|take back) (?:it|that|them|those)$/.test(core))) return null;
   const back = /^take back (.+)$/.exec(core);
   const split = /^take (.+) back(?: from (.+))?$/.exec(core);
