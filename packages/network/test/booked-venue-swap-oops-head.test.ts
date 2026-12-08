@@ -41,6 +41,15 @@ test("unit: oops-headed venue-change keywords still swap", () => {
   ]) expect(venueSwapIntent(text)).toBe(true);
 });
 
+test("unit: a time-only keep and a renewed swap still swap", () => {
+  for (const text of [
+    "swap the venue. actually, let's keep this time",
+    "swap the venue. actually, let's keep the original time",
+    "swap the venue. scratch that. change the place",
+    "oops, let's meet somewhere else. actually, let's keep this time",
+  ]) expect(venueSwapIntent(text)).toBe(true);
+});
+
 test("unit: oops-headed non-swaps stay non-swaps", () => {
   for (const text of [
     "oops, let's meet somewhere else if it rains",
@@ -62,6 +71,9 @@ test("unit: oops-headed non-swaps stay non-swaps", () => {
     "oops, let's meet somewhere else. forget it",
     "oops, let's meet somewhere else. Actually, the original venue works for me.",
     "oops, let's meet somewhere else. Actually, let's keep the original place.",
+    "oops, let's meet somewhere else. just kidding",
+    "oops, let's meet somewhere else. actually, let's keep the original venue",
+    "oops, let's meet somewhere else. actually, let's stay with the original spot",
     "whoops, let's meet somewhere else",
     "thanks, let's meet somewhere else",
     "sorry, let's meet somewhere else",
@@ -105,5 +117,21 @@ test("an oops-headed somewhere-else request with a same-reply correction keeps t
   await sim.say("v1", "oops, let's meet somewhere else. Actually, the original venue works for me.");
 
   expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+  expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+});
+
+test.each([
+  ["Swap the venue. Actually, let's keep this time.", true],
+  ["Swap the venue. Scratch that. Change the place.", true],
+  ["Oops, let's meet somewhere else. Just kidding.", false],
+  ["Oops, let's meet somewhere else. Never mind.", false],
+])("booked reply %s should swap=%s", async (text, swap) => {
+  const { sim, oppId, meetingAt } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  sim.clock.set(meetingAt - 30 * MINUTE);
+  await sim.say("v1", text);
+
+  expect(sim.net.opps.get(oppId)!.venueId !== originalVenueId).toBe(swap);
   expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
 });
