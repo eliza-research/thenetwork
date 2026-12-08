@@ -15,7 +15,9 @@ import { localDay, readPhotoMessage, type PhotoReading, type PhotoSlot, type Rea
 import type { NetworkRuntime } from "./runtime.ts";
 
 const LINK = "\u0000photo-check-link\u0000";
-const PHOTO_LINK = /^\s*(?:new\s+)?photo\s+link[\s.!]*$/i;
+export function photoLinkRequest(text: string): boolean {
+  return /^\s*(?:oops[,.!]*\s+)?(?:new\s+)?photo\s+link[\s.!]*$/i.test(text);
+}
 
 export const PHOTO_RELAY_TEXT = {
   propose: (name: string, line: string, link: string, notice: string) => `Send ${name} photo ${line}? See it: ${link} ${notice} Reply YES to send it, or tell me which one.`,
@@ -168,7 +170,7 @@ export class PhotoRelayFlow {
       await say(!done ? PHOTO_RELAY_TEXT.askGone : done.filed ? PHOTO_RELAY_TEXT.reported : PHOTO_RELAY_TEXT.closed);
       return true;
     }
-    if (PHOTO_LINK.test(text)) {
+    if (photoLinkRequest(text)) {
       const renewed = await this.d.relay.renewViewLinks(personId, who.app);
       const names = await Promise.all(renewed.map(r => this.d.relay.firstName(who.app, r.senderMemberId)));
       await say(!renewed.length ? PHOTO_RELAY_TEXT.noViewLink : renewed.length === 1 ? PHOTO_RELAY_TEXT.newViewLink(names[0]!, renewed[0]!.link)
