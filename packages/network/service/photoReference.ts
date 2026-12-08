@@ -64,6 +64,7 @@ const LOOKS = /\b(?:hot|hotter|hottest|sexy|sexier|sexiest|cute|cuter|cutest|pre
 const CODES = [/\bp(?:h|ri|of|dr)_[a-z0-9]+/, /\b[0-9a-f]{16,}\b/, /https?:\/\//, /\bwww\./];
 const PLURAL = `(?:${PHOTO_PLURALS.join("|")})`;
 const NO_MORE = new RegExp(`^(?:no more ${PLURAL}|(?:don't|dont|do not) send me (?:any )?(?:more )?${PLURAL}|stop sending me ${PLURAL}|no ${PLURAL} from matches|i (?:don't|dont|do not) want (?:any )?(?:more )?${PLURAL}(?: from matches)?)$`);
+const OOPS_HEAD = /^oops[,.!]*\s+/;
 const HEDGE_START = /^(?:should i|do you think|is it ok (?:to|if)|would it be|what if|maybe|if)\b/;
 const HEDGE_WORDS = /\b(?:later|eventually|at some point|one day|tomorrow|after (?:the date|we meet)|or not)\b/;
 const HEDGE_QUESTION = /^(?:should|would|could i|is it|do you|can i)\b/;
@@ -744,7 +745,7 @@ function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReadi
   const plain = t.replace(/^please,?\s+/, "").replace(/(?:,?\s+(?:please|pls|thanks|thank you|thx))+$/, "");
   let core = t.replace(/\?+$/, "").replace(/(?:,?\s+(?:please|pls|thanks|thank you|thx))+$/, "");
   for (;;) {
-    const stripped = core.replace(/^(?:hey|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
+    const stripped = core.replace(OOPS_HEAD, "").replace(/^(?:hey|sorry|actually|ok|okay|wait|please|pls),?\s+/, "").replace(/^(?:can|could|would|will) you\s+/, "");
     if (stripped === core) break;
     core = stripped;
   }

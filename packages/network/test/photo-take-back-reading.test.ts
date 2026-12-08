@@ -70,6 +70,39 @@ test("a take-back in a polite question frame or after a filler still withdraws t
   expect(readPhotoMessage("sorry, unsend them", ctx).kind).toBe("none");
 });
 
+test("a take-back after an oops head still withdraws the photo", () => {
+  expect(readPhotoMessage("oops, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, take that photo back", ctx)).toMatchObject({ kind: "take_back", numbers: [1, 2] });
+  expect(readPhotoMessage("oops, take my photo back", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("oops, take the photo back", ctx).kind).toBe("take_back");
+  expect(readPhotoMessage("oops, take the beach one back", ctx)).toMatchObject({ kind: "take_back", numbers: [2] });
+  expect(readPhotoMessage("oops, take the last one back", ctx)).toMatchObject({ kind: "take_back", numbers: [2] });
+  expect(readPhotoMessage("oops, take the first one back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, take photo 1 back from Maya", ctx)).toMatchObject({ kind: "take_back", threadId: "t1", numbers: [1] });
+  expect(readPhotoMessage("oops, take photo 1 and 2 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1, 2] });
+  expect(readPhotoMessage("oops, take #1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, take beach back", ctx)).toMatchObject({ kind: "take_back", numbers: [2] });
+  expect(readPhotoMessage("oops, take photo 1 back please", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, take photo 1 back thanks", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, can you take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, could you take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, would you please take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, hey, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops oops, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops!, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops. take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, sorry, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops sorry, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("oops, take it back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("oops, take that back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("oops, take back that", ctx).kind).toBe("none");
+  expect(readPhotoMessage("oops, unsend them", ctx).kind).toBe("none");
+  expect(readPhotoMessage("oops, take back what I said", ctx).kind).toBe("none");
+  expect(readPhotoMessage("oops, take 2 steps back", ctx).kind).toBe("none");
+  expect(readPhotoMessage("oops, take photo 1 back from Jordan", ctx).kind).toBe("none");
+});
+
 test("non-photo take-back phrases and non-match targets withdraw nothing", () => {
   expect(readPhotoMessage("take back what I said", ctx).kind).toBe("none");
   expect(readPhotoMessage("take my words back", ctx).kind).toBe("none");
