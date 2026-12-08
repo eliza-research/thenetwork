@@ -53,7 +53,7 @@ export const NEIGHBORHOODS: readonly Neighborhood[] = [
   // Brooklyn
   N("Williamsburg", "Brooklyn", 40.7081, -73.9571, "north_brooklyn", 6, 6), N("Greenpoint", "Brooklyn", 40.73, -73.954, "north_brooklyn", 3, 8),
   N("Bushwick", "Brooklyn", 40.6958, -73.9171, "north_brooklyn", 5, 7), N("Ridgewood", "Queens", 40.7043, -73.9018, "north_brooklyn", 3, 8),
-  N("Brooklyn Heights", "Brooklyn", 40.696, -73.995, "brownstone", 2, 5), N("Downtown Brooklyn", "Brooklyn", 40.693, -73.987, "brownstone", 2, 4),
+  N("Brooklyn Heights", "Brooklyn", 40.696, -73.995, "brownstone", 2, 5), N("DUMBO", "Brooklyn", 40.7033, -73.9881, "brownstone", 1, 6), N("Downtown Brooklyn", "Brooklyn", 40.693, -73.987, "brownstone", 2, 4),
   N("Fort Greene", "Brooklyn", 40.6892, -73.9742, "brownstone", 3, 6), N("Carroll Gardens", "Brooklyn", 40.6795, -73.9991, "brownstone", 2, 6),
   N("Gowanus", "Brooklyn", 40.673, -73.99, "brownstone", 1, 6), N("Park Slope", "Brooklyn", 40.671, -73.9814, "brownstone", 4, 6),
   N("Red Hook", "Brooklyn", 40.6734, -74.0083, "brownstone", 1, 14), N("Windsor Terrace", "Brooklyn", 40.6535, -73.976, "brownstone", 1.5, 8),
@@ -95,9 +95,13 @@ export const NEIGHBORHOOD: ReadonlyMap<string, Neighborhood> = new Map(NEIGHBORH
 export const NEIGHBORHOOD_BY_NAME: ReadonlyMap<string, Neighborhood> = new Map(NEIGHBORHOODS.map(n => [n.name.toLowerCase(), n]));
 
 /** Neighborhood by id or (case-insensitive) name. */
+// Names the network's own geo table uses for places this table spells out.
+const HOOD_ALIASES: Record<string, string> = { "bed-stuy": "bedford-stuyvesant" };
+
 export function hood(x: string | undefined): Neighborhood | undefined {
   if (!x) return undefined;
-  return NEIGHBORHOOD.get(x) ?? NEIGHBORHOOD_BY_NAME.get(x.toLowerCase());
+  return NEIGHBORHOOD.get(x) ?? NEIGHBORHOOD_BY_NAME.get(x.toLowerCase())
+    ?? NEIGHBORHOOD_BY_NAME.get(HOOD_ALIASES[x.toLowerCase()] ?? "");
 }
 
 const CROSS: Record<string, number> = {

@@ -17,7 +17,7 @@ import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
 import { cofounderBasePackValue } from "../src/packs/business/cofounder.ts";
 import { weeklySlotBitmask, weeklySlotJaccardPm } from "../src/packs/friendship/vectors.ts";
-import { cityNeighborhoods, hoodForCity } from "../src/packs/friendship/geo.ts";
+import { cityNeighborhoods, hood, hoodForCity } from "../src/packs/friendship/geo.ts";
 import { friendsZoneDensity, isSparseFriendsZone } from "../src/packs/friendship/rules.ts";
 import { friendsPack } from "../src/packs/friendship/index.ts";
 import { DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS, friendsPartnerEligible, planFriendshipWeek } from "../src/packs/friendship/planner.ts";
@@ -534,4 +534,11 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+  test("network canonical neighborhood names Bed-Stuy and DUMBO resolve in the friendship pack", () => {
+    expect(hoodForCity("nyc", "Bed-Stuy")?.name).toBe("Bedford-Stuyvesant");
+    expect(hood("Bed-Stuy")?.name).toBe("Bedford-Stuyvesant");
+    expect(hoodForCity("nyc", "DUMBO")?.borough).toBe("Brooklyn");
+    expect(hood("DUMBO")?.borough).toBe("Brooklyn");
+  });
+
 });
