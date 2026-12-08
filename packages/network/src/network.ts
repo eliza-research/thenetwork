@@ -458,7 +458,7 @@ const READ_ONLY_METHODS = new Set<string | symbol>([
 ]);
 
 const VENUE_SWAP_INTENT_RX = /\b(?:different (?:place|spot|venue|cafe|bar|restaurant)|another (?:place|spot|venue|cafe)|too (?:loud|noisy|far|expensive|pricey|crowded)|rather not (?:go to )?a bar|don'?t drink|no bars?|somewhere (?:quieter|closer|cheaper)|swap (?:the )?(?:venue|spot|place)|change (?:the )?(?:venue|spot|place))\b|^\s*(?:(?:can|could)\s+we|let['’]?s|let\s+us)?\s*(?:go|meet)\s+somewhere\s+else(?:\s+(?:please|thanks|instead))*\s*(?:[.!?]|$)/i;
-const VENUE_SWAP_SIGNED_TAIL_RX = /\s*[-—–]\s*(?!(?:If|Unless|Just Kidding|Never Mind|Nevermind|Jk)\b)[A-Z][a-z]+(?:\s[A-Z][a-z]+)?[.!]?\s*$/;
+const VENUE_SWAP_SIGNED_TAIL_RX = /\s*[-—–]\s*(?!(?:If|Unless|Just Kidding|Never Mind|Nevermind|Jk|Later|Tomorrow)\b)[A-Z][a-z]+(?:\s[A-Z][a-z]+)?[.!]?\s*$/;
 const CANCEL_INTENT_OVERRIDE_RX = /\b(?:can'?t make it|cannot make it|cancel|bail|call it off|not coming|won'?t make it)\b/i;
 
 function pendingReportHold(
