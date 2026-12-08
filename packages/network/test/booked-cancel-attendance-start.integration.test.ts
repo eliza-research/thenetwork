@@ -101,6 +101,8 @@ test("a signed non-cancellation stays unread", () => {
   expect(explicitBookingCancellation("cancel my meeting — On Sunday")).toBeUndefined();
   expect(explicitBookingCancellation("cancel my meeting — This Sunday")).toBeUndefined();
   expect(explicitBookingCancellation("cancel my meeting — Next Sunday")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting — Later")).toBeUndefined();
+  expect(explicitBookingCancellation("cancel my meeting — Wait")).toBeUndefined();
   expect(explicitBookingCancellation("cancel my meeting -")).toBeUndefined();
 });
 
