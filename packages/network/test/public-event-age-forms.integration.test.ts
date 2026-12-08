@@ -101,6 +101,9 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Over 21 days to go", tags: ["music"]})).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 21,000 attendees expected", tags: ["music"]})).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 21s people expected", tags: ["music"]})).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 shows this weekend", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 events this weekend", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 nights of jazz", tags: ["music"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "21 songs and over an hour of music", tags: ["music"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Community Dinner — $25 plus tax", tags: ["food"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Early Bird $18 plus tax", tags: ["art"] })).toBe(0);
