@@ -18,6 +18,8 @@ describe("signed SHARE / UNSHARE answer", () => {
       "share - Alice.",
       "  share - Alice  ",
       "unshare - Alice",
+      "share - René",
+      "SHARE - Mary-Jane",
       "UNSHARE — Alice Smith",
     ]) {
       expect(profileShareCommand(text), text).toBe(text.toLowerCase().includes("unshare") ? "unshare" : "share");
