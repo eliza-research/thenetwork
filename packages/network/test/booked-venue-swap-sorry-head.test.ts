@@ -24,6 +24,8 @@ test("unit: sorry-headed somewhere-else requests are venue swaps", () => {
     "sorry! let's meet somewhere else",
     "sorry let's meet somewhere else",
     "SORRY — let's meet somewhere else",
+    "sorry - let's meet somewhere else",
+    "sorry – let's meet somewhere else",
     "sorry, let's meet somewhere else please",
   ]) expect(venueSwapIntent(text)).toBe(true);
 });
