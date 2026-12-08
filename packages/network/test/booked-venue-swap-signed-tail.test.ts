@@ -43,6 +43,8 @@ test("unit: signed non-swaps stay non-swaps", () => {
     "let's meet somewhere else, just kidding - Sam",
     "let's meet somewhere else — Just Kidding",
     "let's meet somewhere else — Never Mind",
+    "let's meet somewhere else — Later",
+    "let's meet somewhere else — Tomorrow",
     "let's meet somewhere else - Jk",
     "let's not meet somewhere else - Sam",
     "should we go somewhere else? - Sam",
