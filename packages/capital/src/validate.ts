@@ -27,7 +27,7 @@ const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has
 const age = (x: unknown) => x === null || num(x);
 
 /** Why this event is malformed, or undefined when it is well formed. Pure; never throws. */
-export function validateCapitalEvent(ev: unknown): string | undefined {
+export function validateCapitalEvent(ev: unknown, opts: { allowLegacyFractionalReviewItems?: boolean } = {}): string | undefined {
   if (typeof ev !== "object" || ev === null) return "not an object";
   const e = ev as Record<string, unknown>;
   if (!str(e.id)) return "id must be a non-empty string";
@@ -66,7 +66,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "need_answered":
       return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
     case "review_completed":
-      return need(str(e.member), "member") ?? need(Number.isInteger(e.items) && (e.items as number) >= 0, "items must be a whole number, 0 or more");
+      return need(str(e.member), "member") ?? need((Number.isInteger(e.items) || (opts.allowLegacyFractionalReviewItems && num(e.items))) && (e.items as number) >= 0, "items must be a whole number, 0 or more");
     case "fraud_confirmed":
       return need(ids(e.members) && (e.members as unknown[]).length > 0, "members must be a non-empty list of member ids");
     case "declined":
