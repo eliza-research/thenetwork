@@ -21,7 +21,7 @@ test("forgetting a booked participant scrubs every field of the kept booking", a
   const state = world.net.exportState();
   const opp = state.opps.find(item => item.id === id)!;
   opp.via = "dee";
-  opp.cofounderIntents = { ana: "intent-ana", dee: "intent-dee" };
+  opp.cofounderIntents = { ana: "intent-ana", dee: "" };
   opp.askedAgain = ["dee", "ana"];
   opp.reschedule = {
     ref: "fixture", revision: opp.scheduleRevision ?? 0,

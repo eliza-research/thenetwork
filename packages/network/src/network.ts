@@ -3034,7 +3034,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.review?.judgedRosters) o.review.judgedRosters = o.review.judgedRosters.filter(roster => !roster.split("|").includes(id));
       if (o.first === id) o.first = undefined;
       if (o.via === id) o.via = undefined;
-      if (o.cofounderIntents?.[id]) { const { [id]: _, ...rest } = o.cofounderIntents; o.cofounderIntents = rest; }
+      if (o.cofounderIntents && id in o.cofounderIntents) { const { [id]: _, ...rest } = o.cofounderIntents; o.cofounderIntents = rest; }
       if (o.reschedule && (o.reschedule.roster.includes(id) || o.reschedule.offered.includes(id)
         || o.reschedule.accepted.includes(id) || o.reschedule.deliveredAt?.[id] !== undefined)) o.reschedule = undefined;
       if (o.roles) delete o.roles[id];
