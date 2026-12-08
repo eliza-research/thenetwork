@@ -38,3 +38,9 @@ test("a sorry head does not turn other photo talk into a delete", () => {
   expect(readPhotoMessage("sorry, photos ok", ctx).kind).not.toBe("delete");
   expect(readPhotoMessage("sorry, take back photo 2", ctx).kind).not.toBe("delete");
 });
+
+test("an apology-headed delete reads as a delete", () => {
+  expect(readPhotoMessage("i'm sorry, delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("so sorry, delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("sorry about that, delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+});
