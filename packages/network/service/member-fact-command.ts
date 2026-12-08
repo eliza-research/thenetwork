@@ -51,15 +51,16 @@ const normalizeRef = (token: string): string => (token.startsWith("#") ? token.s
 
 export function memberFactCommand(text: string): MemberFactCommand | undefined {
   const line = text.trim();
-  const command = line.replace(/[.!]$/, "");
+  const stripped = line.replace(/^(?:hey|hi|hello)(?:\s*[,!]\s*|\s+)/i, "");
+  const command = stripped.replace(/[.!]$/, "");
   if (ALIAS.test(command)) return { kind: "list", page: 1 };
-  if (!PREFIX.test(line)) return;
+  if (!PREFIX.test(stripped)) return;
   const list = LIST.exec(command);
   if (list) {
     const page = list[1] ? Number(list[1]) : 1;
     return Number.isSafeInteger(page) && page <= LAST_PAGE ? { kind: "list", page } : { kind: "invalid" };
   }
-  const correct = CORRECT.exec(line);
+  const correct = CORRECT.exec(stripped);
   if (correct) {
     const value = correct[2]!.trim();
     return value.length > 0 && value.length <= MEMBER_FACT_VALUE_LIMIT && !unsafeText.test(value)

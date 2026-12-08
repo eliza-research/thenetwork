@@ -679,6 +679,21 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(memberFactCommand("Correct fact 2 to I love hiking.")).toEqual({ kind: "correct", ref: "2", value: "I love hiking." });
     expect(memberFactCommand("remove fact 3..")).toEqual({ kind: "invalid" });
     expect(memberFactCommand("show my facts, please")).toEqual({ kind: "invalid" });
+    expect(memberFactCommand("hey, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("hi, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("hello, show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("hey show my facts")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("hey, remove fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("hi! remove fact 3")).toEqual({ kind: "remove", ref: "3" });
+    expect(memberFactCommand("hello, set fact scope #1 to private")).toEqual({ kind: "scope", ref: "1", scope: "agent_private" });
+    expect(memberFactCommand(`hey, confirm fact edit pfc_${"a".repeat(32)}`)).toEqual({ kind: "confirm", draft: `pfc_${"a".repeat(32)}` });
+    expect(memberFactCommand(`hello, cancel fact edit pfc_${"b".repeat(32)}`)).toEqual({ kind: "cancel", draft: `pfc_${"b".repeat(32)}` });
+    expect(memberFactCommand("hi, correct fact 2 to likes tea")).toEqual({ kind: "correct", ref: "2", value: "likes tea" });
+    expect(memberFactCommand("hey, what do you know about me?")).toEqual({ kind: "list", page: 1 });
+    expect(memberFactCommand("heyday show my facts")).toBeUndefined();
+    expect(memberFactCommand("hello there")).toBeUndefined();
+    expect(memberFactCommand("hey")).toBeUndefined();
+    expect(memberFactCommand("hi five, show my facts")).toBeUndefined();
 
     expect(profileReadRequest("check my profile")).toBeDefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
