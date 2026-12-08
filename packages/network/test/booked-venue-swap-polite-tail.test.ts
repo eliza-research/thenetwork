@@ -25,7 +25,9 @@ test.each([
   "can we meet somewhere else many thanks?",
   "let's go somewhere else many thank you",
   "let's meet somewhere else many thanks so much",
-])("a ty or many-thanks tailed venue swap request %s swaps the booked venue", async text => {
+  "let's meet somewhere else thx",
+  "let's meet somewhere else, thank you!",
+])("a polite tailed venue swap request %s swaps the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
   sim.clock.set(meetingAt - 30 * MINUTE);
