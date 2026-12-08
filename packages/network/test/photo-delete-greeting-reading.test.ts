@@ -37,3 +37,8 @@ test("a greeting head does not turn other photo talk into a delete", () => {
   expect(readPhotoMessage("hey, delete", ctx).kind).toBe("none");
   expect(readPhotoMessage("hey, delete please", ctx).kind).toBe("none");
 });
+
+test("a period after the greeting still reads as a delete", () => {
+  expect(readPhotoMessage("hi. delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("hello. delete photo 1", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+});
