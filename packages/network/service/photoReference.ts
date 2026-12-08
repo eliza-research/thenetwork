@@ -696,8 +696,8 @@ function nameOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
 }
 
 function deleteOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const signed = /(?:(?<![\p{L}\p{M}'-])-|[—–])\s*(?!(?i:if|unless|wait|no|never|tomorrow|today|tonight|later|thanks|thank|please|pls|sorry|actually|maybe|stop|cancel|scratch|hold|hmm|lol|yes|ok|okay|sure|now|asap|first|only|when|after|before|until|once|next|this)\b)(\p{Lu}[\p{Ll}\p{M}]+(?:[-']\p{Lu}[\p{Ll}\p{M}]+)*(?:\s+\p{Lu}[\p{Ll}\p{M}]+(?:[-']\p{Lu}[\p{Ll}\p{M}]+)*)?)[.!]?\s*$/u.exec(original);
-  const unsigned = signed ? t.replace(new RegExp(`[.!?]?\\s*[-—–]\\s*\\p{Ll}[\\p{Ll}\\p{M}]+(?:[-']\\p{Ll}[\\p{Ll}\\p{M}]+)*${/\s/.test(signed[1]!) ? "\\s+\\p{Ll}[\\p{Ll}\\p{M}]+(?:[-']\\p{Ll}[\\p{Ll}\\p{M}]+)*" : ""}$`, "u"), "") : t;
+  const signed = /(?:(?<![\p{L}\p{M}'’-])-|[—–])\s*(?!(?i:if|unless|wait|no|never|tomorrow|today|tonight|later|thanks|thank|please|pls|sorry|actually|maybe|stop|cancel|scratch|hold|hmm|lol|yes|ok|okay|sure|now|asap|first|only|when|after|before|until|once|next|this)\b)(\p{Lu}(?:[\p{Ll}\p{M}]+|(?=['’]\p{Lu}[\p{Ll}\p{M}]+))(?:[-'’]\p{Lu}[\p{Ll}\p{M}]+)*(?:\s+\p{Lu}(?:[\p{Ll}\p{M}]+|(?=['’]\p{Lu}[\p{Ll}\p{M}]+))(?:[-'’]\p{Lu}[\p{Ll}\p{M}]+)*)?)[.!]?\s*$/u.exec(original);
+  const unsigned = signed ? t.replace(new RegExp(`[.!?]?\\s*[-—–]\\s*\\p{Ll}(?:[\\p{Ll}\\p{M}]+|(?=['’]\\p{Ll}[\\p{Ll}\\p{M}]+))(?:[-'’]\\p{Ll}[\\p{Ll}\\p{M}]+)*${/\s/.test(signed[1]!) ? "\\s+\\p{Ll}(?:[\\p{Ll}\\p{M}]+|(?=['’]\\p{Ll}[\\p{Ll}\\p{M}]+))(?:[-'’]\\p{Ll}[\\p{Ll}\\p{M}]+)*" : ""}$`, "u"), "") : t;
   const core = unsigned.replace(/^(?:(?:please|kindly),?\s+|(?:could|can|would|will) you\s+)+/, "").replace(/(?<!\?)(?:,?\s+(?:please|thanks|thank you))+$/, "");
   const m = /^(?:delete|remove|erase) (.+)$/.exec(core);
   if (!m) return null;

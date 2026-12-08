@@ -29,10 +29,13 @@ test("a signed delete of a named photo reads as a delete", () => {
   expect(readPhotoMessage("delete photo 1 - Alice.", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
   expect(readPhotoMessage("delete photo 1 - René", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
   expect(readPhotoMessage("delete photo 1 - Mary-Jane", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("delete photo 1 - O'Brien", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
+  expect(readPhotoMessage("delete photo 1 - O’Brien", ctx)).toMatchObject({ kind: "delete", numbers: [1] });
 });
 
 test("a signature tail does not turn other talk into a delete", () => {
   expect(readPhotoMessage("delete photo 1 - alice", ctx).kind).toBe("none");
+  expect(readPhotoMessage("delete photo 1 - A", ctx).kind).toBe("none");
   expect(readPhotoMessage("delete photo 1 - tomorrow", ctx).kind).toBe("none");
   expect(readPhotoMessage("delete photo 1 - Tomorrow", ctx).kind).toBe("none");
   expect(readPhotoMessage("delete photo 1 - Wait", ctx).kind).toBe("none");
