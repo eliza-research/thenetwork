@@ -129,3 +129,9 @@ test("a thanks-headed take-back withdraws the photo", () => {
   expect(readPhotoMessage("thanks, don't send me any more photos", ctx).kind).toBe("take_back");
   expect(readPhotoMessage("thanks, no more photos", ctx).kind).toBe("none");
 });
+
+test("an intensified thanks head withdraws, and an unresolved number withdraws nothing", () => {
+  expect(readPhotoMessage("thanks so much, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("thank you very much, take photo 1 back", ctx)).toMatchObject({ kind: "take_back", numbers: [1] });
+  expect(readPhotoMessage("THANK YOU! take photo 99 back from Maya", ctx)).toMatchObject({ kind: "take_back", threadId: "t1", numbers: [] });
+});
