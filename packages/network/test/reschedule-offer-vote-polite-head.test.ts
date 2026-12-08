@@ -27,6 +27,12 @@ describe("reschedule offer vote with a polite head or tail", () => {
       "thanks, works for me",
       "yes, thanks",
       "yes, thank you",
+      "Thanks! yes",
+      "Thanks. yes",
+      "Thanks? yes",
+      "Thanks — yes",
+      "thanks! yeah",
+      "thanks. sounds good",
     ]) {
       expect(parseNaturalReschedule(text, { nowMs: NOW_MS, openRef: REF }), text).toEqual(YES_VOTE);
     }
@@ -47,6 +53,10 @@ describe("reschedule offer vote with a polite head or tail", () => {
       // path (classifyYesNo) already reads "no thanks" as no.
       "thanks, no thanks",
       "no thanks",
+      "thanks! no",
+      "thanks. no",
+      "Thanks — no",
+      "thanks! decline",
     ]) {
       expect(parseNaturalReschedule(text, { nowMs: NOW_MS, openRef: REF }), text).toEqual(NO_VOTE);
     }
@@ -70,6 +80,7 @@ describe("reschedule offer vote with a polite head or tail", () => {
       "thanks",
       "thanks, yes please",
       "thanks, yes, that works for me",
+      "thanks! yes but Friday doesn't work",
     ]) {
       expect(parseNaturalReschedule(text, { nowMs: NOW_MS, openRef: REF }), text).toBeUndefined();
     }
