@@ -736,6 +736,7 @@ describe("peon postings: bare hiring intake (Mini)", () => {
       "edit my posting? I need to fix a typo in it",
       "update the pay on my job posting? is $25/hr too low",
       "please update my job posting? or leave it as is",
+      "update my job posting? I might be editing the wrong posting.",
       "filled my job posting? or is it still open",
       "hired someone for my job posting? do I need to close it",
       "change my mind about the data analyst posting",
