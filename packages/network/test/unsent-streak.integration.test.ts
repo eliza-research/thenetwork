@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
-import { ChannelSendError, type SendRequest } from "../../blooio/src/types.ts";
+import { ChannelSendError, type FailureClass, type SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -16,27 +16,40 @@ import type { ReviewItem } from "../src/network.ts";
 // ... does not count" for the unanswered invitations. A text the queue ended without sending (the provider was
 // down until the retries ran out) never reached the member, so it must not use a streak slot either. A text
 // whose acceptance is unknown may have reached the member, so it still counts. A blocked number cannot be
-// reached at all, so its texts still count and the streak keeps it out of new matches.
+// reached at all, so its texts still count and the streak keeps it out of new matches. A streak saved before
+// this change (counters only, no send ids) is reconciled once from the stored sends.
 const invitation = "Quick check, no names yet";
+const STATUS: Partial<Record<FailureClass, string>> = { retryable: "failed", unknown: "failed_unknown", blocked: "blocked" };
+const times = (n: number, failure: FailureClass) => Array.from({ length: n }, () => failure);
 
-test.runIf(pgAvailable).each([
-  { name: "retries used up", failure: "retryable", status: "failed", next: 1 },
-  { name: "acceptance unknown", failure: "unknown", status: "failed_unknown", next: 0 },
-  { name: "number blocked", failure: "blocked", status: "blocked", next: 0 },
-] as const)("invitations the provider did not take ($name) and the next invitation", async scenario => {
-  const url = await migratedDb(`unsent_streak_${scenario.failure}`);
+type Scenario = { name: string; key: string; failures: FailureClass[]; legacy?: true; next: number };
+test.runIf(pgAvailable).each<Scenario>([
+  { name: "retries used up", key: "retryable", failures: times(2, "retryable"), next: 1 },
+  { name: "acceptance unknown", key: "unknown", failures: times(2, "unknown"), next: 0 },
+  { name: "number blocked", key: "blocked", failures: times(2, "blocked"), next: 0 },
+  { name: "22 invitations, retries used up", key: "many", failures: times(22, "retryable"), next: 1 },
+  { name: "state saved before send ids, retries used up", key: "legacy", failures: times(2, "retryable"), legacy: true, next: 1 },
+  { name: "state saved before send ids, one failed and two unknown", key: "legacy_unknown",
+    failures: ["retryable", "unknown", "unknown"], legacy: true, next: 0 },
+])("invitations the provider did not take ($name) and the next invitation", async scenario => {
+  const url = await migratedDb(`unsent_streak_${scenario.key}`);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
   const app = APPS.ntwrk;
   const networkId = "ntwrk:nyc";
   const secret = "synthetic-unsent-streak-fixture-secret-2026";
-  const people = ["Ari", "Blair", "Cam", "Dana"].map((first, i) => ({ first, e164: `+1212555083${i}` }));
+  const people = Array.from({ length: scenario.failures.length + 2 }, (_, i) => ({ first: `Member${String.fromCharCode(65 + i)}`, e164: `+121255508${String(i).padStart(2, "0")}` }));
   const calls: SendRequest[] = [];
   const attempts: SendRequest[] = [];
   let outage = false;
+  const ariInvites: string[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550839", clock, log: () => {}, provider: {
     kind: "sim", send: async request => {
       attempts.push(request);
-      if (outage) throw new ChannelSendError("Fixture provider outage", scenario.failure, 503, "fixture_outage");
+      if (outage) {
+        let index = request.to === people[0]!.e164 && request.text.startsWith(invitation) ? ariInvites.indexOf(request.idempotencyKey) : -1;
+        if (index < 0 && request.to === people[0]!.e164 && request.text.startsWith(invitation)) index = ariInvites.push(request.idempotencyKey) - 1;
+        throw new ChannelSendError("Fixture provider outage", scenario.failures[index] ?? "retryable", 503, "fixture_outage");
+      }
       calls.push(request);
       return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
     },
@@ -121,22 +134,34 @@ test.runIf(pgAvailable).each([
     };
     const toAri = (list: SendRequest[]) => list.filter(call => call.to === people[0]!.e164 && call.text.startsWith(invitation));
 
-    // Blooio is down for the first two invitations to Ari.
+    // Blooio is down while the invitations to Ari go out; each one is proposed with a new partner.
+    const sent = scenario.failures.length;
     outage = true;
-    expect(await propose(ids[1]!, "outage-first")).toBe(true);
-    await run(4 * 24);
-    expect(await propose(ids[2]!, "outage-second")).toBe(true);
-    await run(4 * 24);
-    expect(new Set(toAri(attempts).map(call => call.idempotencyKey)).size).toBe(2);
+    for (let index = 0; index < sent; index++) {
+      expect(await propose(ids[index + 1]!, `outage-${index}`), `invitation ${index + 1}`).toBe(true);
+      await run(4 * 24);
+    }
+    expect(new Set(toAri(attempts).map(call => call.idempotencyKey)).size).toBe(sent);
     expect(toAri(calls)).toEqual([]);
     const scoped = (rt as unknown as { scoped<T>(fn: (tx: (q: TemplateStringsArray, ...v: unknown[]) => Promise<T>) => Promise<T>): Promise<T> }).scoped;
     const ended = await scoped.call(rt, tx => tx`select status,sent_at from platform.outbound
       where member_id=${ari} and kind='proactive' order by created_at`) as { status: string; sent_at: Date | null }[];
-    expect(ended).toEqual([{ status: scenario.status, sent_at: null }, { status: scenario.status, sent_at: null }]);
+    expect(ended).toEqual(scenario.failures.map(failure => ({ status: STATUS[failure], sent_at: null })));
+    if (scenario.legacy) {
+      // The state as the code before this change saved it: both counters at the invitations, no send ids.
+      await rt.unitOfWork(net => {
+        const state = net.exportState();
+        const member = state.members.find(m => m.id === ari)!;
+        Object.assign(member, { outbound: sent, unsolStreak: sent });
+        delete member.outboundIds;
+        delete member.unsolIds;
+        net.importState(state);
+      });
+    }
 
-    // Blooio is back. With both invitations ended unsent, Ari has received no text since joining.
+    // Blooio is back. Texts that ended unsent give their slots back; unknown and blocked ones still count.
     outage = false;
-    expect(await propose(ids[3]!, "after-outage")).toBe(scenario.next === 1);
+    expect(await propose(ids[sent + 1]!, "after-outage")).toBe(scenario.next === 1);
     await run(24);
     expect(toAri(calls)).toHaveLength(scenario.next);
   } finally {
@@ -144,4 +169,4 @@ test.runIf(pgAvailable).each([
     await service.close();
     await dropDb(url);
   }
-}, 300_000);
+}, 900_000);

@@ -755,7 +755,7 @@ interface MemberState {
   unanswered: number;
   /** Every outbound message since the member last wrote to us (the Blooio streak, attention 1.9). */
   outbound?: number;
-  /** The message ids of the last 20 of those, so a text the queue ended without sending gives its slot back (outstanding()). */
+  /** The ids of those sends whose channel outcome is still open (the last 20), for settleSends(). */
   outboundIds?: string[];
   /** When the open ask (profiling, growth, weekly check-in) was sent; cleared by any inbound (one-question rule). */
   openAskAt?: number;
@@ -854,7 +854,7 @@ interface MemberState {
    * send was one. `askAt`/`askUsed`: the member's own last ask and the follow-ups used on it.
    */
   unsol?: Record<string, number[]>; unsolStreak?: number; lastOutUnsol?: boolean;
-  /** The message ids of the last 20 sends on `unsolStreak`, as `outboundIds` for `outbound`. */
+  /** The ids of the sends on `unsolStreak` whose channel outcome is still open, as `outboundIds`. */
   unsolIds?: string[]; askAt?: number; askUsed?: number;
 }
 
@@ -6438,7 +6438,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // others, and have room on the Blooio streak for one more message.
     for (const id of o.participants) {
       const chk = this.checkRecipient(id, "reveal", { about: o.participants, proactive: !this.opts.probes && !o.primed.has(id), reply: false, opp: o });
-      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.outstanding(this.member(id)) }) ? undefined : "conversation_streak";
+      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
       if (why) {
         this.refuse(id, "reveal", why);
         o.status.set(id, "unavailable");
@@ -8933,7 +8933,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         member: this.view(m, now), items: [item], ledger: planLedger(m.id, m.planInvites ?? [], m.replies ?? []),
         // The plan ledger tracks allowance use. The Network separately tracks delivered unanswered invitations.
         unansweredCount: m.unanswered,
-        conversation: { outboundSinceInbound: this.outstanding(m), ...(m.lastInbound ? { lastInboundAt: m.lastInbound } : {}) },
+        conversation: { outboundSinceInbound: m.outbound ?? 0, ...(m.lastInbound ? { lastInboundAt: m.lastInbound } : {}) },
         now, mode: "digest", cfg: plans.planAllowanceConfig(DEFAULT_ATTENTION, this.pcfg),
         ...(pack ? { pack } : {}),
       });
@@ -9126,7 +9126,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         continue;
       }
       const chk = this.checkRecipient(id, "reveal", { about: [...seated, id], reply: false, opp: o });
-      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.outstanding(this.member(id)) }) ? undefined : "conversation_streak";
+      const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
       if (why) { this.refuse(id, "reveal", why); o.status.set(id, "unavailable"); left.push(id); continue; }
       if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, "existingPlan", o))) {
         o.status.set(id, "unavailable");
@@ -11006,7 +11006,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.growthAsk(m, body, kind);
     };
     const ready = (m: MemberState) => this.growthAskCurrent(m) && now - m.lastGrowthAsk > 21 * DAY
-      && attention.canInterrupt({ outboundSinceInbound: this.outstanding(m) }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
+      && attention.canInterrupt({ outboundSinceInbound: m.outbound ?? 0 }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
     for (const r of unmet) {
       if (budget <= 0) return;
       const def = r.desireId ? allDesireById.get(r.desireId) : undefined;
@@ -11554,7 +11554,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   /** Why an unsolicited send may not go out now, or undefined. */
   private unsolicitedRefusal(m: MemberState, meta: SimMeta, kind: SendKind, now: number): string | undefined {
     const x = meta as SimMeta & { reengagement?: boolean };
-    const streak = Math.max(0, (m.unsolStreak ?? 0) - this.unsentOf(m.unsolIds));
+    const streak = m.unsolStreak ?? 0;
     if (streak >= 2 && !(x.reengagement === true && streak === 2)) return "two_unanswered";
     this.syncRecord(m);
     const sb = PRD_BUDGETS[m.state as ParticipationState] ?? PRD_BUDGETS.normal;
@@ -11995,20 +11995,32 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   /**
-   * The Blooio streak: messages since the member last wrote, less those the channel reports it ended without
-   * sending (they never reached the member and use no unanswered slot on the line). Unresolved sends count.
+   * Apply the channel's outcome of the counted sends once (spec/outreachPolicy.md: an unsent text does not
+   * count). A send that ended without leaving gives its slot back on `outbound` and `unsolStreak`; a sent or
+   * unsent one leaves the list; an unresolved one stays counted. A state saved before the lists existed is
+   * reconciled once from the stored messages the channel can attribute (`legacyUnsent`), then gets empty lists.
    */
-  private outstanding(m: MemberState): number {
-    return Math.max(0, (m.outbound ?? 0) - this.unsentOf(m.outboundIds));
-  }
-
-  private unsentOf(ids: readonly string[] | undefined): number {
-    const notSent = this.ctx.notSent;
-    return notSent && ids ? ids.filter(id => notSent(id)).length : 0;
+  private settleSends(m: MemberState) {
+    const outcome = this.ctx?.sendOutcome;
+    if (!outcome) return;
+    const settle = (ids: string[], giveBack: () => void) => ids.filter(id => {
+      const result = outcome(id);
+      if (result === "not_sent") giveBack();
+      return result === undefined;
+    });
+    if (m.outboundIds?.length) m.outboundIds = settle(m.outboundIds, () => { m.outbound = Math.max(0, (m.outbound ?? 0) - 1); });
+    if (m.unsolIds?.length) m.unsolIds = settle(m.unsolIds, () => { m.unsolStreak = Math.max(0, (m.unsolStreak ?? 0) - 1); });
+    const legacyOutbound = m.outboundIds === undefined && (m.outbound ?? 0) > 0;
+    const legacyUnsol = m.unsolIds === undefined && (m.unsolStreak ?? 0) > 0;
+    if (!legacyOutbound && !legacyUnsol) return;
+    const legacy = this.ctx.legacyUnsent?.(m.id);
+    if (!legacy) return;
+    if (legacyOutbound) { m.outbound = Math.max(0, m.outbound! - legacy.outbound); m.outboundIds = []; }
+    if (legacyUnsol) { m.unsolStreak = Math.max(0, m.unsolStreak! - legacy.unsol); m.unsolIds = []; }
   }
 
   private streakOpen(m: MemberState, kind: SendKind, timing: Timing): boolean {
-    const c = { outboundSinceInbound: this.outstanding(m) };
+    const c = { outboundSinceInbound: m.outbound ?? 0 };
     return timing === "slot" && kind !== "reengage" ? attention.canInterrupt(c) : attention.canSendLogistics(c);
   }
 
@@ -12250,7 +12262,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!m || (m.minor && !this.teenAdmitted(id)) || m.account || m.optedOut || m.stage === "new" || !this.trust.ok(id) || m.onlyWhenAsked || this.reportHeld(id)) return false;
     if (!this.canStartMatching(m)) return false;
     // Room on the Blooio streak for an interruption (at most 1 message unanswered), or logistics for a requester.
-    const c = { outboundSinceInbound: this.outstanding(m) };
+    const c = { outboundSinceInbound: m.outbound ?? 0 };
     if (!(asked ? attention.canSendLogistics(c) : attention.canInterrupt(c))) return false;
     if (!this.inNyc(id, this.now(), this.now() + 6 * DAY)) return false;
     return !this.busy(id, exceptOpp, false, opps) && !this.overBudget(m);
@@ -13069,6 +13081,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       });
       this.fullNames.set(x.id, name);
     }
+    for (const m of this.members.values()) this.settleSends(m);
     this.opps.clear();
     const cityVenues = venuesForCity(this.networkCity());
     for (const x of st.opps) {

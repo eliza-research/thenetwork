@@ -129,6 +129,35 @@ class TeenPairApprovalConflict extends Error {
 
 interface GatheringRepeatMessage { id: string; opportunity_id: string; type: string; body: string }
 interface HireContact { id: string; opportunity_id: string; type: "probe" | "proposal"; body: string }
+type SendOutcomeRow = { id: string; member_id: string | null; status: string; sent_at: Date | null; ended_at: Date | null;
+  provider_message_id: string | null; in_doubt: boolean | null; last_error: string | null };
+
+/** See refreshSendOutcomes. */
+function sendOutcome(row: SendOutcomeRow): "sent" | "not_sent" | undefined {
+  if (row.sent_at && /^(accepted|sent|delivered|read)$/.test(row.status)) return "sent";
+  const ended = row.ended_at !== null && row.sent_at === null && row.provider_message_id === null && row.in_doubt === false;
+  const passing = ["expired", "suppressed_ineligible", "refused_person_cap"].includes(row.status)
+    || (row.status === "failed" && !!row.last_error?.startsWith("retryable"));
+  return ended && passing ? "not_sent" : undefined;
+}
+
+/**
+ * The legacy credits: `outbound` counts the Network's sends after the last inbound (a send at the same instant
+ * may precede the reset, so it stays counted); `unsolStreak` counts the latest `unsolStreak` unsolicited send
+ * times, and a send at one of those times is credited only when every other send at that time cannot be the one.
+ */
+function legacyStreakCredits(member: NetworkState["members"][number], sends: { at: number; unsent: boolean }[]): { outbound: number; unsol: number } {
+  const outbound = Math.min(member.outbound ?? 0, sends.filter(send => send.at > member.lastInbound && send.unsent).length);
+  const times = Object.values(member.unsol ?? {}).flat().sort((a, b) => b - a).slice(0, member.unsolStreak ?? 0);
+  let unsol = 0;
+  for (const at of new Set(times)) {
+    const k = times.filter(t => t === at).length;
+    const same = sends.filter(send => send.at === at);
+    unsol += Math.min(k, Math.max(0, same.filter(send => send.unsent).length - (same.length - k)));
+  }
+  return { outbound, unsol: Math.min(member.unsolStreak ?? 0, unsol) };
+}
+
 interface StoredSendReceipt {
   id: string; member_id: string | null; opportunity_id: string | null; type: string | null;
   outbound_member_id: string | null; status: string; sent_at: Date | null; accepted_at: Date | null;
@@ -323,8 +352,9 @@ export class NetworkRuntime {
   private snapDirty = true;
   private joinedInviteeNames = new Map<string, string>();
   private initialInviteReceipts = new Map<string, InitialInviteReceipt>();
-  /** Committed sends on a member's streak that the queue ended without sending (refreshUnsentSends). */
-  private unsentSends = new Set<string>();
+  /** Channel outcomes of the sends on members' streaks, and legacy streak credits (refreshSendOutcomes). */
+  private sendOutcomes = new Map<string, "sent" | "not_sent">();
+  private legacyUnsent = new Map<MemberId, { outbound: number; unsol: number }>();
   private addrToMember = new Map<string, MemberId>();
   private memberToAddr = new Map<MemberId, string>();
   private memberToEmail = new Map<MemberId, string>();
@@ -1100,7 +1130,7 @@ export class NetworkRuntime {
           this.net.setGatheringRepeatSources(sources);
         }
         await this.refreshInitialInviteReceipts(state);
-        await this.refreshUnsentSends(state);
+        await this.refreshSendOutcomes(state);
         if (legacyIntentReconciliationDue(!!state, state?.legacyIntentRowsReconciled === true)) this.unit.legacyIntentState = state;
         // The registry's switch wins: a network whose matching is not allowed never matches, whatever was stored.
         if (state && matchingDisabledByRegistry(this.matchingAllowed)) state.matchingEnabled = false;
@@ -1211,21 +1241,46 @@ export class NetworkRuntime {
   }
 
   /**
-   * The sends on each member's streak that provably never left for a passing reason: the queue ended the row
-   * without a send time, a provider id or doubt, as expired, suppressed, over the person cap, or failed after
-   * the provider's retries ran out. A held, deferred, in-flight, unknown, parked or blocked row still counts,
-   * so a number that cannot be reached still meets the streak.
+   * The outcome of each send on a member's streak. "not_sent" only for a row that ended without a send time,
+   * a provider id or doubt, for a passing reason: expired, suppressed, over the person cap, or failed after the
+   * provider's retries ran out. A parked, blocked or unknown row stays open (counted), so a number that cannot
+   * be reached still meets the streak. A streak saved before the id lists existed is reconciled once from the
+   * Network's own stored sends since the reset (legacyStreakCredits).
    */
-  private async refreshUnsentSends(state: NetworkState | undefined) {
-    this.unsentSends.clear();
-    const owner = new Map((state?.members ?? []).flatMap(member =>
+  private async refreshSendOutcomes(state: NetworkState | undefined) {
+    this.sendOutcomes.clear();
+    this.legacyUnsent.clear();
+    const members = state?.members ?? [];
+    const owner = new Map(members.flatMap(member =>
       [...(member.outboundIds ?? []), ...(member.unsolIds ?? [])].map(id => [id, member.id] as const)));
-    if (!owner.size) return;
-    const rows = await this.scoped(tx => tx<{ id: string; member_id: string | null }[]>`select id,member_id
-      from platform.outbound where app_id=${this.app.id} and id=any(${tx.array([...owner.keys()], "TEXT")})
-        and ended_at is not null and sent_at is null and provider_message_id is null and in_doubt = false
-        and (status in ('expired','suppressed_ineligible','refused_person_cap') or (status = 'failed' and last_error like 'retryable%'))`);
-    for (const row of rows) if (row.member_id === owner.get(row.id)) this.unsentSends.add(row.id);
+    const legacy = members.filter(member => (member.outboundIds === undefined && (member.outbound ?? 0) > 0)
+      || (member.unsolIds === undefined && (member.unsolStreak ?? 0) > 0));
+    if (!owner.size && !legacy.length) return;
+    if (owner.size) {
+      const rows = await this.scoped(tx => tx<SendOutcomeRow[]>`select id,member_id,status,sent_at,ended_at,provider_message_id,in_doubt,last_error
+        from platform.outbound where app_id=${this.app.id} and id=any(${tx.array([...owner.keys()], "TEXT")})`);
+      for (const row of rows) {
+        const outcome = sendOutcome(row);
+        if (outcome && row.member_id === owner.get(row.id)) this.sendOutcomes.set(row.id, outcome);
+      }
+    }
+    if (legacy.length) {
+      const since = legacy.map(member => {
+        const unsol = Object.values(member.unsol ?? {}).flat().sort((a, b) => b - a).slice(0, member.unsolStreak ?? 0);
+        return { member_id: member.id, since: new Date(Math.min(member.lastInbound + 1, ...unsol)).toISOString() };
+      });
+      const rows = await this.scoped(tx => tx<(SendOutcomeRow & { ts: Date; message_member_id: string })[]>`select m.member_id as message_member_id,m.ts,
+          o.id,o.member_id,o.status,o.sent_at,o.ended_at,o.provider_message_id,o.in_doubt,o.last_error
+        from jsonb_to_recordset(${since}::jsonb) as legacy(member_id text,since timestamptz)
+        join network.messages m on m.app_id=${this.app.id} and m.member_id=legacy.member_id and m.direction='outbound'
+          and not m.system and m.ts>=legacy.since
+        left join platform.outbound o on o.app_id=m.app_id and o.id=m.id and o.member_id=m.member_id`);
+      for (const member of legacy) {
+        const own = rows.filter(row => row.message_member_id === member.id)
+          .map(row => ({ at: row.ts.getTime(), unsent: row.id !== null && sendOutcome(row) === "not_sent" }));
+        this.legacyUnsent.set(member.id, legacyStreakCredits(member, own));
+      }
+    }
   }
 
   /** Read receipts for exact committed sends whose acceptance is still unresolved in Network state. */
@@ -1554,7 +1609,8 @@ export class NetworkRuntime {
         return { id, ts: t, direction: "outbound", channel: "imessage", from: "network", to: memberId, memberId, body, status: causal ? "collected" : "delivered", meta } satisfies SimMessage;
       },
       initialInviteReceipt: id => this.initialInviteReceipts.get(id),
-      notSent: id => this.unsentSends.has(id),
+      sendOutcome: id => this.sendOutcomes.get(id),
+      legacyUnsent: id => this.legacyUnsent.get(id),
       snapshot: () => this.snap ?? { now: this.clock.now(), members: [], facets: [], intents: [], presence: [], edges: [], recentProposals: [] },
       verifiedJoinedInviteeName: (inviter, invitee) => this.joinedInviteeNames.get(`${inviter}\0${invitee}`),
       // A proposal record has no oracle in production; eventOf reads only the proposal and the source.
