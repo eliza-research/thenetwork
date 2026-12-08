@@ -18,6 +18,10 @@ describe("oops-headed direct people requests", () => {
     "oops can you connect me with a photographer?",
     "whoops, can you connect me with a photographer?",
     "whoops, could you introduce me to a climber?",
+    "oops: can you connect me with a photographer?",
+    "whoops: can you connect me with a photographer?",
+    "oops:\tcan you connect me with a photographer?",
+    "whoops:\tcan you connect me with a photographer?",
   ])("an oops head keeps a direct connect/introduce ask a people request: %s", (text) => {
     const r = classify(text);
     expect(r.kind).toBe("people_request");
@@ -38,6 +42,7 @@ describe("oops-headed direct people requests", () => {
   test.each([
     "oops, don't connect me with anyone",
     "oops, I don't want to meet anyone new",
+    "oops: don't connect me with anyone",
   ])("a negated oops-headed ask stays out of people requests: %s", (text) => {
     expect(classify(text).kind).not.toBe("people_request");
   });
@@ -46,6 +51,8 @@ describe("oops-headed direct people requests", () => {
     ["can you connect me with a photographer?", "oops, can you connect me with a photographer?"],
     ["could you introduce me to a climber?", "oops, could you introduce me to a climber?"],
     ["Great. Can you connect me with a photographer?", "Great. Oops, can you connect me with a photographer?"],
+    ["can you connect me with a photographer?", "oops: can you connect me with a photographer?"],
+    ["can you connect me with a photographer?", "whoops:\tcan you connect me with a photographer?"],
   ])("an oops-headed ask opens a request like the bare ask: %s", async (bare, headed) => {
     const run = async (text: string) => {
       const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
