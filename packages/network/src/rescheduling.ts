@@ -186,7 +186,8 @@ function naturalRescheduleText(raw: string): string {
 }
 
 export function parseNamedRescheduleRequest(raw: string, context: Required<NaturalRescheduleRequestContext>): RescheduleCommand | undefined {
-  if (!NATURAL_RESCHEDULE_WITH_ORIG.test(naturalRescheduleText(raw))) return;
+  const text = naturalRescheduleText(raw);
+  if (!NATURAL_RESCHEDULE_WITH_ORIG.test(text) && !NATURAL_RESCHEDULE_SINGLE.test(text)) return;
   return parseNaturalRescheduleRequest(raw, context) ?? { kind: "format" };
 }
 

@@ -92,4 +92,25 @@ describe("natural reschedule request with a sorry head", () => {
     expect(offer, JSON.stringify({ to: w.to("b"), log: w.log("send_refused") })).toBeDefined();
     expect(w.net.exportState().opps.find(o => o.id === id)?.reschedule).toBeDefined();
   });
+
+  test.each(["our", "my"])("Mini end-to-end: a sorry-headed single-booking request opens a reschedule offer for the other member (%s)", async (owner) => {
+    const w = new Mini(["a", "b"].map(id => ({
+      id, name: id === "a" ? "Ana Diaz" : "Ben Ito", age: 30, area: "Greenpoint",
+      interests: ["climbing", "hiking"], skills: ["belaying"], quietHours: [0, 0] as [number, number],
+    })), { plans: false, growth: false });
+    await w.onboard("a", "b");
+    const id = w.propose(["a", "b"]);
+    await w.answerProbes(["a", "b"]);
+    const meetingAt = w.meetings[0]!.at;
+    w.clock.set(meetingAt - 3 * HOUR);
+    await w.net.tick(w.clock.now());
+    expect(w.net.memberList().find(m => m.id === "a")?.awaiting).toMatchObject({ kind: "booked", oppId: id });
+    const to = weekday(meetingAt + DAY);
+    const text = "sorry, move " + owner + " meeting to " + to;
+    await w.say("a", text);
+    await w.run(HOUR);
+    const offer = w.to("b").find(m => m.body.includes("Reply RESCHEDULE YES"));
+    expect(offer, text + " should send a reschedule offer").toBeDefined();
+    expect(w.net.exportState().opps.find(o => o.id === id)?.reschedule).toBeDefined();
+  });
 });
