@@ -192,7 +192,8 @@ describe("five-city engine and network support", () => {
     await w.onboard("c1", "c2");
     expect(w.net.inCity("c1", w.clock.now(), w.clock.now() + DAY, "chicago")).toBe(true);
     const spot = meetingSpot(["West Loop", "River North"], "social", ["coffee"], false, "chicago");
-    expect(ALL_SEED_VENUES.some(v => v.id === spot.venue.id && v.city === "chicago")).toBe(true);
+    expect(spot).toBeDefined();
+    expect(ALL_SEED_VENUES.some(v => v.id === spot!.venue.id && v.city === "chicago")).toBe(true);
     const near = nearbyVenues("West Loop", ["coffee"], 2, new Set(), "chicago", true);
     expect(near.length).toBeGreaterThan(0);
     expect(near.every(v => v.allAges)).toBe(true);
