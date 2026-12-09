@@ -248,7 +248,7 @@ export function runtimeProbe(rt: {
       const [prec] = (await tx`select count(*)::int as decided,
           count(*) filter (where r.decision = 'approve' and coalesce(jsonb_array_length(case when jsonb_typeof(r.edits) = 'array' then r.edits end), 0) = 0)::int as clean
         from network.review_items r join network.opportunities o on o.app_id = r.app_id and o.id = r.opportunity_id
-        where r.app_id = ${rt.app.id} and o.city = ${city} and o.source = 'engine' and r.decision in ('approve', 'reject') and r.decided_at > ${new Date(t - 6 * DAY)}
+        where r.app_id = ${rt.app.id} and o.city = any(${tx.array(cities, "TEXT")}) and o.source = 'engine' and r.decision in ('approve', 'reject') and r.decided_at > ${new Date(t - 6 * DAY)}
           and r.reviewer is not null and ((r.decision = 'approve' and r.approver = 'staff') or r.decision = 'reject')`) as { decided: number; clean: number }[];
       const judged = (await tx`select e.at > ${at} as day,
           count(*) filter (where e.type = 'review_decision')::int as approved,
@@ -257,7 +257,7 @@ export function runtimeProbe(rt: {
           count(*) filter (where e.type = 'review_exception')::int as held,
           count(*) filter (where e.type = 'review_exception' and e.payload->>'verdict' = 'cannot_run')::int as cannot_run
         from network.events e join network.opportunities o on o.app_id = e.app_id and o.id = e.object_id
-        where e.app_id = ${rt.app.id} and o.city = ${city} and e.at > ${new Date(t - 6 * DAY)}
+        where e.app_id = ${rt.app.id} and o.city = any(${tx.array(cities, "TEXT")}) and e.at > ${new Date(t - 6 * DAY)}
           and (e.type = 'review_exception' or (e.type = 'review_decision' and e.payload->>'decision' = 'approve' and e.payload->>'approver' = 'judge')) group by 1`) as { day: boolean; approved: number; minor_approved: number; held: number; cannot_run: number }[];
       const counts = (rows: typeof judged): JudgeCounts => ({ approved: rows.reduce((x, r) => x + r.approved, 0), held: rows.reduce((x, r) => x + r.held, 0),
         cannotRun: rows.reduce((x, r) => x + r.cannot_run, 0), minorApproved: rows.reduce((x, r) => x + r.minor_approved, 0) });
