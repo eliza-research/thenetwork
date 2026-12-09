@@ -41,12 +41,15 @@ export interface AimdDispatchWindow {
 
 export const MAX_RETRY_AFTER_MS = 900_000;
 
+const MONTH_INDEX: Record<string, number> = {
+  Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+};
 const IMF_FIXDATE_RE =
-  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} (\d{2}):(\d{2}):(\d{2}) GMT$/;
 const RFC850_DATE_RE =
-  /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT$/;
+  /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} (\d{2}):(\d{2}):(\d{2}) GMT$/;
 const ASCTIME_DATE_RE =
-  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4}$/;
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ( \d|\d{2}) (\d{2}):(\d{2}):(\d{2}) \d{4}$/;
 
 export function parseRetryAfterHeader(
   value: string | null | undefined,
@@ -60,12 +63,17 @@ export function parseRetryAfterHeader(
     const delayMs = seconds * 1000;
     return Number.isFinite(delayMs) && delayMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.ceil(delayMs)) : undefined;
   }
-  const isAsctime = ASCTIME_DATE_RE.test(trimmed);
-  if (!IMF_FIXDATE_RE.test(trimmed) && !RFC850_DATE_RE.test(trimmed) && !isAsctime) {
-    return undefined;
-  }
-  const parsedMs = Date.parse(isAsctime ? `${trimmed} GMT` : trimmed);
+  const dated = IMF_FIXDATE_RE.exec(trimmed) ?? RFC850_DATE_RE.exec(trimmed);
+  const asctime = dated ? null : ASCTIME_DATE_RE.exec(trimmed);
+  if (!dated && !asctime) return undefined;
+  const [, day, month, hour, minute, second] = dated ?? ["", asctime![2], asctime![1], asctime![3], asctime![4], asctime![5]];
+  const parsedMs = Date.parse(asctime ? `${trimmed} GMT` : trimmed);
   if (!Number.isFinite(parsedMs)) return undefined;
+  const parsed = new Date(parsedMs);
+  const rolledOver = parsed.getUTCDate() !== Number(day) || parsed.getUTCMonth() !== MONTH_INDEX[month!]
+    || parsed.getUTCHours() !== Number(hour) || parsed.getUTCMinutes() !== Number(minute)
+    || parsed.getUTCSeconds() !== Number(second);
+  if (rolledOver) return undefined;
   return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, parsedMs - nowMs));
 }
 
