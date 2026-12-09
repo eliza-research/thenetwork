@@ -72,8 +72,8 @@ const SELF_AVOIDANCE_TAGS = new Set([
   "lifestyle:no_drugs",
 ]);
 
-function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string): TagPolarity {
-  if (NEGATION_RE.test(beforeText)) return "avoids";
+function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, negationText: string = beforeText): TagPolarity {
+  if (NEGATION_RE.test(negationText)) return "avoids";
   if (target.defaultPolarity) return target.defaultPolarity;
   if (OFFER_RE.test(beforeText)) {
     return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
@@ -149,23 +149,31 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       }
 
       const beforeWindow = words.slice(Math.max(0, i - 4), i).join(" ");
+      const tagRawOffset = wordRawOffsets[i] ?? 0;
+      const prevComma = rawClause.lastIndexOf(",", tagRawOffset - 1);
+      const negationWindow = words
+        .slice(Math.max(0, i - 4), i)
+        .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
+        .join(" ");
+      const nextComma = rawClause.indexOf(",", tagRawOffset);
+      const commaSegment = rawClause.slice(prevComma + 1, nextComma === -1 ? undefined : nextComma);
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
 
-      if (NEGATION_RE.test(beforeWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
+      if (NEGATION_RE.test(negationWindow) && SELF_AVOIDANCE_TAGS.has(nodeMeta.id)) {
         i = best.end;
         continue;
       }
 
       // "stopped speaking Spanish" / "don't speak Spanish" corrects the member's
       // own language; it neither re-adds the language nor blocks its speakers.
-      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(beforeWindow)) {
+      if (nodeMeta.facet === "language" && LANGUAGE_REMOVAL_RE.test(negationWindow)) {
         i = best.end;
         continue;
       }
 
-      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow);
-      const filterMode = defaultFilterModeFor(polarity, best.target, rawClause);
+      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
+      const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment);
 
       const allowed = isTagAllowedInContext(
         nodeMeta.id,
