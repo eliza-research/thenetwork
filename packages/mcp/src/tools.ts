@@ -635,7 +635,11 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     }
     if (a.timezone !== undefined) {
       const tz = typeof a.timezone === "string" ? a.timezone.trim() : "";
-      if (!tz || tz.length > 64 || !/^[A-Za-z0-9_/+ -]+$/.test(tz) || contactOrCode(tz)) {
+      let validTz = !!tz && tz.length <= 64 && /^[A-Za-z0-9_/+ -]+$/.test(tz) && !contactOrCode(tz);
+      if (validTz) {
+        try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); } catch { validTz = false; }
+      }
+      if (!validTz) {
         return { ok: false, message: "timezone must be a valid timezone identifier." };
       }
       availability.timezone = tz;
@@ -647,8 +651,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       }
       availability.notes = notes;
     }
-    if (!availability.days && !availability.windows && !availability.quietHours && !availability.timezone && !availability.notes) {
-      return { ok: false, message: "Provide at least one of days, windows, quietHours, timezone or notes." };
+    if (!availability.days && !availability.windows && !availability.quietHours) {
+      // timezone/notes only interpret saved availability; alone they save nothing.
+      return { ok: false, message: "Provide at least one of days, windows or quietHours; timezone and notes can accompany them." };
     }
     return { ok: true, app: host.id, availability };
   }
@@ -1325,7 +1330,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           if (!res.ok) {
             if (res.error === "stopped") return { kind: "ok", data: { saved: false, app: a.id, summary: "", next_step: nextStep("stopped", a) } };
             if (res.error === "not_member") return { kind: "ok", data: { saved: false, app: a.id, summary: "", next_step: nextStep(status, a) } };
-            return { kind: "error", message: res.error ?? "Availability could not be saved right now." };
+            const readable: Record<string, string> = {
+              no_availability_changes: "Provide at least one of days, windows or quietHours; timezone and notes can accompany them.",
+              invalid_timezone: "timezone must be a valid timezone identifier.",
+            };
+            return { kind: "error", message: readable[res.error ?? ""] ?? "Availability could not be saved right now." };
           }
           const summary = res.summary && !outputLeaks(res.summary, { contacts: true, sensitiveTerms: false }).length ? res.summary : fallbackSummary;
           return { kind: "ok", data: { saved: true, app: a.id, summary, next_step: `Saved availability for ${a.name}.` } };
