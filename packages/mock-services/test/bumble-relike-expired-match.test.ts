@@ -45,6 +45,17 @@ describe("bumble re-like after match expiry", () => {
     expect(relikeExpired.json.match.id).not.toBe(firstMatchId);
     expect(relikeExpired.json.match.expired).toBe(false);
 
+    const listRes = await fetch(`${mock.url}/dating/bumble/v1/matches`);
+    expect(listRes.status).toBe(200);
+    const list = (await listRes.json()) as Record<string, any>;
+    const forProfile = (list.matches as Array<Record<string, any>>).filter(
+      (m) => m.profileId === "date_nyc_bumble_01",
+    );
+    expect(forProfile).toHaveLength(1);
+    expect(forProfile[0]!.id).toBe(relikeExpired.json.match.id);
+    expect(forProfile[0]!.expired).toBe(false);
+    expect(forProfile[0]!.unmatched).toBe(false);
+
     const messaged = await jsonPost(
       `${mock.url}/dating/bumble/v1/matches/${relikeExpired.json.match.id}/messages`,
       { text: "Hi again" },
