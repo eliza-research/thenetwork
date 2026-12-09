@@ -96,7 +96,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     if (built.ok) {
       expect(built.approvedExternalCap).toBe(10);
       expect(built.plannedTotal).toBe(13);
-      const input = built.request.body.variables.input;
+      const input = (built.request.body.variables as { input: { rsvpSettings: { rsvpLimit: number } } }).input;
       expect(input.rsvpSettings.rsvpLimit).toBe(built.approvedExternalCap);
     }
   });
