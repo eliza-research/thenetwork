@@ -5,7 +5,7 @@ import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAnd
 import { isMinor, memberReliabilityMultiplier, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
 import { mfhgGeometricNsw } from "./group.ts";
 import { slopHorizontalCompatibility } from "./packs/slop/score.ts";
-import { worldStatusPairMultipliers } from "./status.ts";
+import { statusFirewalledLane, worldStatusPairMultipliers } from "./status.ts";
 import type { Candidate, JudgeVerdict } from "./types.ts";
 import { pairKey, provenanceWeight, type World } from "./world.ts";
 
@@ -208,7 +208,7 @@ function pairTerms(w: World, c: Candidate): { fit: number; mutualBenefit: number
     for (let i = 0; i < m; i++) us.push(sumOther[i]! / denom);
     mb = clamp(0.5 * mb + 0.5 * mfhgGeometricNsw(us));
   } else if (m === 2 && !w.minors.has(ids[0]!) && !w.minors.has(ids[1]!) && !isMinor(w, ids[0]!) && !isMinor(w, ids[1]!)) {
-    const firewalledLane = c.lane === "Hire" || c.lane === "Gig" || c.lane === "Exchange";
+    const firewalledLane = statusFirewalledLane(c.lane);
     const { ab, ba } = firewalledLane ? { ab: 1, ba: 1 } : worldStatusPairMultipliers(w, ids[0]!, ids[1]!);
     const hMult = (2 * ab * ba) / Math.max(1e-6, ab + ba);
     const horMult = isDatingDomain(w.pack.id) ? slopHorizontalCompatibility(w, ids[0]!, ids[1]!) : 1;

@@ -12,6 +12,7 @@ import type { Candidate, EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
+import { statusFirewalledLane } from "../src/status.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -534,4 +535,12 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+  test("status firewall covers Hire, Gig and Exchange lanes", () => {
+    expect(statusFirewalledLane("Exchange")).toBe(true);
+    expect(statusFirewalledLane("Hire")).toBe(true);
+    expect(statusFirewalledLane("Gig")).toBe(true);
+    expect(statusFirewalledLane("Friend")).toBe(false);
+    expect(statusFirewalledLane(undefined)).toBe(false);
+  });
+
 });

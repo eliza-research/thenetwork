@@ -835,6 +835,11 @@ export function worldStatusPairMultipliers(
   };
 }
 
+/** Lanes where status must not gate or weight a pair (spec/qualityAndLeague.md LeagueExchange firewall; scoring applies the same rule). */
+export function statusFirewalledLane(lane: string | undefined): boolean {
+  return lane === "Hire" || lane === "Gig" || lane === "Exchange";
+}
+
 export function explorationPairAllowed(
   w: World,
   a: MemberId,
