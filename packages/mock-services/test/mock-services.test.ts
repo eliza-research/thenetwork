@@ -203,6 +203,24 @@ describe("packages/mock-services external HTTP contracts", () => {
     ]);
   });
 
+  it("pages ListObjectsV2 past a common prefix when delimiter truncation lands on it", async () => {
+    for (const key of ["a/1", "a/2", "b/1"]) {
+      const put = await fetch(`${mock.url}/s3/delim-bucket/${key}`, { method: "PUT", body: key });
+      expect(put.status).toBe(200);
+    }
+    const page1 = await (await fetch(`${mock.url}/s3/delim-bucket?list-type=2&delimiter=/&max-keys=1`)).text();
+    expect(page1).toContain("<CommonPrefixes><Prefix>a/</Prefix></CommonPrefixes>");
+    expect(page1).toContain("<IsTruncated>true</IsTruncated>");
+    const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(page1)?.[1];
+    expect(token).toBeTruthy();
+    const page2 = await (await fetch(
+      `${mock.url}/s3/delim-bucket?list-type=2&delimiter=/&max-keys=1&continuation-token=${encodeURIComponent(token!)}`,
+    )).text();
+    expect(page2).toContain("<CommonPrefixes><Prefix>b/</Prefix></CommonPrefixes>");
+    expect(page2).not.toContain("<Prefix>a/</Prefix>");
+    expect(page2).toContain("<IsTruncated>false</IsTruncated>");
+  });
+
   it("simulates all 6 social platforms with rate limits, 429 spikes, shadowban zero-reach, captcha, and account lock", async () => {
     const xRes = await fetch(`${mock.url}/social/x/2/tweets`, {
       method: "POST",
