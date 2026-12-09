@@ -198,7 +198,6 @@ export async function handleAdsRequest(
     if (req.method === "POST" && capiMatch) {
       const pixelId = capiMatch[1]!;
       const events = Array.isArray(body.data) ? body.data : [];
-      const attributed: string[] = [];
       for (const ev of events) {
         if (ev && typeof ev === "object" && !Array.isArray(ev)) {
           const evObj = ev as Record<string, unknown>;
@@ -214,6 +213,9 @@ export async function handleAdsRequest(
             };
           }
         }
+      }
+      const attributed: string[] = [];
+      for (const ev of events) {
         const cid = incrementPlatformConversions(ctx, "meta_ads", 1, ev);
         if (cid) attributed.push(cid);
         ctx.state.adConversions.push({ platform: "meta_ads", pixelId, campaignId: cid, atMs: nowMs, event: ev });
