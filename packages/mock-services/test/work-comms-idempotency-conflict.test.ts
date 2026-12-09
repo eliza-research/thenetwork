@@ -59,6 +59,36 @@ describe("work-comms idempotency conflict", () => {
     expect(fresh.json.id).not.toBe(first.json.id);
   });
 
+  it("rejects a reused work-email key with a different bounceReason instead of replaying the first bounce", async () => {
+    const first = await post("/work-comms/work-email/send", "bounce-1", {
+      to: ["bounce-candidate@example.test"],
+      subject: "Intro",
+      text: "hello",
+      simulateBounce: true,
+      bounceReason: "mailbox_full",
+    });
+    expect(first.status).toBe(200);
+
+    const replay = await post("/work-comms/work-email/send", "bounce-1", {
+      to: ["bounce-candidate@example.test"],
+      subject: "Intro",
+      text: "hello",
+      simulateBounce: true,
+      bounceReason: "mailbox_full",
+    });
+    expect(replay.status).toBe(200);
+    expect(replay.json.id).toBe(first.json.id);
+
+    const conflict = await post("/work-comms/work-email/send", "bounce-1", {
+      to: ["bounce-candidate@example.test"],
+      subject: "Intro",
+      text: "hello",
+      simulateBounce: true,
+      bounceReason: "user_unknown",
+    });
+    expect(conflict.status).toBe(409);
+  });
+
   it("rejects a reused meeting key with a different payload instead of returning the old meeting", async () => {
     const first = await post("/work-comms/meetings", "meet-1", {
       title: "Intro call",

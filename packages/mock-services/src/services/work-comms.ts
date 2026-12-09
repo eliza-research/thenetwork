@@ -178,6 +178,7 @@ export async function handleWorkCommsRequest(
         simulateBounce: body.simulateBounce === true,
         simulateSoftBounce: body.simulateSoftBounce === true,
         bounceType: typeof body.bounceType === "string" ? body.bounceType : null,
+        bounceReason: typeof body.bounceReason === "string" ? body.bounceReason : null,
       }),
     );
     if (idempotencyKey) {
