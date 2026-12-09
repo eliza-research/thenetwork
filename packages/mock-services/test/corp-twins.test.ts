@@ -826,6 +826,25 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(merged.status).toBe(200);
     expect(merged.json.merged).toBe(true);
 
+    // A review submitted after merge must be refused (GitHub only accepts
+    // reviews on open PRs): no new review row, no second review webhook.
+    const reviewEvents = async (): Promise<number> => {
+      const sink = await jsonGet(`${mock.url}/_mock/state/webhooks-sink`);
+      const recent = sink.json.recent as Array<Record<string, unknown>>;
+      return recent.filter((e) => String(e.path).includes("pull_request_review.submitted")).length;
+    };
+    const reviewEventsBefore = await reviewEvents();
+    const lateReview = await jsonPost(`${ghBase}/repos/thenetwork/core/pulls/${prNum}/reviews`, {
+      reviewer: "late_reviewer",
+      event: "CHANGES_REQUESTED",
+    });
+    expect(lateReview.status).toBe(409);
+    expect(lateReview.json.code).toBe("ALREADY_MERGED");
+    const prAfter = await jsonGet(`${ghBase}/repos/thenetwork/core/pulls/${prNum}`);
+    const reviewsAfter = (prAfter.json.pull_request as Record<string, unknown>).reviews as unknown[];
+    expect(reviewsAfter).toHaveLength(1);
+    expect(await reviewEvents()).toBe(reviewEventsBefore);
+
     // Canary Deployment lifecycle
     const dep = await jsonPost(`${ghBase}/repos/thenetwork/core/deployments`, { ref: headSha, trafficPct: 1 });
     expect(dep.status).toBe(201);

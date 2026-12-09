@@ -357,6 +357,19 @@ export async function handleCorpGpuGithubRequest(
     const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
     if (idem.hit) return idem.hit;
 
+    // Reviews may only be submitted on open PRs (as on GitHub). A merged or
+    // closed PR is terminal: refuse instead of appending a review row and
+    // re-emitting pull_request_review.submitted for a settled PR.
+    if (pr.state !== "open") {
+      const errBody = {
+        ok: false,
+        code: pr.state === "merged" ? "ALREADY_MERGED" : "PR_CLOSED",
+        error: pr.state === "merged" ? `PR #${pr.number} is already merged.` : `PR #${pr.number} is closed.`,
+      };
+      idem.save(409, errBody);
+      return { service: "corp_gpu_github", response: jsonResponse(errBody, 409) };
+    }
+
     const reviewer = strField(body, "reviewer", "maintainer").trim();
     const rawEvent = strField(body, "event", "APPROVED").trim().toUpperCase();
     const state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" =

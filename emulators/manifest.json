@@ -278,7 +278,7 @@
         "packages/mock-services/src/services/corp-gpu-github.ts"
       ],
       "status": "unverified",
-      "contractHash": "2db48324fb9e69609f4fea6676463103e89b42c576386ac1bca08f7a87052e09",
+      "contractHash": "2f25ac966f428e705a5ce29502deae7f80c33837126a59c79dc5701efb3ebe87",
       "notes": "Stateful fiat GPU (RunPod/Lambda/Hetzner) and GitHub PR/CheckRun/Canary Deployment twin."
     },
     {
