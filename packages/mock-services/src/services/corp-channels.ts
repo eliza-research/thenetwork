@@ -250,6 +250,32 @@ export async function handleCorpChannelsRequest(
       rawStatus === "sent" || rawStatus === "delivered" || rawStatus === "read" || rawStatus === "failed"
         ? rawStatus
         : "delivered";
+    const receiptRank: Record<CorpChannelMessageRecord["status"], number> = {
+      sent: 0,
+      delivered: 1,
+      read: 2,
+      failed: 1,
+    };
+    const regresses =
+      status !== msg.status &&
+      (msg.status === "read" ||
+        msg.status === "failed" ||
+        (status === "failed" && msg.status !== "sent") ||
+        receiptRank[status] < receiptRank[msg.status]);
+    if (regresses) {
+      const errBody = {
+        ok: false,
+        code: "RECEIPT_STATUS_REGRESSION",
+        error: `Receipt status '${status}' cannot replace current status '${msg.status}'.`,
+        message: msg,
+      };
+      idem.save(409, errBody);
+      return {
+        service: "corp_channels",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { id, code: "RECEIPT_STATUS_REGRESSION", status: msg.status },
+      };
+    }
     msg.status = status;
     msg.updatedAtMs = nowMs;
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_channels", `channel.message.${status}`, {
