@@ -374,6 +374,10 @@ export async function handleS3Request(
         }
         orderedParts.push([partNum, found]);
       }
+    } else if (/<CompleteMultipartUpload(?:\s[^>]*)?\/?>/.test(xmlBody)) {
+      // An explicitly empty part list is not a missing one: reject it below
+      // instead of falling back to every uploaded part.
+      orderedParts = [];
     } else {
       orderedParts = [...mpu.parts.entries()].sort((a, b) => a[0] - b[0]);
     }

@@ -73,4 +73,20 @@ describe("s3 multipart complete part list validation", () => {
     const res = await complete("empty.bin", uploadId, []);
     expect(res.status).toBe(400);
   });
+
+  it("rejects an explicitly empty part list even when parts were uploaded", async () => {
+    const uploadId = await initiate("empty-list.bin");
+    await putPart("empty-list.bin", uploadId, 1, "hello");
+
+    const res = await complete("empty-list.bin", uploadId, []);
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("MalformedXML");
+
+    const ok = await complete("empty-list.bin", uploadId, [1]);
+    expect(ok.status).toBe(200);
+
+    const got = await fetch(`${mock.url}/s3/uploads-bucket/empty-list.bin`);
+    expect(got.status).toBe(200);
+    expect(await got.text()).toBe("hello");
+  });
 });
