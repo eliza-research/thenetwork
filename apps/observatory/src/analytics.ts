@@ -303,7 +303,10 @@ export function buildAnalyticsEngineFromState(
         isAdultVerified: ageBand === "18+",
       });
       const st = o.status[memberId];
-      if (st === "attended" || o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED") {
+      // A held meeting counts only for participants recorded as attended;
+      // no_show/cancelled/declined participants did not meet. Unrecorded
+      // status on a held opportunity keeps the legacy count.
+      if (st === "attended" || (st === undefined && (o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED"))) {
         const at = o.meetingAt ?? o.updatedAt;
         const enj = o.enjoyment[memberId];
         const prevMeet = firstMeetingByMember.get(memberId);
