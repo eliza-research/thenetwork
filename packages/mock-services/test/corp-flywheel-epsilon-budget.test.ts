@@ -12,6 +12,17 @@ describe("corp flywheel DP epsilon budget", () => {
     await mock.stop(true);
   });
 
+  it("does not round sub-hundredth epsilon down before comparing", async () => {
+    const res = await fetch(`${mock.url}/mock/corp/evolution/flywheel/export`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ epsilon: 2.0049, recordCount: 10 }),
+    });
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(res.status).toBe(400);
+    expect(json.code).toBe("DP_EPSILON_EXCEEDED");
+  });
+
   it("bounds cumulative epsilon across exports at 2.00", async () => {
     const post = async (path: string, body: Record<string, unknown>) => {
       const res = await fetch(`${mock.url}${path}`, {
@@ -37,4 +48,5 @@ describe("corp flywheel DP epsilon budget", () => {
     expect(drained.status).toBe(400);
     expect(drained.json.code).toBe("DP_EPSILON_EXCEEDED");
   });
+
 });
