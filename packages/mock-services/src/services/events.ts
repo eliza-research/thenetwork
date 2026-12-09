@@ -476,7 +476,11 @@ export async function handleEventsRequest(
     }
     if (token) {
       const tokenRec = ctx.state.opsRecords.get(token);
-      if (!tokenRec || tokenRec.provider !== "luma" || tokenRec.kind !== "cancel_token" || tokenRec.payload.event_id !== eventId) {
+      const expiresAtMs = tokenRec ? Date.parse(String(tokenRec.payload.expires_at ?? "")) : Number.NaN;
+      if (!tokenRec || tokenRec.provider !== "luma" || tokenRec.kind !== "cancel_token" || tokenRec.payload.event_id !== eventId || !Number.isFinite(expiresAtMs) || nowMs > expiresAtMs) {
+        if (tokenRec && Number.isFinite(expiresAtMs) && nowMs > expiresAtMs) {
+          ctx.state.opsRecords.delete(token);
+        }
         return { service: "luma", response: jsonResponse({ error: "invalid_cancellation_token", event_id: eventId }, 400) };
       }
       ctx.state.opsRecords.delete(token);
