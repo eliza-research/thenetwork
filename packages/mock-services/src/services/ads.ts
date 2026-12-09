@@ -199,19 +199,17 @@ export async function handleAdsRequest(
       const pixelId = capiMatch[1]!;
       const events = Array.isArray(body.data) ? body.data : [];
       for (const ev of events) {
-        if (ev && typeof ev === "object" && !Array.isArray(ev)) {
-          const evObj = ev as Record<string, unknown>;
-          if (evObj.action_source !== undefined && (typeof evObj.action_source !== "string" || !evObj.action_source.trim())) {
-            return {
-              service,
-              response: jsonResponse(
-                { error: { code: 100, type: "OAuthException", message: "(#100) Invalid parameter: action_source must be a non-empty string" } },
-                400,
-                headers,
-              ),
-              rateLimit: rateMeta,
-            };
-          }
+        const evObj = ev && typeof ev === "object" && !Array.isArray(ev) ? (ev as Record<string, unknown>) : undefined;
+        if (!evObj || typeof evObj.action_source !== "string" || !evObj.action_source.trim()) {
+          return {
+            service,
+            response: jsonResponse(
+              { error: { code: 100, type: "OAuthException", message: "(#100) Invalid parameter: action_source must be a non-empty string" } },
+              400,
+              headers,
+            ),
+            rateLimit: rateMeta,
+          };
         }
       }
       const attributed: string[] = [];

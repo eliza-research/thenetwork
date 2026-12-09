@@ -42,6 +42,20 @@ describe("meta CAPI batch validation", () => {
     // The valid first event must not be recorded when the batch is rejected.
     expect(await conversions()).toBe(0);
 
+    // Mixed valid/invalid batches: non-object entries and a missing
+    // action_source must also be rejected in the pre-pass, recording nothing.
+    for (const invalid of [null, "Lead", ["Lead"], { event_name: "Lead" }]) {
+      const mixed = await fetch(`${mock.url}/ads/meta/v21.0/123456789/events`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          data: [{ event_name: "Lead", action_source: "website" }, invalid],
+        }),
+      });
+      expect(mixed.status).toBe(400);
+      expect(await conversions()).toBe(0);
+    }
+
     const accepted = await fetch(`${mock.url}/ads/meta/v21.0/123456789/events`, {
       method: "POST",
       headers: { "content-type": "application/json" },
