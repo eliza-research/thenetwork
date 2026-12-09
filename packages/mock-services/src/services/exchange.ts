@@ -478,7 +478,7 @@ export async function handleExchangeRequest(
     const site = decodeURIComponent(actionUpdateMatch[1]!) as SeedExchangeListing["site"];
     const actionId = decodeURIComponent(actionUpdateMatch[2]!);
     const verb = actionUpdateMatch[3];
-    const existing = l2.exchangeActions.find((a) => a.id === actionId);
+    const existing = l2.exchangeActions.find((a) => a.id === actionId && a.site === site);
     if (!existing) {
       return {
         service: "exchange",
@@ -493,6 +493,18 @@ export async function handleExchangeRequest(
         : verb === "complete"
           ? "completed"
           : strField(body, "status", existing.status ?? "accepted");
+    if (
+      (existing.status === "cancelled" || existing.status === "completed") &&
+      requestedStatus !== existing.status
+    ) {
+      return {
+        service: "exchange",
+        response: jsonResponse(
+          { error: "action_terminal", actionId, status: existing.status },
+          409,
+        ),
+      };
+    }
     if (
       requestedStatus === "requested" ||
       requestedStatus === "sent" ||
