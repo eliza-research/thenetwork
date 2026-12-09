@@ -968,4 +968,53 @@ describe("packages/mock-services external HTTP contracts", () => {
     expect(injectRes.row.fromEmail).toBe("sender@alias.test");
     expect(injectRes.row.snippet).toBe("Hello from alias");
   });
+
+  it("refuses WDA session creation while the iOS device is offline and creates no session or bundle stamp", async () => {
+    const telemetry = (body: Record<string, unknown>) =>
+      fetch(`${mock.url}/_mock/devices/telemetry`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ serial: "IOS-TWIN-0001", ...body }),
+      });
+    const createSession = () =>
+      fetch(`${mock.url}/wda/session`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ capabilities: { bundleId: "com.example.offline" } }),
+      });
+
+    await telemetry({ online: false });
+    const status = (await (await fetch(`${mock.url}/wda/status`)).json()) as {
+      value: { ready: boolean; state: string };
+    };
+    expect(status.value.ready).toBe(false);
+    expect(status.value.state).toBe("offline");
+
+    const refused = await createSession();
+    expect(refused.status).toBe(503);
+    const refusedBody = (await refused.json()) as { error?: string; value?: { error?: string } };
+    expect(refusedBody.error).toBe("device_offline");
+    expect(refusedBody.value?.error).toBe("device_offline");
+
+    const wdaState = (await (await fetch(`${mock.url}/_mock/state/wda`)).json()) as {
+      sessions: unknown[];
+      actions: Array<{ kind: string }>;
+    };
+    expect(wdaState.sessions).toHaveLength(0);
+    expect(wdaState.actions.filter((a) => a.kind === "create_session")).toHaveLength(0);
+    const device = (await (await fetch(`${mock.url}/_mock/devices/telemetry?serial=IOS-TWIN-0001`)).json()) as {
+      device: { lastBundleOrPackage: string };
+    };
+    expect(device.device.lastBundleOrPackage).toBe("com.apple.mobilesafari");
+
+    await telemetry({ online: true });
+    const created = await createSession();
+    expect(created.status).toBe(200);
+    const createdBody = (await created.json()) as { sessionId?: string };
+    expect(createdBody.sessionId).toBeTruthy();
+
+    await telemetry({ captchaActive: true });
+    const captchaCreate = await createSession();
+    expect(captchaCreate.status).toBe(200);
+  });
 });
