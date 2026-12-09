@@ -300,6 +300,15 @@ export async function handleCorpMissionsRequest(
 
     const campaignId = strField(body, "campaignId").trim();
     const campaign = campaignId ? st.campaigns.get(campaignId) : undefined;
+    if (campaignId && !campaign) {
+      const errBody = { ok: false, code: "CAMPAIGN_NOT_FOUND", error: `Unknown campaign ${campaignId}` };
+      idem.save(404, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 404),
+        responseSummary: { code: "CAMPAIGN_NOT_FOUND", campaignId },
+      };
+    }
 
     st.seenQrCodes.add(qrCode);
     st.seenNonces.add(nonce);
