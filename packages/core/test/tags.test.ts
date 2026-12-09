@@ -224,7 +224,25 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     expect(evaluateTagHardFilters(catAllergic, [makeTag("pet:has_dogs")], "Friend")).toBeNull();
     const dogAllergic = [makeTag("pet:dog_allergy", { polarity: "avoids", filterMode: "hard" })];
     expect(evaluateTagHardFilters(dogAllergic, [makeTag("pet:has_cats")], "Friend")).toBeNull();
+
+    const context = { lane: "Friend", isMinor: false } as const;
+    const affirmative = extractTagsDeterministic("I am allergic to pets", context).tags;
+    const owner = extractTagsDeterministic("I have a cat", context).tags;
+    expect(affirmative.map(tag => tag.tagId)).toContain("pet:pet_allergy");
+    expect(evaluateTagHardFilters(affirmative, owner, "Friend")).toBe("tag_hard_conflict");
   });
+
+  test.each(["I am not allergic to pets", "I AM NOT ALLERGIC TO PETS"])(
+    "does not reject a cat owner when the member says %s",
+    (statement) => {
+      const context = { lane: "Friend", isMinor: false } as const;
+      const member = extractTagsDeterministic(statement, context).tags;
+      const owner = extractTagsDeterministic("I have a cat", context).tags;
+      expect(member.map(tag => tag.tagId)).not.toContain("pet:pet_allergy");
+      expect(owner.map(tag => tag.tagId)).toContain("pet:has_cats");
+      expect(evaluateTagHardFilters(member, owner, "Friend")).toBeNull();
+    },
+  );
 
   test("Zero-Tag Invariance, IDF weighting, hierarchy credit, complement boost, and soft-conflict floor", () => {
     const idf = buildTagIdfTable(

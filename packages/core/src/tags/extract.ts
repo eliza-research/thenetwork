@@ -65,6 +65,7 @@ const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
+  "pet:pet_allergy",
   "pet:no_pets",
   "lifestyle:no_smoking",
   "lifestyle:no_420",
