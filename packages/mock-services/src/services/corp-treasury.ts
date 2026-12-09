@@ -338,6 +338,14 @@ export async function handleCorpTreasuryRequest(
       ];
     }
 
+    if (st.patronPoolBalanceCents + patronShareCents < 0 || st.capitalPoolBalanceCents + capitalShareCents < 0) {
+      const reason = `Ledger entry would drive a pool below zero: patron=${st.patronPoolBalanceCents + patronShareCents}c, capital=${st.capitalPoolBalanceCents + capitalShareCents}c.`;
+      st.rejectedAttempts.push({ code: "INSUFFICIENT_POOL_BALANCE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INSUFFICIENT_POOL_BALANCE", error: reason };
+      idem.save(400, errBody);
+      return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
+    }
+
     st.patronPoolBalanceCents += patronShareCents;
     st.capitalPoolBalanceCents += capitalShareCents;
     const entry: CorpTreasuryLedgerEntry = {
