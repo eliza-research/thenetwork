@@ -1351,7 +1351,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       const { grant, flow: authorized } = await checkTokenGrant(read, t.grantId, t.expiresAt, at);
       if (!grant || !canReadRefreshBinding(authorized)) return refused(authorized);
       if (grantAppClosed(grant)) return json(401, { error: "invalid_client" });
-      const asked = form.get("scope") === null ? t.scopes : parseScopes(form.get("scope"), scopesOn(grant.app));
+      const scopeParam = form.get("scope");
+      const asked = scopeParam === null || scopeParam.trim() === "" ? t.scopes : parseScopes(scopeParam, scopesOn(grant.app));
       const scopeAllowed = !!asked && asked.every(s => t.scopes.includes(s));
       const res = form.get("resource");
       const resourceMatches = scopeAllowed && (!res || servedResource(res, c)?.resource === t.resource);

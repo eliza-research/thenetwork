@@ -263,6 +263,17 @@ describe("scopes", () => {
     expect((await call(env, `${origin(PEON)}/mcp`, "app_info", { app: "peon" }, { token: token.access_token })).body!.result.isError).toBe(false);
   });
 
+  test("an empty scope on refresh keeps the granted scopes, like an omitted scope", async () => {
+    const env = setup();
+    const narrow = await connect(env, PEON, PHONE_A, { scope: "apps:read" });
+    const keptNarrow = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: narrow.token.refresh_token, client_id: narrow.client.client_id, scope: "" });
+    expect([keptNarrow.res.status, keptNarrow.body.scope]).toEqual([200, "apps:read"]);
+    const wide = await connect(env, PEON, PHONE_B, { scope: "apps:read membership:read profile:write profile:read" });
+    expect(wide.token.scope).toBe("apps:read membership:read profile:write profile:read");
+    const keptWide = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: wide.token.refresh_token, client_id: wide.client.client_id, scope: " " });
+    expect([keptWide.res.status, keptWide.body.scope]).toEqual([200, "apps:read membership:read profile:write profile:read"]);
+  });
+
   test("an unknown scope is refused at authorize", async () => {
     const env = setup();
     const reg = await register(env, PEON);
