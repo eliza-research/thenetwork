@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
+import { allQuintShardHashes, importClosure, simBlockHash } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
 import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
 
@@ -111,5 +111,14 @@ describe("CI performance tooling", () => {
       expect(hash).toMatch(/^[0-9a-f]{24}$/);
     }
     expect(new Set(Object.values(quint)).size).toBe(4);
+  });
+
+  test("ci-hash import closure follows package exports subpaths", () => {
+    const landing = importClosure(["packages/ui/src/brand/landing.ts"]);
+    expect(landing.has("packages/design-system/src/brands.ts")).toBe(true);
+    const journeys = importClosure(["scripts/sim/journeys.ts"]);
+    expect(journeys.has("packages/design-system/src/brands.ts")).toBe(true);
+    const map = importClosure(["apps/observatory/web/map.ts"]);
+    expect(map.has("packages/network/src/geo.ts")).toBe(true);
   });
 });
