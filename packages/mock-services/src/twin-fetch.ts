@@ -884,6 +884,7 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
           : undefined;
 
     let currentUrl = initialUrl;
+    let logicalUrl = initialUrl;
 
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
       const headers = new Headers(baseHeaders);
@@ -950,12 +951,26 @@ export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch
         baseHeaders.delete("content-length");
       }
 
-      if (originOf(nextUrl) !== originOf(targetUrl)) {
+      let logicalNextUrl = nextUrl;
+      if (isLoopbackUrl(nextUrl) && !isLoopbackUrl(logicalUrl)) {
+        logicalNextUrl = logicalUrl;
+      } else {
+        try {
+          logicalNextUrl = new URL(location, logicalUrl).href;
+        } catch {
+          logicalNextUrl = nextUrl;
+        }
+      }
+      if (
+        originOf(nextUrl) !== originOf(targetUrl) &&
+        originOf(logicalNextUrl) !== originOf(logicalUrl)
+      ) {
         baseHeaders.delete("authorization");
         baseHeaders.delete("cookie");
       }
       baseHeaders.delete("x-twin-original-url");
 
+      logicalUrl = logicalNextUrl;
       currentUrl = nextUrl;
     }
 

@@ -818,6 +818,65 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     }
   });
 
+  it("keeps Authorization and Cookie on a same-host absolute redirect and strips them cross-host", async () => {
+    const redirectServer = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (req) => {
+        const u = new URL(req.url);
+        if (u.pathname === "/absolute-same-host") {
+          return new Response(null, { status: 302, headers: { location: "https://api.example.test/next" } });
+        }
+        if (u.pathname === "/relative") {
+          return new Response(null, { status: 302, headers: { location: "/next" } });
+        }
+        if (u.pathname === "/absolute-cross-host") {
+          return new Response(null, { status: 302, headers: { location: "https://other.example.test/next" } });
+        }
+        return new Response(
+          JSON.stringify({
+            authorization: req.headers.get("authorization"),
+            cookie: req.headers.get("cookie"),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    try {
+      const origin = redirectServer.url.toString().replace(/\/$/, "");
+      const fetchTwin = createTwinFetch({
+        mockBaseUrl: origin,
+        strict: true,
+        env: { NODE_ENV: "test" },
+        extraRules: [
+          {
+            id: "example_test",
+            match: (u) => u.hostname.endsWith(".example.test"),
+            rewrite: (u, base) => `${base}${u.pathname}${u.search}`,
+          },
+        ],
+      });
+      const headers = { authorization: "Bearer twin-secret", cookie: "session=twin-cookie" };
+      const sameHost = await fetchTwin("https://api.example.test/absolute-same-host", { headers });
+      expect(sameHost.status).toBe(200);
+      expect(await sameHost.json()).toEqual({
+        authorization: "Bearer twin-secret",
+        cookie: "session=twin-cookie",
+      });
+      const relative = await fetchTwin("https://api.example.test/relative", { headers });
+      expect(relative.status).toBe(200);
+      expect(await relative.json()).toEqual({
+        authorization: "Bearer twin-secret",
+        cookie: "session=twin-cookie",
+      });
+      const crossHost = await fetchTwin("https://api.example.test/absolute-cross-host", { headers });
+      expect(crossHost.status).toBe(200);
+      expect(await crossHost.json()).toEqual({ authorization: null, cookie: null });
+    } finally {
+      await redirectServer.stop(true);
+    }
+  });
+
   it("returns city-specific open-data schemas for SF, LA, Chicago, and Austin via twinFetch", async () => {
     const sfRes = await twinFetch("https://data.sfgov.org/resource/pyih-qa8i.json?$limit=5");
     expect(sfRes.status).toBe(200);
