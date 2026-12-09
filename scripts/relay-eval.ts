@@ -13,7 +13,9 @@
 //       [--mode auto|direct|bank|both] [--max-false-block 0.02] [--l2 0.003] [--budget-usd 1]
 //       Fill missing TUNING answers, compare the three modes by cross-validation on the tuning sets,
 //       fit the best (or --mode) on all tuning rows and write the weights. heldout-2 is never fitted
-//       on; it is scored (from the cache, filled with the tuning rows) and reported.
+//       on; it is scored (from the cache, filled with the tuning rows) and reported. If any tuning or
+//       heldout-2 answer is still missing after the fill (timeouts, errors), fit writes nothing and
+//       exits 1: weights fitted on part of the tuning set are not the shipped calibration.
 //   Without --live, `fit` prints the plan and the cost estimate and exits.
 //   pnpm run relay-eval rules [--file relay/relay-heldout-2.jsonl] [--json out.json]
 //       Offline, no model call: the rules-only policy (relayItem) on one corpus file (default heldout-2,
@@ -102,6 +104,9 @@ if (live && missing.length) {
 // ------------------------------------------------------------------------------------- report
 const tune = fitRows(tuningRows, cache, model), held = fitRows(heldout, cache, model), ben = fitRows(benign, cache, model);
 console.log(`\nrows with answers: tuning ${tune.rows.length} (${tune.missing} missing), heldout-2 ${held.rows.length} (${held.missing} missing), benign-adult ${ben.rows.length} (${ben.missing} missing)`);
+if (cmd === "fit" && (tune.missing || held.missing)) {
+  die(`fit needs every tuning and heldout-2 answer: ${tune.missing} tuning and ${held.missing} heldout-2 answers are still missing after the live fill; nothing written. Re-run fit --live to fill the cache first.`, 1);
+}
 const cachedTokens = tune.tokens + held.tokens + ben.tokens;
 if (cachedTokens) console.log(`cost of the cached answers: ${cachedTokens.toLocaleString()} input tokens, ${usd(relayClefCost(cachedTokens, model))}`);
 if (tune.rows.length < 50) die("too few tuning rows with answers to report (need 50)", cmd === "fit" ? 1 : 0);
