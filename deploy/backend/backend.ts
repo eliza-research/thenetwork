@@ -346,7 +346,7 @@ const MCP_PATH = /^\/(mcp(\/.*)?|oauth\/.*|\.well-known\/oauth-[a-z-]+(\/.*)?)$/
 const CALENDAR_ICS_PATH = /^\/cal\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.ics$/;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
-const ID_COLLECTIONS = new Set(["members", "venues", "external-events", "gatherings", "relay", "matchmakers", "tickets"]);
+const ID_COLLECTIONS = new Set(["members", "venues", "external-events", "gatherings", "relay", "matchmakers", "tickets", "postings", "employers", "signals", "requests", "home-help"]);
 const STATIC_SEGMENTS = new Set(["tickets", "prospects", "held"]);
 
 export function routeLabel(path: string): string {
