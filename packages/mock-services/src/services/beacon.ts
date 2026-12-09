@@ -165,6 +165,9 @@ export async function handleBeaconAndDubRequest(
     }
     const domain = strField(body, "domain", "go.ntwrk.party");
     const slug = strField(body, "key") || ctx.registry.nextId(ctx.state, "slug");
+    if (ctx.state.dubBySlug.has(slug)) {
+      return { service: "dub", response: jsonResponse({ error: `link key '${slug}' is already in use` }, 409) };
+    }
     const id = ctx.registry.nextId(ctx.state, "dub");
     const shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(slug)}`;
     const link: DubLinkRecord = {
@@ -231,11 +234,14 @@ export async function handleBeaconAndDubRequest(
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
     }
     const body = await parseJsonBody(req);
+    const nextKey = strField(body, "key");
+    if (nextKey && nextKey !== link.key && ctx.state.dubBySlug.has(nextKey)) {
+      return { service: "dub", response: jsonResponse({ error: `link key '${nextKey}' is already in use` }, 409) };
+    }
     const nextUrl = strField(body, "url");
     if (nextUrl) link.destinationUrl = nextUrl;
     const nextDomain = strField(body, "domain");
     if (nextDomain) link.domain = nextDomain;
-    const nextKey = strField(body, "key");
     if (nextKey && nextKey !== link.key) {
       ctx.state.dubBySlug.delete(link.key);
       link.key = nextKey;
@@ -261,7 +267,9 @@ export async function handleBeaconAndDubRequest(
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
     }
     ctx.state.dubLinks.delete(link.id);
-    ctx.state.dubBySlug.delete(link.key);
+    if (ctx.state.dubBySlug.get(link.key) === link.id) {
+      ctx.state.dubBySlug.delete(link.key);
+    }
     return {
       service: "dub",
       response: jsonResponse({ id: link.id, key: link.key, deleted: true }, 200),
