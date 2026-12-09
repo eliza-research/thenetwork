@@ -59,6 +59,16 @@ describe("sigv4 presigned url expiry", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("rejects X-Amz-Expires=0 even at the exact issue instant", () => {
+    expect(verify("0", issuedMs)).toEqual({ ok: false, reason: "malformed_auth" });
+  });
+
+  it("accepts the valid X-Amz-Expires bounds 1 and 604800", () => {
+    expect(verify("1", issuedMs).ok).toBe(true);
+    expect(verify("604800", issuedMs).ok).toBe(true);
+    expect(verify("604801", issuedMs).ok).toBe(false);
+  });
+
   it("still accepts an unexpired presigned url and rejects an expired one", () => {
     expect(verify("3600", issuedMs + 60_000).ok).toBe(true);
     const expired = verify("3600", issuedMs + 3601_000);

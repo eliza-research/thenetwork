@@ -280,9 +280,10 @@ function verifyQuerySigV4(
   if (alg !== "AWS4-HMAC-SHA256" || !credential || !amzDate || !expiresRaw || !signedHeadersRaw || !signature) {
     return { ok: false, reason: "malformed_auth" };
   }
-  // SigV4 presigned URLs must carry X-Amz-Expires, capped at seven days;
-  // without the cap a signed URL can be made to live effectively forever.
-  if (!/^\d+$/.test(expiresRaw) || Number(expiresRaw) > 604_800) {
+  // SigV4 presigned URLs must carry X-Amz-Expires in 1..604800 seconds
+  // (seven days); without the cap a signed URL can live effectively forever,
+  // and 0 is not a positive expiry.
+  if (!/^\d+$/.test(expiresRaw) || Number(expiresRaw) < 1 || Number(expiresRaw) > 604_800) {
     return { ok: false, reason: "malformed_auth" };
   }
   const credMatch = /^([^/]+)\/(\d{8})\/([^/]+)\/([^/]+)\/aws4_request$/.exec(credential);
