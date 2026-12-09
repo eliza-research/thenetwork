@@ -21,6 +21,22 @@ function tilePngAsset(): { png: Uint8Array; etag: string } {
   return { png: cachedTilePng, etag: cachedTileEtag };
 }
 
+// RFC 9110 weak comparison for If-None-Match: a weak tag matches its
+// strong form, a comma-separated list matches on any member, and a
+// bare "*" matches any current representation. Malformed tags (for
+// example an unquoted or unclosed value) never match.
+function ifNoneMatchMatches(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  const value = header.trim();
+  if (value === "*") return true;
+  const target = etag.startsWith("W/") ? etag.slice(2).trim() : etag;
+  return value.split(",").some((part) => {
+    const tag = part.trim();
+    const normalized = tag.startsWith("W/") ? tag.slice(2).trim() : tag;
+    return normalized === target;
+  });
+}
+
 const TILE_PATH_RE = /^\/(?:_mock\/)?tiles\/(-?\d+)\/(-?\d+)\/(-?\d+)\.png$/;
 
 export function handleTilesRequest(
@@ -74,7 +90,7 @@ export function handleTilesRequest(
     "accept-ranges": "bytes",
     etag,
   };
-  if (req.headers.get("if-none-match")?.trim() === etag) {
+  if (ifNoneMatchMatches(req.headers.get("if-none-match"), etag)) {
     return {
       service: "tiles",
       response: new Response(null, { status: 304, headers: baseHeaders }),
