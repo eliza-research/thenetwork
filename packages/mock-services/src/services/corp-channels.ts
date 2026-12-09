@@ -251,6 +251,7 @@ export async function handleCorpChannelsRequest(
         ? rawStatus
         : "delivered";
     const receiptRank: Record<CorpChannelMessageRecord["status"], number> = {
+      queued: -1,
       sent: 0,
       delivered: 1,
       read: 2,
