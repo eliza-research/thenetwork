@@ -1398,50 +1398,56 @@ export async function handleSocialRequest(
       const text = strField(body, "body") || strField(body, "text");
       const campaignId = strField(body, "campaignId") || undefined;
       const isInmail = body.inmail === true || strField(body, "messageType").toUpperCase() === "INMAIL";
-      const dmIds: string[] = [];
-      for (const to of recipients) {
-        const citizen = resolveCitizen(ctx.state, {
+      const resolved = recipients.map((to) => ({
+        to,
+        citizen: resolveCitizen(ctx.state, {
           citizenId: to,
           linkedinHandle: to,
           linkedinUrl: to,
           apolloPersonId: to,
           email: to,
-        });
-        if (citizen) {
-          if (citizen.state.linkedinConnection === "blocked") {
+        }),
+      }));
+      let inmailCreditsNeeded = 0;
+      for (const { to, citizen } of resolved) {
+        if (!citizen) continue;
+        if (citizen.state.linkedinConnection === "blocked") {
+          return {
+            service: "linkedin",
+            response: jsonResponse({ error: "recipient_blocked", recipient: to }, 403, rateHeaders),
+            rateLimit: rateMeta,
+          };
+        }
+        if (citizen.state.linkedinConnection !== "1st") {
+          if (!isInmail) {
             return {
               service: "linkedin",
-              response: jsonResponse({ error: "recipient_blocked", recipient: to }, 403, rateHeaders),
+              response: jsonResponse(
+                {
+                  error: "not_connected_inmail_required",
+                  message: "Recipient is not a 1st-degree connection; send an invitation first or pass inmail: true",
+                  recipient: to,
+                  linkedinConnection: citizen.state.linkedinConnection,
+                },
+                403,
+                rateHeaders,
+              ),
               rateLimit: rateMeta,
             };
           }
-          if (citizen.state.linkedinConnection !== "1st") {
-            if (!isInmail) {
-              return {
-                service: "linkedin",
-                response: jsonResponse(
-                  {
-                    error: "not_connected_inmail_required",
-                    message: "Recipient is not a 1st-degree connection; send an invitation first or pass inmail: true",
-                    recipient: to,
-                    linkedinConnection: citizen.state.linkedinConnection,
-                  },
-                  403,
-                  rateHeaders,
-                ),
-                rateLimit: rateMeta,
-              };
-            }
-            if (ctx.state.linkedinInmailCredits <= 0) {
-              return {
-                service: "linkedin",
-                response: jsonResponse({ error: "insufficient_inmail_credits" }, 402, rateHeaders),
-                rateLimit: rateMeta,
-              };
-            }
-            ctx.state.linkedinInmailCredits -= 1;
+          inmailCreditsNeeded += 1;
+          if (inmailCreditsNeeded > ctx.state.linkedinInmailCredits) {
+            return {
+              service: "linkedin",
+              response: jsonResponse({ error: "insufficient_inmail_credits" }, 402, rateHeaders),
+              rateLimit: rateMeta,
+            };
           }
         }
+      }
+      ctx.state.linkedinInmailCredits -= inmailCreditsNeeded;
+      const dmIds: string[] = [];
+      for (const { to, citizen } of resolved) {
         const dmId = ctx.registry.nextId(ctx.state, "li_dm");
         dmIds.push(dmId);
         ctx.state.socialDms.push({
