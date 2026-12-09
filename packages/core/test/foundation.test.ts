@@ -91,4 +91,18 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
     expect(DRINKING_VALUE_NON_DRINKER_TOKENS.has("never")).toBe(true);
     expect(DRINKING_VALUE_NON_DRINKER_TOKENS.has("none")).toBe(true);
   });
+
+  it("reads canonical no_smoking and dating-prefixed legacy tokens as red lines", () => {
+    for (const tag of ["no_smoking", "lifestyle:no_smoking", "dating:dealbreaker:smoker"]) {
+      const lines = extractMemberRedLines([{ tags: [tag], value: "" }]);
+      expect(lines.smokeFree).toBe(true);
+      expect(lines.hasVenueRedLines).toBe(true);
+    }
+    for (const tag of ["dating:drinking:never", "dating:drinking:none"]) {
+      const lines = extractMemberRedLines([{ tags: [tag], value: "" }]);
+      expect(lines.nonDrinker).toBe(true);
+      expect(lines.alcoholOptional).toBe(true);
+      expect(lines.hasVenueRedLines).toBe(true);
+    }
+  });
 });

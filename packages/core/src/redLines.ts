@@ -34,6 +34,8 @@ export const NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
   "nondrinker",
   "slop:drinking:never",
   "slop:drinking:none",
+  "dating:drinking:never",
+  "dating:drinking:none",
   "drinking:never",
   "drinking:none",
   "alcohol:none",
@@ -97,8 +99,10 @@ export const LOW_WALKING_TOKENS: ReadonlySet<string> = new Set([
 
 export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
   "smoke_free",
+  "no_smoking",
   "non_smoker",
   "slop:dealbreaker:smoker",
+  "dating:dealbreaker:smoker",
 ]);
 
 export const LOW_NOISE_TOKENS: ReadonlySet<string> = new Set([
