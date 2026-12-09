@@ -1070,6 +1070,8 @@ const ALLERGY_CONDITIONAL = /\b(?:if|wish|hypothetically|suppose|pretend|imagine
 const ALLERGY_TAKE_BACK = /\b(?:just kidding|kidding|jk|lol|said no one ever|scratch that|that was a lie|wrong chat)\b|^\s*not[.!]*$/i;
 const ALLERGY_NEUTRAL_AFTER = /^(?:yes|yeah|yep|thanks|thank you)[.!]*$/i;
 
+const ALLERGY_RETRACTION_PHRASE = /\bno\s+(?:food\s+)?allerg(?:y|ies)\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not|no\s+longer)\s+have\s+(?:(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|an?\s+(?:food\s+)?allergy)\b|\b(?:not|no\s+longer)\s+allergic\s+to\s+anything\b/i;
+
 export function allergyRetracted(body: string): boolean {
   const t = normText(body);
   if (!t.trim()) return false;
@@ -1082,18 +1084,18 @@ export function allergyRetracted(body: string): boolean {
   for (let index = 0; index < sentences.length; index++) {
     const s = sentences[index]!;
     const sentenceThirdPerson = ALLERGY_THIRD_PERSON.test(s.text);
-    const hasPhrase = /\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b|\bno\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b/i.test(s.text);
+    const hasPhrase = ALLERGY_RETRACTION_PHRASE.test(s.text);
     if (!/\?\s*$/.test(s.text.trim()) && !ALLERGY_EXCEPTION.test(s.text) && !ALLERGY_CONDITIONAL.test(s.text) && !/\b(?:just kidding|kidding|jk|lol)\b/i.test(s.text)) {
       const clauses = s.text.split(/[,;:]|\b(?:but|though|however)\b/);
       for (let i = 0; i < clauses.length; i++) {
         const text = clauses[i]!.trim();
-        if (!/\bno\s+(?:food\s+)?allergies\b|\bno\s+dietary\s+restrictions\b|\b(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b|\bno\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)\b/i.test(text)) continue;
+        if (!ALLERGY_RETRACTION_PHRASE.test(text)) continue;
         if (ALLERGY_THIRD_PERSON.test(text)) continue;
         if (text.includes('"')) continue;
-        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?i\s+(?:(?:have|got)\s+no\s+(?:(?:food\s+)?allergies|dietary\s+restrictions)|(?:don'?t|do\s+not)\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|no\s+longer\s+have\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))(?:\s+(?:or|and)\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))?(?:\s+anymore)?[.!]*$/i.exec(text);
+        const own = /^(?:actually\s+)?(?:(?:i'?m|i am)\s+(?:vegan|vegetarian|halal|kosher|gluten[- ]?free)\s+and\s+)?(?:i\s+(?:(?:have|got)\s+no\s+(?:(?:food\s+)?allerg(?:y|ies)|dietary\s+restrictions)|(?:don'?t|do\s+not|no\s+longer)\s+have\s+(?:(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions)|an?\s+(?:food\s+)?allergy))(?:\s+(?:or|and)\s+(?:any\s+)?(?:(?:food\s+)?allergies|dietary\s+restrictions))?|i(?:'?m|\s+am)\s+(?:not|no\s+longer)\s+allergic\s+to\s+anything)(?:\s+anymore)?[.!]*$/i.exec(text);
         if (own && i === 0 && !sentenceThirdPerson && !seenThirdPerson) clearAt = index;
         if (i === 0 && !sentenceThirdPerson && !seenThirdPerson) {
-          if (/^(?:actually\s+)?no\s+(?:food\s+)?allergies(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
+          if (/^(?:actually\s+)?no\s+(?:food\s+)?allerg(?:y|ies)(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
           if (/^(?:actually\s+)?no\s+dietary\s+restrictions(?:\s+anymore)?[.!]*$/i.test(text)) clearAt = index;
         }
       }
