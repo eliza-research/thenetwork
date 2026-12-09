@@ -47,6 +47,31 @@ describe("exchange action update site and terminal-state guards", () => {
     expect(accepted.json.status).toBe("cancelled");
   });
 
+  it("does not mutate a cancelled booking through the reply path", async () => {
+    const id = await createBooking();
+    const replied = await jsonPost(`${mock.url}/exchange/peerspace/v1/bookings/${id}/reply`, {
+      message: "See you there",
+    });
+    expect(replied.status).toBe(200);
+    expect(replied.json.action.replyText).toBe("See you there");
+
+    const cancelled = await jsonPost(`${mock.url}/exchange/peerspace/v1/bookings/${id}/cancel`);
+    expect(cancelled.status).toBe(200);
+
+    const lateReply = await jsonPost(`${mock.url}/exchange/peerspace/v1/bookings/${id}/reply`, {
+      message: "Actually, never mind",
+    });
+    expect(lateReply.status).toBe(409);
+    expect(lateReply.json.error).toBe("action_terminal");
+
+    const patchRes = await fetch(`${mock.url}/exchange/peerspace/v1/bookings/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: "cancelled", replyText: "patched" }),
+    });
+    expect(patchRes.status).toBe(409);
+  });
+
   it("does not update an action through another site's route", async () => {
     const id = await createBooking();
     const wrongSite = await jsonPost(`${mock.url}/exchange/zillow/v1/bookings/${id}/accept`);

@@ -493,10 +493,7 @@ export async function handleExchangeRequest(
         : verb === "complete"
           ? "completed"
           : strField(body, "status", existing.status ?? "accepted");
-    if (
-      (existing.status === "cancelled" || existing.status === "completed") &&
-      requestedStatus !== existing.status
-    ) {
+    if (existing.status === "cancelled" || existing.status === "completed") {
       return {
         service: "exchange",
         response: jsonResponse(
