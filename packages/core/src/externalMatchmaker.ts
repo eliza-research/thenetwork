@@ -589,6 +589,17 @@ const ALLOWED_FACET_PREFIXES = [
 const FORBIDDEN_FACET_PATTERN =
   /(raw_html|html_dump|photo_url|photo_base64|clef|appearance_score|race|ethnicity|health_diagnosis|income|ssn|last_name|employer|ig_handle|instagram|transcript)/i;
 
+const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+function cutAtGrapheme(text: string, maxUnits: number): string {
+  let out = "";
+  for (const { segment } of graphemeSegmenter.segment(text)) {
+    if (out.length + segment.length > maxUnits) break;
+    out += segment;
+  }
+  return out;
+}
+
 export function sanitizeProspectFacets(
   raw: Record<string, unknown>
 ): Record<string, string | boolean> {
@@ -606,7 +617,7 @@ export function sanitizeProspectFacets(
       clean[key] = v;
       count++;
     } else if (typeof v === "string") {
-      const val = v.trim().slice(0, 120);
+      const val = cutAtGrapheme(v.trim(), 120);
       if (
         val &&
         !FORBIDDEN_FACET_PATTERN.test(val) &&
