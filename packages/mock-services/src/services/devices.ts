@@ -154,7 +154,7 @@ export async function handleDevicesRequest(
   if (req.method === "POST" && adbActionMatch) {
     const serial = decodeURIComponent(adbActionMatch[1]!);
     const dev = st.devices.get(serial);
-    if (!dev) {
+    if (!dev || dev.platform !== "android") {
       return { service: "devices", response: jsonResponse({ error: `ADB device ${serial} not found` }, 404) };
     }
     if (!dev.online) {
