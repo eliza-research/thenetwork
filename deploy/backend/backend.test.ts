@@ -378,6 +378,13 @@ describe("logs", () => {
     expect(routeLabel("/staff/relay/held")).toBe("/staff/relay/held");
     expect(routeLabel("/matchmakers/tickets/t_55/scout")).toBe("/matchmakers/tickets/:id/scout");
     expect(routeLabel("/matchmakers/mk_9/status")).toBe("/matchmakers/:id/status");
+    expect(routeLabel("/postings/p_123/close")).toBe("/postings/:id/close");
+    expect(routeLabel("/employers/e_123/verify")).toBe("/employers/:id/verify");
+    expect(routeLabel("/signals/s_123")).toBe("/signals/:id");
+    expect(routeLabel("/privacy/requests/r_123/confirm")).toBe("/privacy/requests/:id/confirm");
+    expect(routeLabel("/privacy/requests")).toBe("/privacy/requests");
+    expect(routeLabel("/safety/home-help/h_123")).toBe("/safety/home-help/:id");
+    expect(routeLabel("/safety/home-help")).toBe("/safety/home-help");
   });
 
   test("nested fields are recursively redacted and circular objects or BigInt never crash logging", () => {
