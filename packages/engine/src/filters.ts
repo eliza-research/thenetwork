@@ -182,7 +182,9 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   ) {
     return 1;
   }
-  const completed = Math.max(0, rel.completed90d ?? rel.completedSinceLastNoShow ?? 0);
+  // completed90d is stored as 0 and never incremented; the clean streak
+  // is the recovery evidence that actually moves.
+  const completed = Math.max(0, rel.completed90d ?? 0, rel.completedSinceLastNoShow ?? 0);
   const weightedAdverse =
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)

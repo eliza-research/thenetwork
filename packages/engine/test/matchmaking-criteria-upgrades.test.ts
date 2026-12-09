@@ -12,6 +12,7 @@ import type { Candidate, EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
+import { memberReliabilityMultiplier } from "../src/filters.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -534,4 +535,12 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+  test("clean streak still recovers the reliability multiplier when completed90d is stored as 0", () => {
+    const input = emptyInput(NOW);
+    input.members.push(baseMember("u1", { homeCity: "nyc" }));
+    input.reliability = { u1: { noShows: 1, strikes: 2, completedSinceLastNoShow: 10, completed90d: 0 } };
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+    expect(memberReliabilityMultiplier(w, "u1")).toBeGreaterThan(0.9);
+  });
+
 });
