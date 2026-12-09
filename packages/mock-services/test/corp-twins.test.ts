@@ -798,6 +798,22 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(hetzJob.status).toBe(201);
     expect((await jsonPost(`${gpuBase}/jobs/${String(hetzJob.json.id)}/cancel`, {})).json.status).toBe("CANCELLED");
 
+    // Terminal jobs reject a repeat cancel with 409, like COMPLETED already does,
+    // and must not emit a second gpu.job.cancelled webhook.
+    const repeatCancel = await jsonPost(`${gpuBase}/jobs/${String(hetzJob.json.id)}/cancel`, {});
+    expect(repeatCancel.status).toBe(409);
+    expect(repeatCancel.json.code).toBe("JOB_ALREADY_CANCELLED");
+    const completedCancel = await jsonPost(`${gpuBase}/jobs/${jobId}/cancel`, {});
+    expect(completedCancel.status).toBe(409);
+    expect(completedCancel.json.code).toBe("JOB_ALREADY_COMPLETED");
+    const sinkAfterCancels = await jsonGet(`${mock.url}/_mock/state/webhooks-sink`);
+    const cancelledEvents = (sinkAfterCancels.json.recent as Array<Record<string, unknown>>).filter(
+      (e) =>
+        String(e.path).includes("/webhooks-sink/corp/corp_gpu_github/gpu.job.cancelled") &&
+        String(e.bodyText).includes(String(hetzJob.json.id)),
+    );
+    expect(cancelledEvents.length).toBe(1);
+
     // GitHub PR with Tier-2 protected path -> requires passing CheckRun AND human APPROVED review
     const prRes = await jsonPost(`${ghBase}/repos/thenetwork/core/pulls`, {
       title: "Tighten billing invariant",

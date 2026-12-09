@@ -234,8 +234,12 @@ export async function handleCorpGpuGithubRequest(
       const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
       if (idem.hit) return idem.hit;
 
-      if (job.status === "COMPLETED") {
-        const errBody = { ok: false, code: "JOB_ALREADY_COMPLETED", error: `GPU job ${id} already completed.` };
+      if (job.status === "COMPLETED" || job.status === "CANCELLED" || job.status === "FAILED") {
+        const errBody = {
+          ok: false,
+          code: `JOB_ALREADY_${job.status}`,
+          error: `GPU job ${id} already ${job.status.toLowerCase()}.`,
+        };
         idem.save(409, errBody);
         return { service: "corp_gpu_github", response: jsonResponse(errBody, 409) };
       }
