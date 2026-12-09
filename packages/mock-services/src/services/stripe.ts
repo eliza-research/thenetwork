@@ -454,8 +454,11 @@ export async function handleStripeRequest(
     }
     if (req.method === "POST") {
       const piId = strField(body, "payment_intent");
-      const pi = piId ? st.paymentIntents.get(piId) : undefined;
-      if (piId && !pi) {
+      if (!piId) {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "parameter_missing", param: "payment_intent", message: "Missing required param: payment_intent." } }, 400, headers), rateLimit: rateMeta };
+      }
+      const pi = st.paymentIntents.get(piId);
+      if (!pi) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "resource_missing", message: `No such payment_intent: '${piId}'` } }, 404, headers), rateLimit: rateMeta };
       }
       const refundedCents = piId

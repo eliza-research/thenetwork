@@ -43,5 +43,10 @@ describe("stripe refunds", () => {
 
     const unknown = await post("/ops/stripe/v1/refunds", { payment_intent: "pi_missing", amount: 100 });
     expect(unknown.status).toBe(404);
+
+    const noIntent = await post("/ops/stripe/v1/refunds", { amount: 999999 });
+    expect(noIntent.status).toBe(400);
+    const noIntentBody = (await noIntent.json()) as { error: { code: string } };
+    expect(noIntentBody.error.code).toBe("parameter_missing");
   });
 });
