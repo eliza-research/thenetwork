@@ -107,7 +107,9 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
         if (confirmsOf(m).has(c)) continue;
         for (const x of confirmsOf(m).keys()) if (x !== m && confirmsOf(x).has(c)) members.add(x);
       }
-      add({ kind: "reciprocal_ring", members: [...members], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: members.size } });
+      if (members.size <= d.ringMaxSize + 1) {
+        add({ kind: "reciprocal_ring", members: [...members], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: members.size } });
+      }
     }
   }
 

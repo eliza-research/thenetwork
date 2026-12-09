@@ -164,4 +164,33 @@ describe("detectGaming reciprocal ring", () => {
       evidence: { ringSize: 3 },
     });
   });
+
+  it("does not flag a ring whose intermediary expansion exceeds the size cap", () => {
+    const ledger = new CapitalLedger();
+    let t = 1_000;
+    const intermediaries = ["B1", "B2", "B3", "B4", "B5", "B6"];
+    for (const member of ["A", "C", ...intermediaries]) {
+      ledger.record({ id: `join-${member}`, t, type: "member_joined", member, age: 28 });
+      t += 10;
+    }
+    for (let i = 0; i < 5; i++) {
+      ledger.record({ id: `hg-ac-${i}`, t, type: "help_given", helpId: `help-ac-${i}`, helper: "A", recipient: "C" });
+      t += HOUR;
+      ledger.record({ id: `hc-ac-${i}`, t, type: "help_confirmed", helpId: `help-ac-${i}`, recipient: "C", useful: true });
+      t += HOUR;
+    }
+    for (const b of intermediaries) {
+      ledger.record({ id: `hg-${b}a`, t, type: "help_given", helpId: `help-${b}a`, helper: b, recipient: "A" });
+      t += HOUR;
+      ledger.record({ id: `hc-${b}a`, t, type: "help_confirmed", helpId: `help-${b}a`, recipient: "A", useful: true });
+      t += HOUR;
+      ledger.record({ id: `hg-c${b}`, t, type: "help_given", helpId: `help-c${b}`, helper: "C", recipient: b });
+      t += HOUR;
+      ledger.record({ id: `hc-c${b}`, t, type: "help_confirmed", helpId: `help-c${b}`, recipient: b, useful: true });
+      t += HOUR;
+    }
+
+    const flags = detectGaming(ledger.all(), t + HOUR);
+    expect(flags.find(f => f.kind === "reciprocal_ring")).toBeUndefined();
+  });
 });
