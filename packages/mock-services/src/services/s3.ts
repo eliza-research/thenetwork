@@ -377,6 +377,20 @@ export async function handleS3Request(
     } else {
       orderedParts = [...mpu.parts.entries()].sort((a, b) => a[0] - b[0]);
     }
+    if (orderedParts.length === 0) {
+      return {
+        service: "s3",
+        response: s3XmlError("MalformedXML", "The XML you provided was not well-formed or did not validate against our published schema.", url.pathname, 400),
+      };
+    }
+    for (let i = 1; i < orderedParts.length; i++) {
+      if (orderedParts[i]![0] <= orderedParts[i - 1]![0]) {
+        return {
+          service: "s3",
+          response: s3XmlError("InvalidPartOrder", "The list of parts was not in ascending order. Parts must be ordered by part number.", url.pathname, 400),
+        };
+      }
+    }
     const totalLen = orderedParts.reduce((acc, [, part]) => acc + part.body.byteLength, 0);
     const merged = new Uint8Array(totalLen);
     const rawPartMd5Digests: Buffer[] = [];
