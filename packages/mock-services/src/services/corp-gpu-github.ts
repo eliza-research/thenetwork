@@ -492,6 +492,19 @@ export async function handleCorpGpuGithubRequest(
       };
     }
     const body = await parseJsonBody(req);
+    if (run.status === "completed") {
+      return {
+        service: "corp_gpu_github",
+        response: jsonResponse(
+          {
+            ok: false,
+            code: "CHECK_RUN_ALREADY_COMPLETED",
+            error: `Check run ${id} is already completed with conclusion ${run.conclusion ?? "none"} and cannot be changed.`,
+          },
+          409,
+        ),
+      };
+    }
     const statusRaw = strField(body, "status", "completed").trim().toLowerCase();
     if (statusRaw === "queued" || statusRaw === "in_progress" || statusRaw === "completed") {
       run.status = statusRaw;
