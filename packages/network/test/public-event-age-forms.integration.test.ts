@@ -68,6 +68,7 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     { title: "Trivia Night", tags: ["games", "Min. age 21"] },
     { title: "Rooftop Jazz — Over 21s only", tags: ["music"] },
     { title: "Rooftop Jazz — Over 21 only", tags: ["music"] },
+    { title: "Late Show — Over 21s admitted", tags: ["nightlife"] },
     { title: "Late Lounge", tags: ["nightlife", "Guests must be over 21"] },
     { title: "Over-21 event", tags: ["music"] },
     { title: "Late Lounge (21s and over)", tags: ["nightlife"] },
