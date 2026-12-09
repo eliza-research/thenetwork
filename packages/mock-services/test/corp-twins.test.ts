@@ -836,6 +836,38 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     });
     expect(depStatus.status).toBe(201);
     expect((depStatus.json.deployment as Record<string, unknown>).trafficPct).toBe(100);
+
+    // Check runs and deployments are repo-scoped: addressing one through a
+    // different owner/repo path is a 404 (as on GitHub), mutates nothing, and
+    // emits no webhook — the id alone must not be enough.
+    const sinkCount = async (event: string): Promise<number> => {
+      const sink = await jsonGet(`${mock.url}/_mock/state/webhooks-sink`);
+      const recent = sink.json.recent as Array<Record<string, unknown>>;
+      return recent.filter((e) => String(e.path).includes(`/corp_gpu_github/${event}`)).length;
+    };
+    const chkCompletedBefore = await sinkCount("check_run.completed");
+    const crossChk = await jsonRequest("PATCH", `${ghBase}/repos/other-owner/other-repo/check-runs/${chkId}`, {
+      status: "completed",
+      conclusion: "failure",
+    });
+    expect(crossChk.status).toBe(404);
+    expect(crossChk.json.code).toBe("CHECK_RUN_NOT_FOUND");
+    expect(await sinkCount("check_run.completed")).toBe(chkCompletedBefore);
+
+    const depStatusBefore = await sinkCount("deployment_status.created");
+    const crossDep = await jsonPost(`${ghBase}/repos/other-owner/other-repo/deployments/${depId}/statuses`, {
+      state: "failure",
+    });
+    expect(crossDep.status).toBe(404);
+    expect(crossDep.json.code).toBe("DEPLOYMENT_NOT_FOUND");
+    expect(await sinkCount("deployment_status.created")).toBe(depStatusBefore);
+
+    // The deployment under its real repo is untouched by the cross-repo attempt.
+    const deps = await jsonGet(`${ghBase}/repos/thenetwork/core/deployments`);
+    const listed = (deps.json.deployments as Array<Record<string, unknown>>).find((d) => d.id === depId);
+    expect(listed?.state).toBe("success");
+    expect(listed?.trafficPct).toBe(100);
+    expect((listed?.statuses as unknown[]).length).toBe(1);
   });
 
   it("10. Wire polish: Idempotency-Key deduplication & conflict, limit/cursor pagination, webhooks-sink dispatch, SERVICE_FAULT_PATHS, twin-env, twin-fetch, and existing repo P0 fixes", async () => {

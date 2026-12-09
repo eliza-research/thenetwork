@@ -483,9 +483,12 @@ export async function handleCorpGpuGithubRequest(
 
   const checkPatchMatch = /^\/repos\/([^/]+)\/([^/]+)\/check-runs\/([^/]+)$/.exec(sub);
   if (checkPatchMatch && (method === "PATCH" || method === "POST")) {
+    const repo = `${decodeURIComponent(checkPatchMatch[1]!)}/${decodeURIComponent(checkPatchMatch[2]!)}`;
     const id = decodeURIComponent(checkPatchMatch[3]!);
     const run = st.checkRuns.get(id);
-    if (!run) {
+    // Repo-scoped like the PR handlers (keyed `${repo}#${number}`): a check
+    // run addressed through another owner/repo path does not exist there.
+    if (!run || run.repo !== repo) {
       return {
         service: "corp_gpu_github",
         response: jsonResponse({ ok: false, code: "CHECK_RUN_NOT_FOUND", error: `Unknown check run ${id}` }, 404),
@@ -569,9 +572,12 @@ export async function handleCorpGpuGithubRequest(
 
   const deployStatusMatch = /^\/repos\/([^/]+)\/([^/]+)\/deployments\/([^/]+)\/statuses$/.exec(sub);
   if (deployStatusMatch && method === "POST") {
+    const repo = `${decodeURIComponent(deployStatusMatch[1]!)}/${decodeURIComponent(deployStatusMatch[2]!)}`;
     const id = decodeURIComponent(deployStatusMatch[3]!);
     const deployment = st.deployments.get(id);
-    if (!deployment) {
+    // Repo-scoped like the PR handlers: a deployment addressed through
+    // another owner/repo path does not exist there.
+    if (!deployment || deployment.repo !== repo) {
       return {
         service: "corp_gpu_github",
         response: jsonResponse({ ok: false, code: "DEPLOYMENT_NOT_FOUND", error: `Unknown deployment ${id}` }, 404),
