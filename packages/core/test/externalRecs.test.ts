@@ -268,6 +268,15 @@ describe("5-stage deterministic external recommendation safety screener", () => 
     expect(deepLink.ok).toBe(true);
   });
 
+  test("non-finite ttlMs falls back to the default 6h expiry", () => {
+    for (const ttlMs of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const screened = screenExternalRecommendation({ ...baseCandidate, ttlMs }, "nyc", clock);
+      expect(screened.ok).toBe(true);
+      if (!screened.ok) return;
+      expect(screened.rec.expiresAt).toBe(clock.now() + 6 * 60 * 60 * 1000);
+    }
+  });
+
   test("Stage 5: computes audience ceiling, prevents near-duplicates via SimHash64, and stamps Clock timestamps", () => {
     const clean = screenExternalRecommendation(baseCandidate, "nyc", clock);
     expect(clean.ok).toBe(true);
