@@ -296,7 +296,7 @@
         "packages/mock-services/src/services/corp-missions.ts"
       ],
       "status": "unverified",
-      "contractHash": "92df604d9c70a543a1f05a6404dae0317bc17aa6f009a7656f5d349103816927",
+      "contractHash": "ab212d6e5c478946d6e6cca49088abcb834cdc55f47f88da46bd897d7fb94310",
       "notes": "Stateful Real-World Mission Proof-of-Promotion, 4-tier retention vesting, and Bandit boost twin."
     },
     {
