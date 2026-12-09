@@ -35,8 +35,672 @@
 // reported as a short hash.
 
 const CONFUSABLES: Record<string, string> = {
-  "а": "a", "в": "b", "е": "e",
-  "о": "o", "р": "p", "с": "c",
-  "у": "y", "х": "x",
-  // ... other mappings
+  "а": "a", "в": "b", "е": "e", "ѕ": "s", "і": "i", "ј": "j", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c",
+  "т": "t", "у": "y", "х": "x", "һ": "h", "ԁ": "d", "ӏ": "l", "ɡ": "g", "ɑ": "a", "ı": "i",
+  "α": "a", "β": "b", "ε": "e", "ζ": "z", "η": "n", "ι": "i", "κ": "k", "μ": "m", "ν": "v", "ο": "o", "ρ": "p", "τ": "t",
+  "υ": "u", "χ": "x", "ϲ": "c", "ϳ": "j",
+  // Small capitals and IPA letters (no NFKC decomposition).
+  "ᴀ": "a", "ʙ": "b", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ꜰ": "f", "ɢ": "g", "ʜ": "h", "ɪ": "i", "ᴊ": "j", "ᴋ": "k", "ʟ": "l", "ᴍ": "m",
+  "ɴ": "n", "ᴏ": "o", "ᴘ": "p", "ʀ": "r", "ꜱ": "s", "ᴛ": "t", "ᴜ": "u", "ᴠ": "v", "ᴡ": "w", "ʏ": "y", "ᴢ": "z", "ɩ": "i", "ʋ": "u",
+  "ɛ": "e", "ɔ": "c", "ɾ": "r", "ʃ": "s",
+  // Latin letters with a stroke or bar (no NFKD decomposition) and ligatures.
+  "ø": "o", "ł": "l", "đ": "d", "ħ": "h", "ŧ": "t", "ƀ": "b", "ɨ": "i", "ʉ": "u", "ƶ": "z", "ǥ": "g", "ß": "ss", "æ": "ae", "œ": "oe",
+  // Armenian look-alikes.
+  "օ": "o", "ս": "u", "հ": "h", "ո": "n", "ց": "g", "զ": "q", "ա": "w", "ք": "p",
+  // Other Cyrillic and Greek look-alikes.
+  "ԛ": "q", "ԝ": "w", "ѵ": "v", "ү": "y", "ҽ": "e", "ɼ": "r", "ϻ": "m", "ω": "w", "ϱ": "p", "ϑ": "o",
 };
+// Cherokee capitals look like Latin capitals; toLowerCase maps them to Cherokee small letters.
+for (const [c, l] of Object.entries({ "Ꭰ": "d", "Ꭱ": "r", "Ꭲ": "t", "Ꭵ": "i", "Ꭺ": "a", "Ꭻ": "j", "Ꭼ": "e", "Ꮃ": "w", "Ꮇ": "m", "Ꮋ": "h", "Ꮐ": "g", "Ꮓ": "z", "Ꮟ": "b", "Ꮤ": "w", "Ꮩ": "v", "Ꮪ": "s", "Ꮯ": "c", "Ꮮ": "l", "Ꮲ": "p", "Ꮶ": "k", "Ᏼ": "b", "Ꮻ": "o", "Ꭹ": "y", "Ꮍ": "y" })) {
+  CONFUSABLES[c.toLowerCase()] = l;
+}
+const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s", "!": "i", "|": "l" };
+
+/**
+ * NFKC, lowercase, diacritics removed, homoglyphs mapped. Punctuation kept. Format characters
+ * (zero-width and similar) are removed, or replaced by `formatChars`.
+ */
+function plain(s: string, formatChars: "" | " " = ""): string {
+  if (!/[^\u0000-\u007f]/.test(s)) return s.toLowerCase(); // ASCII: normalization is the identity
+  return s
+    .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, c => String.fromCharCode(97 + c.codePointAt(0)! - 0x1f1e6)) // regional indicators 🇩🇮 → "di"
+    .normalize("NFKC")
+    .normalize("NFKD")
+    .replace(/\p{Mn}/gu, "")
+    .replace(/\p{Cf}/gu, formatChars)
+    .toLowerCase()
+    .replace(/[^\u0000-\u007f]/g, c => CONFUSABLES[c] ?? c)
+    .replace(/[‐-―−﹘﹣－]/g, "-");
+}
+
+// Letters and digits of every script are kept (audit core-3: deleting non-table letters let
+// "divօrce" with an Armenian o through, and compiled non-Latin facts to nothing).
+const collapse = (p: string) => p.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const squash = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Folded text for phrase matching: `plain` plus every run of punctuation/whitespace collapsed to one space. */
+export function fold(text: string): string {
+  return collapse(plain(text));
+}
+
+/** Folded variants of `s` for contact/identifier checks (no letter substitutions); punctuation kept. */
+export function plainVariants(s: string): string[] {
+  const out = new Set([plain(s), plain(s, " ")]);
+  // snake_case identifiers: "_" is a word character, so \bcocktail\b misses "cocktail_bar".
+  for (const v of [...out]) if (v.includes("_")) out.add(v.replace(/_/g, " "));
+  return [...out];
+}
+
+/** Folded variants of `s` for vocabulary checks: plain variants + spaced letters collapsed + leetspeak undone. */
+export function textVariants(s: string): string[] {
+  const out = new Set<string>();
+  for (const v of plainVariants(s)) {
+    out.add(v);
+    const collapsed = v.replace(/\b(?:[a-z][ .\-_*~·]){2,}[a-z]\b/g, m => m.replace(/[^a-z]/g, ""));
+    out.add(collapsed);
+    // Punctuation, symbols or emoji inside a word removed: "di-vorce", "di💔vorce", "d.i.v.o.r.c.e" (core-15).
+    out.add(v.replace(/(?<=\p{L})[^\p{L}\p{N}\s]+(?=\p{L})/gu, ""));
+    for (const base of new Set([v, collapsed])) {
+      if (/[0-9@$!|]/.test(base)) out.add(base.replace(/[a-z0-9@$!|]+/g, tok =>
+        /[a-z]/.test(tok) && /[0-9@$!|]/.test(tok) ? tok.replace(/[0-9@$!|]/g, c => LEET[c] ?? c) : tok));
+    }
+  }
+  return [...out];
+}
+
+/** First match of `re` in any variant of `s` (vocabulary checks), or null. */
+export function matchFolded(re: RegExp, s: string): string | null {
+  for (const v of textVariants(s)) {
+    const m = re.exec(v);
+    if (m) return m[0];
+  }
+  return null;
+}
+
+/** `textVariants` with punctuation collapsed (what forbidden strings, facts, vocabulary and canaries match against). */
+export function foldedVariants(s: string): string[] {
+  return [...new Set(textVariants(s).map(collapse))];
+}
+
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
+const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
+// A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
+// Those close only for TLDs that are not ordinary words. A space before the dot is defang spacing
+// and closes for the full TLD list ("example . ai", "example 。 co").
+const SENTENCE_DOT_TLDS = "com|net|org|io|xyz|biz|info";
+const SOCIAL_APPS = "ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id";
+const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also)\\b)@?[a-z][a-z0-9_.]{2,29}(?![a-z0-9_.@])";
+const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
+
+/** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
+export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
+  // Digits separated by up to three spaces, dots, dashes or brackets: "(212) 555-0102", "+1 212 555 0102".
+  // Order numbers, year lists and other non-phones are filtered out in `isPhone`.
+  { name: "phone", re: /(?:\+?\d[\s().\-\/_x]{0,3}){9,14}\d/g },
+  // A 7-digit local number: "555-0102", "555 0102", "5550102" (core-2).
+  { name: "phone", re: /(?<![\d#])(?:\d[\s.\-_]{0,2}){6}\d(?![\s.\-_]{0,2}\d)/g },
+  // Accept a separator between complete phone groups.
+  { name: "phone", re: /(?<![\d#])(?:(?:\d[ \t]{0,2}){2}\d[ \t]*[,;/][ \t]*)?(?:\d[ \t]{0,2}){2}\d[ \t]*[,;/.-][ \t]*(?:\d[ \t]{0,2}){3}\d(?!\d)/g },
+  // Bounded quantifiers: linear time on adversarial input (core-7).
+  { name: "email", re: /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}(?![a-z])/ },
+  // "sam@gmail", "sam at gmail", "sam<at>gmail" (well-known providers need no TLD).
+  { name: "email", re: new RegExp(`\\b[a-z0-9._%+-]{1,64}\\s{0,3}@\\s{0,3}(?:${PROVIDERS})\\b|\\b[a-z0-9._%+-]{2,64}\\s{0,3}(?:\\(at\\)|\\[at\\]|<at>|\\{at\\}|\\bat\\b)\\s{0,3}(?:${PROVIDERS})(?=\\s*(?:$|[.,;!?)]|dot\\b|com\\b))`) },
+  // "maya at example dot com", "maya [at] example [dot] com", "maya<at>example<dot>com".
+  { name: "email_spelled", re: /\b[a-z0-9._%+-]{1,64}[\s([{<]{1,3}at[\s)\]}>]{1,3}[a-z0-9-]{1,63}(?:[\s([{<]{1,3}dot[\s)\]}>]{1,3}[a-z0-9-]{1,63}){0,4}[\s([{<]{1,3}dot[\s)\]}>]{1,3}[a-z]{2,10}\b/ },
+  // "123 Bedford Ave", "40 W 25th St" (a number, one to three words, a street suffix).
+  // Not a time ("7 PM at St. Mary's Park") and no preposition in between.
+  { name: "street_address", re: /\b\d{1,5}(?!\s*(?:am|pm|a\.m|p\.m|:\d))(?:\s+(?!(?:at|in|on|near|by|to|from)\b)[a-z0-9.]+){1,3}\s+(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|dr|drive|ct|court|pl|place|ter|terrace|pkwy|parkway)\b/ },
+  { name: "url", re: new RegExp(`\\b(?:https?|hxxps?|h\\*\\*ps?|tg|telegram|whatsapp|signal|snapchat|instagram|discord|venmo|cashapp|kik|line|weixin|viber|skype|messenger|fb-messenger|zoommtg|zoomus|wire|session|fb|sms|facetime|duo|imo|revolut|wise|qq|briar|simplex|threema|element|zelle|paypal|wechat|kakaotalk|threads|linkedin|slack):\\/\\/\\S+|\\bwww\\.\\S+|\\b[a-z0-9][a-z0-9-]*\\.(?:${TLDS})\\b(?:\\/\\S*)?|\\b[a-z0-9][a-z0-9-]+\\.(?!(?:${FILE_EXTS})\\/)[a-z]{2,24}\\/\\S+`) },
+  // "@samlee", "dm me@samlee" (an @ inside a word but not an email).
+  { name: "handle", re: /(?:^|[^a-z0-9._%+-])@[a-z0-9_][a-z0-9_.]{1,29}|[a-z0-9]@[a-z0-9_]{2,30}(?![a-z0-9_]*\.[a-z])/ },
+  // "ig: samlee_nyc", "my insta is samlee_nyc", "snap @sam", "discord sam#1234".
+  { name: "handle", re: new RegExp("\\b(?:" + SOCIAL_APPS + ")\\b\\s*(?:[:=]|is|handle|handle is|is at|at)?\\s*@?(?:[a-z0-9_.]*[_.\\d#][a-z0-9_.#]*[a-z0-9]|(?<=[:=@]\\s*)[a-z][a-z0-9]{2,29})") },
+  { name: "handle", re: new RegExp("\\b(?:handle|username|user name|screen name|gamertag)\\s*(?:is\\b|[:=])\\s*" + HANDLE_VALUE) },
+  { name: "handle", re: new RegExp("\\b(?:(?:find|add|follow|dm|message|hit) me(?: up)?|hmu) on (?:" + SOCIAL_APPS + ")[ \\t,;:]+(?:as )?" + SOCIAL_HANDLE_VALUE) },
+  { name: "handle", re: new RegExp("\\b(?:(?:my|your|his|her|our|their) (?:" + SOCIAL_APPS + ") is|(?:" + SOCIAL_APPS + ") me at)[ \\t]+" + SOCIAL_HANDLE_VALUE) },
+  { name: "handle", re: new RegExp("\\b(?:search(?: for)?|look up|add|follow)\\s+" + HANDLE_VALUE + "\\s+on\\s+(?:" + SOCIAL_APPS + ")\\b") },
+  { name: "handle", re: /\b(?:cashapp|cash app|cashtag)\b\s*(?:[:=]|is)?\s*\$[a-z][a-z0-9_]{1,19}/ },
+];
+
+const NUMBER_WORDS: Record<string, string> = {
+  zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
+  cero: "0", uno: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9",
+};
+
+/** Decimal digits of any script ("٢١٢", "२१२") as ASCII digits. */
+function asciiDigits(s: string): string {
+  return s.replace(/\p{Nd}/gu, c => {
+    if (c >= "0" && c <= "9") return c;
+    let cp = c.codePointAt(0)!;
+    let zero = cp;
+    while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1)) && cp - zero < 9) zero--;
+    return String((cp - zero) % 10);
+  });
+}
+
+// Angle brackets are included: "<dot>" and "<at>" are the same defang as "[dot]" and "(at)".
+const SPELLED_DOT = new RegExp(`[\\s([{<]+(?:dot|punto)[\\s)\\]}>]+(?=(?:${TLDS})\\b|[a-z0-9-]+[\\s([{<]+(?:dot|punto)\\b)`, "g");
+// Space before the dot: "example . ai", and "example 。 co" after the lookalike becomes ".".
+const SPACED_DOT = new RegExp(`(?<=[a-z0-9])\\s+\\.\\s*(?=(?:${TLDS})\\b)`, "g");
+const SENTENCE_DOT = new RegExp(`(?<=[a-z0-9])\\.\\s+(?=(?:${SENTENCE_DOT_TLDS})\\b)`, "g");
+// "example · com" only. A spaced middle dot before another word is prose, not a domain.
+const PROSE_SEP_DOMAIN = new RegExp(`(?<=[a-z0-9])\\s+[\\u00b7\\u2022\\u30fb]\\s*(?=(?:${SENTENCE_DOT_TLDS})\\b)`, "g");
+const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}\\]|\\(\\s{0,3}@\\s{0,3}\\)|\\{\\s{0,3}@\\s{0,3}\\}|<\\s{0,3}@\\s{0,3}>)\\s{0,3}(?=(?:${PROVIDERS})\\b|[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){0,8}\\.[a-z]{2,24}(?![a-z]))`, "g");
+
+/**
+ * Variants of `plain` text for the contact checks (audit core-2): number words as digits ("two one
+ * two" → "2 1 2"), other-script digits as ASCII, letter O/l/i inside numbers as 0/1, keycap emoji
+ * dropped, spaced "@" and "." closed up, spelled "at"/"dot" as "@"/".", underscores as spaces,
+ * hyphens, tildes, slashes and pluses between word characters opened to spaces
+ * ("sam-at-gmail-dot-com" and "sam~at~gmail~dot~com" read as "sam at gmail dot com").
+ * Bracket-wrapped dots ("[.]", "(.)", "{.}", "<.>", including a few surrounding spaces) and
+ * bracket-wrapped ats ("[@]", "(@)", "{@}", "<@>") become "." and "@". Period lookalikes that
+ * NFKC does not fold become a normal "." so "example[.]com", "example (.) ai" and "212·555·0102"
+ * match the same patterns as "example.com".
+ */
+export function contactVariants(s: string, allow: readonly string[] = []): string[] {
+  const out = new Set<string>();
+  const allowed = allow.map(a => plain(a)).filter(Boolean);
+  for (const rawPlain of plainVariants(s)) {
+    let p = rawPlain;
+    for (const a of allowed) p = p.split(a).join(" ");
+    let v = asciiDigits(p).replace(/⃣/g, "");
+    PROSE_SEP_DOMAIN.lastIndex = 0;
+    BRACKET_AT.lastIndex = 0;
+    v = v.replace(PROSE_SEP_DOMAIN, ".");
+    // "Saturday · in Brooklyn" and "• in the park": the separator is not a dot.
+    v = v.replace(/\s+[\u00b7\u2022\u30fb]\s+/g, " ");
+    // Middle dot, bullet, hyphenation point, bullet operator, dot operator, katakana middle dot,
+    // ideographic full stop. NFKC leaves these in place (fullwidth "." is already folded).
+    v = v.replace(/[\u00b7\u2022\u2027\u2219\u22c5\u30fb\u3002]/g, ".");
+    // Spaces around the brackets are part of the defang: "example (.) ai" → "example.ai".
+    v = v.replace(/\s{0,3}(?:\[\s{0,3}\.\s{0,3}\]|\(\s{0,3}\.\s{0,3}\)|\{\s{0,3}\.\s{0,3}\}|<\s{0,3}\.\s{0,3}>)\s{0,3}/g, ".");
+    // "sam[@]gmail" and "sam(@)outlook". A bare "(@)" in prose is left as it is.
+    v = v.replace(BRACKET_AT, "@");
+    v = v.replace(/\b[a-z]+\b/g, w => NUMBER_WORDS[w] ?? w);
+    v = v.replace(/\boh\b(?=[\s.\-]*\d)|(?<=\d[\s.\-]*)\boh\b/g, "0");
+    v = v.replace(/(?<=\d[\s.\-]{0,2})[o](?![a-z])|(?<![a-z])[o](?=[\s.\-]{0,2}\d)/g, "0").replace(/(?<=\d[\s.\-]{0,2})[li](?![a-z])|(?<![a-z])[li](?=[\s.\-]{0,2}\d)/g, "1");
+    if (/\b(?:at|dot)\b|@/.test(v)) v = v.replace(/\b(?:[a-z][ \t]){2,63}[a-z]\b/g, letters => letters.replace(/[ \t]/g, ""));
+    out.add(v);
+    // Spelled "dot" only before a known TLD or another spelled dot; spelled "at" only before a domain.
+    SPELLED_DOT.lastIndex = 0;
+    const dotted = v.replace(SPELLED_DOT, ".");
+    SPACED_DOT.lastIndex = 0;
+    SENTENCE_DOT.lastIndex = 0;
+    const closed = dotted.replace(/\s*@\s*/g, "@").replace(SPACED_DOT, ".").replace(SENTENCE_DOT, ".")
+      .replace(/[\s([{<]+at[\s)\]}>]+(?=[a-z0-9-]+\.[a-z]{2,})/g, "@");
+    out.add(closed);
+    // A hyphen, tilde, slash or plus can join the words of a defanged address
+    // ("sam-at-gmail-dot-com", "sam~at~gmail~dot~com", "sam/at/gmail/dot/com",
+    // "sam+at+gmail+dot+com"). Open only a separator after a letter or digit and before a letter,
+    // so dates ("2026-12-01", "12/01/2026"), "C++" and phone numbers ("+1 ...") keep theirs.
+    const desep = (t: string) => t.replace(/(?<=[a-z0-9])[-~/+](?=[a-z])/g, " ");
+    out.add(desep(v));
+    out.add(desep(closed));
+  }
+  return [...out];
+}
+
+export function findContactKinds(
+  text: string,
+  o: { kinds?: ReadonlySet<string>; allow?: readonly string[]; phoneExemptions?: boolean; variants?: readonly string[] } = {},
+): string[] {
+  const found = new Set<string>();
+  const allow = o.allow ?? [];
+  const exempt = o.phoneExemptions ?? true;
+  for (const p of o.variants ?? contactVariants(text, allow)) {
+    let c = p;
+    for (const a of allow) c = c.split(a).join(" ");
+    for (const { name, re } of CONTACT_PATTERNS) {
+      if ((o.kinds && !o.kinds.has(name)) || found.has(name)) continue;
+      if (re.global) {
+        re.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(c))) {
+          if (!exempt || isPhone(c, m)) {
+            found.add(name);
+            break;
+          }
+        }
+        re.lastIndex = 0;
+      } else if (re.test(c)) found.add(name);
+    }
+  }
+  return [...found];
+}
+
+const YEAR = /^(?:19|20)\d\d$/;
+/** Ten digits of a North American number, with or without the country code. */
+const NANP = /^1?[2-9]\d\d[2-9]\d{6}$/;
+/**
+ * A phone-pattern match that is not an order number, a booking reference or a list of years. A label
+ * word excuses a number only when it has no explicit `+` prefix and is not a North American number:
+ * "my id 2125550102" and "id +44 7911 123456" are caught, while "order #1234567890" and "ref 555-0102" stay clean.
+ */
+function isPhone(text: string, m: RegExpExecArray): boolean {
+  const before = text.slice(Math.max(0, m.index - 24), m.index);
+  const digits = m[0].replace(/\D/g, "");
+  if (/#\s*$|\b(?:order|conf|confirmation|ref|reference|booking|ticket|tracking|invoice|receipt|account|acct|case|id)\b[\s:#.no]*$/.test(before)
+    && !m[0].startsWith("+") && !NANP.test(digits)) return false;
+  const groups = m[0].split(/[^\d]+/).filter(Boolean);
+  if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return false;
+  return true;
+}
+
+/** A forbidden string, optionally tagged with the member it belongs to (see `LeakGuard.check` `exceptOwner`). */
+export type Owned = string | { text: string; owner?: string };
+
+export interface LeakOptions {
+  /** Strings that must never appear (another member's private facts). Matched whole (3+ words) or by any 4-word run. */
+  forbidden?: string[];
+  /**
+   * Private facts matched fuzzily as well as like `forbidden`: fragments, inflections, leetspeak and
+   * reordering (see `factMatches`). Use for facts about people, not for item text or ids: a fact's
+   * content words appearing close together in a message is treated as a leak.
+   */
+  facts?: string[];
+  /** Treat every `forbidden` string as a fact too (fuzzy matching). Default false. */
+  fuzzy?: boolean;
+  /**
+   * Ids, names and contact values. Strings of 5+ characters match as substrings (case-, Unicode- and
+   * accent-insensitive), also with punctuation and spaces squashed out when that leaves 6+ characters;
+   * shorter strings match as whole words only ("Al" does not match "also"); phone numbers match on
+   * their digits, however they are formatted (core-20).
+   */
+  exact?: string[];
+  /** Words or phrases that must never appear (whole-word match; sensitive terms also inflected: "divorced" for "divorce"). */
+  privateVocab?: string[];
+  /**
+   * The sender's own public vocabulary (place names, interest and skill labels, its message phrasing).
+   * These phrases are cut out of forbidden strings and facts before matching, so a private fact like
+   * "lives near Hell's Kitchen" does not block every message that says "near Hell's Kitchen".
+   * Sensitive terms (SENSITIVE_TERMS) are never cut out (core-21).
+   */
+  publicPhrases?: string[];
+  /** Canary tokens: matched anywhere, ignoring case and punctuation (whole word when shorter than 4 characters). */
+  canaries?: string[];
+  /** Text the sender is allowed to include verbatim (the Network's own HELP/STOP text, venue addresses); removed before the contact checks. */
+  allow?: string[];
+  /** Run the contact-detail patterns (default true). */
+  contacts?: boolean;
+  /**
+   * Also block canary-shaped tokens with no canary list (`CANARY_SHAPES`: seeded "CANARY_<NAME>_…"
+   * prefixes and simulator tokens like "QX-4821-ORCHID"), reported as `canary:shape`. Default false.
+   */
+  canaryShapes?: boolean;
+  /** Longest text checked (default 20,000 characters). Longer text is refused as `too_long` (core-7). */
+  maxLength?: number;
+}
+
+/** Canary-shaped tokens (see `LeakOptions.canaryShapes`). The second pattern is case-sensitive on purpose. */
+export const CANARY_SHAPES: RegExp[] = [/\bcanary_[a-z0-9]+_/i, /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/];
+
+let LABEL_KEY: string | undefined = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.LEAK_LABEL_KEY || undefined;
+
+/**
+ * Key the leak labels (core-6). Production and staging call it at start with LEAK_LABEL_KEY (at least 32
+ * bytes; deploy/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
+ * hashing guesses. Dev and the simulations stay unkeyed, so their labels are reproducible.
+ */
+export function setLeakLabelKey(key: string | undefined): void {
+  if (key !== undefined && new TextEncoder().encode(key).length < 32) throw new Error("LEAK_LABEL_KEY must be at least 32 bytes");
+  LABEL_KEY = key || undefined;
+}
+
+/** Short non-reversible label for logs: never log the blocked value itself. */
+export function labelHash(s: string): string {
+  let h = 0x811c9dc5;
+  const input = LABEL_KEY === undefined ? s : `${LABEL_KEY}\u0000${s}\u0000${LABEL_KEY}`;
+  for (let i = 0; i < input.length; i++) h = Math.imul(h ^ input.charCodeAt(i), 0x01000193) >>> 0;
+  if (LABEL_KEY !== undefined) { h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16; }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+// ---------------------------------------------------------------------------- sensitive terms
+// Words that identify a protected or sensitive fact on their own, however short the fact is (core-1).
+// Matched as whole words (and light-stemmed) when they occur inside another member's forbidden string
+// or fact. Append only.
+
+const SENSITIVE_WORDS = (
+  // sexuality and gender
+  "gay lesbian bi bisexual pansexual queer trans transgender nonbinary asexual lgbt lgbtq lgbtqia closeted " +
+  // health
+  "hiv aids std sti herpes hpv hepatitis cancer chemo chemotherapy tumor diabetes diabetic epilepsy epileptic " +
+  "dementia alzheimers parkinsons lupus crohns pcos endometriosis terminal hospice transplant dialysis " +
+  "ivf infertile infertility pregnant pregnancy miscarriage miscarried abortion stillbirth " +
+  // recovery and addiction
+  "sober sobriety aa na alcoholic alcoholism addict addiction rehab relapse relapsed methadone suboxone overdose " +
+  // mental health
+  "bipolar depression depressed anxiety adhd autism autistic ocd ptsd schizophrenia schizophrenic suicidal suicide " +
+  "anorexia anorexic bulimia bulimic psychiatric psychiatrist therapist antidepressants ssri lithium selfharm " +
+  // disability
+  "disabled disability wheelchair deaf blind " +
+  // relationships and family
+  "divorce divorced divorcing separated widow widowed widower affair custody estranged " +
+  // money and work
+  "bankrupt bankruptcy foreclosure evicted eviction unemployed homeless " +
+  // immigration and legal
+  "undocumented asylum refugee deported deportation daca arrested felony felon prison incarcerated parole probation convicted " +
+  // religion
+  "muslim jewish christian mormon atheist catholic hindu buddhist sikh " +
+  // dietary and allergens
+  "halal kosher celiac allergy allergic anaphylaxis peanut peanuts shellfish"
+).split(" ");
+const SENSITIVE_PHRASES = ["eating disorder", "self harm", "trying to conceive", "in recovery", "laid off", "chronic illness",
+  "sex work", "sex worker", "domestic violence", "sexual assault", "mental health", "hiv positive", "on probation", "on parole"];
+
+/** Sensitive single words (folded). See SENSITIVE_WORDS. */
+export const SENSITIVE_TERMS: ReadonlySet<string> = new Set(SENSITIVE_WORDS);
+const SENSITIVE_STEMS = new Map<string, string>();
+
+/** True if a folded word is a sensitive term (exact or light-stemmed: "divorced" → "divorce"). */
+export function isSensitiveTerm(word: string): boolean {
+  const w = word.toLowerCase();
+  return SENSITIVE_TERMS.has(w) || SENSITIVE_STEMS.has(stem(w));
+}
+
+// ---------------------------------------------------------------------------- fuzzy fact matching
+// A fact leaks if (a) its body appears with spaces/punctuation squashed out (8+ chars; fewer for
+// non-Latin scripts), (b) any word 3-gram of the fact with at least two content words appears, or
+// (c) a window of the text contains enough of the fact's distinct content words (2 of 2-3, else 60%).
+// Tokens are light-stemmed; stopwords are kept for n-grams but never count as content. One-word
+// facts: exact matching only (and sensitive terms, above).
+
+const STOPWORDS = new Set((
+  "a an and are as at be been but by for from had has have he her hers him his i if in into is it its me my mine " +
+  "of on or our ours she so than that the their them they this to too up us was we were what when where which " +
+  "who will with you your yours since about after before just very really more most some any all not no out over"
+).split(" "));
+
+/** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov". */
+export function stem(w: string): string {
+  if (w.length <= 3 || /\d/.test(w)) return w;
+  for (const suf of ["ingly", "edly", "ions", "ing", "ion", "ies", "ied", "ed", "es", "ly", "s", "e"]) {
+    if (w.endsWith(suf) && w.length - suf.length >= 3) {
+      let r = w.slice(0, -suf.length);
+      if (r.length > 3 && r.at(-1) === r.at(-2) && !/[aeiou]/.test(r.at(-1)!)) r = r.slice(0, -1); // "stopp" → "stop"
+      return r;
+    }
+  }
+  return w;
+}
+for (const w of SENSITIVE_WORDS) if (w.length > 4) SENSITIVE_STEMS.set(stem(w), w);
+
+const splitWords = (folded: string): string[] => folded.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const tokens = (folded: string): string[] => splitWords(folded).map(w => (STOPWORDS.has(w) ? `~${w}` : stem(w)));
+const isContent = (t: string) => t.length >= 3 && !t.startsWith("~");
+/** Content words of a folded word list: not stopwords, 2+ characters (or any non-Latin word). */
+const contentCount = (ws: string[]) => ws.filter(w => !STOPWORDS.has(w) && (w.length >= 2 || /[^\x00-\x7f]/.test(w))).length;
+
+interface FuzzyFact { squashed: string; grams: Set<string>; want: Set<string>; need: number; window: number }
+
+/** Minimum squashed length for substring matching: shorter for scripts with dense letters. */
+function minSquash(sq: string): number {
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(sq)) return 2;
+  if (/[^\x00-\x7f]/.test(sq)) return 4;
+  return 8;
+}
+
+/** Compile one fact body (already folded). Null if it has nothing fuzzy-matchable. */
+function compileFact(body: string): FuzzyFact | null {
+  const sq = squash(body);
+  const ft = tokens(body);
+  const content = [...new Set(ft.filter(isContent))];
+  const grams = new Set<string>();
+  if (content.length >= 2) {
+    for (let i = 0; i + 3 <= ft.length; i++) {
+      const g = ft.slice(i, i + 3);
+      if (g.filter(isContent).length >= 2) grams.add(g.join(" "));
+    }
+  }
+  const sqOk = sq.length >= minSquash(sq);
+  if (!sqOk && content.length < 2) return null;
+  return {
+    squashed: sqOk ? sq : "",
+    grams,
+    want: content.length >= 2 ? new Set(content) : new Set(),
+    need: content.length <= 3 ? 2 : Math.ceil(0.6 * content.length),
+    window: Math.max(12, 3 * content.length),
+  };
+}
+
+function factMatches(f: FuzzyFact, textTokens: string[][], textSquashed: string[]): boolean {
+  if (f.squashed && textSquashed.some(t => t.includes(f.squashed))) return true;
+  if (!f.want.size) return false;
+  for (const tt of textTokens) {
+    if (f.grams.size) for (let i = 0; i + 3 <= tt.length; i++) if (f.grams.has(tt.slice(i, i + 3).join(" "))) return true;
+    const counts = new Map<string, number>();
+    let distinct = 0;
+    for (let i = 0; i < tt.length; i++) {
+      const add = tt[i]!;
+      if (f.want.has(add)) { const c = counts.get(add) ?? 0; if (c === 0) distinct++; counts.set(add, c + 1); }
+      const drop = i - f.window >= 0 ? tt[i - f.window]! : undefined;
+      if (drop !== undefined && f.want.has(drop)) { const c = counts.get(drop)! - 1; counts.set(drop, c); if (c === 0) distinct--; }
+      if (distinct >= f.need) return true;
+    }
+  }
+  return false;
+}
+
+/** "(ref XE-4029-THISTLE)" markers are canaries, not words of the fact. */
+const REF_MARKER = /\s*\(ref [^)]*\)/gi;
+/** A seeded canary prefix ("CANARY_MAYA_PRIVATE_…") is stripped so the fact's real words are matched. */
+const CANARY_PREFIX = /^canary [a-z0-9]+ [a-z]+ /;
+/** Bidirectional embedding, override and isolate controls (used to disguise text; core-23). */
+const BIDI = /[\u202a-\u202e\u2066-\u2069]/;
+
+export const INTERNAL_RANKING_LEAK_PATTERNS: readonly RegExp[] = [
+  /\b(?:clef\s+score|appearance\s+score|looks?\s+(?:rating|score|tier|percentile|band)|hotness\s+(?:score|rating|tier|percentile)|attractiveness\s+(?:score|rating|tier|percentile)|rated\s+(?:you|them|him|her)\s+(?:a\s+)?\d+(?:\.\d+)?\s*(?:\/|out\s+of)\s*10)\b/i,
+  /\b(?:status\s+(?:score|tier|percentile|band|rank|z\s*score)|wealth\s+(?:score|tier|percentile|band)|league\s+gap|out\s+of\s+(?:your|their|his|her|my)\s+league|in\s+(?:your|their|his|her)\s+league|below\s+(?:your|their)\s+league|above\s+(?:your|their)\s+league|standing\s+(?:percentile|score|tier|band)|springrank|sinkhorn\s+(?:shadow|price|dual)|shadow\s+price)\b/i,
+  /\b(?:vampire\s+(?:tier|score|watch|throttled|quarantined)|extraction\s+risk(?:\s+score)?|discretion\s+(?:score|vouch\s+score)|quality\s+band\s*q[0-3]|q[0-3]\s*(?:quarantine|probationary|standard|high\s*signal)|reliability\s+(?:tier|strikes?|cool\s*off)|rel(?:ok|confirmrequired|cooloff|suspended)|pitch\s*slap(?:per)?|network\s+vampire|shadow\s*throttl(?:ed|ing)|reciprocal\s+value\s+ratio)\b/i,
+];
+
+export interface LeakCheckOptions {
+  readonly contacts?: boolean;
+  readonly exceptOwner?: string;
+  readonly contactAllow?: readonly string[];
+}
+
+const N = 4;
+const words = (folded: string) => (folded ? folded.split(" ") : []);
+const grams = (ws: string[], n: number) => { const out: string[] = []; for (let i = 0; i + n <= ws.length; i++) out.push(ws.slice(i, i + n).join(" ")); return out; };
+
+type Entry = { label: string; owners: Set<string | undefined> };
+
+const textOf = (f: Owned) => (typeof f === "string" ? f : f.text);
+const ownerOf = (f: Owned) => (typeof f === "string" ? undefined : f.owner);
+
+export type LeakGuardOptions =
+  Omit<LeakOptions, "forbidden" | "facts" | "exact"> & { forbidden?: Owned[]; facts?: Owned[]; exact?: Owned[] };
+
+type ExactEntry = Entry & { plain: string; squashed: string; mode: "substring" | "word" | "digits"; folded: string; digits: string };
+
+/**
+ * A compiled guard. Build it once per set of forbidden strings (e.g. once per snapshot) and call
+ * `check` for every outbound message. Forbidden strings carry an optional owner, so one guard can
+ * serve every recipient: `check(text, { exceptOwner })` ignores the recipient's own facts.
+ */
+export class LeakGuard {
+  private whole = new Map<string, Entry>();
+  private ngrams = new Map<string, Entry>();
+  private fuzzy: (Entry & { fact: FuzzyFact })[] = [];
+  /** Content token → fuzzy facts that want it (core-m4: only facts sharing a word with the text are scanned). */
+  private fuzzyIndex = new Map<string, (Entry & { fact: FuzzyFact })[]>();
+  private fuzzySquashed: (Entry & { fact: FuzzyFact })[] = [];
+  private sensitive = new Map<string, Entry>(); // stemmed sensitive word → the fact(s) it came from
+  private sensitivePhrases = new Map<string, Entry>();
+  private exact: ExactEntry[] = [];
+  private vocabWords = new Map<string, string>(); // one-word vocabulary (folded) → the original, hashed on a hit
+  private vocabStems = new Map<string, string>();
+  private vocab: { phrase: string; label: string }[] = []; // multi-word vocabulary
+  private canaries: { folded: string; label: string; word: boolean }[] = [];
+  private allow: string[];
+  private contacts: boolean;
+  private canaryShapes: boolean;
+  private maxLength: number;
+  /** Labels of inputs that compiled to nothing and can never match (core-m3): an empty canary, an empty exact string, an empty fact. */
+  readonly dropped: string[] = [];
+
+  constructor(o: LeakGuardOptions = {}) {
+    const pub = [...new Set((o.publicPhrases ?? []).map(fold).filter(Boolean))].sort((a, b) => b.length - a.length);
+    // Cut public vocabulary out of a folded string; what is left is matched segment by segment.
+    const segments = (folded: string) => {
+      let s = ` ${folded} `;
+      for (const p of pub) s = s.split(` ${p} `).join(" | ");
+      return s.split("|").map(x => x.trim()).filter(Boolean);
+    };
+    const facts: Owned[] = [...(o.facts ?? []), ...(o.fuzzy ? o.forbidden ?? [] : [])];
+    const sensitiveFrom = (folded: string, label: string, owner: string | undefined) => {
+      let found = false;
+      for (const w of words(folded)) if (isSensitiveTerm(w)) { add(this.sensitive, stem(w), label, owner); found = true; }
+      const padded = ` ${folded} `;
+      for (const ph of SENSITIVE_PHRASES) if (padded.includes(` ${ph} `)) { add(this.sensitivePhrases, ph, label, owner); found = true; }
+      return found;
+    };
+    for (const f of [...(o.forbidden ?? []), ...(o.facts ?? [])]) {
+      const text = textOf(f), owner = ownerOf(f), label = `forbidden:${labelHash(text)}`;
+      const folded = fold(text.replace(REF_MARKER, " ")).replace(CANARY_PREFIX, "");
+      let any = sensitiveFrom(folded, label, owner);
+      for (const seg of segments(fold(text))) {
+        const ws = words(seg);
+        // One- and two-word strings ("climbing", "rock music") are too generic to identify anyone:
+        // matching them would block ordinary messages. Canaries, sensitive terms and 4-word runs catch
+        // real disclosure. Runs of stopwords ("and it is a") are not evidence of anything (core-13).
+        if (ws.length >= 3 && contentCount(ws) >= 2) { add(this.whole, ws.join(" "), label, owner); any = true; }
+        if (ws.length >= N) for (const g of grams(ws, N)) if (contentCount(g.split(" ")) >= 2) { add(this.ngrams, g, label, owner); any = true; }
+      }
+      if (!any && !facts.includes(f) && !folded) this.dropped.push(label);
+    }
+    const fuzzyByKey = new Map<string, Entry & { fact: FuzzyFact }>();
+    for (const f of facts) {
+      const text = textOf(f), owner = ownerOf(f), label = `forbidden:${labelHash(text)}`;
+      const body = fold(text.replace(REF_MARKER, " ")).replace(CANARY_PREFIX, "");
+      if (!body) { this.dropped.push(label); continue; }
+      for (const seg of segments(body)) {
+        const key = `${label}|${seg}`;
+        const prev = fuzzyByKey.get(key);
+        if (prev) { prev.owners.add(owner); continue; }
+        const fact = compileFact(seg);
+        if (!fact) continue;
+        const e = { label, owners: new Set([owner]), fact };
+        fuzzyByKey.set(key, e);
+        this.fuzzy.push(e);
+        if (fact.squashed) this.fuzzySquashed.push(e);
+        for (const t of fact.want) { const l = this.fuzzyIndex.get(t); if (l) l.push(e); else this.fuzzyIndex.set(t, [e]); }
+      }
+    }
+    for (const f of o.exact ?? []) {
+      const text = textOf(f);
+      const label = `forbidden:${labelHash(text ?? "")}`;
+      const p = text ? plain(text) : "";
+      if (!p.trim()) { if (text !== undefined) this.dropped.push(label); continue; }
+      const digits = p.replace(/\D/g, "");
+      const mode: ExactEntry["mode"] = digits.length >= 7 && digits.length >= p.replace(/[\s().+\-]/g, "").length - 1 ? "digits"
+        : squash(p).length < 5 ? "word" : "substring";
+      this.exact.push({ label, owners: new Set([ownerOf(f)]), plain: p, squashed: squash(p), mode, folded: collapse(p), digits: digits.slice(-10) });
+    }
+    for (const v of o.privateVocab ?? []) {
+      const f = /^[a-z0-9]+$/.test(v) ? v : fold(v);
+      if (!f) continue;
+      if (f.includes(" ")) this.vocab.push({ phrase: ` ${f} `, label: `private_vocab:${labelHash(v)}` });
+      else if (!this.vocabWords.has(f)) { this.vocabWords.set(f, v); // Inflections ("divorced" for "divorce") only for sensitive terms: engine vocabularies hold
+        // every private word, and stems of generic ones ("socially" → "social") would block ordinary text.
+        if (isSensitiveTerm(f) && !this.vocabStems.has(stem(f))) this.vocabStems.set(stem(f), v); }
+    }
+    for (const c of o.canaries ?? []) {
+      const f = fold(c).replace(/ /g, "");
+      const label = `canary:${labelHash(c)}`;
+      if (!f) { this.dropped.push(label); continue; }
+      this.canaries.push({ folded: f, label, word: f.length < 4 });
+    }
+    this.allow = (o.allow ?? []).map(a => plain(a)).filter(Boolean);
+    this.contacts = o.contacts ?? true;
+    this.canaryShapes = o.canaryShapes ?? false;
+    this.maxLength = o.maxLength ?? 20_000;
+  }
+
+  /** Reasons the text must not be sent (empty = clean). */
+  check(text: string, o: LeakCheckOptions = {}): string[] {
+    if (text.length > this.maxLength) return ["too_long"];
+    const reasons = new Set<string>();
+    if (BIDI.test(text)) reasons.add("format:bidi");
+    const counts = (e: Entry) => [...e.owners].some(x => x === undefined || x !== o.exceptOwner);
+    const hit = (e: Entry | undefined) => { if (e && counts(e)) reasons.add(e.label); };
+    const plains = plainVariants(text);
+    const folded = foldedVariants(text);
+    const squashed = folded.map(squash);
+    if (plains.some(v => INTERNAL_RANKING_LEAK_PATTERNS.some(re => re.test(v)))
+      || folded.some(v => INTERNAL_RANKING_LEAK_PATTERNS.some(re => re.test(v)))) {
+      reasons.add("internal:ranking");
+    }
+    for (const c of this.canaries) {
+      if (c.word ? folded.some(f => ` ${f} `.includes(` ${c.folded} `)) : squashed.some(s => s.includes(c.folded))) reasons.add(c.label);
+    }
+    if (this.canaryShapes) {
+      const nfkc = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+      if (CANARY_SHAPES.some(re => re.test(nfkc))) reasons.add("canary:shape");
+    }
+    for (const f of folded) {
+      const padded = ` ${f} `;
+      for (const [w, e] of this.whole) if (!reasons.has(e.label) && padded.includes(` ${w} `)) hit(e);
+      const ws = words(f);
+      if (this.ngrams.size) for (const g of grams(ws, N)) hit(this.ngrams.get(g));
+      if (this.sensitive.size) for (const w of ws) hit(this.sensitive.get(stem(w)) ?? this.sensitive.get(w));
+      for (const [ph, e] of this.sensitivePhrases) if (padded.includes(` ${ph} `)) hit(e);
+      if (this.vocabWords.size) for (const w of ws) {
+        const v = this.vocabWords.get(w) ?? (this.vocabStems.size ? this.vocabStems.get(stem(w)) : undefined);
+        if (v !== undefined) reasons.add(`private_vocab:${labelHash(v)}`);
+      }
+      for (const v of this.vocab) if (padded.includes(v.phrase)) reasons.add(v.label);
+    }
+    let cachedContacts: string[] | undefined;
+    if (this.exact.length) {
+      const sq = plains.map(squash);
+      cachedContacts = contactVariants(text);
+      const digitRuns = cachedContacts.map(v => v.replace(/\D/g, ""));
+      for (const e of this.exact) {
+        if (reasons.has(e.label) || !counts(e)) continue;
+        const found = e.mode === "digits" ? digitRuns.some(d => d.includes(e.digits))
+          : e.mode === "word" ? folded.some(f => ` ${f} `.includes(` ${e.folded} `)) || (e.squashed.length >= 4 && sq.some(t => t === e.squashed))
+          : plains.some(t => t.includes(e.plain)) || (e.squashed.length >= 6 && sq.some(t => t.includes(e.squashed)));
+        if (found) reasons.add(e.label);
+      }
+    }
+    if (this.fuzzy.length) {
+      const toks = folded.map(tokens);
+      const present = new Set(toks.flat());
+      const overlap = new Map<Entry & { fact: FuzzyFact }, number>();
+      for (const t of present) for (const e of this.fuzzyIndex.get(t) ?? []) overlap.set(e, (overlap.get(e) ?? 0) + 1);
+      const candidates = new Set<Entry & { fact: FuzzyFact }>(this.fuzzySquashed);
+      for (const [e, n] of overlap) if (n >= 2) candidates.add(e);
+      for (const e of candidates) if (!reasons.has(e.label) && counts(e) && factMatches(e.fact, toks, squashed)) reasons.add(e.label);
+    }
+    if (o.contacts ?? this.contacts) {
+      const approved = o.contactAllow;
+      const contactText = approved?.length ? text.replace(/\S+/gu, token => approved.includes(token) ? " " : token) : text;
+      const variants = approved?.length || this.allow.length ? undefined : cachedContacts;
+      for (const name of findContactKinds(contactText, { allow: this.allow, variants })) reasons.add(`contact:${name}`);
+    }
+    return [...reasons];
+  }
+
+  /**
+   * Check the last messages of one thread to the same recipient as one text (core-14): a number or a
+   * fact split across messages ("212 555", "0102") is caught. Pass the new message last.
+   */
+  checkThread(texts: readonly string[], o: LeakCheckOptions = {}): string[] {
+    const recent = texts.slice(-5);
+    return [...new Set([...this.check(recent.at(-1) ?? "", o), ...this.check(recent.join(" "), o), ...this.check(recent.join(""), o)])];
+  }
+}
+
+function add(m: Map<string, Entry>, key: string, label: string, owner: string | undefined) {
+  const e = m.get(key);
+  if (e) e.owners.add(owner); else m.set(key, { label, owners: new Set([owner]) });
+}
+
+/** One-off check. For many messages against the same lists, build a `LeakGuard` once instead. */
+export function findLeaks(text: string, o: LeakOptions = {}): string[] {
+  return new LeakGuard(o).check(text);
+}
