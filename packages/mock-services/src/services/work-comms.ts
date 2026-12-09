@@ -15,6 +15,17 @@ import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 const DAILY_ROOM_NAME_RE = /^[A-Za-z0-9_-]{1,41}$/;
 
+const idempotencyHashes = new WeakMap<object, string>();
+
+function idempotencyConflict(idempotencyKey: string): ServiceResult {
+  return {
+    service: "work_comms",
+    response: jsonResponse({ ok: false, error: "idempotency_conflict" }, 409),
+    requestSummary: { idempotencyKey, conflict: true },
+    responseSummary: { error: "idempotency_conflict" },
+  };
+}
+
 function b64urlEncode(raw: string): string {
   return Buffer.from(raw, "utf8").toString("base64url");
 }
@@ -147,12 +158,35 @@ export async function handleWorkCommsRequest(
       };
     }
 
+    const fromAddr = typeof body.from === "string" && body.from.trim() ? body.from.trim() : "intros@peon.biz";
+    const textBody = typeof body.text === "string" ? body.text : undefined;
+    const htmlBody = typeof body.html === "string" ? body.html : undefined;
     const idempotencyKey =
       req.headers.get("idempotency-key")?.trim() ||
       (typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : undefined);
+    const requestHash = sha256Hex(
+      JSON.stringify({
+        route: "work-email",
+        to: dedupedTo,
+        cc: ccList,
+        from: fromAddr,
+        subject,
+        text: textBody ?? null,
+        html: htmlBody ?? null,
+        oppId: typeof body.oppId === "string" ? body.oppId : typeof body.opportunityId === "string" ? body.opportunityId : null,
+        app: typeof body.app === "string" ? body.app : null,
+        simulateBounce: body.simulateBounce === true,
+        simulateSoftBounce: body.simulateSoftBounce === true,
+        bounceType: typeof body.bounceType === "string" ? body.bounceType : null,
+      }),
+    );
     if (idempotencyKey) {
       const prev = wc.emailsByIdempotency.get(idempotencyKey);
       if (prev) {
+        const prevHash = idempotencyHashes.get(prev);
+        if (prevHash !== undefined && prevHash !== requestHash) {
+          return idempotencyConflict(idempotencyKey);
+        }
         return {
           service: "work_comms",
           response: jsonResponse({
@@ -175,9 +209,6 @@ export async function handleWorkCommsRequest(
     }
 
     const id = ctx.registry.nextId(ctx.state, "wem");
-    const fromAddr = typeof body.from === "string" && body.from.trim() ? body.from.trim() : "intros@peon.biz";
-    const textBody = typeof body.text === "string" ? body.text : undefined;
-    const htmlBody = typeof body.html === "string" ? body.html : undefined;
     let citizenBounceType: "hard" | "soft" | undefined;
     for (const addr of dedupedTo) {
       const citizen = resolveCitizen(ctx.state, { email: addr });
@@ -239,7 +270,10 @@ export async function handleWorkCommsRequest(
     };
     wc.emails.push(record);
     wc.emailsById.set(id, record);
-    if (idempotencyKey) wc.emailsByIdempotency.set(idempotencyKey, record);
+    if (idempotencyKey) {
+      wc.emailsByIdempotency.set(idempotencyKey, record);
+      idempotencyHashes.set(record, requestHash);
+    }
 
     const webhookIds: string[] = [];
     if (bounced) {
@@ -647,33 +681,19 @@ export async function handleWorkCommsRequest(
           response: jsonResponse({ ok: false, error: "invalid_json" }, 400),
         };
       }
-      const idempotencyKey =
-        req.headers.get("idempotency-key")?.trim() ||
-        (typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : undefined);
-      if (idempotencyKey) {
-        const prev = wc.meetingsByIdempotency.get(idempotencyKey);
-        if (prev) {
-          return {
-            service: "work_comms",
-            response: jsonResponse(serializeMeeting(prev), 200),
-            requestSummary: { idempotencyKey, replayed: true },
-            responseSummary: { id: prev.id, status: prev.status },
-          };
-        }
-      }
-      const id = ctx.registry.nextId(ctx.state, "vmt");
       const title =
         (typeof body.title === "string" && body.title.trim()) ||
         (typeof body.topic === "string" && body.topic.trim()) ||
         "Work Introduction";
-      const startAtMs =
+      const explicitStartAtMs =
         typeof body.startAt === "number" && Number.isFinite(body.startAt)
           ? body.startAt
           : typeof body.startAtMs === "number" && Number.isFinite(body.startAtMs)
             ? body.startAtMs
             : typeof body.startTime === "string" && Number.isFinite(Date.parse(body.startTime))
               ? Date.parse(body.startTime)
-              : nowMs + 3_600_000;
+              : undefined;
+      const startAtMs = explicitStartAtMs ?? nowMs + 3_600_000;
       const durationMinutes =
         typeof body.durationMinutes === "number" && body.durationMinutes > 0
           ? body.durationMinutes
@@ -684,6 +704,37 @@ export async function handleWorkCommsRequest(
             ...(typeof body.candidateId === "string" ? [body.candidateId] : []),
             ...(typeof body.managerId === "string" ? [body.managerId] : []),
           ];
+      const idempotencyKey =
+        req.headers.get("idempotency-key")?.trim() ||
+        (typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : undefined);
+      const requestHash = sha256Hex(
+        JSON.stringify({
+          route: "meetings",
+          title,
+          startAtMs: explicitStartAtMs ?? null,
+          durationMinutes,
+          participants,
+          oppId: typeof body.oppId === "string" ? body.oppId : typeof body.opportunityId === "string" ? body.opportunityId : null,
+          app: typeof body.app === "string" ? body.app : null,
+          timezone: typeof body.timezone === "string" ? body.timezone : null,
+        }),
+      );
+      if (idempotencyKey) {
+        const prev = wc.meetingsByIdempotency.get(idempotencyKey);
+        if (prev) {
+          const prevHash = idempotencyHashes.get(prev);
+          if (prevHash !== undefined && prevHash !== requestHash) {
+            return idempotencyConflict(idempotencyKey);
+          }
+          return {
+            service: "work_comms",
+            response: jsonResponse(serializeMeeting(prev), 200),
+            requestSummary: { idempotencyKey, replayed: true },
+            responseSummary: { id: prev.id, status: prev.status },
+          };
+        }
+      }
+      const id = ctx.registry.nextId(ctx.state, "vmt");
       const record: WorkCommsMeetingRecord = {
         id,
         title,
@@ -705,7 +756,10 @@ export async function handleWorkCommsRequest(
         updatedAtMs: nowMs,
       };
       wc.meetings.set(id, record);
-      if (idempotencyKey) wc.meetingsByIdempotency.set(idempotencyKey, record);
+      if (idempotencyKey) {
+        wc.meetingsByIdempotency.set(idempotencyKey, record);
+        idempotencyHashes.set(record, requestHash);
+      }
       return {
         service: "work_comms",
         response: jsonResponse(serializeMeeting(record), 201),
