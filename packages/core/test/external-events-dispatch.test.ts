@@ -94,7 +94,9 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     );
     expect(built.ok).toBe(true);
     if (built.ok) {
-      const input = built.request.body.variables.input;
+      const { input } = built.request.body.variables as {
+        input: { description: string; howToFindUs: string };
+      };
       expect(input.description).not.toContain(VALID_DRAFT.venueAddress);
       expect(input.description).not.toContain(VALID_DRAFT.arrivalLandmark);
       expect(input.howToFindUs).toBe(VALID_DRAFT.arrivalLandmark);
