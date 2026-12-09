@@ -359,20 +359,47 @@ export async function handleS3Request(
       return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
     }
     const xmlBody = new TextDecoder().decode(decodedBodyBytes);
-    const requestedPartMatches = [...xmlBody.matchAll(/<PartNumber>\s*(\d+)\s*<\/PartNumber>/g)];
+    const partBlocks = [...xmlBody.matchAll(/<Part>([\s\S]*?)<\/Part>/g)].map((m) => m[1]!);
+    const requestedParts =
+      partBlocks.length > 0
+        ? partBlocks.map((block) => ({
+            partNum: Number.parseInt(/<PartNumber>\s*(\d+)\s*<\/PartNumber>/.exec(block)?.[1] ?? "", 10),
+            etag: /<ETag>([^<]*)<\/ETag>/.exec(block)?.[1],
+          }))
+        : [...xmlBody.matchAll(/<PartNumber>\s*(\d+)\s*<\/PartNumber>/g)].map((m) => ({
+            partNum: Number.parseInt(m[1]!, 10),
+            etag: undefined,
+          }));
+    const normalizeEtag = (value: string): string =>
+      value.replaceAll("&quot;", '"').trim().replace(/^"|"$/g, "").toLowerCase();
     let orderedParts: Array<[number, { etag: string; body: Uint8Array }]>;
-    if (requestedPartMatches.length > 0) {
+    if (requestedParts.length > 0) {
       orderedParts = [];
-      for (const m of requestedPartMatches) {
-        const partNum = Number.parseInt(m[1]!, 10);
-        const found = mpu.parts.get(partNum);
+      for (const requested of requestedParts) {
+        const found = mpu.parts.get(requested.partNum);
         if (!found) {
           return {
             service: "s3",
-            response: s3XmlError("InvalidPart", `Part ${partNum} not found in multipart upload.`, url.pathname, 400),
+            response: s3XmlError(
+              "InvalidPart",
+              `Part ${requested.partNum} not found in multipart upload.`,
+              url.pathname,
+              400,
+            ),
           };
         }
-        orderedParts.push([partNum, found]);
+        if (requested.etag !== undefined && normalizeEtag(requested.etag) !== normalizeEtag(found.etag)) {
+          return {
+            service: "s3",
+            response: s3XmlError(
+              "InvalidPart",
+              `Part ${requested.partNum} ETag does not match the uploaded part.`,
+              url.pathname,
+              400,
+            ),
+          };
+        }
+        orderedParts.push([requested.partNum, found]);
       }
     } else {
       orderedParts = [...mpu.parts.entries()].sort((a, b) => a[0] - b[0]);
