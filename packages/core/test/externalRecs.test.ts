@@ -277,6 +277,13 @@ describe("5-stage deterministic external recommendation safety screener", () => 
     }
   });
 
+  test("absurd finite ttlMs is clamped to the 30-day maximum expiry", () => {
+    const screened = screenExternalRecommendation({ ...baseCandidate, ttlMs: 1e308 }, "nyc", clock);
+    expect(screened.ok).toBe(true);
+    if (!screened.ok) return;
+    expect(screened.rec.expiresAt).toBe(clock.now() + 30 * 24 * 60 * 60 * 1000);
+  });
+
   test("Stage 5: computes audience ceiling, prevents near-duplicates via SimHash64, and stamps Clock timestamps", () => {
     const clean = screenExternalRecommendation(baseCandidate, "nyc", clock);
     expect(clean.ok).toBe(true);
