@@ -952,7 +952,7 @@ export function keyedContactHash(
   if (kind === "phone") {
     normalized = normalizeE164Phone(raw);
   } else if (kind === "email") {
-    const clean = raw.trim().toLowerCase();
+    const clean = raw.trim().toLowerCase().replace(/\.$/, "");
     normalized = clean.includes("@") && !/\s/.test(clean) ? clean : null;
   } else {
     const clean = raw.trim().toLowerCase().replace(/^@+/, "");
