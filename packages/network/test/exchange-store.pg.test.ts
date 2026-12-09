@@ -6,6 +6,7 @@ import {
   countActiveExchangeItems,
   createExchangeItem,
   exchangeMemberSafetyProblem,
+  publishExchangeDraft,
   handleExchangeStaff,
   renewExchangeItem,
   resolveExchangeMemberQualityBand,
@@ -166,6 +167,33 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       expect(okCount).toBe(2);
       expect(capBlocked).toBe(4);
       expect(await countActiveExchangeItems(sql, "mem_ex_race")).toBe(2);
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
+
+  test("a draft is stored at the active tier cap and publish rechecks the cap", async () => {
+    const url = await migratedDb("exchange_store_draft_cap");
+    const sql = new SQL({ url, max: 4 });
+    try {
+      await sql`insert into network.members (app_id, id, name, home_city, age) values ('ntwrk', 'mem_ex_draft', 'Draft', 'nyc', 27)`;
+      for (let i = 0; i < 2; i++) {
+        const created = await sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+          memberId: "mem_ex_draft", memberAge: 27, qualityBand: "Q1Probationary",
+          draft: { ...BASE_DRAFT, title: `Active item #${i + 1}` }, now: NOW + i,
+        }));
+        expect(created.ok).toBe(true);
+      }
+      const draft = await sql.begin(tx => createExchangeItem(tx as unknown as SQL, {
+        memberId: "mem_ex_draft", memberAge: 27, qualityBand: "Q1Probationary",
+        draft: { ...BASE_DRAFT, title: "Draft at cap" }, status: "draft", now: NOW + 10,
+      }));
+      expect(draft.ok).toBe(true);
+      if (!draft.ok) throw new Error(draft.reason);
+      expect(draft.item.status).toBe("draft");
+      const published = await sql.begin(tx => publishExchangeDraft(tx as unknown as SQL, draft.item.ref, "mem_ex_draft", 27, NOW + 20, "Q1Probationary"));
+      expect(published).toEqual({ ok: false, reason: "tier_limit_or_category_blocked" });
     } finally {
       await sql.close();
       await dropDb(url);
