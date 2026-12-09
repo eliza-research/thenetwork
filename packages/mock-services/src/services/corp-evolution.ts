@@ -698,11 +698,13 @@ export async function handleCorpEvolutionRequest(
 
     const epsilon = numField(body, "epsilon", -1);
 
-    // 1. Differential privacy epsilon ceiling (0 < epsilon <= 2.0).
-    if (!(epsilon > 0) || epsilon > MAX_DP_EPSILON) {
-      const reason = `DP-synthetic export requires 0 < epsilon <= ${MAX_DP_EPSILON}; received epsilon=${epsilon}.`;
+    // 1. Differential privacy epsilon budget: cumulative spend stays at or below 2.0.
+    const epsilonScaled = Math.round(epsilon * 100);
+    const spentScaled = st.flywheelExports.reduce((sum, e) => sum + Math.round(e.epsilon * 100), 0);
+    if (!(epsilon > 0) || epsilonScaled <= 0 || spentScaled + epsilonScaled > Math.round(MAX_DP_EPSILON * 100)) {
+      const reason = `DP-synthetic export requires positive epsilon that keeps cumulative epsilon at or below ${MAX_DP_EPSILON}; spent=${spentScaled / 100}, received epsilon=${epsilon}.`;
       st.blockedAttempts.push({ code: "DP_EPSILON_EXCEEDED", reason, atMs: nowMs });
-      const errBody = { ok: false, code: "DP_EPSILON_EXCEEDED", maxEpsilon: MAX_DP_EPSILON, error: reason };
+      const errBody = { ok: false, code: "DP_EPSILON_EXCEEDED", maxEpsilon: MAX_DP_EPSILON, spentEpsilon: spentScaled / 100, error: reason };
       idem.save(400, errBody);
       return {
         service: "corp_evolution",
