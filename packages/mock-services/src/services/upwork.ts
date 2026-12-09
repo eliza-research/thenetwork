@@ -188,6 +188,12 @@ export async function handleUpworkRequest(
         response: jsonResponse({ ok: false, error: "job_not_found", jobId }, 404),
       };
     }
+    if (job.status !== "open") {
+      return {
+        service: "upwork",
+        response: jsonResponse({ ok: false, error: "job_not_open", jobId, status: job.status }, 409),
+      };
+    }
     const proposal: SeedUpworkProposal = {
       id: ctx.registry.nextId(ctx.state, "upw_prop"),
       jobId: job.id,
@@ -243,6 +249,16 @@ export async function handleUpworkRequest(
       };
     }
     const job = l2.upworkJobs.get(proposal.jobId);
+    const allowedFrom = verb === "milestone" ? "awarded" : "submitted";
+    if (proposal.status !== allowedFrom || (verb === "award" && job && job.status !== "open")) {
+      return {
+        service: "upwork",
+        response: jsonResponse(
+          { ok: false, error: "invalid_proposal_transition", proposalId, status: proposal.status },
+          409,
+        ),
+      };
+    }
     let eventType = "proposal.updated";
     if (verb === "award") {
       proposal.status = "awarded";
