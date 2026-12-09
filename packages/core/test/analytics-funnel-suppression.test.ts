@@ -36,7 +36,22 @@ describe("analytics funnel suppression", () => {
     expect(funnel.steps[2]?.count).toBe(0);
   });
 
-  it("treats an infinite kFloor as the floor", () => {
+  it("keeps the k-anonymity floor when kFloor is -Infinity", () => {
+    const engine = new AnalyticsEngine({ clock: new SimClock(START) });
+    engine.ingestEvents(teenVisitEvents());
+
+    const funnel = engine.computeFunnel({
+      appId: "friends",
+      ageBand: "13-17",
+      kFloor: Number.NEGATIVE_INFINITY,
+    });
+
+    expect(funnel.kFloor).toBe(K_ANONYMITY_FLOOR);
+    expect(funnel.steps[2]?.suppressed).toBe(true);
+    expect(funnel.steps[2]?.count).toBe(0);
+  });
+
+  it("keeps suppressing everything when kFloor is +Infinity", () => {
     const engine = new AnalyticsEngine({ clock: new SimClock(START) });
     engine.ingestEvents(teenVisitEvents());
 
@@ -46,7 +61,7 @@ describe("analytics funnel suppression", () => {
       kFloor: Number.POSITIVE_INFINITY,
     });
 
-    expect(funnel.kFloor).toBe(K_ANONYMITY_FLOOR);
+    expect(funnel.kFloor).toBe(Number.POSITIVE_INFINITY);
     expect(funnel.steps[2]?.suppressed).toBe(true);
     expect(funnel.steps[2]?.count).toBe(0);
   });
