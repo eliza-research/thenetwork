@@ -341,6 +341,19 @@ export async function handleS3Request(
     if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
       return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
     }
+    // S3 part numbers are integers from 1 to 10000; parseInt alone would
+    // store part 0, part 10001, and NaN (for "abc") as real parts.
+    if (!/^\d+$/.test(partNumberRaw) || Number(partNumberRaw) < 1 || Number(partNumberRaw) > 10_000) {
+      return {
+        service: "s3",
+        response: s3XmlError(
+          "InvalidArgument",
+          "Part number must be an integer between 1 and 10000, inclusive.",
+          url.pathname,
+          400,
+        ),
+      };
+    }
     const partNumber = Number.parseInt(partNumberRaw, 10);
     const bytes = decodedBodyBytes;
     const etag = `"${md5Hex(bytes)}"`;
