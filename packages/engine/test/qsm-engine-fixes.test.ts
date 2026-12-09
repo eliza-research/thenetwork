@@ -11,6 +11,12 @@ import { SLOP_ASK_QUESTIONS } from "../src/packs/slop/copy.ts";
 import { missingFields, slopHardPairCurrent } from "../src/packs/slop/rules.ts";
 import { SLOP_DEFAULT_OPTIONS } from "../src/packs/slop/options.ts";
 import { slopProfiles } from "../src/packs/slop/profile.ts";
+import { resolveConfig } from "../src/config.ts";
+import { localEmbed } from "../src/embed.ts";
+import { EngineRng } from "@thenetwork/core";
+import { slopAssign } from "../src/packs/dating/assign.ts";
+import type { Scored } from "../src/scoring.ts";
+import { World } from "../src/world.ts";
 
 const NOW = Date.UTC(2026, 9, 12, 14);
 const COMPS = {
@@ -78,7 +84,8 @@ describe("QSM ported engine fixes", () => {
 
   test("SD-207: slopAssign respects each member's interruption budget", async () => {
     const base = slopWorld(1, { perCity: 20, minorShare: 0 });
-    const baseline = await runEngine(base, { ...SLOP_ENGINE_CONFIG, seed: 1, budgets: { ...SLOP_ENGINE_CONFIG.budgets, normal: { limit: 2, periodDays: 7 } } }, { pack: slopPack });
+    // Limit 3: an ask selected this run reserves one proactive slot.
+    const baseline = await runEngine(base, { ...SLOP_ENGINE_CONFIG, seed: 1, budgets: { ...SLOP_ENGINE_CONFIG.budgets, normal: { limit: 3, periodDays: 7 } } }, { pack: slopPack });
     expect(baseline.proposals.length).toBeGreaterThan(0);
     const target = baseline.proposals[0]!.participants[0]!;
     const limitedInput: EngineInput = {
@@ -90,6 +97,33 @@ describe("QSM ported engine fixes", () => {
     };
     const exhaust = await runEngine(limitedInput, { ...SLOP_ENGINE_CONFIG, seed: 1, budgets: { ...SLOP_ENGINE_CONFIG.budgets, normal: { limit: 1, periodDays: 7 } } }, { pack: slopPack });
     expect(exhaust.proposals.some(p => p.participants.includes(target))).toBe(false);
+  });
+
+  test("slopAssign reserves the proactive slot an ask already took", () => {
+    const ana = adultSlopMember("ana", "Williamsburg", ["slop:zip:11211"]);
+    const ben = adultSlopMember("ben", "Williamsburg", ["slop:zip:11211"]);
+    ben.facets[0]!.tags = ["romance:is:man", "romance:seeks:woman", "romance:age:25-38", "slop:scope:radius:10", "slop:max_miles:10", "slop:zip:11211"];
+    const input: EngineInput = {
+      now: NOW, members: [ana.member, ben.member], facets: [...ana.facets, ...ben.facets],
+      intents: [], presence: [...ana.presence, ...ben.presence], edges: [], recentProposals: [],
+    };
+    const cfg = resolveConfig({ ...SLOP_ENGINE_CONFIG, budgets: { ...SLOP_ENGINE_CONFIG.budgets, normal: { limit: 1, periodDays: 7 } } });
+    const w = new World(input, cfg, localEmbed, slopPack);
+    const scored: Scored[] = [{
+      c: {
+        key: "ana|ben", kind: "intro", generator: "test", category: "romance",
+        participants: ["ana", "ben"], roles: { ana: "peer", ben: "peer" }, format: "one_to_one",
+        objective: "Intro", city: "nyc", channels: new Set(), evidence: {}, fit: 0.9,
+        benefit: { ana: 0.9, ben: 0.9 }, warm: 0, alternates: [], exploration: false,
+        safetyClass: "adult", timeSensitive: false, riskText: "",
+      },
+      components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.8, timingFit: 0.8, activationCost: 0.1, interruptionCost: 0.1, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
+      score: 0.9, threshold: 0.5, eligible: true,
+    }];
+    const noAsk = slopAssign(SLOP_DEFAULT_OPTIONS, w, scored, { rng: new EngineRng(1), debt: {} });
+    expect(noAsk.selected.length).toBe(1);
+    const withAsk = slopAssign(SLOP_DEFAULT_OPTIONS, w, scored, { rng: new EngineRng(1), debt: {}, extraProactive: new Map([["ana", 1]]) });
+    expect(withAsk.selected.length).toBe(0);
   });
 
   test("SD-061: slopOnboardTags always includes slop:dealbreaker: in replaces when dealbreaker is retracted", () => {
