@@ -100,7 +100,14 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     const recip = relevant.filter(e => e.provenance.confirmedBy.some(c => back.has(c))).length;
     const share = relevant.length ? recip / relevant.length : 0;
     if (share >= d.ringShare && relevantRecipConfirmers.size > 0 && relevantRecipConfirmers.size <= d.ringMaxSize && relevant.length >= d.ringMinCredits) {
-      add({ kind: "reciprocal_ring", members: [m, ...relevantRecipConfirmers], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: relevantRecipConfirmers.size + 1 } });
+      // A confirmer reached only through one intermediary (A->B->C->A) puts that
+      // intermediary in the ring too: review and clawback act on flag members.
+      const members = new Set<MemberId>([m, ...relevantRecipConfirmers]);
+      for (const c of relevantRecipConfirmers) {
+        if (confirmsOf(m).has(c)) continue;
+        for (const x of confirmsOf(m).keys()) if (x !== m && confirmsOf(x).has(c)) members.add(x);
+      }
+      add({ kind: "reciprocal_ring", members: [...members], t: now, evidence: { confirmedCredits: relevant.length, reciprocalShare: round(share), ringSize: members.size } });
     }
   }
 
