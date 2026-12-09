@@ -7,6 +7,15 @@ export type { TwilioVerificationRecord, TwilioVerifyState };
 const TWILIO_RATE_LIMIT = { limit: 100, windowMs: 60_000 };
 const VERIFY_OTP_TTL_MS = 10 * 60_000;
 const VERIFY_DEFAULT_MAX_ATTEMPTS = 5;
+const TWILIO_OPT_OUT_KEYWORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
+const TWILIO_OPT_IN_KEYWORDS = new Set(["START", "UNSTOP", "YES"]);
+
+export function classifyTwilioKeyword(body: string): "opt_out" | "opt_in" | null {
+  const keyword = body.trim().toUpperCase();
+  if (TWILIO_OPT_OUT_KEYWORDS.has(keyword)) return "opt_out";
+  if (TWILIO_OPT_IN_KEYWORDS.has(keyword)) return "opt_in";
+  return null;
+}
 
 function parseBasicAuth(header: string | null): { accountSid: string; authToken: string } | null {
   if (!header) return null;
@@ -156,8 +165,9 @@ export async function triggerTwilioInboundSms(
   const sid = ctx.registry.nextId(ctx.state, "SM");
   const to = input.to ?? "+14155550100";
   const accountSid = input.accountSid ?? "ACmock";
-  const optOut = /^\s*(stop|unsubscribe|cancel|end|quit)\b/i.test(input.body);
-  const optIn = /^\s*(start|unstop|yes)\b/i.test(input.body);
+  const keyword = classifyTwilioKeyword(input.body);
+  const optOut = keyword === "opt_out";
+  const optIn = keyword === "opt_in";
   if (optOut) {
     ctx.state.twilioOptedOut.add(input.from);
   } else if (optIn) {
