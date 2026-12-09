@@ -948,9 +948,22 @@ export class PgPeopleStore implements PeopleStore {
   async forgetMembership(personId: string, app: AppId, at: number, expectedMemberId?: string) {
     await this.sql.begin(async tx => {
       await tx`select id from platform.people where id = ${personId} for update`;
+      const [host] = await tx`select profile from platform.memberships
+        where person_id = ${personId} and app_id = ${app} ${expectedMemberId === undefined ? tx`` : tx`and member_id = ${expectedMemberId}`}` as { profile?: Record<string, unknown> }[];
       const removed = await tx`update platform.memberships set state = 'removed', review = null, first_name = null, profile = '{}'::jsonb, left_at = ${ts(at)}
         where person_id = ${personId} and app_id = ${app} ${expectedMemberId === undefined ? tx`` : tx`and member_id = ${expectedMemberId}`} returning member_id`;
       if (expectedMemberId !== undefined && removed.length === 0) return;
+      // lanesPreferences are Network-account settings hosted on one membership;
+      // hand them to a remaining live membership before they are wiped with it.
+      const prefs = host?.profile?.lanesPreferences;
+      if (prefs && typeof prefs === "object") {
+        await tx`update platform.memberships set profile = profile || ${tx.json({ lanesPreferences: prefs } as never)}
+          where person_id = ${personId} and app_id <> ${app} and state not in ('removed', 'invited')
+            and not (profile ? 'lanesPreferences')
+            and app_id = (select app_id from platform.memberships
+              where person_id = ${personId} and app_id <> ${app} and state not in ('removed', 'invited')
+                and not (profile ? 'lanesPreferences') limit 1)`;
+      }
       await tx`update platform.share_grants set revoked_at = ${ts(at)} where person_id = ${personId} and (from_app = ${app} or to_app = ${app}) and revoked_at is null`;
       await tx`select set_config('app.app_id', ${app}, true)`;
       await tx`select notify.forget_data(${personId}, ${app})`;
