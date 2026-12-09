@@ -988,4 +988,59 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(((afterReset.json.channels as Record<string, unknown>).messages as unknown[]).length).toBe(0);
     expect(((afterReset.json.gpuGithub as Record<string, unknown>).gpuJobs as unknown[]).length).toBe(0);
   });
+
+  it("12. corp-gpu-github: a later CHANGES_REQUESTED review supersedes the same reviewer's earlier Tier-2 approval", async () => {
+    const ghBase = `${mock.url}/mock/corp/github`;
+    const prRes = await jsonPost(`${ghBase}/repos/thenetwork/core/pulls`, {
+      title: "Tighten billing invariant",
+      changedPaths: ["packages/platform/src/billing.ts"],
+    });
+    expect(prRes.status).toBe(201);
+    const pr = prRes.json.pull_request as Record<string, unknown>;
+    const prNum = Number(pr.number);
+    const headSha = String(pr.headSha);
+    expect((pr.protectedPaths as string[]).length).toBe(1);
+
+    const chk = await jsonPost(`${ghBase}/repos/thenetwork/core/check-runs`, {
+      head_sha: headSha,
+      name: "formal-gates",
+      status: "completed",
+      conclusion: "success",
+    });
+    expect(chk.status).toBe(201);
+
+    await jsonPost(`${ghBase}/repos/thenetwork/core/pulls/${prNum}/reviews`, {
+      reviewer: "founder_alice",
+      event: "APPROVED",
+    });
+    await jsonPost(`${ghBase}/repos/thenetwork/core/pulls/${prNum}/reviews`, {
+      reviewer: "founder_alice",
+      event: "CHANGES_REQUESTED",
+    });
+    const blocked = await jsonRequest("PUT", `${ghBase}/repos/thenetwork/core/pulls/${prNum}/merge`, {});
+    expect(blocked.status).toBe(403);
+    expect(blocked.json.code).toBe("CODEOWNERS_REVIEW_REQUIRED");
+    const stillOpen = await jsonGet(`${ghBase}/repos/thenetwork/core/pulls/${prNum}`);
+    expect((stillOpen.json.pull_request as Record<string, unknown>).state).toBe("open");
+
+    await jsonPost(`${ghBase}/repos/thenetwork/core/pulls/${prNum}/reviews`, {
+      reviewer: "founder_alice",
+      event: "APPROVED",
+    });
+    await jsonPost(`${ghBase}/repos/thenetwork/core/pulls/${prNum}/reviews`, {
+      reviewer: "maintainer_bob",
+      event: "CHANGES_REQUESTED",
+    });
+    const blockedByBob = await jsonRequest("PUT", `${ghBase}/repos/thenetwork/core/pulls/${prNum}/merge`, {});
+    expect(blockedByBob.status).toBe(403);
+    expect(blockedByBob.json.code).toBe("CODEOWNERS_REVIEW_REQUIRED");
+
+    await jsonPost(`${ghBase}/repos/thenetwork/core/pulls/${prNum}/reviews`, {
+      reviewer: "maintainer_bob",
+      event: "APPROVED",
+    });
+    const merged = await jsonRequest("PUT", `${ghBase}/repos/thenetwork/core/pulls/${prNum}/merge`, {});
+    expect(merged.status).toBe(200);
+    expect(merged.json.merged).toBe(true);
+  });
 });

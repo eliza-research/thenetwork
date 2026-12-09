@@ -410,7 +410,15 @@ export async function handleCorpGpuGithubRequest(
       return { service: "corp_gpu_github", response: jsonResponse(errBody, 412) };
     }
 
-    const hasHumanApproval = pr.reviews.some((r) => r.state === "APPROVED");
+    const latestDecisiveReviewByReviewer = new Map<string, "APPROVED" | "CHANGES_REQUESTED">();
+    for (const review of pr.reviews) {
+      if (review.state === "APPROVED" || review.state === "CHANGES_REQUESTED") {
+        latestDecisiveReviewByReviewer.set(review.reviewer.trim().toLowerCase(), review.state);
+      }
+    }
+    const latestReviewStates = [...latestDecisiveReviewByReviewer.values()];
+    const hasHumanApproval =
+      latestReviewStates.includes("APPROVED") && !latestReviewStates.includes("CHANGES_REQUESTED");
     if (pr.protectedPaths.length > 0 && !hasHumanApproval) {
       const reason = `Tier-2 protected paths (${pr.protectedPaths.join(", ")}) require CODEOWNERS APPROVED review before merge.`;
       st.rejectedAttempts.push({ code: "CODEOWNERS_REVIEW_REQUIRED", reason, atMs: nowMs });
