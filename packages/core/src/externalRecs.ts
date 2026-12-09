@@ -428,6 +428,7 @@ const HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<City, number>> = {
 const MAX_GIG_PRICE_CENTS = 5_000_000;
 const MAX_ITEM_PRICE_CENTS = 2_500_000;
 const DEFAULT_REC_TTL_MS = 6 * 3600 * 1000;
+const MAX_REC_TTL_MS = 30 * DAY;
 
 const HN_ITEM_URL_RE = /^https:\/\/news\.ycombinator\.com\/item\?id=\d{1,12}$/;
 const ADZUNA_LAND_URL_RE = /^https:\/\/(?:www\.)?adzuna\.com\/land\/ad\/\d+/i;
@@ -590,7 +591,7 @@ export function screenExternalRecommendation(
 
   const ttlMs =
     raw.ttlMs !== undefined && Number.isFinite(raw.ttlMs)
-      ? Math.max(60_000, raw.ttlMs)
+      ? Math.min(MAX_REC_TTL_MS, Math.max(60_000, raw.ttlMs))
       : DEFAULT_REC_TTL_MS;
   return {
     ok: true,
