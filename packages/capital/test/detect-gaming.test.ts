@@ -134,4 +134,34 @@ describe("detectGaming reciprocal ring", () => {
       members: ["m", "p", "q"],
     });
   });
+
+  it("includes the intermediary of a two-hop reciprocal ring in the flag members", () => {
+    const ledger = new CapitalLedger();
+    let t = 1_000;
+    for (const member of ["A", "B", "C"]) {
+      ledger.record({ id: `join-${member}`, t, type: "member_joined", member, age: 28 });
+      t += 10;
+    }
+    // C confirms five of A's help credits.
+    for (let i = 0; i < 5; i++) {
+      ledger.record({ id: `hg-ac-${i}`, t, type: "help_given", helpId: `help-ac-${i}`, helper: "A", recipient: "C" });
+      t += HOUR;
+      ledger.record({ id: `hc-ac-${i}`, t, type: "help_confirmed", helpId: `help-ac-${i}`, recipient: "C", useful: true });
+      t += HOUR;
+    }
+    // A confirms B once and B confirms C once: A->B->C->A.
+    ledger.record({ id: "hg-ba", t, type: "help_given", helpId: "help-ba", helper: "B", recipient: "A" });
+    t += HOUR;
+    ledger.record({ id: "hc-ba", t, type: "help_confirmed", helpId: "help-ba", recipient: "A", useful: true });
+    t += HOUR;
+    ledger.record({ id: "hg-cb", t, type: "help_given", helpId: "help-cb", helper: "C", recipient: "B" });
+    t += HOUR;
+    ledger.record({ id: "hc-cb", t, type: "help_confirmed", helpId: "help-cb", recipient: "B", useful: true });
+
+    const flags = detectGaming(ledger.all(), t + HOUR);
+    expect(flags.find(f => f.kind === "reciprocal_ring")).toMatchObject({
+      members: ["A", "B", "C"],
+      evidence: { ringSize: 3 },
+    });
+  });
 });
