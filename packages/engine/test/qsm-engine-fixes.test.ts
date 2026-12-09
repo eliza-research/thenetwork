@@ -115,7 +115,7 @@ describe("QSM ported engine fixes", () => {
         participants: ["ana", "ben"], roles: { ana: "peer", ben: "peer" }, format: "one_to_one",
         objective: "Intro", city: "nyc", channels: new Set(), evidence: {}, fit: 0.9,
         benefit: { ana: 0.9, ben: 0.9 }, warm: 0, alternates: [], exploration: false,
-        safetyClass: "adult", timeSensitive: false, riskText: "",
+        safetyClass: "low", timeSensitive: false, riskText: "",
       },
       components: { fit: 0.9, mutualBenefit: 0.9, warmPath: 0, novelty: 0.8, timingFit: 0.8, activationCost: 0.1, interruptionCost: 0.1, load: 0, repetition: 0, socialRisk: 0, confidence: 0.9 },
       score: 0.9, threshold: 0.5, eligible: true,
