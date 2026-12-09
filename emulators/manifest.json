@@ -192,7 +192,7 @@
         "packages/mock-services/src/services/corp-channels.ts"
       ],
       "status": "unverified",
-      "contractHash": "f64c54211a0f34df83bb7d50cd77ffddb3d45d4da418a993a632dce8ec70d967",
+      "contractHash": "dcdcd8c5b8aacd44367cf940cddfc740f34b04de443a69cf5eb476b5a285729e",
       "notes": "Stateful multi-channel fallback messaging twin (10DLC SMS, RCS, WhatsApp Cloud API, Telegram Bot API)."
     },
     {
