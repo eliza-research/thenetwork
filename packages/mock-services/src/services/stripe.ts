@@ -455,10 +455,35 @@ export async function handleStripeRequest(
     if (req.method === "POST") {
       const piId = strField(body, "payment_intent");
       const pi = piId ? st.paymentIntents.get(piId) : undefined;
-      const defaultAmount = typeof pi?.amount === "number" ? pi.amount : 0;
-      const amount = Math.round(numField(body, "amount", defaultAmount));
+      if (piId && !pi) {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "resource_missing", message: `No such payment_intent: '${piId}'` } }, 404, headers), rateLimit: rateMeta };
+      }
+      const refundedCents = piId
+        ? [...st.refunds.values()]
+            .filter((r) => r.payment_intent === piId && r.status === "succeeded")
+            .reduce((sum, r) => sum + (typeof r.amount === "number" ? r.amount : 0), 0)
+        : 0;
+      const remainingCents = typeof pi?.amount === "number" ? Math.max(0, pi.amount - refundedCents) : 0;
+      const amount = Math.round(numField(body, "amount", remainingCents));
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "refund amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      }
+      if (pi && amount > remainingCents) {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            {
+              error: {
+                type: "invalid_request_error",
+                code: "charge_already_refunded",
+                message: `Refund of ${amount}c exceeds the ${remainingCents}c left on payment_intent '${piId}'`,
+              },
+            },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
       }
       const id = ctx.registry.nextId(ctx.state, "re");
       const refund: Record<string, unknown> = {
