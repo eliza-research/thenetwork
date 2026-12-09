@@ -70,4 +70,44 @@ describe("LinkedIn multi-recipient InMail atomicity", () => {
     const okBody = (await okRes.json()) as { inmailCreditsRemaining: number };
     assert.equal(okBody.inmailCreditsRemaining, meBefore.inmailCredits - 1);
   });
+
+  it("charges one InMail credit when the same citizen is listed under two identifiers", async () => {
+    const mock = await startMockServices({ port: 0, seed: 42 });
+    servers.push(mock);
+
+    const searchRes = await fetch(
+      `${mock.url}/social/linkedin/v2/people?city=nyc&archetype=enthusiastic_responder&limit=5`,
+    );
+    assert.equal(searchRes.status, 200);
+    const searchJson = (await searchRes.json()) as {
+      elements: Array<{ citizenId: string; handle: string; linkedinConnection: string }>;
+    };
+    const reachable = searchJson.elements[0]!;
+    assert.equal(reachable.linkedinConnection, "none");
+    assert.notEqual(reachable.citizenId, reachable.handle);
+
+    const meBefore = (await (await fetch(`${mock.url}/social/linkedin/v2/me`)).json()) as {
+      inmailCredits: number;
+    };
+
+    const sendRes = await fetch(`${mock.url}/social/linkedin/v2/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        recipients: [reachable.handle, reachable.citizenId, "unknown-recipient-xyz"],
+        body: "Duplicate-alias InMail intro",
+        inmail: true,
+      }),
+    });
+    assert.equal(sendRes.status, 201);
+    const sendBody = (await sendRes.json()) as { ids: string[]; inmailCreditsRemaining: number };
+    // The duplicate alias collapses to one DM/credit; the unknown recipient is kept as-is.
+    assert.equal(sendBody.ids.length, 2);
+    assert.equal(sendBody.inmailCreditsRemaining, meBefore.inmailCredits - 1);
+
+    const dms = (await (
+      await fetch(`${mock.url}/social/linkedin/v2/messages?with=${encodeURIComponent(reachable.handle)}`)
+    ).json()) as { elements: unknown[] };
+    assert.equal(dms.elements.length, 1);
+  });
 });

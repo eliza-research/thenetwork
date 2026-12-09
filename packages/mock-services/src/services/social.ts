@@ -1398,16 +1398,24 @@ export async function handleSocialRequest(
       const text = strField(body, "body") || strField(body, "text");
       const campaignId = strField(body, "campaignId") || undefined;
       const isInmail = body.inmail === true || strField(body, "messageType").toUpperCase() === "INMAIL";
-      const resolved = recipients.map((to) => ({
-        to,
-        citizen: resolveCitizen(ctx.state, {
-          citizenId: to,
-          linkedinHandle: to,
-          linkedinUrl: to,
-          apolloPersonId: to,
-          email: to,
-        }),
-      }));
+      const seenCitizenIds = new Set<string>();
+      const resolved = recipients
+        .map((to) => ({
+          to,
+          citizen: resolveCitizen(ctx.state, {
+            citizenId: to,
+            linkedinHandle: to,
+            linkedinUrl: to,
+            apolloPersonId: to,
+            email: to,
+          }),
+        }))
+        .filter(({ citizen }) => {
+          if (!citizen) return true;
+          if (seenCitizenIds.has(citizen.citizenId)) return false;
+          seenCitizenIds.add(citizen.citizenId);
+          return true;
+        });
       let inmailCreditsNeeded = 0;
       for (const { to, citizen } of resolved) {
         if (!citizen) continue;
@@ -1481,11 +1489,11 @@ export async function handleSocialRequest(
       return {
         service: "linkedin",
         response: jsonResponse(
-          { id: dmIds[0], ids: dmIds, recipients, inmail: isInmail, inmailCreditsRemaining: ctx.state.linkedinInmailCredits },
+          { id: dmIds[0], ids: dmIds, recipients: resolved.map(({ to }) => to), inmail: isInmail, inmailCreditsRemaining: ctx.state.linkedinInmailCredits },
           201,
           rateHeaders,
         ),
-        responseSummary: { id: dmIds[0], recipientCount: recipients.length, inmail: isInmail },
+        responseSummary: { id: dmIds[0], recipientCount: resolved.length, inmail: isInmail },
         rateLimit: rateMeta,
       };
     }
