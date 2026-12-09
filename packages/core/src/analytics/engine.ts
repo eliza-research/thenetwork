@@ -37,7 +37,10 @@ import {
 const STOP_RATE_GUARDRAIL = 0.02;
 
 function effectiveKFloor(requested?: number): number {
-  return requested !== undefined && Number.isFinite(requested) ? Math.max(K_ANONYMITY_FLOOR, requested) : K_ANONYMITY_FLOOR;
+  if (requested === Number.POSITIVE_INFINITY) return Number.POSITIVE_INFINITY;
+  return requested !== undefined && Number.isFinite(requested)
+    ? Math.max(K_ANONYMITY_FLOOR, requested)
+    : K_ANONYMITY_FLOOR;
 }
 
 function suppressedCount(sensitiveSlice: boolean, raw: number, kFloor: number): boolean {
