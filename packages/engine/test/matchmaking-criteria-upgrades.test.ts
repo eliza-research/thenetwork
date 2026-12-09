@@ -12,6 +12,7 @@ import type { Candidate, EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
+import { networkGrowth } from "../src/packs/network/generators.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -534,4 +535,20 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+  test("network growth gap fit counts only coverable need tags, not pool tags", () => {
+    const input = emptyInput(NOW);
+    input.members.push(baseMember("owner", { homeCity: "nyc" }), baseMember("conn", { homeCity: "nyc", joinedAt: NOW - 90 * DAY }));
+    input.intents.push({ id: "i1", memberId: "owner", app: "ntwrk", category: "hobby", objective: "start a band", status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 });
+    input.facets.push({ id: "f1", memberId: "conn", kind: "skill", value: "band", tags: ["guitar", "drums", "bass", "vocals"], scope: "shareable", confidence: 1, provenance: "said" });
+    input.presence.push(
+      { memberId: "owner", city: "nyc", type: "home", areas: ["Williamsburg"] },
+      { memberId: "conn", city: "nyc", type: "home", areas: ["Williamsburg"] },
+    );
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+    const out = networkGrowth({ w, memberExclusions: {}, rng: new EngineRng(1), unmatchedIntents: new Set(["i1"]) });
+    const growth = out.find(c => c.participants.includes("conn"));
+    expect(growth).toBeDefined();
+    expect(growth!.fit).toBe(1);
+  });
+
 });
