@@ -967,5 +967,25 @@ describe("packages/mock-services external HTTP contracts", () => {
     expect(injectRes.ok).toBe(true);
     expect(injectRes.row.fromEmail).toBe("sender@alias.test");
     expect(injectRes.row.snippet).toBe("Hello from alias");
+      });
+
+      it("reports the full matching total for rentahuman bounties, not the limited page", async () => {
+        for (const title of ["Total A", "Total B", "Total C"]) {
+          const created = await fetch(mock.url + "/ops/rentahuman/bounties", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title, city: "Totalville" }),
+          });
+          expect(created.status).toBe(201);
+        }
+        const res = await fetch(
+          mock.url + "/ops/rentahuman/bounties?city=Totalville&limit=2",
+        );
+        const body = (await res.json()) as {
+          bounties: unknown[];
+          total: number;
+        };
+        expect(body.bounties).toHaveLength(2);
+        expect(body.total).toBe(3);
   });
-});
+ });
