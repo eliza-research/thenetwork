@@ -736,13 +736,19 @@ function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string
   const spec = getCity(city);
   if (!spec) return undefined;
   const hay = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
+  // Longest match wins, as in findNeighborhood: "mission" must not shadow "mission bay".
+  let best: string | undefined;
+  let bestLen = 0;
   for (const n of spec.neighborhoods) {
-    if (hay.includes(n.name.toLowerCase())) return n.name;
-    for (const alias of n.aliases) {
-      if (alias.length >= 4 && hay.includes(alias.toLowerCase())) return n.name;
+    for (const cand of [n.name, ...n.aliases.filter(a => a.length >= 4)]) {
+      const needle = cand.toLowerCase();
+      if (needle.length > bestLen && hay.includes(needle)) {
+        best = n.name;
+        bestLen = needle.length;
+      }
     }
   }
-  return undefined;
+  return best;
 }
 
 function isEventRecKind(kind: ExternalRecKind): boolean {
