@@ -164,6 +164,15 @@ export async function handleYcRequest(
         response: jsonResponse({ ok: false, error: "intro_not_found", introId }, 404),
       };
     }
+    if (intro.status !== "requested") {
+      return {
+        service: "yc",
+        response: jsonResponse(
+          { ok: false, error: "intro_already_decided", introId, status: intro.status },
+          409,
+        ),
+      };
+    }
     intro.status = verb === "accept" ? "accepted" : "declined";
     intro.updatedAtMs = nowMs;
     const eventType = verb === "accept" ? "intro.accepted" : "intro.declined";
