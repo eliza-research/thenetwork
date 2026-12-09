@@ -31,8 +31,17 @@ export async function applyBaseProfileGrants(d: BaseProfileShareDeps, personId: 
     if (!usable || !from || !source) continue;
     const facets = await source.scoped(tx => tx<SourceFacet[]>`select kind,value,tags,privacy_scope,status,sensitive,valid_from,valid_to from network.facets
       where app_id=${grant.fromApp} and member_id=${from.memberId} and kind='interest' order by valid_from nulls first, id`);
+    // The limit counts interests this app does not hold yet: already-held and
+    // source-duplicate values must not consume the copy budget.
+    const seenValues = new Set<string>();
     const shareable = facets.filter(f => baseInterestShareable(f.kind === "interest", f.status === "confirmed", !SCOPES.has(f.privacy_scope), f.sensitive !== null,
       (f.valid_from === null || new Date(f.valid_from).getTime() <= d.now) && (f.valid_to === null || new Date(f.valid_to).getTime() > d.now), f.value.trim().length))
+      .filter(f => {
+        const key = f.value.trim().toLowerCase();
+        if (held.has(key) || seenValues.has(key)) return false;
+        seenValues.add(key);
+        return true;
+      })
       .slice(0, Math.max(0, baseInterestLimit - added));
     for (const f of shareable) {
       const value = f.value.trim(), seen = held.has(value.toLowerCase());
