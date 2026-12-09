@@ -404,6 +404,30 @@ for (const s of stores) {
       expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual([]);
     });
 
+    test("legacy member joining another app keeps the fallback-enabled domain", async () => {
+      const c = makeCtx(store);
+      const legacyPhone = newPhone();
+      const legacy = await c.api.accounts.createPerson(legacyPhone, "otp_sms", 26);
+      await store.putMembership({
+        app: "slop",
+        personId: legacy.id,
+        memberId: `legacy_slop_${legacy.id}`,
+        state: "active",
+        review: null,
+        firstName: "Legacy",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["dating"]);
+      const friendsCookie = await login(c, "friends", legacyPhone);
+      const joined = await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Legacy", age: 26, consent: consentOf("friends"), domains: ["friendship"],
+      }, friendsCookie);
+      expect(joined.status).toBe(200);
+      expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["dating", "friendship"]);
+    });
+
     test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {
       const c = makeCtx(store);
       const phone = newPhone();
