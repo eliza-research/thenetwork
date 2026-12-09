@@ -380,8 +380,9 @@ export async function handleCorpSponsorshipRequest(
     }
 
     const counterAmount = numField(body, "amountCents", 0);
+    const roundedCounterAmount = Math.round(counterAmount);
     if (kind === "counter_offer") {
-      if (counterAmount <= 0) {
+      if (roundedCounterAmount <= 0) {
         const errBody = { ok: false, code: "INVALID_AMOUNT", error: "counter_offer requires positive amountCents" };
         idem.save(400, errBody);
         return {
@@ -389,15 +390,21 @@ export async function handleCorpSponsorshipRequest(
           response: jsonResponse(errBody, 400),
         };
       }
-      const rounded = Math.round(counterAmount);
-      proposal.currentAmountCents = rounded;
-      proposal.negotiatedAmountCents = rounded;
+      proposal.currentAmountCents = roundedCounterAmount;
+      proposal.negotiatedAmountCents = roundedCounterAmount;
       proposal.status = "countered";
     } else if (kind === "accept") {
-      if (counterAmount > 0) {
-        const rounded = Math.round(counterAmount);
-        proposal.currentAmountCents = rounded;
-        proposal.negotiatedAmountCents = rounded;
+      if (counterAmount > 0 && roundedCounterAmount <= 0) {
+        const errBody = { ok: false, code: "INVALID_AMOUNT", error: "accept requires positive amountCents" };
+        idem.save(400, errBody);
+        return {
+          service: "corp_sponsorship",
+          response: jsonResponse(errBody, 400),
+        };
+      }
+      if (roundedCounterAmount > 0) {
+        proposal.currentAmountCents = roundedCounterAmount;
+        proposal.negotiatedAmountCents = roundedCounterAmount;
       } else {
         proposal.negotiatedAmountCents = proposal.currentAmountCents;
       }
