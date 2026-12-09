@@ -135,6 +135,9 @@ function venuesEqual(a: VenueRecord, b: VenueRecord): boolean {
     a.googlePlaceId === b.googlePlaceId &&
     a.yelpId === b.yelpId &&
     a.externalPlaceId === b.externalPlaceId &&
+    a.fsqPlaceId === b.fsqPlaceId &&
+    a.resySlug === b.resySlug &&
+    a.openTableSlug === b.openTableSlug &&
     a.source === b.source &&
     a.lastVerifiedAt === b.lastVerifiedAt &&
     a.geoExpiresAt === b.geoExpiresAt &&
