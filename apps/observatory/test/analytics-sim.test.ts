@@ -17,7 +17,7 @@ import {
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { buildAnalyticsEngineFromState, computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import type { ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
@@ -634,5 +634,32 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(stops({ ageBand: "13-17" })).toBe(1);
     expect(stops({ city: "nyc", ageBand: "18+" })).toBe(1);
     expect(stops({})).toBe(4);
+  });
+
+  it("counts only attended participants as first IRL meetings", () => {
+    const at = Date.UTC(2026, 11, 1, 12);
+    const attended = Array.from({ length: 6 }, (_, i) => `attended-${i}`);
+    const absent = Array.from({ length: 6 }, (_, i) => `absent-${i}`);
+    const status: Record<string, string> = {};
+    for (const id of attended) status[id] = "attended";
+    absent.forEach((id, i) => { status[id] = i % 2 ? "no_show" : "cancelled_with_notice"; });
+    const state = {
+      clock: { now: at, start: at - 30 * DAY },
+      members: [...attended, ...absent].map(id => ({
+        id, city: "nyc", minor: false, joinedAt: at - 30 * DAY,
+        counters: { msgsIn: 1, proactive: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
+      })),
+      opportunities: [{
+        id: "opp-1", participants: [...attended, ...absent], status, enjoyment: {},
+        state: "COMPLETED", category: "social", objective: "Meet", city: "nyc",
+        createdAt: at - DAY, meetingAt: at - HOUR, updatedAt: at,
+      }],
+      feed: [],
+      requests: [],
+      stats: {},
+    } as unknown as ObsState;
+    const { engine } = buildAnalyticsEngineFromState(state, "friends" as never);
+    const funnel = engine.computeFunnel({ appId: "friends" as never });
+    expect(funnel.steps.find(s => s.stage === "first_irl_meeting")?.count).toBe(6);
   });
 });
