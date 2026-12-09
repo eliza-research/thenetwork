@@ -368,6 +368,16 @@ describe("logs", () => {
     expect(routeLabel("/cal/eyJhIjoic2xvcCJ9.secret-sig.ics")).toBe("/cal/:token.ics");
     expect(routeLabel("/review/opp_123")).toBe("/review/:id");
     expect(routeLabel("/webhooks/blooio/slop")).toBe("/webhooks/blooio/slop");
+    expect(routeLabel("/members/m_123456/photos")).toBe("/members/:id/photos");
+    expect(routeLabel("/members/m_123456/verify")).toBe("/members/:id/verify");
+    expect(routeLabel("/venues/v_789/status")).toBe("/venues/:id/status");
+    expect(routeLabel("/external-events/ev_42/review")).toBe("/external-events/:id/review");
+    expect(routeLabel("/gatherings/123e4567-e89b-12d3-a456-426614174000/roster")).toBe("/gatherings/:id/roster");
+    expect(routeLabel("/apps/ntwrk/gatherings/123e4567-e89b-12d3-a456-426614174000/priority")).toBe("/apps/ntwrk/gatherings/:id/priority");
+    expect(routeLabel("/relay/pri_abc123/photo")).toBe("/relay/:id/photo");
+    expect(routeLabel("/staff/relay/held")).toBe("/staff/relay/held");
+    expect(routeLabel("/matchmakers/tickets/t_55/scout")).toBe("/matchmakers/tickets/:id/scout");
+    expect(routeLabel("/matchmakers/mk_9/status")).toBe("/matchmakers/:id/status");
   });
 
   test("nested fields are recursively redacted and circular objects or BigInt never crash logging", () => {
