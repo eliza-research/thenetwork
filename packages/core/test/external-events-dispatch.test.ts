@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   buildLumaCreateEventRequest,
   buildLumaUpdateGuestStatusRequest,
+  buildMeetupCreateEventRequest,
   dispatchLumaCancelEvent,
   dispatchLumaCreateEvent,
   dispatchLumaUpdateGuestStatus,
@@ -85,6 +86,19 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     }, "luma_key_1");
     expect(atCapacity.ok).toBe(true);
     if (atCapacity.ok) expect(atCapacity.request.body.registration_open).toBe(false);
+  });
+
+  test("Meetup rsvpLimit is the approved external cap, not the planned total", () => {
+    const built = buildMeetupCreateEventRequest(
+      { ...VALID_DRAFT, platform: "meetup" }, "nyc-games", "oauth_tok_1",
+    );
+    expect(built.ok).toBe(true);
+    if (built.ok) {
+      expect(built.approvedExternalCap).toBe(10);
+      expect(built.plannedTotal).toBe(13);
+      const input = built.request.body.variables.input;
+      expect(input.rsvpSettings.rsvpLimit).toBe(built.approvedExternalCap);
+    }
   });
 
   test("executeExternalEventRequest fails closed when live network is not opted in and rejects non-https non-loopback URLs", async () => {
