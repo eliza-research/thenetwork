@@ -694,6 +694,28 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     expect(rollupFunnel.steps[4]?.count).toBe(20);
   });
 
+  it("keeps spend on the row whose campaign id contains the key separator", () => {
+    const start = Date.UTC(2026, 9, 5, 12, 0, 0);
+    const clock = new SimClock(start + 45 * DAY);
+    const engine = new AnalyticsEngine({ clock, kFloor: K_ANONYMITY_FLOOR });
+
+    const events: FunnelEvent[] = [];
+    let eid = 0;
+    const pushEvent = (e: Omit<FunnelEvent, "eventId">) => events.push({ eventId: `ev_${++eid}`, ...e });
+    pushEvent({ occurredAt: start, appId: "slop", city: "nyc", stage: "outreach_sent", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", spendCents: 700 });
+    pushEvent({ occurredAt: start + 10 * MINUTE, appId: "slop", city: "nyc", stage: "site_visit", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+" });
+    pushEvent({ occurredAt: start + 20 * MINUTE, appId: "slop", city: "nyc", stage: "signup_verified", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
+    engine.ingestEvents(events);
+
+    const rows = engine.computeAttribution({ appId: "slop" }, "last_touch");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.channel).toBe("email");
+    expect(rows[0]?.campaignId).toBe("cmp|pipe");
+    expect(rows[0]?.desireLane).toBe("soulmate_dating");
+    expect(rows[0]?.spendCents).toBe(700);
+    expect(rows[0]?.verifiedAdultSignups).toBe(1);
+  });
+
   it("registers migration 0104 cleanly without duplicate or reserved prefixes", () => {
     const list = migrations();
     const m = list.find(entry => entry.id === "0104_trajectories_analytics_scale");
