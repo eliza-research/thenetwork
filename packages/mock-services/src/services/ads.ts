@@ -484,11 +484,15 @@ export async function handleAdsRequest(
       if (nextStatus === null) {
         return { service, response: jsonResponse({ code: 40001, message: "Invalid operation_status" }, 400, headers), rateLimit: rateMeta };
       }
+      const camps: AdCampaignState[] = [];
       for (const cid of ids) {
         const camp = ctx.state.adCampaigns.get(cid);
         if (!camp || camp.platform !== "tiktok_ads") {
           return { service, response: jsonResponse({ code: 40001, message: `Campaign ${cid} not found` }, 404, headers), rateLimit: rateMeta };
         }
+        camps.push(camp);
+      }
+      for (const camp of camps) {
         camp.status = nextStatus;
       }
       return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };
