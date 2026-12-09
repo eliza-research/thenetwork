@@ -329,7 +329,7 @@ export async function handleDatingRequest(
     let createdMatch: SeedDatingMatch | undefined;
     if (profile.mutualLike) {
       const existing = [...l2.datingMatches.values()].find(
-        (m) => m.app === app && m.profileId === profileId && !m.unmatched,
+        (m) => m.app === app && m.profileId === profileId && !m.unmatched && !isBumbleMatchExpired(m, nowMs),
       );
       if (existing) {
         createdMatch = existing;
