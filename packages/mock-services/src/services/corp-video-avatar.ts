@@ -299,6 +299,15 @@ export async function handleCorpVideoAvatarRequest(
         response: jsonResponse(errBody, 409),
       };
     }
+    if (session.recordingActive) {
+      const errBody = { ok: false, code: "RECORDING_ALREADY_ACTIVE", error: "Recording is already active for this session" };
+      idem.save(409, errBody);
+      return {
+        service: "corp_video_avatar",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { id, code: "RECORDING_ALREADY_ACTIVE" },
+      };
+    }
     if (body.recordingConsent !== true) {
       const reason = "Cannot start recording or pre-buffer capture without explicit 2-party recordingConsent: true.";
       st.rejectedAttempts.push({ code: "RECORDING_CONSENT_REQUIRED", reason, atMs: nowMs });
