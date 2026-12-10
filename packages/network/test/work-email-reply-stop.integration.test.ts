@@ -133,3 +133,13 @@ test.runIf(pgAvailable)("a warm email reply that asks to unsubscribe still stops
   const result = await replyToWarmEmail("unsubscribe", "STOP — please unsubscribe me and remove me from your list.");
   expect(result).toMatchObject({ kind: "stop", optedOut: true, membership: "paused" });
 }, 300_000);
+
+test.runIf(pgAvailable).for([
+  "Hi Sam, stop emailing me. Thanks, Alex",
+  "Thanks for reaching out. Do not email me again.",
+  "Don't email me again, thanks",
+  "Hi Sam,\n\nUnsubscribe.\n\nThanks,\nAlex",
+])("a warm email reply that asks to stop email in its own words stops the member: %s", async replyText => {
+  const result = await replyToWarmEmail(`email_words_${replyText.length}`, replyText);
+  expect(result).toMatchObject({ kind: "stop", optedOut: true, membership: "paused" });
+}, 300_000);
