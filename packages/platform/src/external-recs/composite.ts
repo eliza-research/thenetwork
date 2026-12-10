@@ -172,7 +172,7 @@ export class CompositeExternalRecProvider {
     this.maxCacheEntries = Math.max(16, opts.maxCacheEntries ?? 256);
     this.userAgent = opts.userAgent ?? DEFAULT_USER_AGENT;
     this.defaultTimeoutMs = opts.defaultTimeoutMs ?? 8_000;
-    this.defaultMaxResponseBytes = opts.defaultMaxResponseBytes ?? 512 * 1024;
+    this.defaultMaxResponseBytes = opts.defaultMaxResponseBytes ?? 8 * 1024 * 1024;
     this.gcra = new HierarchicalGcraLimiter({ clock: this.clock });
 
     for (const provider of this.providers) {

@@ -1419,6 +1419,7 @@ const HIRED_OR_LATER_STATUSES: ReadonlySet<TaskStatus> = new Set([
   "proof_submitted",
   "proof_verified",
   "payout_queued",
+  "pending_settlement",
   "paid",
 ]);
 
@@ -5752,7 +5753,11 @@ export class PgMarketingStore implements MarketingStore {
       dubShortUrl: asOptStr(r.short_url),
       payoutRail: payoutRailFromDb(asStr(r.payout_rail, "none"), meta),
       proofVerified: asBool(r.proof_verified),
-      status: asStr(r.status, "drafted") as TaskStatus,
+      status:
+        asStr(r.status, "drafted") === "payout_queued" &&
+        meta["logicalStatus"] === "pending_settlement"
+          ? "pending_settlement"
+          : (asStr(r.status, "drafted") as TaskStatus),
       createdAt: toIso(r.created_at),
       paidAt: toIsoOrNull(r.paid_at),
     };
@@ -6963,6 +6968,8 @@ export class PgMarketingStore implements MarketingStore {
 
       const now = new Date(this.clock.now());
       const id = input.id ?? this.idGen();
+      const dbStatus = status === "pending_settlement" ? "payout_queued" : status;
+      const metaJson = status === "pending_settlement" ? JSON.stringify({ logicalStatus: "pending_settlement" }) : "{}";
       const rows = await tx`
         insert into marketing.tasks (
           id, campaign_id, human_id, tier, task_kind, app_id, city, desire_lane, title, brief_text,
@@ -6975,7 +6982,7 @@ export class PgMarketingStore implements MarketingStore {
           ${input.title}, ${input.briefText}, ${input.vendorChannel},
           ${effectiveAge}, ${input.amountCents ?? 0}, ${input.qrBatchCode ?? null},
           ${input.dubShortUrl ?? null}, ${payoutRail}, false,
-          ${status}, '{}'::jsonb, ${now}, ${now}
+          ${dbStatus}, ${metaJson}::jsonb, ${now}, ${now}
         ) returning *
       `;
       return this.mapTask(firstRow(rows)!);
@@ -7069,6 +7076,7 @@ export class PgMarketingStore implements MarketingStore {
       }
 
       const now = new Date(this.clock.now());
+      const dbStatus = nextStatus === "pending_settlement" ? "payout_queued" : nextStatus;
       const rows = await tx`
         update marketing.tasks set
           title = ${patch.title ?? existing.title},
@@ -7080,7 +7088,11 @@ export class PgMarketingStore implements MarketingStore {
           short_url = ${patch.dubShortUrl !== undefined ? patch.dubShortUrl : existing.dubShortUrl},
           payout_rail = ${nextRail},
           proof_verified = ${patch.proofVerified ?? existing.proofVerified},
-          status = ${nextStatus},
+          status = ${dbStatus},
+          metadata = case
+            when ${nextStatus === "pending_settlement"} then coalesce(metadata, '{}'::jsonb) || '{"logicalStatus":"pending_settlement"}'::jsonb
+            else coalesce(metadata, '{}'::jsonb) - 'logicalStatus'
+          end,
           paid_at = ${patch.paidAt !== undefined ? (patch.paidAt ? new Date(patch.paidAt) : null) : (existing.paidAt ? new Date(existing.paidAt) : null)},
           updated_at = ${now}
         where id = ${id}

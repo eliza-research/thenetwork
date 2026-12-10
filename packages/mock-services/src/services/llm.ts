@@ -219,6 +219,7 @@ function buildDefaultContent(
     };
   }
 
+  // 2. Engine Judge Pass 3 Deep responder (packages/engine/src/judgeDeep.ts).
   if (sys.includes("steelman_for") && sys.includes("steelman_against")) {
     const refs = [...new Set((user.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
     const thank = Object.fromEntries(refs.map((r) => [r, "yes"]));
@@ -246,9 +247,11 @@ function buildDefaultContent(
         match_probability: 0.84,
         member_why: why,
       }),
+      reasoningTokens: 48,
     };
   }
 
+  // 3. Engine Judge Pass 1 Screen responder (packages/engine/src/judgeScreen.ts).
   if (sys.includes("dealbreaker") && sys.includes("match_probability")) {
     const refs = [...new Set((user.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
     const acc = Object.fromEntries(refs.map((r) => [r, 0.82]));
@@ -262,6 +265,7 @@ function buildDefaultContent(
         accept_probability: acc,
         member_why: "You share overlapping interests and nearby availability.",
       }),
+      reasoningTokens: 16,
     };
   }
   if (concatPrompt.includes("VideoScriptManifest")) {
@@ -361,56 +365,6 @@ function buildDefaultContent(
     return { content: meta.coldReply };
   }
 
-  // 2. Engine Judge Pass 3 Deep responder (packages/engine/src/judgeDeep.ts).
-  if (systemPrompt.includes("steelman_for") && systemPrompt.includes("steelman_against")) {
-    const refs = [...new Set((userPrompt.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
-    const thank = Object.fromEntries(refs.map((r) => [r, "yes"]));
-    const why = Object.fromEntries(refs.map((r) => [r, "Strong overlap in goals and local schedule."]));
-    return {
-      content: JSON.stringify({
-        evidence_review: "Both members have active intents and compatible logistics.",
-        steelman_for: "Complementary backgrounds and mutual enthusiasm.",
-        steelman_against: "Schedule coordination may need a quick confirmation.",
-        rubric: {
-          mutual_benefit: 4,
-          reciprocity: 4,
-          intent_timing: 4,
-          logistics: 4,
-          stage_fit: 4,
-          values_energy: 4,
-          novelty: 4,
-          evidence_quality: 4,
-          risk_safety: 5,
-        },
-        would_thank_us: thank,
-        reasoning: "Evidence favors an introduction with low risk and clear shared value.",
-        cited_facts: [],
-        verdict: "yes",
-        match_probability: 0.84,
-        member_why: why,
-      }),
-      reasoningTokens: 48,
-    };
-  }
-
-  // 3. Engine Judge Pass 1 Screen responder (packages/engine/src/judgeScreen.ts).
-  if (systemPrompt.includes("dealbreaker") && systemPrompt.includes("match_probability")) {
-    const refs = [...new Set((userPrompt.match(/\bP\d+\b/g) ?? ["P1", "P2"]))];
-    const acc = Object.fromEntries(refs.map((r) => [r, 0.82]));
-    return {
-      content: JSON.stringify({
-        reasoning: "Compatible intents, neighborhood, and availability with no dealbreakers.",
-        cited_facts: [],
-        dealbreaker: false,
-        verdict: "yes",
-        match_probability: 0.82,
-        accept_probability: acc,
-        member_why: "You share overlapping interests and nearby availability.",
-      }),
-      reasoningTokens: 16,
-    };
-  }
-
   if (wantsJson) {
     return {
       content: JSON.stringify({
@@ -447,13 +401,27 @@ export async function handleLlmRequest(
     nowMs,
     LLM_RATE_LIMIT,
   );
-  const headers: Record<string, string> = {
-    "x-ratelimit-limit-requests": String(rl.result.limit),
-    "x-ratelimit-remaining-requests": String(rl.result.remaining),
-    "x-ratelimit-reset-requests": `${rl.result.resetAfterSec}s`,
-    "x-request-id": ctx.registry.nextId(ctx.state, "req"),
-    ...(rl.result.retryAfterSec > 0 ? { "retry-after": String(rl.result.retryAfterSec) } : {}),
-  };
+  const reqId = ctx.registry.nextId(ctx.state, "req");
+  const headers: Record<string, string> =
+    provider === "surplus"
+      ? {
+          "x-ratelimit-limit": String(rl.result.limit),
+          "x-ratelimit-remaining": String(rl.result.remaining),
+          "x-ratelimit-reset": String(rl.result.resetAtSec),
+          "x-request-id": reqId,
+          "x-si-trace-id": reqId,
+          "x-si-marketplace-status": "served",
+          "x-si-served-by": "marketplace",
+          "x-si-provider-family": "openai",
+          ...(rl.result.retryAfterSec > 0 ? { "retry-after": String(rl.result.retryAfterSec) } : {}),
+        }
+      : {
+          "x-ratelimit-limit-requests": String(rl.result.limit),
+          "x-ratelimit-remaining-requests": String(rl.result.remaining),
+          "x-ratelimit-reset-requests": `${rl.result.resetAfterSec}s`,
+          "x-request-id": reqId,
+          ...(rl.result.retryAfterSec > 0 ? { "retry-after": String(rl.result.retryAfterSec) } : {}),
+        };
   const rateMeta = {
     limit: rl.result.limit,
     remaining: rl.result.remaining,
@@ -524,14 +492,81 @@ export async function handleLlmRequest(
   ) {
     const rawBody = await req.text();
     const requestHash = createHash("sha256").update(rawBody).digest("hex");
-    let body: Record<string, unknown> = {};
+    let body: Record<string, unknown>;
+    if (!rawBody.trim()) {
+      return {
+        service: "llm",
+        response: jsonResponse(
+          {
+            error: {
+              message: "We could not parse the JSON body of your request: empty body.",
+              type: "invalid_request_error",
+              param: null,
+              code: "invalid_json",
+            },
+          },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
     try {
-      const parsed: unknown = rawBody ? JSON.parse(rawBody) : {};
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        body = parsed as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return {
+          service: "llm",
+          response: jsonResponse(
+            {
+              error: {
+                message: "JSON body must be an object.",
+                type: "invalid_request_error",
+                param: null,
+                code: "invalid_json",
+              },
+            },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
       }
+      body = parsed as Record<string, unknown>;
     } catch {
-      body = {};
+      return {
+        service: "llm",
+        response: jsonResponse(
+          {
+            error: {
+              message: "We could not parse the JSON body of your request.",
+              type: "invalid_request_error",
+              param: null,
+              code: "invalid_json",
+            },
+          },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+    if (body.model !== undefined && (typeof body.model !== "string" || !body.model.trim())) {
+      return {
+        service: "llm",
+        response: jsonResponse(
+          {
+            error: {
+              message: "model must be a non-empty string",
+              type: "invalid_request_error",
+              param: "model",
+              code: "invalid_model",
+            },
+          },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
     }
     const model = strField(body, "model", "gpt-6-luna");
     const promptCacheKey = strField(body, "prompt_cache_key") || undefined;
@@ -689,7 +724,7 @@ export async function handleLlmRequest(
       prompt_tokens_details: {
         cached_tokens: cachedTokens,
         audio_tokens: 0,
-        cache_write_tokens: cacheWriteTokens,
+        ...(provider === "surplus" ? { cache_write_tokens: cacheWriteTokens } : {}),
       },
       completion_tokens_details: {
         reasoning_tokens: reasoningTokens,
@@ -705,13 +740,14 @@ export async function handleLlmRequest(
         : {}),
     };
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       id,
       object: "chat.completion",
       created: Math.floor(nowMs / 1000),
       model,
       service_tier: "default",
-      obfuscation: "",
+      system_fingerprint: null,
+      ...(provider === "surplus" ? { obfuscation: "" } : {}),
       choices: [
         {
           index: 0,
@@ -720,14 +756,20 @@ export async function handleLlmRequest(
             content,
           },
           finish_reason: finishReason,
+          logprobs: null,
         },
       ],
       usage,
     };
 
+    const responseHeaders: Record<string, string> =
+      provider === "surplus"
+        ? { ...headers, "x-si-buyer-cost-micro": String(buyerCostMicro) }
+        : headers;
+
     return {
       service: "llm",
-      response: jsonResponse(payload, 200, headers),
+      response: jsonResponse(payload, 200, responseHeaders),
       requestSummary: { provider, model, messages: messages.length },
       responseSummary: { id, provider, model, finishReason, buyerCostMicro },
       rateLimit: rateMeta,

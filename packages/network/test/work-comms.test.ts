@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { HOUR, SimClock } from "@thenetwork/core";
-import { videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
+import {
+  dailyRoomName,
+  parseWorkEmailWebhookEvent,
+  videoMeetingTransportFromEnv,
+  workEmailTransportFromEnv,
+} from "../service/work-comms.ts";
+import { readLumaGuest } from "../service/luma-guest.ts";
 
 const START_MS = Date.UTC(2026, 10, 18, 19, 0, 0);
 
@@ -112,6 +118,9 @@ describe("work-comms transports", () => {
       const headers = Object.fromEntries(new Headers(init?.headers).entries());
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
       calls.push({ url, method: init?.method ?? "GET", headers, body });
+      if (url.endsWith("/v1/meeting-tokens")) {
+        return new Response(JSON.stringify({ token: "daily_jwt_tok_1" }), { status: 200 });
+      }
       return new Response(
         JSON.stringify({ name: "ntwrk-opp-daily-1", url: "https://ntwrk.daily.co/ntwrk-opp-daily-1" }),
         { status: 200 },
@@ -139,7 +148,7 @@ describe("work-comms transports", () => {
     expect(created).toEqual({
       ok: true,
       id: "ntwrk-opp-daily-1",
-      url: "https://ntwrk.daily.co/ntwrk-opp-daily-1",
+      url: "https://ntwrk.daily.co/ntwrk-opp-daily-1?t=daily_jwt_tok_1",
     });
     expect(calls[0]!.url).toBe("https://api.daily.co/v1/rooms");
     expect(calls[0]!.method).toBe("POST");
@@ -150,6 +159,15 @@ describe("work-comms transports", () => {
       properties: {
         nbf: startSec - 600,
         exp: startSec + 45 * 60 + 1800,
+      },
+    });
+    expect(calls[1]!.url).toBe("https://api.daily.co/v1/meeting-tokens");
+    expect(calls[1]!.body).toEqual({
+      properties: {
+        room_name: "ntwrk-opp-daily-1",
+        nbf: startSec - 600,
+        exp: startSec + 45 * 60 + 1800,
+        eject_at_token_exp: true,
       },
     });
 
@@ -163,9 +181,9 @@ describe("work-comms transports", () => {
       title: "Staff Engineer chat",
     });
     expect(updated.ok).toBe(true);
-    expect(calls[1]!.url).toBe("https://api.daily.co/v1/rooms/ntwrk-opp-daily-1");
-    expect(calls[1]!.method).toBe("POST");
-    expect(calls[1]!.body).toEqual({
+    expect(calls[2]!.url).toBe("https://api.daily.co/v1/rooms/ntwrk-opp-daily-1");
+    expect(calls[2]!.method).toBe("POST");
+    expect(calls[2]!.body).toEqual({
       properties: {
         nbf: newStartSec - 600,
         exp: newStartSec + 30 * 60 + 1800,
@@ -356,5 +374,121 @@ describe("work-comms transports", () => {
     });
     expect(other).toEqual({ ok: false, error: "http_400" });
     expect(refreshCalls).toBe(refreshBefore);
+  });
+
+  test("Resend sends User-Agent, dailyRoomName clamps <= 41 chars, parseWorkEmailWebhookEvent reads data.to[0] + nested data.bounce + delivery_delayed, and readLumaGuest unwraps { guest }", async () => {
+    const clock = new SimClock(START_MS);
+    let sentHeaders: Record<string, string> = {};
+    const emailTransport = workEmailTransportFromEnv(
+      { PLATFORM_ENV: "production", RESEND_API_KEY: "re_live_ua" },
+      clock,
+      async (_input, init) => {
+        sentHeaders = Object.fromEntries(new Headers(init?.headers).entries());
+        return Response.json({ id: "re_msg_1" });
+      },
+    )!;
+    const sent = await emailTransport.send({
+      oppId: "opp-ua-1",
+      app: "peon",
+      candidateId: "c1",
+      managerId: "m1",
+      candidateEmail: "cand@example.com",
+      managerEmail: "mgr@example.com",
+      subject: "Intro",
+      at: START_MS,
+    });
+    expect(sent.ok).toBe(true);
+    expect(sentHeaders["user-agent"]).toBeTruthy();
+
+    // Daily room name clamping <= 41 chars (deterministic, collision-resistant)
+    const longNameA = dailyRoomName("opp:peon:very-long-opportunity-identifier-that-exceeds-forty-one-characters-a");
+    const longNameB = dailyRoomName("opp:peon:very-long-opportunity-identifier-that-exceeds-forty-one-characters-b");
+    expect(longNameA.length).toBeLessThanOrEqual(41);
+    expect(longNameB.length).toBeLessThanOrEqual(41);
+    expect(longNameA).not.toBe(longNameB);
+    expect(longNameA).toMatch(/^[A-Za-z0-9_-]{1,41}$/);
+
+    // Resend email.bounced with data.from = intros@peon.biz and nested data.bounce
+    const hardBounce = parseWorkEmailWebhookEvent({
+      type: "email.bounced",
+      data: {
+        email_id: "re_hard_1",
+        from: "intros@peon.biz",
+        to: ["bounced-cand@example.com"],
+        bounce: { type: "Permanent", subType: "NoEmail", message: "550 5.1.1 User unknown" },
+        tags: { opportunity_id: "opp-1" },
+      },
+    });
+    expect(hardBounce).toMatchObject({
+      kind: "hard_bounce",
+      email: "bounced-cand@example.com",
+      oppId: "opp-1",
+      reason: "550 5.1.1 User unknown",
+    });
+
+    const transientBounce = parseWorkEmailWebhookEvent({
+      type: "email.bounced",
+      data: {
+        email_id: "re_soft_1",
+        from: "intros@peon.biz",
+        to: ["full-box@example.com"],
+        bounce: { type: "Transient", subType: "MailboxFull", message: "Mailbox full" },
+      },
+    });
+    expect(transientBounce).toMatchObject({
+      kind: "soft_bounce",
+      email: "full-box@example.com",
+      reason: "Mailbox full",
+    });
+
+    const delayed = parseWorkEmailWebhookEvent({
+      type: "email.delivery_delayed",
+      data: {
+        email_id: "re_delay_1",
+        from: "intros@peon.biz",
+        to: ["delayed@example.com"],
+      },
+    });
+    expect(delayed).toMatchObject({
+      kind: "soft_bounce",
+      email: "delayed@example.com",
+    });
+
+    const complaint = parseWorkEmailWebhookEvent({
+      type: "email.complained",
+      data: {
+        email_id: "re_comp_1",
+        from: "intros@peon.biz",
+        to: ["complainer@example.com"],
+      },
+    });
+    expect(complaint).toMatchObject({
+      kind: "stop",
+      email: "complainer@example.com",
+    });
+
+    // readLumaGuest unwraps official { guest: { ... } } envelope
+    const guestRes = await readLumaGuest({
+      eventId: "evt_123",
+      guestId: "gst_456",
+      apiKey: "luma_key_1",
+      nowMs: START_MS,
+      fetchImpl: async () => Response.json({
+        guest: {
+          id: "gst_456",
+          approval_status: "pending_approval",
+          phone_number: "+12125550142",
+          user_first_name: "Maya",
+          registration_answers: [
+            { question_id: "adult_18_plus", question_type: "text", value: "Yes" },
+          ],
+        },
+      }),
+    });
+    expect(guestRes.kind).toBe("guest");
+    if (guestRes.kind === "guest") {
+      expect(guestRes.status).toBe("pending_approval");
+      expect(guestRes.phone).toBe("+12125550142");
+    }
   });
 });

@@ -46,10 +46,38 @@ function resolveMunicipalLink(rawLink: unknown, city: City): string {
   return CITY_CANONICAL_FALLBACK_URL[city];
 }
 
-function parseTimestamp(value: unknown): number | undefined {
+const TZ_OFFSET_FMT = new Map<string, Intl.DateTimeFormat>();
+const NAIVE_SOCRATA_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)$/;
+
+function offsetForTimeZone(timeZone: string, at: number): string {
+  let fmt = TZ_OFFSET_FMT.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" });
+    TZ_OFFSET_FMT.set(timeZone, fmt);
+  }
+  const value = fmt.formatToParts(at).find(part => part.type === "timeZoneName")?.value ?? "GMT+00:00";
+  if (value === "GMT" || value === "UTC") return "+00:00";
+  return value.slice(3);
+}
+
+function parseTimestamp(value: unknown, timeZone: string): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "string" || !value.trim()) return undefined;
-  const parsed = Date.parse(value.trim());
+  const trimmed = value.trim();
+  const naive = NAIVE_SOCRATA_TIMESTAMP_RE.exec(trimmed);
+  if (naive) {
+    const normalized = `${naive[1]}T${naive[2]}`;
+    const civilAsUtc = Date.parse(`${normalized}Z`);
+    if (!Number.isFinite(civilAsUtc)) return undefined;
+    const offsets = new Set([offsetForTimeZone(timeZone, civilAsUtc - DAY), offsetForTimeZone(timeZone, civilAsUtc + DAY)]);
+    const candidates = [...offsets]
+      .map(offset => Date.parse(`${normalized}${offset}`))
+      .filter(at => Number.isFinite(at) && Date.parse(`${normalized}${offsetForTimeZone(timeZone, at)}`) === at);
+    if (candidates.length >= 1) return candidates[0];
+    const fallback = Date.parse(`${normalized}${offsetForTimeZone(timeZone, civilAsUtc)}`);
+    return Number.isFinite(fallback) ? fallback : undefined;
+  }
+  const parsed = Date.parse(trimmed);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
@@ -140,6 +168,7 @@ export function parseMunicipalOpenDataRows(
   const out: RawExternalCandidate[] = [];
   const horizonMs = nowMs + 14 * DAY;
   const shouldRank = Boolean(queryTags && queryTags.length > 0);
+  const timeZone = getCity(city)?.tz ?? "America/New_York";
 
   for (const row of rows) {
     if (!shouldRank && out.length >= limit) break;
@@ -157,8 +186,8 @@ export function parseMunicipalOpenDataRows(
     const combined = `${title} ${summary} ${venue}`;
     if (ONLINE_RE.test(combined)) continue;
 
-    const startsAt = parseTimestamp(row.starttime ?? row.start_date ?? row.start_time ?? row.date);
-    const endsAt = parseTimestamp(row.endtime ?? row.end_date ?? row.end_time);
+    const startsAt = parseTimestamp(row.starttime ?? row.start_date ?? row.start_time ?? row.date, timeZone);
+    const endsAt = parseTimestamp(row.endtime ?? row.end_date ?? row.end_time, timeZone);
     if (startsAt !== undefined && (startsAt <= nowMs || startsAt > horizonMs)) continue;
 
     const rawCategories = typeof row.categories === "string"
@@ -241,17 +270,20 @@ export class MunicipalOpenDataProvider implements ExternalRecProvider {
       ? `${overrideBase}/${encodeURIComponent(query.city)}.json`
       : spec?.externalSlugs?.openDataSocrata;
     if (!baseUrl) {
-      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "missing_city_opendata_slug" };
+      return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     const fetchFn = ctx.fetchImpl ?? fetch;
     const url = new URL(baseUrl);
     url.searchParams.set("$limit", String(Math.min(50, Math.max(10, query.limit * 3))));
+    const headers: Record<string, string> = { accept: "application/json", "user-agent": ctx.userAgent };
+    const appToken = ctx.env.SOCRATA_APP_TOKEN?.trim();
+    if (appToken) headers["x-app-token"] = appToken;
 
     try {
       const res = await fetchFn(url.toString(), {
         method: "GET",
         redirect: "error",
-        headers: { accept: "application/json", "user-agent": ctx.userAgent },
+        headers,
         signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
       });
       const rawBytes = await readCapped(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));

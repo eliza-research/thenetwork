@@ -109,6 +109,21 @@ describe("fail-closed local dev OTP & Turnstile bypasses", () => {
     expect(() => devTurnstileBypassFromEnv({ PLATFORM_ENV: "dev", NODE_ENV: "production", PLATFORM_DEV_BYPASS_TURNSTILE: "1" })).toThrow(/refused/);
     expect(() => devTurnstileBypassFromEnv({ PLATFORM_ENV: "dev", PLATFORM_DEV_BYPASS_TURNSTILE: "true" })).toThrow(/"1"/);
   });
+
+  test("CloudflareTurnstile enforces res.ok and expectedAction when provided", async () => {
+    const httpErr = new CloudflareTurnstile("sec", async () => new Response(JSON.stringify({ success: true, hostname: "ntwrk.party", action: "otp_start" }), { status: 500 }));
+    expect(await httpErr.verify("tok", "1.2.3.4", ["ntwrk.party"], "otp_start")).toBe(false);
+
+    const wrongAction = new CloudflareTurnstile("sec", async () => new Response(JSON.stringify({ success: true, hostname: "ntwrk.party", action: "other_action" }), { status: 200 }));
+    expect(await wrongAction.verify("tok", "1.2.3.4", ["ntwrk.party"], "otp_start")).toBe(false);
+
+    const missingAction = new CloudflareTurnstile("sec", async () => new Response(JSON.stringify({ success: true, hostname: "ntwrk.party" }), { status: 200 }));
+    expect(await missingAction.verify("tok", "1.2.3.4", ["ntwrk.party"], "otp_start")).toBe(false);
+    expect(await missingAction.verify("tok", "1.2.3.4", ["ntwrk.party"])).toBe(true);
+
+    const good = new CloudflareTurnstile("sec", async () => new Response(JSON.stringify({ success: true, hostname: "ntwrk.party", action: "otp_start" }), { status: 200 }));
+    expect(await good.verify("tok", "1.2.3.4", ["ntwrk.party"], "otp_start")).toBe(true);
+  });
 });
 
 describe("sites-dev loopback IP override and /_t + /r/* telemetry routing", () => {

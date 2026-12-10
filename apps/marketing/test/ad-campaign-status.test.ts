@@ -91,7 +91,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     await mockServer.stop();
   });
 
-  test("meta pause and resume transition campaign status via POST /ads/meta/v21.0/:id", async () => {
+  test("meta pause and resume transition campaign status via POST /ads/meta/v22.0/:id", async () => {
     const registry = new AdAdapterRegistry({
       env: mockEnv,
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
@@ -116,7 +116,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
 
     const traffic = await fetchTwinTraffic(mockServer.url, "meta_ads");
-    const statusHits = traffic.filter((e) => e.method === "POST" && e.path === `/ads/meta/v21.0/${extId}`);
+    const statusHits = traffic.filter((e) => e.method === "POST" && e.path === `/ads/meta/v22.0/${extId}`);
     expect(statusHits).toHaveLength(2);
   });
 
@@ -146,7 +146,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
 
     const traffic = await fetchTwinTraffic(mockServer.url, "google_ads");
     const mutateHits = traffic.filter(
-      (e) => e.method === "POST" && e.path === "/ads/google/v18/customers/123/campaigns:mutate",
+      (e) => e.method === "POST" && e.path === "/ads/google/v23/customers/123/campaigns:mutate",
     );
     expect(mutateHits).toHaveLength(3);
   });
@@ -278,7 +278,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
       body: JSON.stringify({
         id: "meta-pause-500",
         service: "meta_ads",
-        pathPattern: `/ads/meta/v21.0/${extId}`,
+        pathPattern: `/ads/meta/v22.0/${extId}`,
         probability: 1,
         fault: { kind: "http_error", status: 500, body: { error: "boom" } },
       }),
@@ -319,7 +319,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     const meta = statuses.find((s) => s.platform === "meta_ads");
     expect(meta?.configured).toBe(true);
     expect(meta?.mockMode).toBe(false);
-    expect(meta?.campaignUrl).toContain("https://graph.facebook.com/v21.0/");
+    expect(meta?.campaignUrl).toContain("https://graph.facebook.com/v22.0/");
   });
 
   test("every platform transitions ACTIVE -> PAUSED via its real twin endpoint", async () => {

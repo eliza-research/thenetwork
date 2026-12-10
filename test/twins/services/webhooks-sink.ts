@@ -176,16 +176,28 @@ export async function createWebhooksSinkTwin(opts: WebhooksSinkTwinOptions): Pro
     },
     handler: async ({ req, url, bodyText, namespace }) => {
       const st = stateOf(namespace);
-      if (req.method === "POST" && url.pathname === "/ops/alert") {
+      if (req.method === "POST" && (url.pathname === "/ops/alert" || url.pathname.startsWith("/services/"))) {
+        const isSlackPath = url.pathname.startsWith("/services/");
         let body: Record<string, unknown>;
         try {
           body = JSON.parse(bodyText) as Record<string, unknown>;
         } catch {
-          return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+          return isSlackPath
+            ? new Response("invalid_payload", {
+                status: 400,
+                headers: { "content-type": "text/plain; charset=utf-8" },
+              })
+            : jsonResponse({ ok: false, error: "invalid_json" }, 400);
         }
         const keys = Object.keys(body);
-        const format = keys.length === 1 && keys[0] === "text" ? "slack" : "json";
+        const format = isSlackPath || (keys.length === 1 && keys[0] === "text") ? "slack" : "json";
         st.alerts.push({ receivedAtMs: clock.now(), format, body });
+        if (format === "slack") {
+          return new Response("ok", {
+            status: 200,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          });
+        }
         return jsonResponse({ ok: true }, 200);
       }
 

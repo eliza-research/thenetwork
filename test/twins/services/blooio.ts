@@ -367,8 +367,8 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
         });
       }
 
-      if (req.method === "GET" && p === "/v4/me/numbers") {
-        return jsonResponse({ data: st.lines });
+      if (req.method === "GET" && (p === "/v4/me/numbers" || p === "/v4/numbers")) {
+        return jsonResponse({ data: st.lines, has_more: false, next_cursor: null });
       }
 
       if (req.method === "GET" && p === "/v4/channels") {
@@ -434,7 +434,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
         const chatId = decodeURIComponent(statusMatch[1]!);
         const msgId = decodeURIComponent(statusMatch[2]!);
         const stored = st.messages.get(msgId);
-        if (!stored || stored.chatId !== chatId) {
+        if (!stored || (stored.chatId !== chatId && stored.to !== chatId)) {
           return jsonResponse({ error: { code: "not_found", message: "Message not found" } }, 404);
         }
         return jsonResponse({
@@ -466,10 +466,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
 
       const chatSendMatch = /^\/v4\/chats\/([^/]+)\/messages$/.exec(p);
       if (req.method === "POST" && (p === "/v4/messages" || chatSendMatch)) {
-        const idemKey = req.headers.get("idempotency-key")?.trim();
-        if (!idemKey) {
-          return jsonResponse({ error: { code: "missing_idempotency_key", message: "Idempotency-Key header required" } }, 400);
-        }
+        const idemKey = req.headers.get("idempotency-key")?.trim() || undefined;
 
         let payload: Record<string, unknown>;
         try {
@@ -491,15 +488,17 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
         }
 
         const fingerprint = `${p}:${canonicalJson(payload)}`;
-        const prior = st.idempotencyStore.get(idemKey);
-        if (prior) {
-          if (prior.fingerprint !== fingerprint) {
-            return jsonResponse(
-              { error: { code: "idempotency_conflict", message: "Idempotency-Key reused with a different body" } },
-              409,
-            );
+        if (idemKey) {
+          const prior = st.idempotencyStore.get(idemKey);
+          if (prior) {
+            if (prior.fingerprint !== fingerprint) {
+              return jsonResponse(
+                { error: { code: "idempotency_conflict", message: "Idempotency-Key reused with a different body" } },
+                409,
+              );
+            }
+            return jsonResponse(prior.responseBody, 200);
           }
-          return jsonResponse(prior.responseBody, 200);
         }
 
         const errRule = takeErrorRule(st, targetChatId ? `chat:${targetChatId}` : to);
@@ -530,7 +529,7 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
           attachments,
           protocol: "imessage",
           status: "queued",
-          idempotencyKey: idemKey,
+          idempotencyKey: idemKey ?? id,
           createdAt: now,
           updatedAt: now,
         };
@@ -548,7 +547,9 @@ export async function createBlooioTwin(opts: BlooioTwinOptions = {}): Promise<Bl
             created_at: stored.createdAt,
           },
         };
-        st.idempotencyStore.set(idemKey, { fingerprint, responseBody });
+        if (idemKey) {
+          st.idempotencyStore.set(idemKey, { fingerprint, responseBody });
+        }
         return jsonResponse(responseBody, 201);
       }
 

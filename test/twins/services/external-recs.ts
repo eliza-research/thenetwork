@@ -322,7 +322,7 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         company: `${info.short} Open Labs`,
         city: cityId,
         location: `${info.label} (${info.short})`,
-        bio: `Open-source TypeScript and Postgres engineer in ${info.label}, open to founding roles.`,
+        bio: `Open-source TypeScript and Postgres engineer in ${info.label}, open to work and founding roles.`,
         hireable: true,
         html_url: `https://github.com/${login}`,
         followers: 310 + idx * 15,
@@ -486,15 +486,30 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
       const ghMatch = /^\/ats\/greenhouse\/v1\/boards\/([^/]+)\/jobs$/.exec(url.pathname);
       if (req.method === "GET" && ghMatch) {
         const slug = decodeURIComponent(ghMatch[1]!);
+        const includeContent = url.searchParams.get("content") === "true";
+        const updatedIso = new Date(clock.now() - DAY).toISOString();
         return jsonResponse({
           jobs: [
             {
               id: `gh-${slug}-101`,
+              internal_job_id: 90101,
               title: "Senior Backend Engineer",
               location: { name: "New York, NY / San Francisco, CA / Hybrid" },
+              absolute_url: `https://boards.greenhouse.io/${slug}/jobs/gh-${slug}-101`,
+              updated_at: updatedIso,
+              first_published: updatedIso,
+              company_name: slug,
               descriptionPlain: `Build distributed TypeScript and Postgres systems at ${slug}.`,
+              ...(includeContent
+                ? {
+                    content: `&lt;p&gt;Build distributed TypeScript and Postgres systems at ${slug}.&lt;/p&gt;`,
+                    departments: [{ id: 1, name: "Engineering", parent_id: null, child_ids: [] }],
+                    offices: [{ id: 1, name: "New York", location: "New York, NY", parent_id: null, child_ids: [] }],
+                  }
+                : {}),
             },
           ],
+          meta: { total: 1 },
         });
       }
 
@@ -505,8 +520,20 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
           {
             id: `lv-${slug}-202`,
             text: "Staff Product Designer",
-            categories: { location: "San Francisco / New York / Remote", team: "Design Systems" },
+            categories: {
+              location: "San Francisco / New York / Remote",
+              allLocations: ["San Francisco, CA", "New York, NY"],
+              team: "Design Systems",
+              commitment: "Full-time",
+            },
+            country: "US",
+            workplaceType: "hybrid",
+            hostedUrl: `https://jobs.lever.co/${slug}/lv-${slug}-202`,
+            applyUrl: `https://jobs.lever.co/${slug}/lv-${slug}-202/apply`,
+            createdAt: clock.now() - DAY,
+            description: `<p>Lead core product design systems and craft at ${slug}.</p>`,
             descriptionPlain: `Lead core product design systems and craft at ${slug}.`,
+            lists: [],
           },
         ]);
       }
@@ -514,14 +541,45 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
       const ashbyMatch = /^\/ats\/ashby\/posting-api\/job-board\/([^/]+)$/.exec(url.pathname);
       if (req.method === "GET" && ashbyMatch) {
         const slug = decodeURIComponent(ashbyMatch[1]!);
+        const includeComp = url.searchParams.get("includeCompensation") === "true";
+        const publishedAt = new Date(clock.now() - DAY).toISOString();
         return jsonResponse({
+          apiVersion: "1",
           jobs: [
             {
               id: `ash-${slug}-303`,
               title: "Founding Infrastructure Engineer",
+              department: "Engineering",
+              team: "Infrastructure",
+              employmentType: "FullTime",
               location: "New York, NY (Hybrid)",
-              compensationTierSummary: "$215k - $255k + equity",
+              secondaryLocations: [],
+              publishedAt,
+              isListed: true,
+              isRemote: false,
+              workplaceType: "Hybrid",
+              jobUrl: `https://jobs.ashbyhq.com/${slug}/ash-${slug}-303`,
+              applyUrl: `https://jobs.ashbyhq.com/${slug}/ash-${slug}-303/application`,
+              descriptionHtml: `<p>Scale core infrastructure and reliability at ${slug}.</p>`,
               descriptionPlain: `Scale core infrastructure and reliability at ${slug}.`,
+              ...(includeComp
+                ? {
+                    compensation: {
+                      compensationTierSummary: "$215k - $255k + equity",
+                      scrapeableCompensationSalarySummary: "$215K – $255K",
+                      summaryComponents: [
+                        {
+                          compensationType: "Salary",
+                          interval: "1 YEAR",
+                          currencyCode: "USD",
+                          minValue: 215_000,
+                          maxValue: 255_000,
+                          summary: "$215K – $255K",
+                        },
+                      ],
+                    },
+                  }
+                : {}),
             },
           ],
         });
@@ -538,62 +596,171 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         } catch {
           return jsonResponse({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
         }
-        if (rpc.method === "tools/list") {
-          return jsonResponse({
-            jsonrpc: "2.0",
-            id: rpc.id ?? "list-1",
-            result: {
-              tools: [
-                { name: "search_jobs", description: "Search jobs" },
-                { name: "draft_application", description: "Draft a job application" },
-              ],
+        const sessionHeaders = {
+          "mcp-session-id": req.headers.get("mcp-session-id") ?? "indeed-mcp-twin-session-1",
+        };
+        if (rpc.method === "initialize") {
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpc.id ?? "init-1",
+              result: {
+                protocolVersion: "2025-03-26",
+                serverInfo: { name: "indeed-mcp-twin", version: "1.0.0" },
+                capabilities: { tools: {} },
+              },
             },
-          });
+            200,
+            sessionHeaders,
+          );
+        }
+        if (rpc.method === "notifications/initialized") {
+          return new Response(null, { status: 202, headers: sessionHeaders });
+        }
+        if (rpc.method === "tools/list") {
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpc.id ?? "list-1",
+              result: {
+                tools: [
+                  {
+                    name: "search_jobs",
+                    description: "Search jobs on Indeed",
+                    inputSchema: {
+                      type: "object",
+                      properties: {
+                        query: { type: "string" },
+                        location: { type: "string" },
+                        job_type: { type: "string" },
+                        page: { type: "number" },
+                      },
+                      required: ["query"],
+                    },
+                  },
+                  {
+                    name: "get_job_details",
+                    description: "Get full job details by job_key",
+                    inputSchema: {
+                      type: "object",
+                      properties: { job_key: { type: "string" } },
+                      required: ["job_key"],
+                    },
+                  },
+                  { name: "draft_application", description: "Draft a job application" },
+                ],
+              },
+            },
+            200,
+            sessionHeaders,
+          );
         }
         if (rpc.method === "tools/call" && rpc.params?.name === "draft_application") {
           const args = rpc.params?.arguments ?? {};
-          const jobId = typeof args.jobId === "string" ? args.jobId : "indeed_twin_job_01";
-          return jsonResponse({
-            jsonrpc: "2.0",
-            id: rpc.id ?? "apply-1",
-            result: {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify({
-                    ok: true,
-                    applicationId: `indeed_app_${jobId}`,
-                    jobId,
-                    status: "drafted",
-                  }),
-                },
-              ],
+          const jobId =
+            (typeof args.job_key === "string" && args.job_key) ||
+            (typeof args.jobId === "string" && args.jobId) ||
+            "indeed_twin_job_01";
+          const draftPayload = {
+            ok: true,
+            applicationId: `indeed_app_${jobId}`,
+            jobId,
+            job_key: jobId,
+            status: "drafted",
+          };
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpc.id ?? "apply-1",
+              result: {
+                structuredContent: draftPayload,
+                content: [{ type: "text", text: JSON.stringify(draftPayload) }],
+              },
             },
-          });
+            200,
+            sessionHeaders,
+          );
+        }
+        if (rpc.method === "tools/call" && rpc.params?.name === "get_job_details") {
+          const args = rpc.params?.arguments ?? {};
+          const jobKey =
+            (typeof args.job_key === "string" && args.job_key) ||
+            (typeof args.jobId === "string" && args.jobId) ||
+            "indeed_twin_job_01";
+          const detailPayload = {
+            job_key: jobKey,
+            id: jobKey,
+            title: "Senior Engineering Lead",
+            company: "Harbor Systems",
+            location: "New York City",
+            salary: "$195k - $235k",
+            job_type: "fulltime",
+            snippet: "Full-time engineering role based in New York City.",
+            description: "Full-time engineering role based in New York City.",
+            posted_date: new Date(clock.now() - DAY).toISOString().slice(0, 10),
+            url: `https://www.indeed.com/viewjob?jk=${encodeURIComponent(jobKey)}`,
+          };
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpc.id ?? "detail-1",
+              result: {
+                structuredContent: detailPayload,
+                content: [{ type: "text", text: JSON.stringify(detailPayload) }],
+              },
+            },
+            200,
+            sessionHeaders,
+          );
         }
         if (rpc.method !== "tools/call" || rpc.params?.name !== "search_jobs") {
-          return jsonResponse({ jsonrpc: "2.0", id: rpc.id ?? null, error: { code: -32601, message: "Unknown tool" } }, 400);
+          return jsonResponse(
+            { jsonrpc: "2.0", id: rpc.id ?? null, error: { code: -32601, message: "Unknown tool" } },
+            200,
+            sessionHeaders,
+          );
         }
         const args = rpc.params?.arguments ?? {};
-        const city = typeof args.city === "string" ? args.city : "New York City";
-        const keywords = typeof args.keywords === "string" ? args.keywords : "engineering";
-        const jobs = [
+        const location =
+          (typeof args.location === "string" && args.location.trim()) ||
+          (typeof args.city === "string" && args.city.trim()) ||
+          "New York City";
+        const queryTerm =
+          (typeof args.query === "string" && args.query.trim()) ||
+          (typeof args.search_term === "string" && args.search_term.trim()) ||
+          (typeof args.keywords === "string" && args.keywords.trim()) ||
+          "engineering";
+        const pageNum = typeof args.page === "number" && Number.isFinite(args.page) ? Math.max(1, Math.floor(args.page)) : 1;
+        const postedDate = new Date(clock.now() - DAY).toISOString().slice(0, 10);
+        const results = [
           {
+            job_key: "indeed_twin_job_01",
             id: "indeed_twin_job_01",
-            title: `Senior ${keywords} Lead`,
+            title: `Senior ${queryTerm} Lead`,
             company: "Harbor Systems",
-            summary: `Full-time ${keywords} role based in ${city}.`,
+            location,
+            salary: "$195k - $235k",
             compensation: "$195k - $235k",
+            job_type: "fulltime",
+            snippet: `Full-time ${queryTerm} role based in ${location}.`,
+            summary: `Full-time ${queryTerm} role based in ${location}.`,
+            posted_date: postedDate,
             url: "https://www.indeed.com/viewjob?jk=indeed_twin_job_01",
           },
         ];
-        return jsonResponse({
-          jsonrpc: "2.0",
-          id: rpc.id ?? "search-1",
-          result: {
-            content: [{ type: "text", text: JSON.stringify({ jobs }) }],
+        const structured = { results, jobs: results, total_count: results.length, page: pageNum };
+        return jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpc.id ?? "search-1",
+            result: {
+              structuredContent: structured,
+              content: [{ type: "text", text: JSON.stringify(structured) }],
+            },
           },
-        });
+          200,
+          sessionHeaders,
+        );
       }
 
       const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/([a-z]{2})\/search\/(\d+)$/.exec(url.pathname);
@@ -606,50 +773,203 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         const country = adzunaMatch[1]!;
         const page = adzunaMatch[2]!;
         const where = url.searchParams.get("where") ?? (country === "gb" ? "London" : "New York City");
+        const jobId = page === "1" ? "adz_twin_501" : `adz_twin_501_${country}_p${page}`;
+        const createdIso = new Date(clock.now() - DAY).toISOString();
         return jsonResponse({
+          __CLASS__: "Adzuna::API::Response::JobSearchResults",
+          count: 1,
+          mean: 165_000,
           results: [
             {
-              id: page === "1" ? "adz_twin_501" : `adz_twin_501_${country}_p${page}`,
+              id: jobId,
               title: "Operations Strategy Manager",
               company: { display_name: "Northstar Logistics" },
               description: `Lead regional operations planning in ${where}.`,
+              created: createdIso,
+              redirect_url: `https://www.adzuna.com/land/ad/${encodeURIComponent(jobId)}?utm_medium=api`,
+              salary_min: 145_000,
+              salary_max: 185_000,
+              salary_is_predicted: "0",
+              contract_type: "permanent",
+              contract_time: "full_time",
+              location: {
+                display_name: where,
+                area: [country === "gb" ? "UK" : "US", where],
+              },
+              category: { tag: "admin-jobs", label: "Admin Jobs" },
+              latitude: country === "gb" ? 51.5074 : 40.7128,
+              longitude: country === "gb" ? -0.1278 : -74.006,
             },
           ],
         });
       }
 
-      if (req.method === "GET" && url.pathname === "/discovery/hn") {
-        const q = url.searchParams.get("query") ?? "NYC";
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/discovery/hn" ||
+          url.pathname === "/discovery/hn/api/v1/search" ||
+          url.pathname === "/discovery/hn/api/v1/search_by_date" ||
+          url.pathname === "/jobs/hn/api/v1/search" ||
+          url.pathname === "/jobs/hn/api/v1/search_by_date")
+      ) {
+        const q = url.searchParams.get("query") ?? "";
+        const qLower = q.toLowerCase();
+        const tagsParam = (url.searchParams.get("tags") ?? "").trim().toLowerCase();
+        const numericFiltersParam = (url.searchParams.get("numericFilters") ?? "").trim();
+        const hitsPerPageRaw = Number(url.searchParams.get("hitsPerPage") ?? "20");
+        const hitsPerPage = Number.isFinite(hitsPerPageRaw) && hitsPerPageRaw > 0 ? Math.min(100, Math.floor(hitsPerPageRaw)) : 20;
+        const pageRaw = Number(url.searchParams.get("page") ?? "0");
+        const page = Number.isFinite(pageRaw) && pageRaw >= 0 ? Math.floor(pageRaw) : 0;
+
         const createdAtI = Math.floor(clock.now() / 1000) - 86_400;
-        const seeking = q.toLowerCase().includes("wants to be hired") || q.toLowerCase().includes("seeking");
+        const createdAtIso = new Date(createdAtI * 1000).toISOString();
+        const labelQ = q || "NYC";
+
+        const storyHits = [
+          {
+            objectID: "43001000",
+            story_id: 43001000,
+            title: "Ask HN: Who is hiring? (November 2026)",
+            author: "whoishiring",
+            url: null,
+            points: 312,
+            num_comments: 420,
+            children: [43001988],
+            created_at_i: createdAtI,
+            created_at: createdAtIso,
+            updated_at: createdAtIso,
+            _tags: ["story", "ask_hn", "author_whoishiring", "story_43001000"],
+            _highlightResult: {
+              title: { value: "Ask HN: Who is hiring? (November 2026)", matchLevel: "full", matchedWords: ["hiring"] },
+              author: { value: "whoishiring", matchLevel: "none", matchedWords: [] },
+            },
+          },
+          {
+            objectID: "43001001",
+            story_id: 43001001,
+            title: "Ask HN: Who wants to be hired? (November 2026)",
+            author: "whoishiring",
+            url: null,
+            points: 184,
+            num_comments: 210,
+            children: [43001989],
+            created_at_i: createdAtI,
+            created_at: createdAtIso,
+            updated_at: createdAtIso,
+            _tags: ["story", "ask_hn", "author_whoishiring", "story_43001001"],
+            _highlightResult: {
+              title: { value: "Ask HN: Who wants to be hired? (November 2026)", matchLevel: "full", matchedWords: ["hired"] },
+              author: { value: "whoishiring", matchLevel: "none", matchedWords: [] },
+            },
+          },
+        ];
+
+        const commentHits = [
+          {
+            objectID: "43001988",
+            story_id: 43001000,
+            story_title: "Ask HN: Who is hiring?",
+            title: null,
+            author: "hn_hiring_1",
+            url: null,
+            story_url: "https://news.ycombinator.com/item?id=43001000",
+            points: 48,
+            num_comments: null,
+            children: [],
+            created_at_i: createdAtI,
+            created_at: createdAtIso,
+            updated_at: createdAtIso,
+            comment_text: `Meridian Labs | Staff Systems Engineer | ${labelQ} | Building verifiable software tools in TypeScript and Postgres.`,
+            _tags: ["comment", "author_hn_hiring_1", "story_43001000"],
+            _highlightResult: {
+              comment_text: {
+                value: `Meridian Labs | Staff Systems Engineer | ${labelQ} | Building verifiable software tools in TypeScript and Postgres.`,
+                matchLevel: "full",
+                matchedWords: [],
+              },
+              author: { value: "hn_hiring_1", matchLevel: "none", matchedWords: [] },
+            },
+          },
+          {
+            objectID: "43001989",
+            story_id: 43001001,
+            story_title: "Ask HN: Who wants to be hired?",
+            title: null,
+            author: "hn_seeker_1",
+            url: null,
+            story_url: "https://news.ycombinator.com/item?id=43001001",
+            points: 24,
+            num_comments: null,
+            children: [],
+            created_at_i: createdAtI,
+            created_at: createdAtIso,
+            updated_at: createdAtIso,
+            comment_text: `Location: ${labelQ} | Remote: Hybrid | Technologies: React, TypeScript, Postgres | Seeking founding engineer or cofounder role.`,
+            _tags: ["comment", "author_hn_seeker_1", "story_43001001"],
+            _highlightResult: {
+              comment_text: {
+                value: `Location: ${labelQ} | Remote: Hybrid | Technologies: React, TypeScript, Postgres | Seeking founding engineer or cofounder role.`,
+                matchLevel: "full",
+                matchedWords: [],
+              },
+              author: { value: "hn_seeker_1", matchLevel: "none", matchedWords: [] },
+            },
+          },
+        ];
+
+        const wantsStory = tagsParam.includes("story") && !tagsParam.includes("comment") && !/story_\d+/.test(tagsParam);
+        const storyIdTagMatch = /story_(\d+)/.exec(tagsParam);
+        const seeking =
+          storyIdTagMatch?.[1] === "43001001" ||
+          qLower.includes("wants to be hired") ||
+          qLower.includes("seeking");
+        const hiring =
+          storyIdTagMatch?.[1] === "43001000" ||
+          (qLower.includes("who is hiring") && !qLower.includes("wants to be hired"));
+
+        let pool: Array<Record<string, unknown>>;
+        if (wantsStory) {
+          pool = seeking ? [storyHits[1]!] : hiring ? [storyHits[0]!] : storyHits;
+        } else if (storyIdTagMatch) {
+          const targetStoryId = Number(storyIdTagMatch[1]);
+          pool = commentHits.filter((h) => h.story_id === targetStoryId);
+        } else {
+          pool = seeking ? [commentHits[1]!] : [commentHits[0]!];
+        }
+
+        if (numericFiltersParam) {
+          for (const clause of numericFiltersParam.split(",").map((c) => c.trim()).filter(Boolean)) {
+            const m = /^created_at_i(>=|<=|>|<|=)(\d+)$/.exec(clause);
+            if (!m) continue;
+            const op = m[1]!;
+            const rhs = Number(m[2]!);
+            pool = pool.filter((h) => {
+              const lhs = typeof h.created_at_i === "number" ? h.created_at_i : 0;
+              if (op === ">") return lhs > rhs;
+              if (op === ">=") return lhs >= rhs;
+              if (op === "<") return lhs < rhs;
+              if (op === "<=") return lhs <= rhs;
+              return lhs === rhs;
+            });
+          }
+        }
+
+        const start = page * hitsPerPage;
+        const pageHits = pool.slice(start, start + hitsPerPage);
         return jsonResponse({
-          hits: [
-            seeking
-              ? {
-                  objectID: "43001989",
-                  story_id: 43001001,
-                  story_title: "Ask HN: Who wants to be hired?",
-                  title: `Senior React & TypeScript Engineer (${q})`,
-                  author: "hn_seeker_1",
-                  url: "https://news.ycombinator.com/item?id=43001989",
-                  points: 24,
-                  created_at_i: createdAtI,
-                  created_at: new Date(createdAtI * 1000).toISOString(),
-                  comment_text: `Location: ${q} | Remote: Hybrid | Technologies: React, TypeScript, Postgres | Seeking founding engineer or cofounder role.`,
-                }
-              : {
-                  objectID: "43001988",
-                  story_id: 43001000,
-                  story_title: "Ask HN: Who is hiring?",
-                  title: `Meridian Labs | Staff Systems Engineer | ${q}`,
-                  author: "hn_hiring_1",
-                  url: "https://news.ycombinator.com/item?id=43001988",
-                  points: 48,
-                  created_at_i: createdAtI,
-                  created_at: new Date(createdAtI * 1000).toISOString(),
-                  comment_text: `Meridian Labs | Staff Systems Engineer | ${q} | Building verifiable software tools in TypeScript and Postgres.`,
-                },
-          ],
+          exhaustive: { nbHits: true, typo: true },
+          exhaustiveNbHits: true,
+          exhaustiveTypo: true,
+          hits: pageHits,
+          hitsPerPage,
+          nbHits: pool.length,
+          nbPages: pool.length === 0 ? 0 : Math.ceil(pool.length / hitsPerPage),
+          page,
+          params: url.search.replace(/^\?/, ""),
+          processingTimeMS: 1,
+          processingTimingsMS: { _request: { roundTrip: 1 }, total: 1 },
+          query: q,
+          serverTimeMS: 1,
         });
       }
 
@@ -751,23 +1071,53 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
           return jsonResponse({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
         }
         const rpcId = rpc.id ?? "rah-1";
-        if (rpc.method === "tools/list") {
-          return jsonResponse({
-            jsonrpc: "2.0",
-            id: rpcId,
-            result: {
-              tools: [
-                { name: "list_bounties", description: "List open local bounties" },
-                { name: "create_bounty", description: "Create a local bounty" },
-                { name: "claim_bounty", description: "Claim a bounty" },
-                { name: "submit_proof", description: "Submit bounty proof" },
-                { name: "approve_proof", description: "Approve bounty proof" },
-              ],
+        const sessionHeaders = {
+          "mcp-session-id": req.headers.get("mcp-session-id") ?? "rah-mcp-twin-session-1",
+        };
+        if (rpc.method === "initialize") {
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              result: {
+                protocolVersion: "2025-03-26",
+                serverInfo: { name: "rentahuman-mcp-twin", version: "1.0.0" },
+                capabilities: { tools: {} },
+              },
             },
-          });
+            200,
+            sessionHeaders,
+          );
+        }
+        if (rpc.method === "notifications/initialized") {
+          return new Response(null, { status: 202, headers: sessionHeaders });
+        }
+        if (rpc.method === "tools/list") {
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              result: {
+                tools: [
+                  { name: "list_bounties", description: "List open local bounties" },
+                  { name: "get_bounty", description: "Fetch a single bounty by id" },
+                  { name: "create_bounty", description: "Create a local bounty" },
+                  { name: "claim_bounty", description: "Claim a bounty" },
+                  { name: "submit_proof", description: "Submit bounty proof" },
+                  { name: "approve_proof", description: "Approve bounty proof" },
+                ],
+              },
+            },
+            200,
+            sessionHeaders,
+          );
         }
         if (rpc.method !== "tools/call") {
-          return jsonResponse({ jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: "Unknown method" } }, 400);
+          return jsonResponse(
+            { jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: "Unknown method" } },
+            200,
+            sessionHeaders,
+          );
         }
         const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : "";
         const args = rpc.params?.arguments ?? {};
@@ -780,37 +1130,103 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
             ? all.filter((b) => `${b.title} ${b.summary} ${b.description} ${b.location}`.toLowerCase().includes(keywords))
             : all;
           const bounties = (matched.length > 0 ? matched : all).slice(0, limit);
-          return jsonResponse({ jsonrpc: "2.0", id: rpcId, result: { bounties } });
-        }
-        if (toolName === "create_bounty") {
-          if (args.dryRun === true) {
-            const pay = args.pay && typeof args.pay === "object" ? (args.pay as Record<string, unknown>) : {};
-            const amount = typeof pay.amount === "number" && Number.isInteger(pay.amount) ? pay.amount : 5_000;
-            return jsonResponse({
+          return jsonResponse(
+            {
               jsonrpc: "2.0",
               id: rpcId,
               result: {
-                structuredContent: {
-                  dryRun: {
-                    preview: { status: "draft", funding: { status: "unfunded" } },
-                    cost: { total: { amount: amount + Math.round(amount * 0.18), currency: "usd" } },
-                  },
+                bounties,
+                structuredContent: { bounties, total: bounties.length },
+                content: [{ type: "text", text: JSON.stringify({ bounties, total: bounties.length }) }],
+              },
+            },
+            200,
+            sessionHeaders,
+          );
+        }
+        if (toolName === "get_bounty") {
+          const targetId =
+            (typeof args.bounty_id === "string" && args.bounty_id) ||
+            (typeof args.bountyId === "string" && args.bountyId) ||
+            "";
+          const bounty = st.rentahumanBounties.get(targetId);
+          if (!bounty) {
+            return jsonResponse(
+              { jsonrpc: "2.0", id: rpcId, error: { code: -32004, message: `Bounty ${targetId} not found` } },
+              200,
+              sessionHeaders,
+            );
+          }
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              result: {
+                bounty,
+                structuredContent: { bounty },
+                content: [{ type: "text", text: JSON.stringify({ bounty }) }],
+              },
+            },
+            200,
+            sessionHeaders,
+          );
+        }
+        if (toolName === "create_bounty") {
+          const payObj = args.pay && typeof args.pay === "object" && !Array.isArray(args.pay) ? (args.pay as Record<string, unknown>) : undefined;
+          const locObj =
+            args.location && typeof args.location === "object" && !Array.isArray(args.location)
+              ? (args.location as Record<string, unknown>)
+              : undefined;
+          const payoutCents =
+            typeof payObj?.amount === "number" && Number.isFinite(payObj.amount)
+              ? Math.round(payObj.amount)
+              : typeof args.budgetCents === "number" && Number.isFinite(args.budgetCents)
+                ? Math.round(args.budgetCents)
+                : typeof args.budget_cents === "number" && Number.isFinite(args.budget_cents)
+                  ? Math.round(args.budget_cents)
+                  : typeof args.payout_usd === "number" && Number.isFinite(args.payout_usd)
+                    ? Math.round(args.payout_usd * 100)
+                    : 7_500;
+          const buyerFeeCents = Math.round(payoutCents * 0.18);
+          const totalCents = payoutCents + buyerFeeCents;
+
+          if (args.dryRun === true) {
+            const dryRunPayload = {
+              dryRun: {
+                preview: { status: "draft", funding: { status: "unfunded" } },
+                cost: {
+                  payout: { amount: payoutCents, currency: "usd" },
+                  fee: { amount: buyerFeeCents, currency: "usd" },
+                  total: { amount: totalCents, currency: "usd" },
                 },
               },
-            });
+            };
+            return jsonResponse(
+              {
+                jsonrpc: "2.0",
+                id: rpcId,
+                result: {
+                  structuredContent: dryRunPayload,
+                  content: [{ type: "text", text: JSON.stringify(dryRunPayload) }],
+                },
+              },
+              200,
+              sessionHeaders,
+            );
           }
           st.seq += 1;
-          const cityKey = normalizeCityKey(typeof args.city === "string" ? args.city : "nyc") || "nyc";
+          const rawCity =
+            (typeof locObj?.city === "string" && locObj.city) ||
+            (typeof args.city === "string" && args.city) ||
+            "nyc";
+          const cityKey = normalizeCityKey(rawCity) || "nyc";
           const cityInfo = CITY_INFO[cityKey] ?? CITY_INFO.nyc!;
           const bountyId = `rah_twin_${cityKey}_${st.seq + 10}`;
-          const budgetCents =
-            typeof args.budgetCents === "number" && Number.isFinite(args.budgetCents)
-              ? Math.round(args.budgetCents)
-              : typeof args.budget_cents === "number" && Number.isFinite(args.budget_cents)
-                ? Math.round(args.budget_cents)
-                : 7_500;
           const title = typeof args.title === "string" && args.title.trim() ? args.title.trim() : "Local Field Bounty";
-          const desc = typeof args.description === "string" && args.description.trim() ? args.description.trim() : `Paid local task in ${cityInfo.label}.`;
+          const desc =
+            typeof args.description === "string" && args.description.trim()
+              ? args.description.trim()
+              : `Paid local task in ${cityInfo.label}.`;
           const created: RentAHumanTwinBounty = {
             id: bountyId,
             bountyId,
@@ -819,42 +1235,94 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
             description: desc,
             city: cityKey,
             location: cityInfo.label,
-            budgetCents,
+            budgetCents: payoutCents,
             status: "open",
             createdAtMs: clock.now(),
           };
           st.rentahumanBounties.set(bountyId, created);
-          return jsonResponse({
-            jsonrpc: "2.0",
-            id: rpcId,
-            result: { bounty_id: bountyId, status: "open", bounty: created },
-          });
+          const structured = {
+            bountyId,
+            bounty_id: bountyId,
+            status: "open",
+            isChargeUnread: false,
+            charge: { amount: totalCents, currency: "usd" },
+            payout: { amount: payoutCents, currency: "usd" },
+            fee: { amount: buyerFeeCents, currency: "usd" },
+            bounty: created,
+          };
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              result: {
+                bounty_id: bountyId,
+                bountyId,
+                status: "open",
+                bounty: created,
+                structuredContent: structured,
+                content: [{ type: "text", text: JSON.stringify(structured) }],
+              },
+            },
+            200,
+            sessionHeaders,
+          );
         }
         if (toolName === "claim_bounty" || toolName === "submit_proof" || toolName === "approve_proof") {
-          const targetId = typeof args.bounty_id === "string" ? args.bounty_id : "";
+          const targetId =
+            (typeof args.bounty_id === "string" && args.bounty_id) ||
+            (typeof args.bountyId === "string" && args.bountyId) ||
+            "";
           const bounty = st.rentahumanBounties.get(targetId);
           if (!bounty) {
-            return jsonResponse({ jsonrpc: "2.0", id: rpcId, error: { code: -32004, message: `Bounty ${targetId} not found` } });
+            return jsonResponse(
+              { jsonrpc: "2.0", id: rpcId, error: { code: -32004, message: `Bounty ${targetId} not found` } },
+              200,
+              sessionHeaders,
+            );
           }
           if (toolName === "claim_bounty") {
             bounty.status = "claimed";
             bounty.workerId = typeof args.worker_id === "string" ? args.worker_id : "wrk_twin_1";
           } else if (toolName === "submit_proof") {
             bounty.status = "proof_submitted";
-            bounty.proofUrl = typeof args.proof_url === "string" ? args.proof_url : `https://rentahuman.ai/proofs/${bounty.bountyId}.jpg`;
+            bounty.proofUrl =
+              typeof args.proof_url === "string" ? args.proof_url : `https://rentahuman.ai/proofs/${bounty.bountyId}.jpg`;
           } else {
             bounty.status = "approved";
           }
-          return jsonResponse({
-            jsonrpc: "2.0",
-            id: rpcId,
-            result: { bounty_id: bounty.bountyId, tool: toolName, status: bounty.status, worker_id: bounty.workerId, proof_url: bounty.proofUrl },
-          });
+          const actionPayload = {
+            bounty_id: bounty.bountyId,
+            bountyId: bounty.bountyId,
+            tool: toolName,
+            status: bounty.status,
+            worker_id: bounty.workerId,
+            proof_url: bounty.proofUrl,
+          };
+          return jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              result: {
+                ...actionPayload,
+                structuredContent: actionPayload,
+                content: [{ type: "text", text: JSON.stringify(actionPayload) }],
+              },
+            },
+            200,
+            sessionHeaders,
+          );
         }
-        return jsonResponse({ jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: "Unknown tool" } }, 400);
+        return jsonResponse(
+          { jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: "Unknown tool" } },
+          200,
+          sessionHeaders,
+        );
       }
 
-      if (req.method === "GET" && url.pathname === "/ops/rentahuman/bounties") {
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/ops/rentahuman/bounties" || url.pathname === "/ops/rentahuman/api/bounties")
+      ) {
         const cityFilter = normalizeCityKey(url.searchParams.get("city") ?? "");
         const bounties = [...st.rentahumanBounties.values()].filter((b) => !cityFilter || b.city === cityFilter);
         return jsonResponse({ bounties, total: bounties.length });
@@ -984,7 +1452,8 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         const locMatch = /location:"([^"]+)"|location:(\S+)/i.exec(qRaw);
         const cityFilter = normalizeCityKey(locMatch?.[1] ?? locMatch?.[2] ?? "");
         const stripped = qLower
-          .replace(/location:"[^"]*"|location:\S+|language:\S+|is:\S+|type:\S+/g, " ")
+          .replace(/location:"[^"]*"|location:\S+|language:\S+|is:\S+|type:\S+|in:\S+/g, " ")
+          .replace(/"/g, " ")
           .split(/[\s,+]+/)
           .filter((t) => t.length >= 2);
         const pool = [...st.githubUsers.values()]
@@ -996,8 +1465,32 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
               return stripped.some((t) => hay.includes(t));
             })
           : pool;
-        const items = (matched.length > 0 ? matched : pool).slice(0, perPage);
-        return jsonResponse({ total_count: items.length, items });
+        const selected = (matched.length > 0 ? matched : pool).slice(0, perPage);
+        // Real GitHub GET /search/users returns summary user objects only (no name/bio/location/company/hireable).
+        // Callers must hydrate full profile fields via GET /users/:login.
+        const items = selected.map((u) => ({
+          login: u.login,
+          id: u.id,
+          node_id: `MDQ6VXNlcj${u.id}`,
+          avatar_url: `https://avatars.githubusercontent.com/u/${u.id}?v=4`,
+          gravatar_id: "",
+          url: `${server.origin}/discovery/github/users/${encodeURIComponent(u.login)}`,
+          html_url: u.html_url,
+          followers_url: `https://api.github.com/users/${u.login}/followers`,
+          following_url: `https://api.github.com/users/${u.login}/following{/other_user}`,
+          gists_url: `https://api.github.com/users/${u.login}/gists{/gist_id}`,
+          starred_url: `https://api.github.com/users/${u.login}/starred{/owner}{/repo}`,
+          subscriptions_url: `https://api.github.com/users/${u.login}/subscriptions`,
+          organizations_url: `https://api.github.com/users/${u.login}/orgs`,
+          repos_url: `https://api.github.com/users/${u.login}/repos`,
+          events_url: `https://api.github.com/users/${u.login}/events{/privacy}`,
+          received_events_url: `https://api.github.com/users/${u.login}/received_events`,
+          type: "User",
+          user_view_type: "public",
+          site_admin: false,
+          score: 1,
+        }));
+        return jsonResponse({ total_count: items.length, incomplete_results: false, items });
       }
 
       const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(url.pathname);
@@ -1007,7 +1500,16 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         if (!found) {
           return jsonResponse({ message: "Not Found" }, 404);
         }
-        return jsonResponse(found);
+        return jsonResponse({
+          ...found,
+          node_id: `MDQ6VXNlcj${found.id}`,
+          avatar_url: `https://avatars.githubusercontent.com/u/${found.id}?v=4`,
+          gravatar_id: "",
+          url: `${server.origin}/discovery/github/users/${encodeURIComponent(found.login)}`,
+          type: "User",
+          user_view_type: "public",
+          site_admin: false,
+        });
       }
 
       return jsonResponse({ error: `Unknown external-recs twin route: ${req.method} ${url.pathname}` }, 404);

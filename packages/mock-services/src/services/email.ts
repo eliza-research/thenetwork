@@ -1,8 +1,28 @@
+import { CORS_HEADERS } from "../../../../tools/vibestack/vibestack/emulate/server.ts";
 import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
-import type { EmailDomainState, EmailMessageRecord } from "../state.ts";
+import type { EmailDomainState, EmailMessageRecord, MockSessionState } from "../state.ts";
 import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
 const EMAIL_RATE_LIMIT = { limit: 150, windowMs: 60_000 };
+
+const agentMailInboxesByState = new WeakMap<MockSessionState, Map<string, { inbox_id: string; display_name: string; created_at: string }>>();
+
+function getAgentMailInboxes(state: MockSessionState): Map<string, { inbox_id: string; display_name: string; created_at: string }> {
+  let map = agentMailInboxesByState.get(state);
+  if (!map) {
+    map = new Map();
+    agentMailInboxesByState.set(state, map);
+  }
+  return map;
+}
+
+function isInvalidAgentMailInboxId(inboxId: string): boolean {
+  const trimmed = inboxId.trim();
+  if (!trimmed) return true;
+  if (trimmed.toLowerCase() === "default") return true;
+  if (trimmed.includes("..") || /\s/.test(trimmed)) return true;
+  return false;
+}
 
 function extractDomain(email: string): string {
   const at = email.lastIndexOf("@");
@@ -62,7 +82,9 @@ async function processEmailOutcome(
       })
     : undefined;
 
-  const forcedBounce = primaryTo.includes("bounce") || primaryTo.endsWith("@invalid.test");
+  const forcedSoftBounce =
+    primaryTo.includes("delay") || primaryTo.includes("softbounce") || primaryTo.includes("soft-bounce");
+  const forcedBounce = !forcedSoftBounce && (primaryTo.includes("bounce") || primaryTo.endsWith("@invalid.test"));
   const forcedComplaint = primaryTo.includes("spam") || primaryTo.includes("complaint");
   const forcedUnsub = primaryTo.includes("stop") || primaryTo.includes("unsub");
 
@@ -75,7 +97,7 @@ async function processEmailOutcome(
     msg.bounceType = "hard";
     domain.bouncedCount += 1;
     events.push("email.bounced");
-  } else if (touchRes?.immediateEmailOutcome === "soft_bounce") {
+  } else if (touchRes?.immediateEmailOutcome === "soft_bounce" || forcedSoftBounce) {
     msg.status = "soft_bounced";
     msg.bounceType = "soft";
     events.push("email.delivery_delayed");
@@ -139,74 +161,98 @@ async function processEmailOutcome(
   const hookService =
     msg.provider === "resend" || msg.provider === "sendgrid" || msg.provider === "postmark"
       ? msg.provider
-      : "resend";
+      : null;
 
-  for (const evType of events) {
-    const postmarkRecordType =
-      evType === "email.delivered"
-        ? "Delivery"
-        : evType === "email.bounced"
-          ? "Bounce"
-          : evType === "email.complained"
-            ? "SpamComplaint"
-            : evType === "email.unsubscribed"
-              ? "SubscriptionChange"
-              : evType === "email.opened"
-                ? "Open"
-                : evType === "email.clicked"
-                  ? "Click"
-                  : "InboundReply";
-    const sendgridEvent =
-      evType === "email.delivered"
-        ? "delivered"
-        : evType === "email.bounced"
-          ? "bounce"
-          : evType === "email.complained"
-            ? "spamreport"
-            : evType === "email.unsubscribed"
-              ? "unsubscribe"
-              : evType === "email.opened"
-                ? "open"
-                : evType === "email.clicked"
-                  ? "click"
-                  : evType.replace("email.", "");
-    const payload =
-      hookService === "resend"
-        ? {
-            type: evType,
-            created_at: new Date(nowMs).toISOString(),
-            data: {
-              created_at: new Date(msg.createdAtMs).toISOString(),
-              email_id: msg.id,
-              from: msg.from,
-              to: msg.to,
-              subject: msg.subject,
-              ...(msg.bounceType ? { bounce_type: msg.bounceType } : {}),
-            },
-          }
-        : hookService === "postmark"
+  if (hookService) {
+    for (const evType of events) {
+      const postmarkRecordType =
+        evType === "email.delivered"
+          ? "Delivery"
+          : evType === "email.bounced" || evType === "email.delivery_delayed"
+            ? "Bounce"
+            : evType === "email.complained"
+              ? "SpamComplaint"
+              : evType === "email.unsubscribed"
+                ? "SubscriptionChange"
+                : evType === "email.opened"
+                  ? "Open"
+                  : evType === "email.clicked"
+                    ? "Click"
+                    : "InboundReply";
+      const sendgridEvent =
+        evType === "email.delivered"
+          ? "delivered"
+          : evType === "email.bounced"
+            ? "bounce"
+            : evType === "email.delivery_delayed"
+              ? "deferred"
+              : evType === "email.complained"
+                ? "spamreport"
+                : evType === "email.unsubscribed"
+                  ? "unsubscribe"
+                  : evType === "email.opened"
+                    ? "open"
+                    : evType === "email.clicked"
+                      ? "click"
+                      : evType.replace("email.", "");
+      const resendBounce =
+        msg.bounceType
           ? {
-              RecordType: postmarkRecordType,
-              MessageID: msg.id,
-              Recipient: primaryTo,
-              From: msg.from,
-              Subject: msg.subject,
-              ...(msg.bounceType ? { Type: msg.bounceType === "soft" ? "SoftBounce" : "HardBounce" } : {}),
-              ReceivedAt: new Date(nowMs).toISOString(),
+              type: msg.bounceType === "soft" ? "Transient" : "Permanent",
+              subType: msg.bounceType === "soft" ? "MailboxFull" : "General",
+              message:
+                msg.bounceType === "soft"
+                  ? "Temporary mailbox delivery delay; provider will retry."
+                  : "Permanent delivery failure: recipient address rejected.",
             }
-          : [
-              {
-                event: sendgridEvent,
-                sg_message_id: msg.id,
-                email: primaryTo,
+          : undefined;
+      const payload =
+        hookService === "resend"
+          ? {
+              type: evType,
+              created_at: new Date(nowMs).toISOString(),
+              data: {
+                created_at: new Date(msg.createdAtMs).toISOString(),
+                email_id: msg.id,
                 from: msg.from,
+                to: msg.to,
                 subject: msg.subject,
-                ...(msg.bounceType ? { type: msg.bounceType } : {}),
-                timestamp: Math.floor(nowMs / 1000),
+                ...(resendBounce ? { bounce: resendBounce, bounce_type: msg.bounceType } : {}),
               },
-            ];
-    const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
-    for (const r of results) webhookIds.push(r.deliveryId);
+            }
+          : hookService === "postmark"
+            ? {
+                RecordType: postmarkRecordType,
+                MessageID: msg.id,
+                Email: primaryTo,
+                Recipient: primaryTo,
+                From: msg.from,
+                Subject: msg.subject,
+                ...(msg.bounceType
+                  ? {
+                      Type: msg.bounceType === "soft" ? "SoftBounce" : "HardBounce",
+                      TypeCode: msg.bounceType === "soft" ? 4096 : 1,
+                      Inactive: msg.bounceType !== "soft",
+                      BouncedAt: new Date(nowMs).toISOString(),
+                    }
+                  : {}),
+                ...(postmarkRecordType === "SubscriptionChange" ? { SuppressSending: true } : {}),
+                ReceivedAt: new Date(nowMs).toISOString(),
+              }
+            : [
+                {
+                  event: sendgridEvent,
+                  sg_message_id: msg.id,
+                  email: primaryTo,
+                  from: msg.from,
+                  subject: msg.subject,
+                  ...(msg.bounceType ? { type: msg.bounceType } : {}),
+                  timestamp: Math.floor(nowMs / 1000),
+                },
+              ];
+      const results = await ctx.webhooks.dispatch(ctx.state, hookService, evType, payload);
+      for (const r of results) webhookIds.push(r.deliveryId);
+    }
   }
 
   return { webhookIds, chaosRuleId: storm?.rule.id };
@@ -230,6 +276,13 @@ export async function handleEmailRequest(
     "x-rate-limit-limit": String(rl.result.limit),
     "x-rate-limit-remaining": String(rl.result.remaining),
     "x-rate-limit-reset": String(rl.result.resetAtSec),
+    ...(provider === "resend"
+      ? {
+          "ratelimit-limit": String(rl.result.limit),
+          "ratelimit-remaining": String(rl.result.remaining),
+          "ratelimit-reset": String(rl.result.resetAfterSec),
+        }
+      : {}),
     ...(rl.result.retryAfterSec > 0 ? { "retry-after": String(rl.result.retryAfterSec) } : {}),
   };
   const rateMeta = { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec };
@@ -241,6 +294,45 @@ export async function handleEmailRequest(
       rateLimit: rateMeta,
       chaosApplied: rl.chaosRuleId,
     };
+  }
+
+  // Validate explicitly provided auth headers (if an invalid/empty token is sent)
+  if (provider === "resend" || provider === "sendgrid" || provider === "agentmail") {
+    const auth = req.headers.get("authorization");
+    if (auth !== null) {
+      const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!token || token === "invalid" || token === "bad_key" || token.startsWith("invalid_")) {
+        return {
+          service: provider,
+          response: jsonResponse(
+            { statusCode: 401, name: "invalid_api_key", message: `Invalid ${provider} API key` },
+            401,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
+  } else if (provider === "postmark") {
+    const tokenHeader = req.headers.get("x-postmark-server-token");
+    if (tokenHeader !== null) {
+      const token = tokenHeader.trim();
+      if (!token || token === "invalid" || token === "bad_token" || token.startsWith("invalid_")) {
+        return {
+          service: "postmark",
+          response: jsonResponse({ ErrorCode: 10, Message: "Request does not contain a valid Server token." }, 401, headers),
+          rateLimit: rateMeta,
+        };
+      }
+    }
+    const accept = req.headers.get("accept")?.toLowerCase().trim();
+    if (accept && !accept.includes("application/json") && !accept.includes("*/*")) {
+      return {
+        service: "postmark",
+        response: jsonResponse({ ErrorCode: 406, Message: "Postmark API requires Accept: application/json" }, 406, headers),
+        rateLimit: rateMeta,
+      };
+    }
   }
 
   if (req.method === "GET") {
@@ -260,6 +352,9 @@ export async function handleEmailRequest(
               id: msg.id,
               from: msg.from,
               to: msg.to,
+              bcc: [],
+              cc: [],
+              reply_to: [],
               subject: msg.subject,
               text: msg.text,
               html: msg.html ?? null,
@@ -274,13 +369,83 @@ export async function handleEmailRequest(
       }
     }
     if (provider === "agentmail") {
+      if (subPath === "/v0/inboxes") {
+        const inboxes = [...getAgentMailInboxes(ctx.state).values()];
+        return {
+          service: "agentmail",
+          response: jsonResponse({ count: inboxes.length, inboxes }, 200, headers),
+          rateLimit: rateMeta,
+        };
+      }
+      const inboxInfoMatch = /^\/v0\/inboxes\/([^/]+)$/.exec(subPath);
+      if (inboxInfoMatch) {
+        const inboxId = decodeURIComponent(inboxInfoMatch[1]!);
+        if (isInvalidAgentMailInboxId(inboxId)) {
+          return {
+            service: "agentmail",
+            response: jsonResponse({ name: "NotFoundError", message: `Inbox '${inboxId}' not found` }, 404, headers),
+            rateLimit: rateMeta,
+          };
+        }
+        const existing = getAgentMailInboxes(ctx.state).get(inboxId) ?? {
+          inbox_id: inboxId,
+          display_name: inboxId,
+          created_at: new Date(ctx.state.startMs).toISOString(),
+        };
+        return {
+          service: "agentmail",
+          response: jsonResponse(existing, 200, headers),
+          rateLimit: rateMeta,
+        };
+      }
+      const threadsMatch = /^\/v0\/inboxes\/([^/]+)\/threads$/.exec(subPath);
+      if (threadsMatch) {
+        const inboxId = decodeURIComponent(threadsMatch[1]!);
+        if (isInvalidAgentMailInboxId(inboxId)) {
+          return {
+            service: "agentmail",
+            response: jsonResponse({ name: "NotFoundError", message: `Inbox '${inboxId}' not found` }, 404, headers),
+            rateLimit: rateMeta,
+          };
+        }
+        const msgs = [...ctx.state.emailMessages.values()].filter(
+          (m) => m.provider === "agentmail" && (!m.inboxId || m.inboxId === inboxId),
+        );
+        const byThread = new Map<string, EmailMessageRecord[]>();
+        for (const m of msgs) {
+          const tid = m.inReplyTo ?? m.id;
+          const list = byThread.get(tid) ?? [];
+          list.push(m);
+          byThread.set(tid, list);
+        }
+        const threads = [...byThread.entries()].map(([thread_id, list]) => ({
+          thread_id,
+          inbox_id: inboxId,
+          subject: list[0]?.subject ?? "",
+          message_count: list.length,
+          updated_at: new Date(list[list.length - 1]?.createdAtMs ?? nowMs).toISOString(),
+        }));
+        return {
+          service: "agentmail",
+          response: jsonResponse({ inbox_id: inboxId, count: threads.length, threads }, 200, headers),
+          rateLimit: rateMeta,
+        };
+      }
       const inboxMatch = /^\/v0\/inboxes\/([^/]+)\/messages$/.exec(subPath);
       if (inboxMatch) {
         const inboxId = decodeURIComponent(inboxMatch[1]!);
+        if (isInvalidAgentMailInboxId(inboxId)) {
+          return {
+            service: "agentmail",
+            response: jsonResponse({ name: "NotFoundError", message: `Inbox '${inboxId}' not found` }, 404, headers),
+            rateLimit: rateMeta,
+          };
+        }
         const messages = [...ctx.state.emailMessages.values()]
           .filter((m) => m.provider === "agentmail" && (!m.inboxId || m.inboxId === inboxId))
           .map((m) => ({
             message_id: m.id,
+            thread_id: m.inReplyTo ?? `thr_${m.id}`,
             inbox_id: m.inboxId ?? inboxId,
             from: m.from,
             to: m.to,
@@ -326,6 +491,51 @@ export async function handleEmailRequest(
   }
 
   const body = await parseJsonBody(req);
+
+  if (provider === "agentmail" && subPath === "/v0/inboxes") {
+    const username = strField(body, "username").trim() || ctx.registry.nextId(ctx.state, "inb");
+    const domain = strField(body, "domain").trim() || "agentmail.to";
+    const createdInboxId = username.includes("@") ? username : `${username}@${domain}`;
+    const rec = {
+      inbox_id: createdInboxId,
+      pod_id: "pod_mock_01",
+      display_name: strField(body, "display_name").trim() || createdInboxId,
+      created_at: new Date(nowMs).toISOString(),
+    };
+    getAgentMailInboxes(ctx.state).set(createdInboxId, rec);
+    return {
+      service: "agentmail",
+      response: jsonResponse(rec, 200, headers),
+      responseSummary: { inbox_id: createdInboxId },
+      rateLimit: rateMeta,
+    };
+  }
+
+  // Optional Postmark webhook receiver verification helper (Basic Auth or custom static token)
+  if (provider === "postmark" && subPath === "/webhooks/verify") {
+    const authHeader = req.headers.get("authorization") ?? "";
+    const customToken =
+      req.headers.get("x-postmark-webhook-token")?.trim() ||
+      req.headers.get("x-webhook-token")?.trim() ||
+      "";
+    const isBasic = /^Basic\s+[A-Za-z0-9+/=]+$/i.test(authHeader.trim());
+    if (!isBasic && !customToken) {
+      return {
+        service: "postmark",
+        response: jsonResponse({ ok: false, error: "missing_webhook_auth" }, 401, {
+          ...headers,
+          "www-authenticate": 'Basic realm="Postmark Webhook"',
+        }),
+        rateLimit: rateMeta,
+      };
+    }
+    return {
+      service: "postmark",
+      response: jsonResponse({ ok: true, authMode: isBasic ? "basic" : "custom_header" }, 200, headers),
+      rateLimit: rateMeta,
+    };
+  }
+
   const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
   const bodyHash = sha256Hex(JSON.stringify(body));
 
@@ -334,6 +544,22 @@ export async function handleEmailRequest(
     if (prev) {
       if (prev.bodyHash !== bodyHash) {
         return { service: provider, response: jsonResponse({ error: "idempotency_conflict" }, 409, headers), rateLimit: rateMeta };
+      }
+      if (provider === "sendgrid") {
+        const prevId = typeof prev.response.message_id === "string" ? prev.response.message_id : "";
+        return {
+          service: provider,
+          response: new Response(null, {
+            status: 202,
+            headers: {
+              ...CORS_HEADERS,
+              ...headers,
+              ...(prevId ? { "x-message-id": prevId } : {}),
+            },
+          }),
+          responseSummary: prev.response,
+          rateLimit: rateMeta,
+        };
       }
       return { service: provider, response: jsonResponse(prev.response, 200, headers), responseSummary: prev.response, rateLimit: rateMeta };
     }
@@ -345,6 +571,7 @@ export async function handleEmailRequest(
   let text = "";
   let html: string | undefined;
   let inboxId: string | undefined;
+  let inReplyTo: string | undefined;
 
   if (provider === "resend" && subPath === "/emails") {
     from = strField(body, "from", "ops@ntwrk.party");
@@ -375,15 +602,38 @@ export async function handleEmailRequest(
     text = strField(body, "TextBody");
     html = strField(body, "HtmlBody") || undefined;
   } else if (provider === "agentmail") {
-    const amMatch = /^\/v0\/inboxes\/([^/]+)\/messages\/send$/.exec(subPath);
-    if (!amMatch) {
+    const amSendMatch = /^\/v0\/inboxes\/([^/]+)\/messages\/send$/.exec(subPath);
+    const amReplyMatch = /^\/v0\/inboxes\/([^/]+)\/messages\/([^/]+)\/reply$/.exec(subPath);
+    if (!amSendMatch && !amReplyMatch) {
       return { service: provider, response: jsonResponse({ error: `Unhandled ${provider} route ${subPath}` }, 404, headers), rateLimit: rateMeta };
     }
-    inboxId = decodeURIComponent(amMatch[1]!);
-    from = `${inboxId}@agentmail.to`;
-    const toRaw = body.to;
-    to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
-    subject = strField(body, "subject");
+    inboxId = decodeURIComponent((amSendMatch?.[1] ?? amReplyMatch?.[1])!);
+    if (isInvalidAgentMailInboxId(inboxId)) {
+      return {
+        service: "agentmail",
+        response: jsonResponse({ name: "NotFoundError", message: `Inbox '${inboxId}' not found` }, 404, headers),
+        rateLimit: rateMeta,
+      };
+    }
+    from = inboxId.includes("@") ? inboxId : `${inboxId}@agentmail.to`;
+    if (amReplyMatch) {
+      const parentId = decodeURIComponent(amReplyMatch[2]!);
+      const parent = ctx.state.emailMessages.get(parentId);
+      inReplyTo = parent?.inReplyTo ?? parentId;
+      const toRaw = body.to;
+      to = Array.isArray(toRaw)
+        ? toRaw.map(String)
+        : typeof toRaw === "string"
+          ? [toRaw]
+          : parent
+            ? [parent.from]
+            : [];
+      subject = strField(body, "subject") || (parent ? `Re: ${parent.subject}` : "Re:");
+    } else {
+      const toRaw = body.to;
+      to = Array.isArray(toRaw) ? toRaw.map(String) : typeof toRaw === "string" ? [toRaw] : [];
+      subject = strField(body, "subject");
+    }
     text = strField(body, "text");
     html = strField(body, "html") || undefined;
   } else if (provider === "smtp" && (subPath === "/send" || subPath === "/")) {
@@ -402,6 +652,7 @@ export async function handleEmailRequest(
   }
 
   const id = ctx.registry.nextId(ctx.state, provider.slice(0, 2));
+  const threadId = inReplyTo ?? ctx.registry.nextId(ctx.state, "thr");
   const msg: EmailMessageRecord = {
     id,
     provider,
@@ -411,6 +662,7 @@ export async function handleEmailRequest(
     text,
     html,
     ...(inboxId ? { inboxId } : {}),
+    ...(inReplyTo ? { inReplyTo } : {}),
     idempotencyKey,
     status: "sent",
     opened: false,
@@ -465,7 +717,7 @@ export async function handleEmailRequest(
   } else if (provider === "postmark") {
     respBody = { To: to.join(", "), SubmittedAt: new Date(nowMs).toISOString(), MessageID: id, ErrorCode: 0, Message: "OK" };
   } else if (provider === "agentmail") {
-    respBody = { message_id: id, id, inbox_id: inboxId, status: msg.status };
+    respBody = { message_id: id, thread_id: threadId, id, inbox_id: inboxId, status: msg.status };
   } else {
     respBody = { messageId: id, id, accepted: to };
   }
@@ -474,9 +726,20 @@ export async function handleEmailRequest(
     ctx.state.emailIdempotency.set(`${provider}:${idempotencyKey}`, { bodyHash, response: respBody });
   }
 
+  const response =
+    provider === "sendgrid"
+      ? new Response(null, {
+          status: 202,
+          headers: {
+            ...CORS_HEADERS,
+            ...extraHeaders,
+          },
+        })
+      : jsonResponse(respBody, status, extraHeaders);
+
   return {
     service: provider,
-    response: jsonResponse(respBody, status, extraHeaders),
+    response,
     requestSummary: { from, toCount: to.length, subjectLen: subject.length },
     responseSummary: { id, status: msg.status, opened: msg.opened, clicked: msg.clicked },
     rateLimit: rateMeta,

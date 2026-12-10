@@ -114,7 +114,6 @@ const SF_SPEC: CitySpec = {
     luma: "sf",
     meetupLocation: "us--ca--san-francisco",
     eventbrite: "ca--san-francisco",
-    openDataSocrata: "https://data.sfgov.org/resource/pyih-qa8i.json",
   },
   zones: [
     { id: "central", name: "Central SF" },
@@ -402,7 +401,7 @@ const NYC_SPEC: CitySpec = {
     luma: "nyc",
     meetupLocation: "us--ny--new-york",
     eventbrite: "ny--new-york",
-    openDataSocrata: "https://data.cityofnewyork.us/resource/fudw-fenu.json",
+    openDataSocrata: "https://data.cityofnewyork.us/resource/w3wp-dpdi.json",
   },
   zones: [
     { id: "manhattan_core", name: "Midtown & Flatiron" },
@@ -692,7 +691,6 @@ const LA_SPEC: CitySpec = {
     luma: "la",
     meetupLocation: "us--ca--los-angeles",
     eventbrite: "ca--los-angeles",
-    openDataSocrata: "https://data.lacity.org/resource/6rrh-rzua.json",
   },
   zones: [
     { id: "dtla_east", name: "DTLA & Eastside" },
@@ -931,7 +929,6 @@ const CHICAGO_SPEC: CitySpec = {
     luma: "chicago",
     meetupLocation: "us--il--chicago",
     eventbrite: "il--chicago",
-    openDataSocrata: "https://data.cityofchicago.org/resource/4ijn-s7e5.json",
   },
   zones: [
     { id: "loop_core", name: "Loop, West Loop & River North" },
@@ -1161,7 +1158,6 @@ const MIAMI_SPEC: CitySpec = {
     luma: "miami",
     meetupLocation: "us--fl--miami",
     eventbrite: "fl--miami",
-    openDataSocrata: "https://opendata.miamidade.gov/resource/d37g-2f2y.json",
   },
   zones: [
     { id: "mainland_core", name: "Brickell & Downtown" },

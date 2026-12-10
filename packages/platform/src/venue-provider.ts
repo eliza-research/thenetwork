@@ -15,6 +15,7 @@ import {
   needsPreRecommendOpenCheck,
   rankVenuesForMatch,
   resolveDevLoopbackUrl,
+  resolvePublicHttpsUrl,
   shouldFetchExternalVenues,
   timeZoneOf,
   venueOpenCheckFreshHours,
@@ -181,20 +182,28 @@ export class YelpFusionProvider implements VenueExternalProvider {
       limit: String(Math.min(50, Math.max(1, query.limit ?? 20))),
       categories: "coffee,cafes,food_court,breweries,bookstores,parks,diners,wine_bars",
     });
-    const res = await this.fetchImpl(`${this.baseUrl}/businesses/search?${params.toString()}`, {
-      signal,
-      redirect: "error",
-      headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { businesses?: any[] };
+    let data: { businesses?: any[] } | undefined;
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/businesses/search?${params.toString()}`, {
+        signal,
+        redirect: "error",
+        headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
+      });
+      if (!res.ok) return [];
+      data = await readJsonCapped<{ businesses?: any[] }>(res, DEFAULT_MAX_PROVIDER_RESPONSE_BYTES);
+    } catch {
+      return [];
+    }
+    if (!data || !Array.isArray(data.businesses)) return [];
     const out: VenueRecord[] = [];
-    for (const b of data.businesses ?? []) {
+    for (const b of data.businesses) {
       if (!b?.id || !b?.name || b.is_closed) continue;
       const cat = mapYelpCategory(b.categories);
       const point = reportedVenueLocation(query.city, b.coordinates?.latitude, b.coordinates?.longitude);
       if (!point) continue;
-      const hours = parseYelpHours(b.hours);
+      // Real Yelp Fusion v3 GET /businesses/search omits `hours` (only /businesses/{id} returns them).
+      // Treat missing hours cleanly as unverified (lastVerifiedAt: 0) so pre-recommend verifyVenueOpen fetches live hours.
+      const hours = Array.isArray(b.hours) ? parseYelpHours(b.hours) : [];
       const address = Array.isArray(b.location?.display_address) ? b.location.display_address.join(", ") : String(b.location?.address1 ?? "");
       const rating = typeof b.rating === "number" ? b.rating : 4.2;
       const alpha = Math.max(2, Math.round(rating * 2));
@@ -259,22 +268,30 @@ export class YelpFusionProvider implements VenueExternalProvider {
     if (!this.apiKey || !yelpId) {
       return { venueId: venue.id, status: "unknown", checkedAt: nowMs };
     }
-    const res = await this.fetchImpl(`${this.baseUrl}/businesses/${encodeURIComponent(yelpId)}`, {
-      signal,
-      redirect: "error",
-      headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
-    });
-    if (!res.ok) {
+    let b: any;
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/businesses/${encodeURIComponent(yelpId)}`, {
+        signal,
+        redirect: "error",
+        headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
+      });
+      if (!res.ok) {
+        return { venueId: venue.id, externalPlaceId: yelpId, status: "unknown", checkedAt: nowMs };
+      }
+      b = await readJsonCapped<any>(res, DEFAULT_MAX_PROVIDER_RESPONSE_BYTES);
+    } catch {
       return { venueId: venue.id, externalPlaceId: yelpId, status: "unknown", checkedAt: nowMs };
     }
-    const b = (await res.json()) as any;
+    if (!b || typeof b !== "object") {
+      return { venueId: venue.id, externalPlaceId: yelpId, status: "unknown", checkedAt: nowMs };
+    }
     const status = b.is_closed === true ? "closed_permanent" : b.is_closed === false ? "operational" : "unknown";
     return {
       venueId: venue.id,
       externalPlaceId: yelpId,
       status,
       isOpenNow: typeof b.hours?.[0]?.is_open_now === "boolean" ? b.hours[0].is_open_now : status === "operational",
-      hours: b.hours ? parseYelpHours(b.hours) : undefined,
+      hours: Array.isArray(b.hours) ? parseYelpHours(b.hours) : undefined,
       rating: typeof b.rating === "number" ? b.rating : undefined,
       reviewCount: typeof b.review_count === "number" ? b.review_count : undefined,
       checkedAt: nowMs,
@@ -336,16 +353,28 @@ function mapGoogleTypes(types: string[] = []): {
   return { category: "diner", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
 }
 
-function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }> }): VenueHoursSlot[] {
+export function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }> }): VenueHoursSlot[] {
   const periods = opening?.periods;
   if (!periods || periods.length === 0) return [];
+  // Per Google Places API (New) v1 docs, a single period with open { day: 0, hour: 0, minute: 0 }
+  // and no close represents a venue open 24/7 (all 7 days).
+  if (
+    periods.length === 1 &&
+    periods[0]?.open &&
+    !periods[0].close &&
+    (periods[0].open.day ?? 0) === 0 &&
+    (periods[0].open.hour ?? 0) === 0 &&
+    (periods[0].open.minute ?? 0) === 0
+  ) {
+    return [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 0, closeMin: 1440 }));
+  }
   const out: VenueHoursSlot[] = [];
   for (const p of periods) {
     if (!p.open) continue;
     const day = p.open.day ?? 0;
     const weekday = (day + 6) % 7;
     const openMin = (p.open.hour ?? 0) * 60 + (p.open.minute ?? 0);
-    let closeMin = p.close ? (p.close.hour ?? 0) * 60 + (p.close.minute ?? 0) : 23 * 60 + 59;
+    let closeMin = p.close ? (p.close.hour ?? 0) * 60 + (p.close.minute ?? 0) : 24 * 60;
     if (p.close && ((p.close.day ?? 0) !== day || closeMin <= openMin)) closeMin += 1440;
     out.push({ weekday, openMin, closeMin });
   }
@@ -371,31 +400,37 @@ export class GooglePlacesProvider implements VenueExternalProvider {
 
   async searchVenues(query: VenueSearchQuery, nowMs: number, signal?: AbortSignal): Promise<VenueRecord[]> {
     if (!this.apiKey) return [];
-    const res = await this.fetchImpl(`${this.baseUrl}/places:searchNearby`, {
-      signal,
-      method: "POST",
-      redirect: "error",
-      headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": this.apiKey,
-        "x-goog-fieldmask": GOOGLE_SEARCH_FIELD_MASK,
-      },
-      body: JSON.stringify({
-        includedTypes: ["cafe", "coffee_shop", "bakery", "park", "restaurant", "book_store"],
-        maxResultCount: Math.min(20, Math.max(1, query.limit ?? 15)),
-        locationRestriction: {
-          circle: {
-            center: { latitude: query.lat, longitude: query.lng },
-            radius: Math.min(50_000, Math.max(500, query.radiusMeters ?? 4000)),
-          },
+    let data: { places?: any[] } | undefined;
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/places:searchNearby`, {
+        signal,
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": this.apiKey,
+          "x-goog-fieldmask": GOOGLE_SEARCH_FIELD_MASK,
         },
-      }),
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { places?: any[] };
+        body: JSON.stringify({
+          includedTypes: ["cafe", "coffee_shop", "bakery", "park", "restaurant", "book_store"],
+          maxResultCount: Math.min(20, Math.max(1, query.limit ?? 15)),
+          locationRestriction: {
+            circle: {
+              center: { latitude: query.lat, longitude: query.lng },
+              radius: Math.min(50_000, Math.max(500, query.radiusMeters ?? 4000)),
+            },
+          },
+        }),
+      });
+      if (!res.ok) return [];
+      data = await readJsonCapped<{ places?: any[] }>(res, DEFAULT_MAX_PROVIDER_RESPONSE_BYTES);
+    } catch {
+      return [];
+    }
+    if (!data || !Array.isArray(data.places)) return [];
     const geoExpiresAt = nowMs + 30 * DAY;
     const out: VenueRecord[] = [];
-    for (const p of data.places ?? []) {
+    for (const p of data.places) {
       const placeId = String(p?.id ?? "");
       const name = String(p?.displayName?.text ?? "");
       if (!placeId || !name) continue;
@@ -403,7 +438,7 @@ export class GooglePlacesProvider implements VenueExternalProvider {
       const cat = mapGoogleTypes(p.types);
       const point = reportedVenueLocation(query.city, p.location?.latitude, p.location?.longitude);
       if (!point) continue;
-      const hours = parseGoogleHours(p.currentOpeningHours);
+      const hours = parseGoogleHours(p.currentOpeningHours ?? p.regularOpeningHours);
       const rating = typeof p.rating === "number" ? p.rating : 4.3;
       const alpha = Math.max(2, Math.round(rating * 2));
       const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
@@ -467,29 +502,38 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     if (!this.apiKey || !googlePlaceId) {
       return { venueId: venue.id, status: "unknown", checkedAt: nowMs };
     }
-    const res = await this.fetchImpl(`${this.baseUrl}/places/${encodeURIComponent(googlePlaceId)}`, {
-      signal,
-      method: "GET",
-      redirect: "error",
-      headers: {
-        "x-goog-api-key": this.apiKey,
-        "x-goog-fieldmask": GOOGLE_DETAILS_FIELD_MASK,
-      },
-    });
-    if (!res.ok) {
+    let p: any;
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/places/${encodeURIComponent(googlePlaceId)}`, {
+        signal,
+        method: "GET",
+        redirect: "error",
+        headers: {
+          "x-goog-api-key": this.apiKey,
+          "x-goog-fieldmask": GOOGLE_DETAILS_FIELD_MASK,
+        },
+      });
+      if (!res.ok) {
+        return { venueId: venue.id, externalPlaceId: googlePlaceId, status: "unknown", checkedAt: nowMs };
+      }
+      p = await readJsonCapped<any>(res, DEFAULT_MAX_PROVIDER_RESPONSE_BYTES);
+    } catch {
       return { venueId: venue.id, externalPlaceId: googlePlaceId, status: "unknown", checkedAt: nowMs };
     }
-    const p = (await res.json()) as any;
+    if (!p || typeof p !== "object") {
+      return { venueId: venue.id, externalPlaceId: googlePlaceId, status: "unknown", checkedAt: nowMs };
+    }
     const status = mapGoogleStatus(p.businessStatus);
     const tz = timeZoneOf(venue.city);
     const { year, month, day } = localParts(nowMs, tz);
+    const opening = p.currentOpeningHours ?? p.regularOpeningHours;
     return {
       venueId: venue.id,
       externalPlaceId: googlePlaceId,
       status,
-      isOpenNow: typeof p.currentOpeningHours?.openNow === "boolean" ? p.currentOpeningHours.openNow : status === "operational",
-      hours: p.currentOpeningHours ? parseGoogleHours(p.currentOpeningHours) : undefined,
-      hoursValidDuring: p.currentOpeningHours ? {
+      isOpenNow: typeof opening?.openNow === "boolean" ? opening.openNow : status === "operational",
+      hours: opening ? parseGoogleHours(opening) : undefined,
+      hoursValidDuring: opening ? {
         from: fromLocal(year, month, day, 0, tz),
         to: fromLocal(year, month, day + 7, 0, tz),
       } : undefined,
@@ -1404,6 +1448,7 @@ export async function checkVenueLiveOpenStatus(
 export interface YelpMcpVenueProviderOptions {
   url?: string;
   apiKey?: string;
+  toolName?: "yelp_venue_tiebreak" | "yelp_agent";
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   clock?: Clock;
@@ -1452,8 +1497,93 @@ function parseNoiseLevel(raw: unknown): VenueNoiseLevel | undefined {
   return undefined;
 }
 
+async function readMcpRpcPayload(res: Response, maxBytes: number): Promise<unknown> {
+  const raw = await readCappedText(res, maxBytes);
+  if (raw === "too_large" || !raw.trim()) return undefined;
+  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
+  const trimmed = raw.trim();
+  if (contentType.includes("text/event-stream") || trimmed.startsWith("event:") || trimmed.startsWith("data:")) {
+    let lastParsed: unknown;
+    let dataLines: string[] = [];
+    const flush = () => {
+      if (dataLines.length === 0) return;
+      const joined = dataLines.join("\n").trim();
+      dataLines = [];
+      if (!joined || joined === "[DONE]") return;
+      try {
+        lastParsed = JSON.parse(joined);
+      } catch {
+        // ignore non-JSON SSE event
+      }
+    };
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) {
+        flush();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    flush();
+    return lastParsed;
+  }
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function extractYelpAgentTextSignals(text: string): YelpMcpRawPayload | undefined {
+  const lower = text.toLowerCase();
+  const out: YelpMcpRawPayload = {};
+  let found = false;
+  if (/\b(?:quiet|low noise|calm|peaceful)\b/.test(lower)) {
+    out.noiseLevel = "quiet";
+    found = true;
+  } else if (/\b(?:very loud|loud music|noisy|ear-splitting)\b/.test(lower)) {
+    out.noiseLevel = "loud";
+    found = true;
+  } else if (/\b(?:lively|bustling|energetic)\b/.test(lower)) {
+    out.noiseLevel = "lively";
+    found = true;
+  } else if (/\b(?:conversational|moderate noise|average noise)\b/.test(lower)) {
+    out.noiseLevel = "conversational";
+    found = true;
+  }
+  if (/\b(?:vegetarian(?:\s+options?|\s+friendly|\s+menu)?|serves\s+vegetarian)\b/.test(lower) && !/\bno\s+vegetarian\b/.test(lower)) {
+    out.servesVegetarian = true;
+    found = true;
+  }
+  if (/\b(?:vegan(?:\s+options?|\s+friendly|\s+menu)?|serves\s+vegan)\b/.test(lower) && !/\bno\s+vegan\b/.test(lower)) {
+    out.servesVegan = true;
+    found = true;
+  }
+  if (/\bhalal\b/.test(lower) && !/\b(?:not|no)\s+halal\b/.test(lower)) {
+    out.halalFriendly = true;
+    found = true;
+  }
+  if (/\bgluten[- ]free\b/.test(lower) && !/\bno\s+gluten[- ]free\b/.test(lower)) {
+    out.glutenFreeFriendly = true;
+    found = true;
+  }
+  if (/\b(?:cocktail\s+bar|nightclub|bar\s+only|alcohol[- ]centric|21\+\s+bar)\b/.test(lower)) {
+    out.alcoholCentric = true;
+    found = true;
+  }
+  return found ? out : undefined;
+}
+
+function isMcpToolNotFoundOrError(rpc: unknown): boolean {
+  if (!rpc || typeof rpc !== "object") return false;
+  const obj = rpc as { error?: { code?: unknown; message?: unknown }; result?: { isError?: unknown } };
+  if (obj.error && typeof obj.error === "object") return true;
+  if (obj.result && typeof obj.result === "object" && obj.result.isError === true) return true;
+  return false;
+}
+
 function parseYelpMcpToolPayload(rpc: unknown): YelpMcpRawPayload | undefined {
   if (!rpc || typeof rpc !== "object") return undefined;
+  if (isMcpToolNotFoundOrError(rpc)) return undefined;
   const result = (rpc as { result?: unknown }).result;
   if (!result || typeof result !== "object") return undefined;
   const structured = (result as { structuredContent?: unknown }).structuredContent;
@@ -1464,14 +1594,31 @@ function parseYelpMcpToolPayload(rpc: unknown): YelpMcpRawPayload | undefined {
       if (part?.type === "text" && typeof part.text === "string") {
         try {
           const parsed = JSON.parse(part.text) as unknown;
-          if (parsed && typeof parsed === "object") return parsed as YelpMcpRawPayload;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as YelpMcpRawPayload;
         } catch {
-          // ignore non-JSON text part
+          const inferred = extractYelpAgentTextSignals(part.text);
+          if (inferred) return inferred;
         }
       }
     }
   }
-  return result as YelpMcpRawPayload;
+  const top = result as Record<string, unknown>;
+  if (
+    "noiseLevel" in top ||
+    "noise_level" in top ||
+    "servesVegetarian" in top ||
+    "servesVegan" in top ||
+    "halalFriendly" in top ||
+    "glutenFreeFriendly" in top ||
+    "alcoholCentric" in top ||
+    "goodForGroups" in top ||
+    "rating" in top ||
+    "reviewCount" in top ||
+    "review_count" in top
+  ) {
+    return top as YelpMcpRawPayload;
+  }
+  return undefined;
 }
 
 /**
@@ -1482,22 +1629,30 @@ export class YelpMcpVenueProvider {
   readonly name = "yelp_mcp";
   private readonly url: string | undefined;
   private readonly apiKey: string | undefined;
+  private readonly preferredToolName: "yelp_venue_tiebreak" | "yelp_agent";
   private readonly fetchImpl: typeof fetch;
   private readonly clock?: Clock;
   private readonly cacheTtlMs: number;
   private readonly maxResponseBytes: number;
   private readonly cache = new Map<string, YelpTiebreakSignals>();
   private rpcSeq = 0;
+  private initialized = false;
+  private sessionId: string | undefined;
 
   constructor(opts: YelpMcpVenueProviderOptions = {}) {
     const env = opts.env ?? process.env;
     const explicitUrl = opts.url !== undefined ? opts.url.trim() : undefined;
     const mockBase = devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env);
     const defaultMockUrl = env.YELP_MCP_USE_MOCK === "1" && mockBase ? `${mockBase}/mcp/yelp` : "";
-    const resolvedEnvUrl = resolveDevLoopbackUrl(env.YELP_MCP_URL, defaultMockUrl, env);
+    const resolvedEnvUrl =
+      resolvePublicHttpsUrl(env.YELP_MCP_URL, { allowDevLoopback: true, env })?.replace(/\/+$/, "") ||
+      defaultMockUrl;
     const resolved = explicitUrl !== undefined ? explicitUrl.replace(/\/+$/, "") : resolvedEnvUrl;
     this.url = resolved || undefined;
     this.apiKey = (opts.apiKey ?? env.YELP_MCP_API_KEY ?? env.YELP_API_KEY)?.trim() || undefined;
+    this.preferredToolName =
+      opts.toolName ??
+      (env.YELP_MCP_TOOL_NAME === "yelp_agent" ? "yelp_agent" : "yelp_venue_tiebreak");
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.clock = opts.clock;
     const requestedTtl = opts.cacheTtlMs ?? YELP_MCP_MAX_CACHE_TTL_MS;
@@ -1531,6 +1686,102 @@ export class YelpMcpVenueProvider {
     return removed;
   }
 
+  private buildHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    };
+    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+    if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
+    return headers;
+  }
+
+  private async ensureInitialized(signal?: AbortSignal): Promise<void> {
+    if (this.initialized || !this.url) return;
+    this.initialized = true;
+    this.rpcSeq += 1;
+    try {
+      const res = await this.fetchImpl(this.url, {
+        method: "POST",
+        redirect: "error",
+        signal,
+        headers: this.buildHeaders(),
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: this.rpcSeq,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "thenetwork", version: "1.0.0" },
+          },
+        }),
+      });
+      const sid = res.headers.get("mcp-session-id")?.trim();
+      if (sid) this.sessionId = sid;
+      await res.body?.cancel().catch(() => {});
+      if (res.ok && this.sessionId) {
+        await this.fetchImpl(this.url, {
+          method: "POST",
+          redirect: "error",
+          signal,
+          headers: this.buildHeaders(),
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            method: "notifications/initialized",
+          }),
+        })
+          .then(r => r.body?.cancel().catch(() => {}))
+          .catch(() => {});
+      }
+    } catch {
+      // Fall through so stateless/legacy servers still attempt tools/call.
+    }
+  }
+
+  private async callTool(
+    toolName: "yelp_venue_tiebreak" | "yelp_agent",
+    venue: Pick<VenueRecord, "id" | "name" | "city" | "neighborhood" | "yelpId">,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    if (!this.url) return undefined;
+    this.rpcSeq += 1;
+    const args =
+      toolName === "yelp_agent"
+        ? {
+            natural_language_query: `Provide noise level, vegetarian/vegan/halal/gluten-free options, and whether ${venue.name} in ${venue.neighborhood ? `${venue.neighborhood}, ` : ""}${venue.city} is a bar or alcohol-centric.`,
+          }
+        : {
+            venueId: venue.id,
+            yelpId: venue.yelpId,
+            name: venue.name,
+            city: venue.city,
+            neighborhood: venue.neighborhood,
+          };
+    const res = await this.fetchImpl(this.url, {
+      method: "POST",
+      redirect: "error",
+      signal,
+      headers: this.buildHeaders(),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: this.rpcSeq,
+        method: "tools/call",
+        params: {
+          name: toolName,
+          arguments: args,
+        },
+      }),
+    });
+    const sid = res.headers.get("mcp-session-id")?.trim();
+    if (sid) this.sessionId = sid;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return undefined;
+    }
+    return readMcpRpcPayload(res, this.maxResponseBytes);
+  }
+
   async getVenueTiebreakSignals(
     venue: Pick<VenueRecord, "id" | "name" | "city" | "neighborhood" | "yelpId">,
     opts: { nowMs?: number; signal?: AbortSignal } = {},
@@ -1546,36 +1797,14 @@ export class YelpMcpVenueProvider {
       this.cache.delete(cacheKey);
     }
 
-    this.rpcSeq += 1;
-    const headers: Record<string, string> = {
-      "content-type": "application/json",
-      accept: "application/json",
-    };
-    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
-
-    const res = await this.fetchImpl(this.url, {
-      method: "POST",
-      redirect: "error",
-      signal: opts.signal,
-      headers,
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: this.rpcSeq,
-        method: "tools/call",
-        params: {
-          name: "yelp_venue_tiebreak",
-          arguments: {
-            venueId: venue.id,
-            yelpId: venue.yelpId,
-            name: venue.name,
-            city: venue.city,
-            neighborhood: venue.neighborhood,
-          },
-        },
-      }),
-    });
-    if (!res.ok) return null;
-    const rpc = await readJsonCapped<unknown>(res, this.maxResponseBytes);
+    await this.ensureInitialized(opts.signal);
+    let rpc = await this.callTool(this.preferredToolName, venue, opts.signal);
+    if (
+      this.preferredToolName === "yelp_venue_tiebreak" &&
+      (!rpc || isMcpToolNotFoundOrError(rpc))
+    ) {
+      rpc = await this.callTool("yelp_agent", venue, opts.signal);
+    }
     const parsed = parseYelpMcpToolPayload(rpc);
     if (!parsed) return null;
 

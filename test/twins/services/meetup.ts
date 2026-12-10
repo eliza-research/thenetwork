@@ -181,10 +181,55 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
         });
       }
 
-      if (query.includes("SearchPublicEvents") || query.includes("keywordSearch")) {
+      if (query.includes("cancelEvent") || query.includes("CancelImpromptuEvent")) {
+        const input = (variables.input && typeof variables.input === "object" ? variables.input : {}) as Record<string, unknown>;
+        const eventId =
+          (typeof input.eventId === "string" && input.eventId.trim()) ||
+          (typeof input.id === "string" && input.id.trim()) ||
+          (typeof variables.eventId === "string" && variables.eventId.trim()) ||
+          "";
+        const stored = eventId ? st.events.get(eventId) : undefined;
+        if (!stored) {
+          return jsonResponse({
+            data: {
+              cancelEvent: {
+                event: null,
+                errors: [{ code: "NOT_FOUND", message: "Event not found" }],
+              },
+            },
+          });
+        }
+        stored.status = "CANCELLED";
+        return jsonResponse({
+          data: {
+            cancelEvent: {
+              event: {
+                id: stored.id,
+                title: stored.title,
+                eventUrl: stored.eventUrl,
+                status: stored.status,
+              },
+              errors: [],
+            },
+          },
+        });
+      }
+
+      if (query.includes("SearchPublicEvents") || query.includes("keywordSearch") || query.includes("eventSearch")) {
+        const isEventSearch = query.includes("eventSearch") && !query.includes("keywordSearch");
         const firstRaw = typeof variables.first === "number" ? variables.first : 10;
         const first = Number.isFinite(firstRaw) && firstRaw > 0 ? Math.min(50, Math.floor(firstRaw)) : 10;
-        const searchStr = typeof variables.query === "string" ? variables.query.toLowerCase() : "";
+        const filterObj =
+          variables.filter && typeof variables.filter === "object" && !Array.isArray(variables.filter)
+            ? (variables.filter as Record<string, unknown>)
+            : undefined;
+        const searchStr = (
+          typeof variables.query === "string"
+            ? variables.query
+            : typeof filterObj?.query === "string"
+              ? filterObj.query
+              : ""
+        ).toLowerCase();
         const seededSearch = [
           {
             id: "meetup_pub_nyc_1",
@@ -193,6 +238,7 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
             dateTime: new Date(clock.now() + 2 * 86_400_000).toISOString(),
             description: "Adult weekend coffee and bouldering meetup in New York City.",
             venue: { name: "Twin Roasters Coffee", city: "New York" },
+            rsvps: { totalCount: 18 },
           },
           {
             id: "meetup_pub_sf_1",
@@ -201,17 +247,21 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
             dateTime: new Date(clock.now() + 3 * 86_400_000).toISOString(),
             description: "Casual weekend park walk and espresso meetup in San Francisco.",
             venue: { name: "Duboce Park Cafe", city: "San Francisco" },
+            rsvps: { totalCount: 14 },
           },
         ];
         const allItems = [
-          ...[...st.events.values()].map((ev) => ({
-            id: ev.id,
-            title: ev.title,
-            eventUrl: ev.eventUrl,
-            dateTime: new Date(clock.now() + 2 * 86_400_000).toISOString(),
-            description: `Meetup event in ${ev.groupUrlname}`,
-            venue: { name: ev.groupUrlname, city: "New York" },
-          })),
+          ...[...st.events.values()]
+            .filter((ev) => ev.status === "PUBLISHED")
+            .map((ev) => ({
+              id: ev.id,
+              title: ev.title,
+              eventUrl: ev.eventUrl,
+              dateTime: new Date(clock.now() + 2 * 86_400_000).toISOString(),
+              description: `Meetup event in ${ev.groupUrlname}`,
+              venue: { name: ev.groupUrlname, city: "New York" },
+              rsvps: { totalCount: ev.rsvps.length },
+            })),
           ...seededSearch,
         ];
         const filtered = searchStr
@@ -221,6 +271,15 @@ export async function createMeetupTwin(opts: MeetupTwinOptions = {}): Promise<Me
             })
           : allItems;
         const selected = (filtered.length > 0 ? filtered : allItems).slice(0, first);
+        if (isEventSearch) {
+          return jsonResponse({
+            data: {
+              eventSearch: {
+                edges: selected.map((item) => ({ node: item })),
+              },
+            },
+          });
+        }
         return jsonResponse({
           data: {
             keywordSearch: {

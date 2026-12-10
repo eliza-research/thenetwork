@@ -237,6 +237,12 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ recipient_id: "user_123" }),
   },
+  social_youtube_api: {
+    url: "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ snippet: { title: "NYC Short" }, status: { privacyStatus: "public" } }),
+  },
   ads_meta: {
     url: "https://graph.facebook.com/v21.0/act_123/insights",
     method: "GET",
@@ -302,6 +308,12 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
   osm_tiles: {
     url: "https://tile.openstreetmap.org/12/1205/1539.png",
     method: "GET",
+  },
+  webhooks_slack: {
+    url: "https://hooks.slack.com/services/T000/B000/TWINSECRET",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "Twin parity Slack alert" }),
   },
   meetup_graphql: {
     url: "https://api.meetup.com/gql",
@@ -445,6 +457,14 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://www.leasebreak.com/",
     method: "GET",
   },
+  exchange_hotpads: {
+    url: "https://hotpads.com/new-york-ny/apartments-for-rent",
+    method: "GET",
+  },
+  exchange_fb_marketplace: {
+    url: "https://www.facebook.com/marketplace/nyc/propertyrentals",
+    method: "GET",
+  },
   dating_hinge: {
     url: "https://prod-api.hinge.co/v1/profiles?city=nyc",
     method: "GET",
@@ -477,6 +497,58 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
   },
   exchange_contra: {
     url: "https://contra.com/discover?city=nyc",
+    method: "GET",
+  },
+  corp_video_avatar: {
+    url: "https://api.simli.ai/sessions",
+    method: "GET",
+  },
+  corp_sponsorship: {
+    url: "https://sponsorship.corp.thenetwork.local/cohorts",
+    method: "GET",
+  },
+  corp_compute_pool: {
+    url: "https://compute-pool.corp.thenetwork.local/batches",
+    method: "GET",
+  },
+  corp_missions: {
+    url: "https://missions.corp.thenetwork.local/campaigns",
+    method: "GET",
+  },
+  corp_evolution: {
+    url: "https://evolution.corp.thenetwork.local/proposals",
+    method: "GET",
+  },
+  corp_treasury: {
+    url: "https://api.mercury.com/accounts",
+    method: "GET",
+  },
+  corp_demand_exchange: {
+    url: "https://demand-exchange.corp.thenetwork.local/calibration",
+    method: "GET",
+  },
+  corp_channels_whatsapp: {
+    url: "https://graph.facebook.com/v21.0/10001/messages",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ to: "+12125550199", type: "template", templateName: "welcome_v1" }),
+  },
+  corp_channels_telegram: {
+    url: "https://api.telegram.org/bot123:abc/sendMessage",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "tg_user_1", text: "Hello from Telegram twin" }),
+  },
+  corp_channels: {
+    url: "https://channels.corp.thenetwork.local/messages",
+    method: "GET",
+  },
+  corp_gpu: {
+    url: "https://api.runpod.ai/jobs",
+    method: "GET",
+  },
+  corp_github: {
+    url: "https://api.github.com/repos/thenetwork/core/pulls",
     method: "GET",
   },
 };
@@ -790,11 +862,15 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(slaActive.length).toBeGreaterThan(0);
     expect(slaActive[0]!.principal_name).toBeUndefined();
 
-    const ghUserRes = await twinFetch("https://api.github.com/users/octodev");
+    const ghUserRes = await twinFetch("https://api.github.com/users/maya_ts_nyc");
     expect(ghUserRes.status).toBe(200);
-    const ghUser = (await ghUserRes.json()) as { login: string; email: string };
-    expect(ghUser.login).toBe("octodev");
+    const ghUser = (await ghUserRes.json()) as { login: string; email: string; hireable: boolean };
+    expect(ghUser.login).toBe("maya_ts_nyc");
     expect(ghUser.email).toContain("@");
+    expect(ghUser.hireable).toBe(true);
+
+    const ghMissingRes = await twinFetch("https://api.github.com/users/nonexistent_user_404");
+    expect(ghMissingRes.status).toBe(404);
 
     const ttProsRes = await twinFetch("https://pro-api.thumbtack.com/v2/pros?city=nyc");
     expect(ttProsRes.status).toBe(200);

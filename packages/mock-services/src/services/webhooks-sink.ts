@@ -1,9 +1,10 @@
 /**
  * Stateful Webhooks, Heartbeats & Telemetry Sink Twin.
  *
- * Captures outbound ops alerts (`ALERT_WEBHOOK_URL`), ops/backup heartbeats
- * (`OPS_HEARTBEAT_URL`, `BACKUP_HEARTBEAT_URL`), marketing attribution webhooks
- * (`MARKETING_ATTRIBUTION_URL`), and Cloudflare edge router telemetry (`TELEMETRY_SINK_URL`).
+ * Captures outbound ops alerts (`ALERT_WEBHOOK_URL` — JSON or Slack incoming webhooks),
+ * ops/backup heartbeats (`OPS_HEARTBEAT_URL`, `BACKUP_HEARTBEAT_URL`), marketing
+ * attribution webhooks (`MARKETING_ATTRIBUTION_URL`), and Cloudflare edge router
+ * telemetry (`TELEMETRY_SINK_URL`).
  */
 import { jsonResponse, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
@@ -56,6 +57,31 @@ function tryParseJson(raw: string): unknown {
   }
 }
 
+const SLACK_WEBHOOK_KEYS = new Set([
+  "text",
+  "blocks",
+  "attachments",
+  "channel",
+  "username",
+  "icon_emoji",
+  "icon_url",
+  "unfurl_links",
+  "unfurl_media",
+  "mrkdwn",
+  "thread_ts",
+]);
+
+function isSlackPayload(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+  const obj = parsed as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length === 0) return false;
+  const hasSlackContent =
+    typeof obj.text === "string" || Array.isArray(obj.blocks) || Array.isArray(obj.attachments);
+  if (!hasSlackContent) return false;
+  return keys.every((k) => SLACK_WEBHOOK_KEYS.has(k));
+}
+
 export async function handleWebhooksSinkRequest(
   ctx: ServiceContext,
   req: Request,
@@ -65,33 +91,110 @@ export async function handleWebhooksSinkRequest(
   const nowMs = ctx.registry.clock.now();
   const st = getWebhooksSinkTwinState(ctx.state);
 
-  const pushEvent = (kind: RecordedSinkEvent["kind"], bodyText: string) => {
+  const pushEvent = (kind: RecordedSinkEvent["kind"], bodyText: string, bodyJson?: unknown) => {
     st.events.push({
       kind,
       method: req.method,
       path,
       receivedAtMs: nowMs,
       bodyText: bodyText.slice(0, 8192),
-      bodyJson: tryParseJson(bodyText),
+      bodyJson: bodyJson !== undefined ? bodyJson : tryParseJson(bodyText),
     });
     if (st.events.length > 500) {
       st.events.splice(0, st.events.length - 500);
     }
   };
 
-  if (path === "/ops/alert" && req.method === "POST") {
+  const isSlackRoute =
+    path === "/webhooks-sink/slack" ||
+    path.startsWith("/webhooks-sink/slack/") ||
+    path === "/ops/slack" ||
+    path.startsWith("/ops/slack/") ||
+    path.startsWith("/webhooks-sink/services/") ||
+    path.startsWith("/services/");
+
+  const isAlertRoute =
+    path === "/ops/alert" ||
+    path === "/webhooks-sink/ops/alert" ||
+    path === "/webhooks-sink/alerts" ||
+    isSlackRoute;
+
+  if (isAlertRoute && req.method === "POST") {
     const raw = await req.text();
-    pushEvent("alert", raw);
+    const parsed = tryParseJson(raw);
+    if (isSlackRoute) {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return {
+          service: "webhooks_sink",
+          response: new Response("invalid_payload", {
+            status: 400,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          }),
+          responseSummary: { kind: "alert", format: "slack", error: "invalid_payload" },
+        };
+      }
+      ctx.state.webhooksSink.alerts.push({
+        receivedAtMs: nowMs,
+        format: "slack",
+        body: parsed as Record<string, unknown>,
+      });
+      pushEvent("alert", raw, parsed);
+      return {
+        service: "webhooks_sink",
+        response: new Response("ok", {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        }),
+        responseSummary: { kind: "alert", format: "slack" },
+      };
+    }
+
+    if (path.startsWith("/webhooks-sink/") && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) {
+      return {
+        service: "webhooks_sink",
+        response: jsonResponse({ ok: false, error: "invalid_json" }, 400),
+      };
+    }
+
+    const slackFormatted = isSlackPayload(parsed) || url.searchParams.get("format") === "slack";
+    const format: "slack" | "json" = slackFormatted ? "slack" : "json";
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      ctx.state.webhooksSink.alerts.push({
+        receivedAtMs: nowMs,
+        format,
+        body: parsed as Record<string, unknown>,
+      });
+    }
+    pushEvent("alert", raw, parsed);
+    if (slackFormatted) {
+      return {
+        service: "webhooks_sink",
+        response: new Response("ok", {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        }),
+        responseSummary: { kind: "alert", format: "slack" },
+      };
+    }
     return {
       service: "webhooks_sink",
       response: jsonResponse({ ok: true, received: true }, 200),
-      responseSummary: { kind: "alert" },
+      responseSummary: { kind: "alert", format: "json" },
     };
   }
 
-  if (path === "/ops/heartbeat" && (req.method === "GET" || req.method === "POST")) {
-    const raw = req.method === "POST" ? await req.text() : "";
-    pushEvent("ops_heartbeat", raw);
+  if (
+    (path === "/ops/heartbeat" || path === "/webhooks-sink/ops/heartbeat") &&
+    (req.method === "GET" || req.method === "POST")
+  ) {
+    const raw = req.method === "POST" ? await req.text() : url.search;
+    ctx.state.webhooksSink.opsHeartbeats.push({
+      receivedAtMs: nowMs,
+      method: req.method,
+      path,
+      query: url.search,
+    });
+    pushEvent("ops_heartbeat", raw, req.method === "GET" ? { query: url.search } : undefined);
     return {
       service: "webhooks_sink",
       response: new Response(null, { status: 204 }),
@@ -99,9 +202,20 @@ export async function handleWebhooksSinkRequest(
     };
   }
 
-  if ((path === "/backup/heartbeat" || path === "/ops/backup-heartbeat") && (req.method === "GET" || req.method === "POST")) {
-    const raw = req.method === "POST" ? await req.text() : "";
-    pushEvent("backup_heartbeat", raw);
+  if (
+    (path === "/backup/heartbeat" ||
+      path === "/ops/backup-heartbeat" ||
+      path === "/webhooks-sink/backup/heartbeat") &&
+    (req.method === "GET" || req.method === "POST")
+  ) {
+    const raw = req.method === "POST" ? await req.text() : url.search;
+    ctx.state.webhooksSink.backupHeartbeats.push({
+      receivedAtMs: nowMs,
+      method: req.method,
+      path,
+      query: url.search,
+    });
+    pushEvent("backup_heartbeat", raw, req.method === "GET" ? { query: url.search } : undefined);
     return {
       service: "webhooks_sink",
       response: new Response(null, { status: st.backupHeartbeatStatus }),
@@ -109,9 +223,25 @@ export async function handleWebhooksSinkRequest(
     };
   }
 
-  if (path === "/marketing/attribution" && req.method === "POST") {
+  if (
+    (path === "/marketing/attribution" || path === "/webhooks-sink/marketing/attribution") &&
+    req.method === "POST"
+  ) {
     const raw = await req.text();
-    pushEvent("marketing_attribution", raw);
+    const parsed = tryParseJson(raw);
+    if (path.startsWith("/webhooks-sink/") && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) {
+      return {
+        service: "webhooks_sink",
+        response: jsonResponse({ ok: false, error: "invalid_json" }, 400),
+      };
+    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      ctx.state.webhooksSink.attributions.push({
+        receivedAtMs: nowMs,
+        body: parsed as Record<string, unknown>,
+      });
+    }
+    pushEvent("marketing_attribution", raw, parsed);
     return {
       service: "webhooks_sink",
       response: jsonResponse({ ok: true, recorded: true }, 200),
@@ -119,13 +249,24 @@ export async function handleWebhooksSinkRequest(
     };
   }
 
-  if ((path === "/telemetry-sink" || path === "/ops/telemetry") && req.method === "POST") {
+  if (
+    (path === "/telemetry-sink" || path === "/ops/telemetry" || path === "/telemetry/sink") &&
+    req.method === "POST"
+  ) {
     const raw = await req.text();
     pushEvent("telemetry", raw);
+    const status = path === "/telemetry/sink" ? 200 : 202;
+    return {
+      service: path === "/telemetry/sink" ? "telemetry" : "webhooks_sink",
+      response: jsonResponse({ ok: true, accepted: true, receivedAtMs: nowMs }, status),
+      responseSummary: { kind: "telemetry" },
+    };
+  }
+
+  if (path.startsWith("/webhooks-sink/")) {
     return {
       service: "webhooks_sink",
-      response: jsonResponse({ ok: true, accepted: true }, 202),
-      responseSummary: { kind: "telemetry" },
+      response: jsonResponse({ ok: false, error: `Unknown sink path: ${req.method} ${path}` }, 404),
     };
   }
 

@@ -151,6 +151,7 @@ const TASK_STATUSES = new Set<TaskStatus>([
   "proof_submitted",
   "proof_verified",
   "payout_queued",
+  "pending_settlement",
   "paid",
   "disputed",
   "cancelled",

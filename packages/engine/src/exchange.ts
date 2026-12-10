@@ -385,7 +385,7 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
           ? { [profile.memberId]: "peer", [partner.memberId]: "peer" }
           : { [profile.memberId]: "provider", [partner.memberId]: "seeker" };
         const objective = isSwap
-          ? `Local swap: ${itemA.title} <-> ${itemB.title}`
+          ? `Local swap: ${itemA.title} ↔ ${itemB.title}`
           : `Local exchange: ${itemA.title}`;
         out.push(pairCandidate(w, profile, partner, value, {
           kind: "help",

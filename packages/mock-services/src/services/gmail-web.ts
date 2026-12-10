@@ -530,7 +530,7 @@ ${preexistingOpenHtml}
       window.addEventListener("hashchange", renderRows);
       renderRows();
 
-      document.getElementById("compose-btn").addEventListener("click", () => {
+      function openComposeDialog() {
         const host = document.getElementById("compose-host");
         const dlg = document.createElement("div");
         dlg.setAttribute("role", "dialog");
@@ -672,7 +672,21 @@ ${preexistingOpenHtml}
         });
         dlg.appendChild(sendBtn);
         host.appendChild(dlg);
-      });
+      }
+
+      document.getElementById("compose-btn").addEventListener("click", openComposeDialog);
+
+      function maybeOpenComposeFromHash() {
+        const hash = window.location.hash || "";
+        if (hash.includes("compose=new")) {
+          const host = document.getElementById("compose-host");
+          if (host && !host.querySelector('[role="dialog"]')) {
+            openComposeDialog();
+          }
+        }
+      }
+      window.addEventListener("hashchange", maybeOpenComposeFromHash);
+      maybeOpenComposeFromHash();
     </script>
   </body>
 </html>`;
@@ -773,7 +787,13 @@ export async function handleGmailWebRequest(
             from: account,
             to: [addr],
             subject,
-            bounce_type: isSoft ? "soft" : "hard",
+            bounce: {
+              type: isSoft ? "Transient" : "Permanent",
+              subType: isSoft ? "MailboxFull" : "General",
+              message: isSoft
+                ? `Temporary mailbox error delivering to ${addr}. Will retry.`
+                : `550 5.1.1 Address not found. Your message wasn't delivered to ${addr}.`,
+            },
           },
         });
         for (const d of deliveries) webhookIds.push(d.deliveryId);
@@ -802,7 +822,36 @@ export async function handleGmailWebRequest(
 
   const slotMatch = /^\/gmail\/mail\/u\/(\d+)(?:\/.*)?$/.exec(path);
   if (req.method === "GET" && (slotMatch || path === "/gmail" || path === "/gmail/mail")) {
-    const slot = slotMatch?.[1] ?? "0";
+    const authuserRaw = url.searchParams.get("authuser")?.trim() ?? "";
+    const resolveAuthuserSlot = (raw: string): string => {
+      if (!raw) return "0";
+      if (/^\d+$/.test(raw) && ctx.state.gmailWeb.accountsBySlot[raw]) {
+        return raw;
+      }
+      const lower = raw.toLowerCase();
+      for (const [candidateSlot, email] of Object.entries(ctx.state.gmailWeb.accountsBySlot)) {
+        if (email.toLowerCase() === lower) return candidateSlot;
+      }
+      return "0";
+    };
+
+    if (!slotMatch && authuserRaw) {
+      const targetSlot = resolveAuthuserSlot(authuserRaw);
+      return {
+        service: "gmail_web",
+        response: new Response(null, {
+          status: 302,
+          headers: {
+            location: `/gmail/mail/u/${targetSlot}/`,
+            "cache-control": "no-store",
+          },
+        }),
+        requestSummary: { authuser: authuserRaw, redirectedSlot: targetSlot },
+        responseSummary: { redirect: `/gmail/mail/u/${targetSlot}/` },
+      };
+    }
+
+    const slot = slotMatch?.[1] ?? (authuserRaw ? resolveAuthuserSlot(authuserRaw) : "0");
     let activeFault = ctx.state.gmailWeb.fault;
     let chaosRuleId: string | undefined;
     if (activeFault === "none") {

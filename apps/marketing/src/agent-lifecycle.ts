@@ -21,7 +21,6 @@ import { spawnProcess } from "../../../packages/core/src/runtime/process.ts";
 import { evaluateComplianceGate } from "../../../packages/core/src/pacing/compliance.ts";
 import type { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import {
-  isDeployedEnvironment,
   resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "./compliance-runtime.ts";
@@ -2970,8 +2969,9 @@ export class AgentLifecycleManager {
     }
 
     if (
-      isDeployedEnvironment(this.env) &&
-      (agent.authMode === "cli" || agent.authMode === "browser")
+      agent.authMode === "cli" ||
+      agent.authMode === "browser" ||
+      agent.authMode === "oauth"
     ) {
       const gate = evaluateComplianceGate({
         mode: "consumer_cli_subscription",
@@ -3035,6 +3035,19 @@ export class AgentLifecycleManager {
         systemPrompt,
         prompt,
       });
+    }
+
+    if (agent.authMode === "oauth") {
+      const gate = evaluateComplianceGate({
+        mode: "consumer_cli_subscription",
+        env: resolveRuntimeEnvironment(this.env),
+      });
+      return {
+        ok: false,
+        text: "",
+        model,
+        error: `${gate.code}: ${gate.reason}`,
+      };
     }
 
     if (!this.oauthOrApiRunner) {

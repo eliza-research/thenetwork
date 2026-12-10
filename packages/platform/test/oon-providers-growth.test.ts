@@ -263,16 +263,39 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     }
   });
 
-  test("GithubPublicTalentProvider scouts opt-in hireable profiles and strips PII", async () => {
+  test("GithubPublicTalentProvider omits invalid is:hireable, hydrates /users/{login} to enforce hireable opt-in, and strips PII", async () => {
     const provider = new GithubPublicTalentProvider();
+    const seenUrls: string[] = [];
     const fetchMock: typeof fetch = async (input) => {
-      expect(String(input)).toContain("is%3Ahireable");
-      return new Response(JSON.stringify({
-        items: [
-          { login: "janedev", name: "Jane Dev", bio: "Staff React & TS engineer. jane@private.io", company: "OpenLab", location: "New York", hireable: true },
-          { login: "notopen", name: "Closed Dev", bio: "Not looking", hireable: false },
-        ],
-      }), { status: 200 });
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes("/search/users")) {
+        expect(url).not.toContain("is%3Ahireable");
+        expect(url).not.toContain("is:hireable");
+        // Real GitHub /search/users returns summary records without hireable/bio/name/location.
+        return new Response(JSON.stringify({
+          items: [{ login: "janedev" }, { login: "notopen" }],
+        }), { status: 200 });
+      }
+      if (url.endsWith("/users/janedev")) {
+        return new Response(JSON.stringify({
+          login: "janedev",
+          name: "Jane Dev",
+          bio: "Staff React & TS engineer. jane@private.io",
+          company: "OpenLab",
+          location: "New York",
+          hireable: true,
+        }), { status: 200 });
+      }
+      if (url.endsWith("/users/notopen")) {
+        return new Response(JSON.stringify({
+          login: "notopen",
+          name: "Closed Dev",
+          bio: "Not looking",
+          hireable: false,
+        }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
     };
 
     const res = await provider.fetchCandidates(makeQuery(), makeCtx(fetchMock));
@@ -280,7 +303,9 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.url).toBe("https://github.com/janedev");
     expect(validateExternalUrl(res.candidates[0]!.url)).toBe("https://github.com/janedev");
+    expect(res.candidates[0]!.summary).toContain("Staff React & TS engineer");
     expect(res.candidates[0]!.summary).not.toContain("jane@private.io");
+    expect(seenUrls.some(u => u.endsWith("/users/notopen"))).toBe(true);
     // Auth/settings GitHub paths remain blocked by allowlist.
     expect(validateExternalUrl("https://github.com/settings/profile")).toBeNull();
     expect(validateExternalUrl("https://github.com/login")).toBeNull();
@@ -361,5 +386,112 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
       limit: 5,
     });
     expect(minor.items).toEqual([]);
+  });
+
+  test("RentAHuman uses RENTAHUMAN_API_KEY + X-API-Key + /api/bounties; Upwork supports POST /graphql; YC converts annual salaryMaxCents; HN does 2-step story_ lookup", async () => {
+    // 1. RentAHuman REST /api/bounties + X-API-Key from RENTAHUMAN_API_KEY
+    const rah = new RentAHumanBountiesProvider();
+    let rahUrl = "";
+    let rahHeaders: Record<string, string> = {};
+    const rahRes = await rah.fetchCandidates(
+      makeQuery({ publicTags: ["errands"] }),
+      {
+        clock: fixedClock,
+        env: { PLATFORM_ENV: "production", RENTAHUMAN_API_BASE_URL: "https://rentahuman.ai", RENTAHUMAN_API_KEY: "rah_live_secret" },
+        userAgent: "TheNetworkTest/1.0",
+        timeoutMs: 5_000,
+        maxResponseBytes: 256 * 1024,
+        allowLiveNetwork: true,
+        fetchImpl: async (input, init) => {
+          rahUrl = String(input);
+          rahHeaders = Object.fromEntries(new Headers(init?.headers).entries());
+          return new Response(JSON.stringify({ bounties: [{ id: "b1", title: "Pickup Flyers", location: "NYC", budgetCents: 15_000 }] }), { status: 200 });
+        },
+      },
+    );
+    expect(rahRes.ok).toBe(true);
+    expect(rahUrl).toContain("https://rentahuman.ai/api/bounties");
+    expect(rahHeaders["x-api-key"]).toBe("rah_live_secret");
+
+    // 2. Upwork POST /graphql
+    const upwork = new UpworkGigProvider();
+    let upwUrl = "";
+    let upwMethod = "";
+    const upwRes = await upwork.fetchCandidates(
+      makeQuery({ publicTags: ["typescript"] }),
+      {
+        clock: fixedClock,
+        env: { PLATFORM_ENV: "production", UPWORK_API_TOKEN: "upw_oauth_tok" },
+        userAgent: "TheNetworkTest/1.0",
+        timeoutMs: 5_000,
+        maxResponseBytes: 256 * 1024,
+        allowLiveNetwork: true,
+        fetchImpl: async (input, init) => {
+          upwUrl = String(input);
+          upwMethod = init?.method ?? "GET";
+          return new Response(JSON.stringify({
+            data: {
+              marketplaceJobPostings: {
+                edges: [
+                  {
+                    node: {
+                      id: "12345",
+                      ciphertext: "~01abcde",
+                      title: "TypeScript GraphQL API",
+                      description: "Build schema and resolvers.",
+                      amount: { rawValue: "1500", currency: "USD" },
+                      skills: [{ name: "TypeScript" }],
+                    },
+                  },
+                ],
+              },
+            },
+          }), { status: 200 });
+        },
+      },
+    );
+    expect(upwRes.ok).toBe(true);
+    expect(upwUrl).toBe("https://api.upwork.com/graphql");
+    expect(upwMethod).toBe("POST");
+    expect(upwRes.candidates[0]!.url).toBe("https://www.upwork.com/jobs/~01abcde");
+    expect(upwRes.candidates[0]!.priceCents).toBe(150_000);
+
+    // 3. YC annual salaryMaxCents (25_000_000 = $250k/yr) must not pass raw as gig priceCents (> 5_000_000)
+    const yc = new YcCofounderAndStartupProvider();
+    const ycRes = await yc.fetchCandidates(
+      makeQuery(),
+      makeCtx(async (input) => {
+        if (String(input).includes("/cofounders")) return new Response(JSON.stringify({ cofounders: [] }), { status: 200 });
+        return new Response(JSON.stringify({
+          jobs: [{ id: "waas-250k", title: "Founding Engineer", company: "ScaleUp", description: "NYC role", location: "NYC", salaryMaxCents: 25_000_000 }],
+        }), { status: 200 });
+      }),
+    );
+    expect(ycRes.ok).toBe(true);
+    expect(ycRes.candidates[0]!.priceCents).toBeLessThanOrEqual(5_000_000);
+
+    // 4. HN Algolia 2-step story_${id} lookup
+    const hn = new HnSeekingWorkProvider();
+    const hnUrls: string[] = [];
+    const hnRes = await hn.fetchCandidates(
+      makeQuery({ publicTags: ["rust"] }),
+      makeCtx(async (input) => {
+        const u = String(input);
+        hnUrls.push(u);
+        if (u.includes("tags=%28story%2Cask_hn%29")) {
+          return new Response(JSON.stringify({
+            hits: [{ objectID: "42999001", title: "Ask HN: Who wants to be hired? (December 2026)" }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          hits: [{ objectID: "42999123", created_at_i: Math.floor((NOW - 1000) / 1000), comment_text: "NYC | Rust Systems Engineer | Open to work" }],
+        }), { status: 200 });
+      }),
+    );
+    expect(hnRes.ok).toBe(true);
+    expect(hnRes.candidates).toHaveLength(1);
+    expect(hnUrls).toHaveLength(2);
+    expect(hnUrls[1]).toContain("tags=comment%2Cstory_42999001");
+    expect(hnUrls[1]).not.toContain("Who+wants+to+be+hired");
   });
 });

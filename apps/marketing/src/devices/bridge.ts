@@ -1282,8 +1282,16 @@ export class DeviceBridge {
             signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
           });
           if (sessRes.ok) {
-            const sessBody = (await sessRes.json()) as { sessionId?: string };
-            sessionId = typeof sessBody.sessionId === "string" ? sessBody.sessionId : null;
+            const sessBody = (await sessRes.json()) as {
+              sessionId?: string;
+              value?: { sessionId?: string };
+            };
+            sessionId =
+              typeof sessBody.value?.sessionId === "string" && sessBody.value.sessionId.trim()
+                ? sessBody.value.sessionId.trim()
+                : typeof sessBody.sessionId === "string" && sessBody.sessionId.trim()
+                  ? sessBody.sessionId.trim()
+                  : null;
             createdSession = Boolean(sessionId);
           }
         }
@@ -1910,10 +1918,26 @@ export class DeviceBridge {
       let payload: Record<string, unknown> | undefined;
 
       switch (action.kind) {
-        case "wda_tap":
-          endpoint = `${wdaBase}/session/${encodedSession}/wda/tap/0`;
-          payload = { x: Math.round(action.x), y: Math.round(action.y) };
+        case "wda_tap": {
+          const x = Math.round(action.x);
+          const y = Math.round(action.y);
+          endpoint = `${wdaBase}/session/${encodedSession}/actions`;
+          payload = {
+            actions: [
+              {
+                type: "pointer",
+                id: "finger1",
+                parameters: { pointerType: "touch" },
+                actions: [
+                  { type: "pointerMove", duration: 0, x, y },
+                  { type: "pointerDown", button: 0 },
+                  { type: "pointerUp", button: 0 },
+                ],
+              },
+            ],
+          };
           break;
+        }
         case "wda_type":
           endpoint = `${wdaBase}/session/${encodedSession}/wda/keys`;
           payload = { value: Array.from(action.text) };
@@ -1932,12 +1956,21 @@ export class DeviceBridge {
       if (refusal) return refusal;
 
       try {
-        const res = await this.fetchFn(endpoint, {
+        let res = await this.fetchFn(endpoint, {
           method,
           headers: payload ? { "content-type": "application/json" } : undefined,
           body: payload ? JSON.stringify(payload) : undefined,
           signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
         });
+        if (action.kind === "wda_tap" && res.status === 404) {
+          const legacyEndpoint = `${wdaBase}/session/${encodedSession}/wda/tap/0`;
+          res = await this.fetchFn(legacyEndpoint, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ x: Math.round(action.x), y: Math.round(action.y) }),
+            signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+          });
+        }
         const responseText = await res.text();
         if (!res.ok) {
           if (res.status === 403) {

@@ -265,20 +265,22 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   let facetsByMember: Map<MemberId, Facet[]> | undefined;
   const redLinesCache = new Map<MemberId, MemberRedLines>();
   const redLinesOf = (id: MemberId): MemberRedLines => {
-    const cached = redLinesCache.get(id);
+    const canonId = w.canonical(id);
+    const cached = redLinesCache.get(canonId);
     if (cached) return cached;
     if (!facetsByMember) {
       facetsByMember = new Map();
       for (const f of w.input.facets) {
         if (f.validTo !== undefined && f.validTo < now) continue;
         if (f.validFrom !== undefined && f.validFrom > now) continue;
-        let list = facetsByMember.get(f.memberId);
-        if (!list) { list = []; facetsByMember.set(f.memberId, list); }
+        const facetMemberId = w.canonical(f.memberId);
+        let list = facetsByMember.get(facetMemberId);
+        if (!list) { list = []; facetsByMember.set(facetMemberId, list); }
         list.push(f);
       }
     }
-    const rl = extractMemberRedLines(facetsByMember.get(id) ?? []);
-    redLinesCache.set(id, rl);
+    const rl = extractMemberRedLines(facetsByMember.get(canonId) ?? []);
+    redLinesCache.set(canonId, rl);
     return rl;
   };
   const NOISE_TIER: Record<VenueNoiseLevel, number> = { quiet: 0, conversational: 1, lively: 2, loud: 3 };

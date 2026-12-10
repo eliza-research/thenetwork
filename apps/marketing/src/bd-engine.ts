@@ -726,7 +726,12 @@ export class BdPipelineEngine {
     const batchCode = `${prefix}-${cityCode}-${venueSlug}-${seq}`;
     const shortDomain = APP_SHORT_DOMAINS[input.deal.vertical];
     const destinationUrl = `https://${shortDomain}/j/${encodeURIComponent(batchCode)}?deal=${encodeURIComponent(input.deal.id)}`;
-    const linkId = input.dubLinkId?.trim() || batchCode;
+    const externalId = `bd:${input.deal.id}:${batchCode}`;
+    const rawDubId = input.dubLinkId?.trim() ?? "";
+    const linkId =
+      rawDubId && !/^https?:\/\//i.test(rawDubId)
+        ? rawDubId
+        : `ext_${externalId}`;
     const mockBase = resolveMockBaseUrl(input.env ?? process.env);
     const dubBase = mockBase ? `${mockBase}/ops/dub/links` : "https://api.dub.co/links";
 
@@ -741,7 +746,7 @@ export class BdPipelineEngine {
         method: "PATCH",
         body: {
           url: destinationUrl,
-          externalId: `bd:${input.deal.id}:${batchCode}`,
+          externalId,
           tagNames: [cityCode.toLowerCase(), input.deal.vertical, prefix.toLowerCase()],
         },
       },
@@ -1332,6 +1337,7 @@ export async function prepareBdKitShipment(
           {
             destinationUrl: qrPlan.destinationUrl,
             slug: qrPlan.batchCode,
+            externalId: qrPlan.dubPatchPayload.body.externalId,
             qrBatchCode: qrPlan.batchCode,
             tags: [...qrPlan.dubPatchPayload.body.tagNames],
           },
@@ -1370,9 +1376,21 @@ export async function prepareBdKitShipment(
           ? { error: rawDub.reason }
           : {}),
     };
-    const maybeId = rawDub.externalRef ?? rawDub.data?.id ?? rawDub.data?.linkId;
-    if (typeof maybeId === "string" && maybeId.trim()) {
-      dubLinkId = maybeId.trim();
+    const dataId =
+      typeof rawDub.data?.id === "string" && rawDub.data.id.trim()
+        ? rawDub.data.id.trim()
+        : typeof rawDub.data?.linkId === "string" && rawDub.data.linkId.trim()
+          ? rawDub.data.linkId.trim()
+          : null;
+    const extRef =
+      typeof rawDub.externalRef === "string" &&
+      rawDub.externalRef.trim() &&
+      !/^https?:\/\//i.test(rawDub.externalRef.trim())
+        ? rawDub.externalRef.trim()
+        : null;
+    const maybeId = dataId ?? extRef;
+    if (maybeId) {
+      dubLinkId = maybeId;
     }
   }
 

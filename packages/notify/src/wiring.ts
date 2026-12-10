@@ -26,19 +26,79 @@ export function queuePolicy<R extends { id: string }>(
 /** The part of packages/blooio OutboundQueue the sink uses (its pool and `enqueue`). */
 export interface QueueLike<T> {
   readonly sql: T;
-  enqueue(tx: T, items: Array<{ id: string; to: string; kind: "proactive" | "transactional"; text: string; timeZone: string }>): Promise<void>;
+  enqueue(tx: T, items: Array<{ id: string; to: string; kind: "proactive" | "transactional"; text: string; timeZone: string; channel?: Channel }>): Promise<void>;
+}
+
+/** Ordered multi-channel fallback chain so iMessage/Blooio is never a single point of failure. */
+export const DEFAULT_CHANNEL_FALLBACK_ORDER: readonly Channel[] = [
+  "imessage",
+  "sms",
+  "rcs",
+  "whatsapp",
+  "telegram",
+  "mcp",
+];
+
+export interface FallbackChannelOptions {
+  unavailable?: Iterable<Channel>;
+  available?: Iterable<Channel>;
+  fallbackOrder?: readonly Channel[];
 }
 
 /**
- * Turns the Postgres OutboundQueue into the Notifier's sink. The delivery id is the row id, so the
- * provider key is "tn:<delivery id>" and a second dispatch of the same delivery is a no-op. The queue
- * sends on its one line (Blooio picks iMessage or SMS), so the Notifier's channel is not passed on.
- * In the service the inbox's sends go through a unit of work instead (NetworkService.notifySink).
+ * Selects the preferred delivery channel when healthy/available, or walks the fallback chain
+ * (`imessage -> sms -> rcs -> whatsapp -> telegram -> mcp`) to find the first healthy channel.
  */
-export function queueSink<T>(queue: QueueLike<T>) {
+export function selectFallbackChannel(
+  preferred: Channel,
+  opts: FallbackChannelOptions = {},
+): Channel | null {
+  const unavailable = new Set<Channel>(opts.unavailable ?? []);
+  const available = opts.available !== undefined ? new Set<Channel>(opts.available) : null;
+  const usable = (ch: Channel): boolean => !unavailable.has(ch) && (available === null || available.has(ch));
+  if (usable(preferred)) return preferred;
+  const order = opts.fallbackOrder ?? DEFAULT_CHANNEL_FALLBACK_ORDER;
+  for (const candidate of order) {
+    if (candidate !== preferred && usable(candidate)) return candidate;
+  }
+  return null;
+}
+
+export interface QueueSinkOptions<T> {
+  /** Optional per-channel queues (e.g. Twilio 10DLC SMS, RCS, WhatsApp, Telegram, MCP inbox). */
+  channelQueues?: Partial<Record<Channel, QueueLike<T>>>;
+  unavailableChannels?: Iterable<Channel> | (() => Iterable<Channel>);
+  availableChannels?: Iterable<Channel> | (() => Iterable<Channel>);
+  fallbackOrder?: readonly Channel[];
+}
+
+/**
+ * Turns the Postgres OutboundQueue (and optional per-channel fallback queues) into the Notifier's
+ * sink. Preserves `x.channel` on the enqueued item and automatically selects a healthy fallback
+ * channel when the preferred channel is unavailable.
+ */
+export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}) {
   return {
-    enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string }) =>
-      queue.enqueue(queue.sql, [{ id: x.idempotencyKey, to: x.to, kind: x.kind, text: x.text, timeZone: x.timeZone }]),
+    enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string }) => {
+      const unavailable = typeof opts.unavailableChannels === "function" ? opts.unavailableChannels() : opts.unavailableChannels;
+      const available = typeof opts.availableChannels === "function" ? opts.availableChannels() : opts.availableChannels;
+      const resolvedChannel = selectFallbackChannel(x.channel, {
+        unavailable,
+        available,
+        fallbackOrder: opts.fallbackOrder,
+      }) ?? x.channel;
+      const targetQueue = opts.channelQueues?.[resolvedChannel] ?? queue;
+      return targetQueue.enqueue(targetQueue.sql, [
+        {
+          id: x.idempotencyKey,
+          to: x.to,
+          kind: x.kind,
+          text: x.text,
+          timeZone: x.timeZone,
+          channel: resolvedChannel,
+        },
+      ]);
+    },
   };
 }
 

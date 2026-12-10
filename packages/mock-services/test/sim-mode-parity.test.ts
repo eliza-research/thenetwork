@@ -453,11 +453,11 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     const daily = videoMeetingTransportFromEnv({ PLATFORM_ENV: "dev", DAILY_API_KEY: "daily-test-key" }, clock)!;
     const firstAt = clock.now() + 24 * 3_600_000;
     const room = await daily.create({ oppId: "opp-wc-daily", app: "peon", candidateId: "c1", managerId: "m1", startAt: firstAt, title: "Video intro" });
-    expect(room).toMatchObject({ ok: true, url: "https://ntwrk.daily.co/ntwrk-opp-wc-daily" });
+    expect(room).toMatchObject({ ok: true, url: expect.stringMatching(/^https:\/\/ntwrk\.daily\.co\/ntwrk-opp-wc-daily\?t=/) });
     let meetingId = room.ok ? room.id : undefined;
     for (const startAt of [firstAt + 24 * 3_600_000, firstAt + 48 * 3_600_000]) {
       const moved = await daily.update!({ oppId: "opp-wc-daily", ...(meetingId ? { meetingId } : {}), startAt, title: "Video intro" });
-      expect(moved).toMatchObject({ ok: true, url: "https://ntwrk.daily.co/ntwrk-opp-wc-daily" });
+      expect(moved).toMatchObject({ ok: true, url: expect.stringMatching(/^https:\/\/ntwrk\.daily\.co\/ntwrk-opp-wc-daily(\?t=.*)?$/) });
       meetingId = moved.ok ? moved.id : undefined;
       const read = await fetch("https://api.daily.co/v1/rooms/ntwrk-opp-wc-daily", { headers: { authorization: "Bearer daily-test-key" } });
       expect(((await read.json()) as { config: { nbf: number } }).config.nbf).toBe(Math.floor(startAt / 1000) - 600);

@@ -365,12 +365,17 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(partifulRes.status, 200);
     assert.ok((await partifulRes.text()).includes('type="application/ld+json"'));
 
-    const ghUser = await fetch(`${mock.url}/discovery/github/users/octodev`);
+    const ghSearch = (await (await fetch(`${mock.url}/discovery/github/search/users?q=nyc`)).json()) as {
+      items: Array<{ login: string }>;
+    };
+    const seededLogin = ghSearch.items[0]!.login;
+    const ghUser = await fetch(`${mock.url}/discovery/github/users/${seededLogin}`);
     assert.equal(ghUser.status, 200);
     assert.ok(ghUser.headers.get("x-ratelimit-limit"));
-    const ghUserJson = (await ghUser.json()) as { login: string; email: string };
-    assert.equal(ghUserJson.login, "octodev");
-    assert.ok(ghUserJson.email.includes("@"));
+    const ghUserJson = (await ghUser.json()) as { login: string; email: string | null };
+    assert.equal(ghUserJson.login, seededLogin);
+    const ghMissing = await fetch(`${mock.url}/discovery/github/users/nonexistent-octodev-999999`);
+    assert.equal(ghMissing.status, 404);
 
     const secJson = (await (await fetch(`${mock.url}/discovery/sec`)).json()) as {
       hits: { hits: Array<{ _source: { ciks: string[]; biz_locations: string[] } }> };
@@ -521,8 +526,8 @@ describe("Digital Twin wire contracts", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ url: "https://ntwrk.party/?city=nyc", key: "qr-nyc-9", tagNames: ["nyc", "venue"] }),
-    })).json() as { id: string; tags: string[]; tagNames: string[] };
-    assert.deepEqual(dubLink.tags, ["nyc", "venue"]);
+    })).json() as { id: string; tags: Array<{ id: string; name: string; color: string }>; tagNames: string[] };
+    assert.deepEqual(dubLink.tags.map((t) => t.name), ["nyc", "venue"]);
     assert.deepEqual(dubLink.tagNames, ["nyc", "venue"]);
     const dubGet = await fetch(`${mock.url}/ops/dub/links/${dubLink.id}`);
     assert.equal(dubGet.status, 200);
@@ -657,7 +662,7 @@ describe("Digital Twin wire contracts", () => {
       signTremendousPayload("trm_sec_1", trmHook.rawBody),
     );
     const trmPayload = JSON.parse(trmHook.rawBody) as { event: string; payload: { resource: { id: string } } };
-    assert.equal(trmPayload.event, "REWARDS.DELIVERED");
+    assert.equal(trmPayload.event, "REWARDS.DELIVERY.SUCCEEDED");
     assert.ok(trmPayload.payload.resource.id.startsWith("trm_"));
 
     const rahFault = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {

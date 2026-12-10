@@ -827,8 +827,16 @@ export class ApolloEnrichmentAdapter {
 
     for (const p of rawPeople) {
       const firstName = typeof p["first_name"] === "string" ? p["first_name"].trim() : "";
-      const lastName = typeof p["last_name"] === "string" ? p["last_name"].trim() : "";
-      const fullName = `${firstName} ${lastName}`.trim() || (typeof p["name"] === "string" ? p["name"].trim() : "");
+      const lastName =
+        typeof p["last_name"] === "string" && p["last_name"].trim().length > 0
+          ? p["last_name"].trim()
+          : typeof p["last_name_obfuscated"] === "string"
+            ? p["last_name_obfuscated"].trim()
+            : "";
+      const fullName =
+        `${firstName} ${lastName}`.trim() ||
+        (typeof p["name"] === "string" ? p["name"].trim() : "") ||
+        firstName;
       if (!fullName) continue;
       const title = typeof p["title"] === "string" ? p["title"].trim() : "";
       const headline = typeof p["headline"] === "string" ? p["headline"].trim() : "";
@@ -842,10 +850,17 @@ export class ApolloEnrichmentAdapter {
           : typeof p["organization_name"] === "string"
             ? p["organization_name"].trim()
             : "";
-      const domain =
-        typeof orgObj?.["primary_domain"] === "string"
+      let domain =
+        typeof orgObj?.["primary_domain"] === "string" && orgObj["primary_domain"].trim().length > 0
           ? orgObj["primary_domain"].trim().toLowerCase()
           : null;
+      if (!domain && typeof orgObj?.["website_url"] === "string" && orgObj["website_url"].trim().length > 0) {
+        try {
+          domain = new URL(orgObj["website_url"].trim()).hostname.replace(/^www\./i, "").toLowerCase();
+        } catch {
+          domain = null;
+        }
+      }
       const linkedinUrl =
         typeof p["linkedin_url"] === "string" && p["linkedin_url"].trim().length > 0
           ? p["linkedin_url"].trim()
@@ -869,8 +884,13 @@ export class ApolloEnrichmentAdapter {
         proofOfWorkHook: `${title} at ${organizationName}`.trim(),
       }).score;
 
+      const hasEmailHint =
+        typeof p["has_email"] === "boolean" ? p["has_email"] : Boolean(p["email"] ?? true);
       candidates.push({
-        apolloPersonId: typeof p["id"] === "string" ? p["id"] : sha256Hex(`${fullName}:${domain ?? city}`).slice(0, 16),
+        apolloPersonId:
+          typeof p["id"] === "string" && p["id"].trim().length > 0
+            ? p["id"].trim()
+            : sha256Hex(`${fullName}:${domain ?? (organizationName || city)}:${title}`).slice(0, 16),
         firstName,
         lastName,
         fullName,
@@ -881,7 +901,7 @@ export class ApolloEnrichmentAdapter {
         city,
         archetypeSlug,
         prestigeScore,
-        hasEmailHint: Boolean(p["has_email"] ?? true),
+        hasEmailHint,
         minorRejected: false,
       });
     }
@@ -1214,7 +1234,7 @@ export class ApolloEnrichmentAdapter {
       const result = await this.requestPaidApollo({
         operation: "people_match", cacheKey, campaignId: input.campaignId ?? null,
         appId: campaign?.appId ?? "ntwrk", method: "POST",
-        path: "/people/match?run_waterfall_email=false&run_waterfall_phone=false",
+        path: "/people/match",
         body: {
           id: input.apolloPersonId,
           first_name: input.firstName,
@@ -1225,6 +1245,8 @@ export class ApolloEnrichmentAdapter {
           email: input.email,
           reveal_personal_emails: false,
           reveal_phone_number: false,
+          run_waterfall_email: false,
+          run_waterfall_phone: false,
         },
       });
       if (result.kind === "blocked") {

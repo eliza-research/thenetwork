@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { LLMError, type Clock, type LLMErrorCode, type MemberId } from "@thenetwork/core";
+import { isFrontierProvider, isFrontierReviewModel, LLMError, type Clock, type LLMErrorCode, type MemberId } from "@thenetwork/core";
 import {
-  judgeCallDeadlineMs, judgeCallDecision, judgeCallsPerRun, judgeClaimDecision, judgeLeaseMs, judgmentRetained, reviewJudgmentRetentionMs, type JudgeCall,
+  judgeCallDeadlineMs, judgeCallDecision, judgeCallsPerRun, judgeClaimDecision, judgeLeaseMs, judgeMinLeadMs, judgmentRetained, reviewJudgmentRetentionMs, type JudgeCall,
 } from "../../core/src/generated/automatedReview.ts";
 import { sha256, stableStringify } from "../../engine/src/hash.ts";
 import {
-  CANNOT_RUN_REASONS, CODE_FLAG_REASONS, FLAG_REASONS, JUDGE_VERDICTS, REVIEW_JUDGE_PROMPT_VERSION, SIMULATED_REASONS, UNDECIDED_REASONS,
+  CANNOT_RUN_REASONS, CODE_FLAG_REASONS, FLAG_REASONS, JUDGE_VERDICTS, REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, SIMULATED_REASONS, UNDECIDED_REASONS,
   uncalledJudgment, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudge, type ReviewJudgment, type ReviewPacket,
 } from "../../engine/src/reviewJudge.ts";
 import type { JudgeWork } from "../src/network.ts";
@@ -22,6 +22,8 @@ export interface ReviewJudgeLimits {
   requestLimit: number;
   budgetExplicit?: boolean;
   requestLimitExplicit?: boolean;
+  cityBudgetMicros?: number;
+  cityRequestLimit?: number;
 }
 interface EngineJudgeLimits { maxCostMicro: number; maxRequests: number }
 type JudgeCostPurpose = "review_judge" | "engine_judge";
@@ -29,6 +31,23 @@ type JudgeCostPurpose = "review_judge" | "engine_judge";
 const MAX_CITY_BUDGET_SCALE = 10;
 const MAX_SCALED_BUDGET_MICROS = 50_000_000;
 const MAX_SCALED_REQUEST_LIMIT = 4_000;
+
+/**
+ * Immutable frontier-model safety lock for minor-safety review judgments:
+ * a `rubric === "minor"` packet can NEVER be judged by a self-hosted provider or non-frontier model.
+ * Simulated stand-in judges (`SIM_REVIEW_JUDGE`) are only permitted in test/sim harnesses.
+ */
+export function isMinorRubricJudgeAllowed(
+  rubric: ReviewPacket["rubric"],
+  meta: { reviewer?: string; model?: string | null; provider?: string | null },
+): boolean {
+  if (rubric !== "minor") return true;
+  if (meta.provider && !isFrontierProvider(meta.provider)) return false;
+  if (meta.reviewer === SIM_REVIEW_JUDGE && !meta.provider) {
+    return meta.model === undefined || meta.model === null || meta.model === "scripted" || isFrontierReviewModel(meta.model);
+  }
+  return isFrontierReviewModel(meta.model);
+}
 
 function hasEnvValue(env: Env, name: string): boolean {
   const raw = env[name];
@@ -56,11 +75,15 @@ function positiveCount(env: Env, name: string, fallback: number): number {
 }
 
 export function reviewJudgeLimitsFromEnv(env: Env): ReviewJudgeLimits {
+  const cityBudgetExplicit = hasEnvValue(env, "NETWORK_REVIEW_JUDGE_CITY_BUDGET_USD");
+  const cityRequestLimitExplicit = hasEnvValue(env, "NETWORK_REVIEW_JUDGE_CITY_MAX_REQUESTS");
   return {
     budgetMicros: positiveMicros(env, "NETWORK_REVIEW_JUDGE_BUDGET_USD", 5),
     requestLimit: positiveCount(env, "NETWORK_REVIEW_JUDGE_MAX_REQUESTS", 400),
     budgetExplicit: hasEnvValue(env, "NETWORK_REVIEW_JUDGE_BUDGET_USD"),
     requestLimitExplicit: hasEnvValue(env, "NETWORK_REVIEW_JUDGE_MAX_REQUESTS"),
+    ...(cityBudgetExplicit ? { cityBudgetMicros: positiveMicros(env, "NETWORK_REVIEW_JUDGE_CITY_BUDGET_USD", 5) } : {}),
+    ...(cityRequestLimitExplicit ? { cityRequestLimit: positiveCount(env, "NETWORK_REVIEW_JUDGE_CITY_MAX_REQUESTS", 400) } : {}),
   };
 }
 
@@ -70,13 +93,21 @@ export function scaledReviewJudgeLimits(limits: ReviewJudgeLimits, activeCities:
   cityRequestLimit: number;
 } {
   const cities = Math.max(1, Math.min(MAX_CITY_BUDGET_SCALE, Math.floor(activeCities)));
+  const perCityBudget = limits.cityBudgetMicros ?? limits.budgetMicros;
   const budgetMicros = limits.budgetExplicit
     ? limits.budgetMicros
-    : Math.min(MAX_SCALED_BUDGET_MICROS, limits.budgetMicros * cities);
+    : Math.min(MAX_SCALED_BUDGET_MICROS, perCityBudget * cities);
+  const perCityRequests = limits.cityRequestLimit ?? limits.requestLimit;
   const requestLimit = limits.requestLimitExplicit
     ? limits.requestLimit
-    : Math.min(MAX_SCALED_REQUEST_LIMIT, limits.requestLimit * cities);
-  const cityRequestLimit = Math.max(1, Math.min(requestLimit, Math.ceil(requestLimit / cities)));
+    : Math.min(MAX_SCALED_REQUEST_LIMIT, perCityRequests * cities);
+  // Preserve explicit per-city caps without dividing them down by city count; when only an explicit
+  // app-wide cap is set, avoid collapsing a busy city to requestLimit / cities while other cities sit idle.
+  const cityRequestLimit = limits.cityRequestLimit !== undefined
+    ? Math.max(1, Math.min(requestLimit, limits.cityRequestLimit))
+    : limits.requestLimitExplicit
+      ? Math.max(1, requestLimit)
+      : Math.max(1, Math.min(requestLimit, Math.max(limits.requestLimit, Math.ceil(requestLimit / cities))));
   return { budgetMicros, requestLimit, cityRequestLimit };
 }
 
@@ -137,6 +168,7 @@ interface ReviewJudgeWorkerOptions {
   clock: Clock;
   cost: CostLedger;
   judgeFor: (app: AppId) => ReviewJudge | undefined;
+  minorJudgeFor?: (app: AppId) => ReviewJudge | undefined;
   teenFacts: (rt: NetworkRuntime, memberId: MemberId) => Promise<TeenAgeFacts>;
   limits: ReviewJudgeLimits;
   log: (line: string) => void;
@@ -163,6 +195,7 @@ export class ReviewJudgeWorker {
     }));
     if (close.length) await rt.unitOfWork(n => n.closeUnjudgeable(close));
     const judge = this.o.judgeFor(rt.app.id);
+    const minorJudge = this.o.minorJudgeFor?.(rt.app.id) ?? judge;
     const reviewer = rt.net.judgeReviewer;
     const batch = work.slice(0, judgeCallsPerRun);
     const items = await Promise.all(batch.map(w => this.enrich(rt, w)));
@@ -173,11 +206,15 @@ export class ReviewJudgeWorker {
       const calls: Claimed[] = [];
       for (const item of items) {
         if (calls.length >= judgeCallsPerRun) break;
-        const claimed = await rt.scoped(tx => this.claim(tx, rt, item, judge !== undefined, limits, activeCities, reservePerCall, reviewer));
+        const activeJudge = item.packet.rubric === "minor" ? minorJudge : judge;
+        const claimed = await rt.scoped(tx => this.claim(tx, rt, item, activeJudge !== undefined, limits, activeCities, reservePerCall, reviewer));
         if (claimed) calls.push(claimed);
       }
-      if (judge) {
-        await Promise.all(calls.map(c => this.callAndStore(rt, judge, c, signal)));
+      if (calls.length) {
+        await Promise.all(calls.map(c => {
+          const activeJudge = c.packet.rubric === "minor" ? minorJudge : judge;
+          return activeJudge ? this.callAndStore(rt, activeJudge, c, signal) : Promise.resolve();
+        }));
       }
       if (!signal.aborted) await this.apply(rt, items);
     }
@@ -206,12 +243,14 @@ export class ReviewJudgeWorker {
     reviewer: string,
   ): Promise<Claimed | undefined> {
     const { packet } = item;
-    const [row] = await tx<{ status: string; claims: number; lease_until: Date }[]>`select status, claims, lease_until from network.review_judgments
+    const [row] = await tx<{ status: string; claims: number; lease_until: Date; reason: string | null }[]>`select status, claims, lease_until, reason from network.review_judgments
       where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId} and revision = ${packet.revision} and packet_hash = ${packet.packetHash}
       for update`;
-    const claims = row?.claims ?? 0;
+    const staleBudgetRow = row?.status === "decided" && row.reason === "budget_reached" && row.claims === 0;
+    const effectiveRow = staleBudgetRow ? undefined : row;
+    const claims = effectiveRow?.claims ?? 0;
     const readAt = this.o.clock.now();
-    const claim = judgeClaimDecision(row !== undefined, row?.status === "decided", claims, row !== undefined && new Date(row.lease_until).getTime() <= readAt);
+    const claim = judgeClaimDecision(effectiveRow !== undefined, effectiveRow?.status === "decided", claims, effectiveRow !== undefined && new Date(effectiveRow.lease_until).getTime() <= readAt);
     if (claim === "UseStored" || claim === "WaitForLease") return undefined;
     if (claim === "ClaimsSpent") {
       await this.writeDecided(tx, rt, packet, claims, { verdict: "cannot_run", reason: "interrupted", explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer }, readAt);
@@ -236,9 +275,38 @@ export class ReviewJudgeWorker {
     };
     const call = decide(requestsUsed);
     if (call !== "CallJudge") {
+      if (call === "BudgetReached") {
+        // Never permanently mark (oppId, revision, packetHash) as 'decided' on daily budget exhaustion
+        // while time remains before the deadline: allow re-judgment after a budget raise or UTC rollover.
+        if (packet.deadline - now < judgeMinLeadMs) {
+          if (staleBudgetRow) {
+            await tx`delete from network.review_judgments
+              where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
+                and revision = ${packet.revision} and packet_hash = ${packet.packetHash}`;
+          }
+          if (claim === "ClaimFirst") await this.insertDecided(tx, rt, item, uncalled("DeadlineTooClose"), now);
+          else await this.writeDecided(tx, rt, packet, claims, uncalled("DeadlineTooClose"), now);
+        } else if (claim === "ClaimAgain") {
+          await tx`delete from network.review_judgments
+            where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
+              and revision = ${packet.revision} and packet_hash = ${packet.packetHash}
+              and status = 'running' and claims = ${claims}`;
+        }
+        return undefined;
+      }
+      if (staleBudgetRow) {
+        await tx`delete from network.review_judgments
+          where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
+            and revision = ${packet.revision} and packet_hash = ${packet.packetHash}`;
+      }
       if (claim === "ClaimFirst") await this.insertDecided(tx, rt, item, uncalled(call), now);
       else await this.writeDecided(tx, rt, packet, claims, uncalled(call), now);
       return undefined;
+    }
+    if (staleBudgetRow) {
+      await tx`delete from network.review_judgments
+        where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
+          and revision = ${packet.revision} and packet_hash = ${packet.packetHash}`;
     }
     const leaseUntil = new Date(now + judgeLeaseMs);
     const taken = claim === "ClaimFirst"
@@ -276,6 +344,17 @@ export class ReviewJudgeWorker {
       }
     }
     if (!decided) return;
+    if (decided.reason === "budget_reached" && c.packet.deadline - this.o.clock.now() >= judgeMinLeadMs) {
+      try {
+        await rt.scoped(tx => tx`delete from network.review_judgments
+          where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${c.packet.oppId}
+            and revision = ${c.packet.revision} and packet_hash = ${c.packet.packetHash}
+            and status = 'running' and claims = ${c.claims}`);
+      } catch (e) {
+        this.o.log(`[review-judge] ${c.packet.app} ${c.packet.oppId} r${c.packet.revision}: budget release failed (${e instanceof Error ? e.message : String(e)})`);
+      }
+      return;
+    }
     try {
       await rt.scoped(tx => this.writeDecided(tx, rt, c.packet, c.claims, decided, this.o.clock.now()));
     } catch (e) {
@@ -337,8 +416,18 @@ export class ReviewJudgeWorker {
   }
 
   private async call(judge: ReviewJudge, packet: ReviewPacket, signal: AbortSignal): Promise<Decided | undefined> {
+    if (packet.rubric === "minor" && (judge.model !== undefined || judge.provider !== undefined)) {
+      if (!isMinorRubricJudgeAllowed(packet.rubric, { reviewer: judge.reviewer, model: judge.model, provider: judge.provider })) {
+        this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: refused non-frontier judge (${judge.provider ?? "unknown"}/${judge.model ?? "unknown"}) for minor rubric`);
+        return { verdict: "cannot_run", reason: "model_error", explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer: judge.reviewer };
+      }
+    }
     try {
       const reply = await judge.judge(packet, { signal, deadlineMs: judgeCallDeadlineMs });
+      if (packet.rubric === "minor" && !isMinorRubricJudgeAllowed(packet.rubric, { reviewer: judge.reviewer, model: reply.model, provider: judge.provider })) {
+        this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: rejected non-frontier reply model (${reply.model}) for minor rubric`);
+        return { verdict: "cannot_run", reason: "model_error", explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer: judge.reviewer };
+      }
       return { verdict: reply.verdict, reason: reply.reason, explanation: reply.explanation, model: reply.model, promptVersion: reply.promptVersion, reviewer: judge.reviewer };
     } catch (e) {
       if (signal.aborted) return undefined;

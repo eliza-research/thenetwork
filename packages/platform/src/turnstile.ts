@@ -4,7 +4,7 @@ import { resolveDevLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
 
 export interface TurnstileVerifier {
-  verify(token: string | undefined, ip: string, hostnames?: readonly string[]): Promise<boolean>;
+  verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string): Promise<boolean>;
 }
 
 export const TURNSTILE_TIMEOUT_MS = 3_000;
@@ -20,7 +20,7 @@ export class CloudflareTurnstile implements TurnstileVerifier {
   ) {
     this.verifyUrl = verifyUrl ?? resolveDevLoopbackUrl(process.env.TURNSTILE_VERIFY_URL, TURNSTILE_DEFAULT_VERIFY_URL, process.env);
   }
-  async verify(token: string | undefined, ip: string, hostnames?: readonly string[]) {
+  async verify(token: string | undefined, ip: string, hostnames?: readonly string[], expectedAction?: string) {
     if (!token || token.length > 2048) return false;
     const body = new URLSearchParams({ secret: this.secret, response: token });
     if (ip && ip !== "unknown") body.set("remoteip", ip);
@@ -29,11 +29,17 @@ export class CloudflareTurnstile implements TurnstileVerifier {
       const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("turnstile timeout")), this.timeoutMs); });
       const call = (async () => {
         const res = await this.fetchFn(this.verifyUrl, { method: "POST", redirect: "error", body, signal: AbortSignal.timeout(this.timeoutMs) });
-        return (await res.json()) as { success?: boolean; hostname?: string };
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          return { success: false } as { success?: boolean; hostname?: string; action?: string };
+        }
+        return (await res.json()) as { success?: boolean; hostname?: string; action?: string };
       })();
       const r = await Promise.race([call, timeout]);
       if (r.success !== true) return false;
-      return !hostnames?.length || (typeof r.hostname === "string" && hostnames.includes(r.hostname.toLowerCase()));
+      if (hostnames?.length && !(typeof r.hostname === "string" && hostnames.includes(r.hostname.toLowerCase()))) return false;
+      if (expectedAction && (typeof r.action !== "string" || r.action !== expectedAction)) return false;
+      return true;
     } catch {
       return false;
     } finally {

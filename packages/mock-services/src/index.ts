@@ -40,8 +40,14 @@ import {
   triggerBlooioInbound,
 } from "./services/blooio.ts";
 import {
+  getCfAccessJwks,
+  handleCfAccessControlRequest,
   handleCfAccessRequest,
+  mintCfAccessJwt,
+  rotateCfAccessKey,
+  summarizeCfAccessKeyring,
   summarizeCfAccessState,
+  type MockCfAccessMintOptions,
 } from "./services/cf-access.ts";
 import {
   ALL_CITIZEN_ARCHETYPES,
@@ -74,6 +80,42 @@ import {
   setCloudOptedOut,
   summarizeCloudAuthState,
 } from "./services/cloud-auth.ts";
+import {
+  handleCorpChannelsRequest,
+  summarizeCorpChannelsState,
+} from "./services/corp-channels.ts";
+import {
+  handleCorpComputePoolRequest,
+  summarizeCorpComputePoolState,
+} from "./services/corp-compute-pool.ts";
+import {
+  handleCorpDemandExchangeRequest,
+  summarizeCorpDemandExchangeState,
+} from "./services/corp-demand-exchange.ts";
+import {
+  handleCorpEvolutionRequest,
+  summarizeCorpEvolutionState,
+} from "./services/corp-evolution.ts";
+import {
+  handleCorpGpuGithubRequest,
+  summarizeCorpGpuGithubState,
+} from "./services/corp-gpu-github.ts";
+import {
+  handleCorpMissionsRequest,
+  summarizeCorpMissionsState,
+} from "./services/corp-missions.ts";
+import {
+  handleCorpSponsorshipRequest,
+  summarizeCorpSponsorshipState,
+} from "./services/corp-sponsorship.ts";
+import {
+  handleCorpTreasuryRequest,
+  summarizeCorpTreasuryState,
+} from "./services/corp-treasury.ts";
+import {
+  handleCorpVideoAvatarRequest,
+  summarizeCorpVideoAvatarState,
+} from "./services/corp-video-avatar.ts";
 import { handleDatingRequest } from "./services/dating.ts";
 import { getDevicesTwinState, handleDevicesRequest, summarizeDevicesState } from "./services/devices.ts";
 import { handleDiscoveryRequest } from "./services/discovery.ts";
@@ -92,16 +134,7 @@ import {
 } from "./services/gmail-web.ts";
 import { handleJobsRequest } from "./services/jobs.ts";
 import { addLlmScript, clearLlmScripts, handleLlmRequest } from "./services/llm.ts";
-import {
-  getCfAccessJwks,
-  handleCfAccessControlRequest,
-  handleOpsRequest,
-  handleWebhooksSinkRequest as handleOpsWebhooksSinkRequest,
-  mintCfAccessJwt,
-  rotateCfAccessKey,
-  summarizeCfAccessKeyring,
-  type MockCfAccessMintOptions,
-} from "./services/ops.ts";
+import { handleOpsRequest } from "./services/ops.ts";
 import {
   getRentAHumanTwinState,
   handleRentAHumanRequest,
@@ -215,6 +248,17 @@ export { getRentAHumanTwinState, signRentAHumanPayload, summarizeRentAHumanState
 export { getStripeTwinState, registerStripeWebhook, summarizeStripeState } from "./services/stripe.ts";
 export { getVenuesTwinState, setTwinVenueStatus, summarizeVenuesState } from "./services/venues.ts";
 export { getWorkersAiTwinState, summarizeWorkersAiState } from "./services/workers-ai.ts";
+export {
+  summarizeCorpChannelsState,
+  summarizeCorpComputePoolState,
+  summarizeCorpDemandExchangeState,
+  summarizeCorpEvolutionState,
+  summarizeCorpGpuGithubState,
+  summarizeCorpMissionsState,
+  summarizeCorpSponsorshipState,
+  summarizeCorpTreasuryState,
+  summarizeCorpVideoAvatarState,
+};
 export { getCfAccessJwks, mintCfAccessJwt, rotateCfAccessKey, type MockCfAccessMintOptions };
 
 export interface LivingWorldWebhookTarget {
@@ -299,6 +343,15 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ops/apollo") || pathname.startsWith("/apollo/")) return "apollo";
   if (pathname.startsWith("/ops/stripe")) return "stripe";
   if (pathname.startsWith("/ops/rentahuman")) return "rentahuman";
+  if (pathname.startsWith("/ops/elevenlabs")) return "elevenlabs";
+  if (pathname.startsWith("/ops/hedra")) return "hedra";
+  if (pathname.startsWith("/ops/heygen")) return "heygen";
+  if (pathname.startsWith("/ops/kling")) return "kling";
+  if (pathname.startsWith("/ops/runway")) return "runway";
+  if (pathname.startsWith("/ops/lob")) return "lob";
+  if (pathname.startsWith("/ops/printful")) return "printful";
+  if (pathname.startsWith("/ops/fourover")) return "fourover";
+  if (pathname.startsWith("/ops/tremendous")) return "tremendous";
   if (
     pathname === "/ops/alert" ||
     pathname === "/ops/heartbeat" ||
@@ -308,13 +361,21 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname === "/ops/telemetry" ||
     pathname === "/telemetry-sink"
   ) return "webhooks_sink";
+  if (pathname === "/telemetry/sink") return "telemetry";
   if (pathname.startsWith("/ops/")) return "ops";
   if (pathname.startsWith("/tiles/")) return "tiles";
   if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
   if (pathname.startsWith("/cf/")) return "workers_ai";
-  if (pathname.startsWith("/cf-access/")) return "cf_access";
+  if (pathname.startsWith("/cf-access/") || pathname === "/cdn-cgi/access/certs") return "cf_access";
   if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
-  if (pathname.startsWith("/cloud/")) return "cloud_auth";
+  if (
+    pathname.startsWith("/cloud/") ||
+    pathname === "/authorize" ||
+    pathname === "/network/sign-in" ||
+    pathname.startsWith("/api/v1/network/") ||
+    pathname.startsWith("/api/auth/sso-bridge/") ||
+    pathname.startsWith("/api/v1/calendar/")
+  ) return "cloud_auth";
   if (pathname.startsWith("/wda/adb/")) return "devices";
   if (pathname.startsWith("/wda")) return "wda";
   if (pathname.startsWith("/web/dating/")) return "dating";
@@ -335,7 +396,6 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
   if (pathname.startsWith("/discovery/")) return "discovery";
   if (pathname.startsWith("/webhooks-sink/")) return "webhooks_sink";
   if (
@@ -343,6 +403,15 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname.startsWith("/work-email/") ||
     pathname.startsWith("/video/")
   ) return "work_comms";
+  if (pathname.startsWith("/mock/corp/video-avatar")) return "corp_video_avatar";
+  if (pathname.startsWith("/mock/corp/sponsorship")) return "corp_sponsorship";
+  if (pathname.startsWith("/mock/corp/compute-pool")) return "corp_compute_pool";
+  if (pathname.startsWith("/mock/corp/missions")) return "corp_missions";
+  if (pathname.startsWith("/mock/corp/evolution")) return "corp_evolution";
+  if (pathname.startsWith("/mock/corp/treasury")) return "corp_treasury";
+  if (pathname.startsWith("/mock/corp/demand-exchange")) return "corp_demand_exchange";
+  if (pathname.startsWith("/mock/corp/channels")) return "corp_channels";
+  if (pathname.startsWith("/mock/corp/gpu") || pathname.startsWith("/mock/corp/github")) return "corp_gpu_github";
   return null;
 }
 
@@ -396,8 +465,41 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       workComms: summarizeWorkCommsState(state),
       citizens: summarizeCitizensState(state),
       layer2: summarizeLayer2State(state),
+      corp: {
+        videoAvatar: summarizeCorpVideoAvatarState(state),
+        sponsorship: summarizeCorpSponsorshipState(state),
+        computePool: summarizeCorpComputePoolState(state),
+        missions: summarizeCorpMissionsState(state),
+        evolution: summarizeCorpEvolutionState(state),
+        treasury: summarizeCorpTreasuryState(state),
+        demandExchange: summarizeCorpDemandExchangeState(state),
+        channels: summarizeCorpChannelsState(state),
+        gpuGithub: summarizeCorpGpuGithubState(state),
+      },
     };
   }
+  if (service === "corp") {
+    return {
+      videoAvatar: summarizeCorpVideoAvatarState(state),
+      sponsorship: summarizeCorpSponsorshipState(state),
+      computePool: summarizeCorpComputePoolState(state),
+      missions: summarizeCorpMissionsState(state),
+      evolution: summarizeCorpEvolutionState(state),
+      treasury: summarizeCorpTreasuryState(state),
+      demandExchange: summarizeCorpDemandExchangeState(state),
+      channels: summarizeCorpChannelsState(state),
+      gpuGithub: summarizeCorpGpuGithubState(state),
+    };
+  }
+  if (service === "corp_video_avatar" || service === "corp-video-avatar") return summarizeCorpVideoAvatarState(state);
+  if (service === "corp_sponsorship" || service === "corp-sponsorship") return summarizeCorpSponsorshipState(state);
+  if (service === "corp_compute_pool" || service === "corp-compute-pool") return summarizeCorpComputePoolState(state);
+  if (service === "corp_missions" || service === "corp-missions") return summarizeCorpMissionsState(state);
+  if (service === "corp_evolution" || service === "corp-evolution") return summarizeCorpEvolutionState(state);
+  if (service === "corp_treasury" || service === "corp-treasury") return summarizeCorpTreasuryState(state);
+  if (service === "corp_demand_exchange" || service === "corp-demand-exchange") return summarizeCorpDemandExchangeState(state);
+  if (service === "corp_channels" || service === "corp-channels") return summarizeCorpChannelsState(state);
+  if (service === "corp_gpu_github" || service === "corp-gpu-github") return summarizeCorpGpuGithubState(state);
   if (service === "citizens") return summarizeCitizensState(state);
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
@@ -665,6 +767,16 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   ],
   openstreetmap: ["/tiles/*", "/_mock/tiles/*", "/api/tiles/*"],
   webhooks_sink: ["/webhooks-sink/*", "/telemetry-sink*"],
+  corp: ["/mock/corp/*"],
+  corp_video_avatar: ["/mock/corp/video-avatar/*"],
+  corp_sponsorship: ["/mock/corp/sponsorship/*"],
+  corp_compute_pool: ["/mock/corp/compute-pool/*"],
+  corp_missions: ["/mock/corp/missions/*"],
+  corp_evolution: ["/mock/corp/evolution/*"],
+  corp_treasury: ["/mock/corp/treasury/*"],
+  corp_demand_exchange: ["/mock/corp/demand-exchange/*"],
+  corp_channels: ["/mock/corp/channels/*"],
+  corp_gpu_github: ["/mock/corp/gpu/*", "/mock/corp/github/*"],
 };
 
 export interface MockFaultRule extends FaultRule {
@@ -2009,6 +2121,14 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleVenuesRequest(ctx, req, url);
     } else if (p.startsWith("/cloud/")) {
       result = await handleCloudAuthRequest(ctx, req, url);
+    } else if (
+      p === "/authorize" ||
+      p === "/network/sign-in" ||
+      p.startsWith("/api/v1/network/") ||
+      p.startsWith("/api/auth/sso-bridge/") ||
+      p.startsWith("/api/v1/calendar/")
+    ) {
+      result = await handleCloudAuthRequest(ctx, req, url, { rootMounted: true });
     } else if (p.startsWith("/wda/adb/")) {
       result = await handleDevicesRequest(ctx, req, url);
     } else if (p.startsWith("/wda")) {
@@ -2071,17 +2191,15 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleStripeRequest(ctx, req, url);
     } else if (p.startsWith("/ops/rentahuman/") && p !== "/ops/rentahuman/api/mcp") {
       result = await handleRentAHumanRequest(ctx, req, url);
+    } else if (p.startsWith("/cf-access/") || p === "/cdn-cgi/access/certs") {
+      result = await handleCfAccessRequest(ctx, req, url);
     } else if (
-      p.startsWith("/ops/") ||
-      p.startsWith("/turnstile/") ||
-      p.startsWith("/cf-access/") ||
-      p === "/cdn-cgi/access/certs" ||
-      p === "/telemetry/sink" ||
-      p.startsWith("/tiles/")
+      p.startsWith("/webhooks-sink/") ||
+      p === "/telemetry/sink"
     ) {
+      result = await handleWebhooksSinkRequest(ctx, req, url);
+    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/")) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/webhooks-sink/")) {
-      result = await handleOpsWebhooksSinkRequest(ctx, req, url);
     } else if (p.startsWith("/work-comms/") || p.startsWith("/work-email/") || p.startsWith("/video/")) {
       const targetUrl = p.startsWith("/work-comms/")
         ? url
@@ -2093,6 +2211,24 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleWorkCommsRequest(ctx, req, targetUrl);
     } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/") || p.startsWith("/public-events/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/video-avatar")) {
+      result = await handleCorpVideoAvatarRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/sponsorship")) {
+      result = await handleCorpSponsorshipRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/compute-pool")) {
+      result = await handleCorpComputePoolRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/missions")) {
+      result = await handleCorpMissionsRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/evolution")) {
+      result = await handleCorpEvolutionRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/treasury")) {
+      result = await handleCorpTreasuryRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/demand-exchange")) {
+      result = await handleCorpDemandExchangeRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/channels")) {
+      result = await handleCorpChannelsRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/gpu") || p.startsWith("/mock/corp/github")) {
+      result = await handleCorpGpuGithubRequest(ctx, req, url);
     }
 
     if (!result) {

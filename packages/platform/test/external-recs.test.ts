@@ -172,6 +172,16 @@ describe("external-recs: minor safety, screening, and caching", () => {
       seenUrls.push(String(input));
       if (typeof init?.body === "string") seenBodies.push(init.body);
       if (String(input).includes("/mcp/jobs")) {
+        const rpc = typeof init?.body === "string" ? (JSON.parse(init.body) as { method?: string; id?: unknown }) : {};
+        if (rpc.method === "initialize") {
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { protocolVersion: "2025-03-26", capabilities: {} } }),
+            { status: 200, headers: { "content-type": "application/json", "mcp-session-id": "indeed-sess-1" } },
+          );
+        }
+        if (rpc.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
         return jsonResponse({
           jsonrpc: "2.0",
           id: "search-1",
@@ -238,6 +248,8 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(outboundDump).not.toContain("carroll gardens");
     expect(outboundDump).not.toContain("acme secret corp");
 
+    const callsAfterA = seenUrls.length;
+    expect(callsAfterA).toBeGreaterThanOrEqual(2);
     const callerB = await composite.query({
       appId: "peon",
       city: "nyc",
@@ -248,7 +260,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     });
     expect(callerB.cacheHit).toBe(true);
     expect(callerB.items.map((i) => i.venue)).toContain("Acme Secret Corp");
-    expect(seenUrls).toHaveLength(1);
+    expect(seenUrls).toHaveLength(callsAfterA);
   });
 
   test("L1 cache hit + in-flight request coalescing issues exactly 1 upstream call for concurrent queries", async () => {
@@ -550,7 +562,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
           },
         });
       }
-      if (url.includes("/v1/calendar/list-events")) {
+      if (url.includes("/v1/calendars/events/list")) {
         expect(url).not.toContain("city=");
         return jsonResponse({
           entries: [{
@@ -803,7 +815,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     const clock = new SimClock(START_MS);
     const fetchMock: ExternalRecFetchFn = async (input) => {
       const url = String(input);
-      if (url.includes("/v1/calendar/list-events")) {
+      if (url.includes("/v1/calendars/events/list")) {
         return jsonResponse({
           entries: [
             ["evt-la", "Silver Lake Pottery Night", "Clay Hall, Los Angeles, CA"],
@@ -1196,7 +1208,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
           },
         });
       }
-      if (url.includes("/v1/calendar/list-events")) {
+      if (url.includes("/v1/calendars/events/list")) {
         return jsonResponse({
           entries: [
             {
@@ -1343,7 +1355,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     const fetchMock: ExternalRecFetchFn = async (input) => {
       const url = String(input);
-      if (url.includes("/v1/calendar/list-events")) {
+      if (url.includes("/v1/calendars/events/list")) {
         return jsonResponse({
           entries: [
             {
@@ -1928,7 +1940,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     }
   });
 
-  test("MunicipalOpenDataProvider resolves Miami open-data endpoint and parses Miami all-ages events", async () => {
+  test("MunicipalOpenDataProvider uses verified NYC w3wp-dpdi endpoint, skips unconfigured Miami cleanly, and parses Miami override events", async () => {
     const provider = new MunicipalOpenDataProvider();
     const seenUrls: string[] = [];
     const fetchImpl = async (input: string | URL | Request) => {
@@ -1940,13 +1952,39 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
             title: "Bayfront Park Community Yoga",
             description: "Free all ages morning yoga by the bay.",
             location: "Bayfront Park, Downtown Miami",
-            starttime: new Date(START_MS + 24 * 3_600_000).toISOString(),
+            starttime: "2026-11-16T14:00:00.000",
             categories: "Fitness|All Ages",
           },
         ]),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     };
+    const baseCtx = {
+      clock: new SimClock(START_MS),
+      fetchImpl,
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 1_000_000,
+      userAgent: "TestAgent/1.0",
+    };
+
+    // Without override, Miami has no broken Socrata ID and returns empty cleanly.
+    const noSlugRes = await provider.fetchCandidates(
+      {
+        city: "miami",
+        domain: "friendship",
+        kind: "ExtPublicMunicipalEvent",
+        audienceCeiling: "AudienceAllAges",
+        publicTags: ["interest:yoga"],
+        limit: 5,
+      },
+      { ...baseCtx, env: {} },
+    );
+    expect(noSlugRes.ok).toBe(true);
+    expect(noSlugRes.candidates).toEqual([]);
+    expect(seenUrls).toHaveLength(0);
+
+    // With dev loopback override, Miami parses naive local EST timestamp (14:00 EST = 19:00Z).
     const res = await provider.fetchCandidates(
       {
         city: "miami",
@@ -1956,21 +1994,296 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         publicTags: ["interest:yoga"],
         limit: 5,
       },
+      { ...baseCtx, env: { PLATFORM_ENV: "dev", MUNICIPAL_OPENDATA_BASE_URL: "http://127.0.0.1:4999/municipal" } },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.errorReason).toBeUndefined();
+    expect(seenUrls[0]).toContain("http://127.0.0.1:4999/municipal/miami.json");
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.vettedAllAges).toBe(true);
+    expect(res.candidates[0]!.tags).toContain("interest:yoga");
+    expect(res.candidates[0]!.startsAt).toBe(Date.UTC(2026, 10, 16, 19, 0, 0));
+
+    // NYC hits the verified NYC Parks w3wp-dpdi Socrata dataset.
+    await provider.fetchCandidates(
+      {
+        city: "nyc",
+        domain: "friendship",
+        kind: "ExtPublicMunicipalEvent",
+        audienceCeiling: "AudienceAllAges",
+        publicTags: ["interest:yoga"],
+        limit: 5,
+      },
+      { ...baseCtx, env: {} },
+    );
+    expect(seenUrls[1]).toContain("https://data.cityofnewyork.us/resource/w3wp-dpdi.json");
+  });
+
+  test("Eventbrite date-only startDate does not falsely trigger isAfterDark; Meetup keywordSearch passes lat/lon", async () => {
+    const html = `<html><head><script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          position: 1,
+          item: {
+            "@type": "Event",
+            name: "Central Park Morning Coffee Walk",
+            description: "Casual daytime walk",
+            url: "https://www.eventbrite.com/e/central-park-walk-111",
+            startDate: "2026-11-20",
+            location: { "@type": "Place", name: "Central Park" },
+          },
+        },
+        {
+          "@type": "ListItem",
+          position: 2,
+          item: {
+            "@type": "Event",
+            name: "Late Night Rooftop Mixer",
+            description: "Evening party starting at 9 pm",
+            url: "https://www.eventbrite.com/e/rooftop-night-222",
+            startDate: "2026-11-20",
+            location: { "@type": "Place", name: "SoHo Rooftop" },
+          },
+        },
+      ],
+    })}</script></head></html>`;
+
+    const ebParsed = parseEventbriteCityJsonLd(
+      html,
+      "nyc",
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      3_600_000,
+      START_MS,
+    );
+    expect(ebParsed).toHaveLength(2);
+    expect(ebParsed[0]!.startsAt).toBeUndefined();
+    expect(eventPassesRedLines(ebParsed[0]!, { daytimeOnly: true }, "nyc")).toBe(true);
+    expect(eventPassesRedLines(ebParsed[1]!, { daytimeOnly: true }, "nyc")).toBe(false);
+
+    let capturedBody: { query?: string; variables?: Record<string, unknown> } = {};
+    const meetup = new MeetupEventsProvider();
+    await meetup.fetchCandidates(
+      { city: "sf", domain: "friendship", kind: "ExtPublicEvent", audienceCeiling: "AudienceAdult18", publicTags: ["interest:hiking"], limit: 3 },
       {
         clock: new SimClock(START_MS),
-        fetchImpl,
         allowLiveNetwork: true,
         timeoutMs: 5_000,
         maxResponseBytes: 1_000_000,
         userAgent: "TestAgent/1.0",
-        env: {},
+        env: { MEETUP_OAUTH_ACCESS_TOKEN: "tok-sf" },
+        fetchImpl: async (_input, init) => {
+          capturedBody = JSON.parse(String(init?.body ?? "{}")) as typeof capturedBody;
+          return jsonResponse({ data: { keywordSearch: { edges: [] } } });
+        },
       },
     );
+    expect(capturedBody.query).toContain("lat: $lat");
+    expect(capturedBody.query).toContain("lon: $lon");
+    expect(capturedBody.variables?.lat).toBeCloseTo(37.7749, 2);
+    expect(capturedBody.variables?.lon).toBeCloseTo(-122.4194, 2);
+  });
+
+  test("ATS 8MB cap, Greenhouse ?content=true HTML-entity decoding, Lever allLocations/workplaceType, Ashby isRemote/secondaryLocations & EquityPercentage guard", async () => {
+    const provider = new PublicAtsJobsProvider([
+      { system: "greenhouse", slug: "stripe", companyName: "Stripe" },
+      { system: "lever", slug: "plaid", companyName: "Plaid" },
+      { system: "ashby", slug: "linear", companyName: "Linear" },
+    ]);
+    expect(provider.pacing.maxResponseBytes).toBe(8 * 1024 * 1024);
+
+    const seenUrls: string[] = [];
+    const padding = " ".repeat(600 * 1024); // > 512 KB to prove 8 MB cap works
+    const res = await provider.fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:typescript"], limit: 10 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 8 * 1024 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: {},
+        fetchImpl: async (input) => {
+          const u = String(input);
+          seenUrls.push(u);
+          if (u.includes("boards-api.greenhouse.io")) {
+            return new Response(
+              JSON.stringify({
+                jobs: [
+                  {
+                    id: 8138044,
+                    title: "Staff TypeScript Engineer",
+                    location: { name: "New York, NY" },
+                    absolute_url: "https://job-boards.greenhouse.io/stripe/jobs/8138044",
+                    content: "&lt;p&gt;Build &lt;strong&gt;TypeScript&lt;/strong&gt; APIs ($240k/yr).&lt;/p&gt;",
+                  },
+                ],
+              }) + padding,
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          if (u.includes("api.lever.co")) {
+            return jsonResponse([
+              {
+                id: "lv-1",
+                text: "Backend TypeScript Engineer",
+                categories: { location: "San Francisco, CA", allLocations: ["San Francisco, CA", "New York, NY"] },
+                workplaceType: "hybrid",
+                hostedUrl: "https://jobs.lever.co/plaid/lv-1",
+                descriptionPlain: "TypeScript distributed services.",
+                salaryRange: { min: 180_000, max: 220_000, currency: "USD", interval: "per-year-salary" },
+              },
+            ]);
+          }
+          return jsonResponse({
+            jobs: [
+              {
+                id: "ash-1",
+                title: "Product TypeScript Engineer",
+                location: "San Francisco, CA",
+                secondaryLocations: [{ location: "New York, NY" }],
+                isRemote: true,
+                workplaceType: "Remote",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-1",
+                descriptionPlain: "TypeScript frontend and sync engine.",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "EquityPercentage", interval: "NONE", minValue: 0.5, maxValue: 1.5 },
+                    { compensationType: "Salary", currencyCode: "USD", interval: "1Y", minValue: 180_000, maxValue: 240_000 },
+                  ],
+                },
+              },
+            ],
+          });
+        },
+      },
+    );
+
+    expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.errorReason).toBeUndefined();
-    expect(seenUrls[0]).toContain("opendata.miamidade.gov");
-    expect(res.candidates).toHaveLength(1);
-    expect(res.candidates[0]!.vettedAllAges).toBe(true);
-    expect(res.candidates[0]!.tags).toContain("interest:yoga");
+    expect(res.candidates).toHaveLength(3);
+    const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
+    expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
+    expect(gh.summary).toContain("Build TypeScript APIs");
+    expect(gh.summary).not.toContain("<p>");
+    expect(gh.summary).not.toContain("<strong>");
+    const lv = res.candidates.find(c => c.id.includes("lever"))!;
+    expect(lv.priceCents).toBe(Math.round((200_000 * 100) / 12));
+    const ash = res.candidates.find(c => c.id.includes("ashby"))!;
+    // Must ignore EquityPercentage (0.5-1.5) and extract USD Salary ($210k/yr -> $17,500/mo)
+    expect(ash.priceCents).toBe(Math.round((210_000 * 100) / 12));
+  });
+
+  test("Indeed MCP supports Streamable HTTP SSE + structuredContent + results/job_key/snippet + RPC error, and Adzuna prefers redirect_url", async () => {
+    const provider = new IndeedMcpJobsProvider();
+    const seenHeaders: Record<string, string>[] = [];
+    const seenBodies: Record<string, unknown>[] = [];
+    const sseRes = await provider.fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:rust"], limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp", INDEED_MCP_TOKEN: "ind-tok" },
+        fetchImpl: async (_input, init) => {
+          seenHeaders.push(Object.fromEntries(new Headers(init?.headers).entries()));
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          seenBodies.push(body);
+          if (body.method === "initialize") {
+            return new Response(
+              `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-03-26", capabilities: {} } })}\n\n`,
+              { status: 200, headers: { "content-type": "text/event-stream", "mcp-session-id": "sess-indeed-9" } },
+            );
+          }
+          if (body.method === "notifications/initialized") {
+            return new Response(null, { status: 202 });
+          }
+          return new Response(
+            `event: message\ndata: ${JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                structuredContent: {
+                  results: [
+                    {
+                      job_key: "jk_rust_77",
+                      title: "Systems Rust Engineer",
+                      company: "Northstar Infra",
+                      snippet: "Low-latency Rust services in NYC.",
+                      salary: "$200k - $240k",
+                    },
+                  ],
+                },
+              },
+            })}\n\n`,
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        },
+      },
+    );
+    expect(sseRes.ok).toBe(true);
+    expect(sseRes.candidates).toHaveLength(1);
+    expect(sseRes.candidates[0]!.id).toBe("indeed-mcp:jk_rust_77");
+    expect(sseRes.candidates[0]!.summary).toContain("Low-latency Rust services");
+    expect(seenHeaders[0]!.accept).toBe("application/json, text/event-stream");
+    expect(seenHeaders[2]!["mcp-session-id"]).toBe("sess-indeed-9");
+    const callArgs = (seenBodies[2]!.params as { arguments?: Record<string, unknown> }).arguments;
+    expect(callArgs?.location).toBe("New York City");
+    expect(callArgs?.query).toBe("rust");
+
+    // JSON-RPC error must return ok: false
+    const errRes = await provider.fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp" },
+        fetchImpl: async (_input, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+          if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
+          return jsonResponse({ jsonrpc: "2.0", id: "search-1", error: { code: -32602, message: "Invalid params" } });
+        },
+      },
+    );
+    expect(errRes.ok).toBe(false);
+    expect(errRes.errorReason).toBe("indeed_mcp_rpc_error");
+
+    // Adzuna prefers redirect_url (passes validateExternalUrl even with tracking params) and extracts salary_min/salary_max
+    const adzRes = await provider.fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:python"], limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+        fetchImpl: async () => jsonResponse({
+          results: [
+            {
+              id: "491234567",
+              title: "Senior Python Engineer",
+              company: { display_name: "River Systems" },
+              description: "Build ML pipelines in NYC.",
+              redirect_url: "https://www.adzuna.com/land/ad/491234567?se=abc12345678&utm_medium=api",
+              salary_min: 180_000,
+              salary_max: 220_000,
+            },
+          ],
+        }),
+      },
+    );
+    expect(adzRes.ok).toBe(true);
+    expect(adzRes.candidates).toHaveLength(1);
+    expect(adzRes.candidates[0]!.url).toBe("https://www.adzuna.com/land/ad/491234567?se=abc12345678&utm_medium=api");
+    expect(validateExternalUrl(adzRes.candidates[0]!.url)).toBe(adzRes.candidates[0]!.url);
+    expect(adzRes.candidates[0]!.priceCents).toBe(Math.round((200_000 * 100) / 12));
   });
 });

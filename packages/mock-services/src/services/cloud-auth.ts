@@ -39,7 +39,7 @@ import {
   PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH,
   parseProfileReviewWithdrawalProofRequest,
 } from "../../../core/src/svc/profile-review-withdrawal.ts";
-import { svcSign, svcVerify } from "../../../core/src/svc/svc-auth.ts";
+import { SVC_SIG_HEADER, svcSign, svcVerify } from "../../../core/src/svc/svc-auth.ts";
 import { jsonResponse, parseFormBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
 
@@ -180,6 +180,12 @@ function sha256Hex(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
 
+function deterministicUuid(tag: string): string {
+  const h = sha256Hex(tag);
+  const variantByte = ((Number.parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, "0");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variantByte}${h.slice(18, 20)}-${h.slice(20, 32)}`;
+}
+
 function makeHexCode(seed: number, seq: number): string {
   return `enso_${sha256Hex(`cloud-code:${seed}:${seq}`)}`;
 }
@@ -257,6 +263,7 @@ export async function handleCloudAuthRequest(
         response: jsonResponse({
           ok: true,
           replayed: true,
+          history: true,
           providerMessageIds: existing.providerMessageIds,
           acceptedAt: existing.acceptedAt,
         }),
@@ -268,6 +275,7 @@ export async function handleCloudAuthRequest(
         response: jsonResponse({
           ok: true,
           replayed: true,
+          history: true,
           providerMessageIds: existing.providerMessageIds,
           acceptedAt: existing.acceptedAt,
         }),
@@ -283,7 +291,7 @@ export async function handleCloudAuthRequest(
     st.deliveries.set(payload.id, { id: payload.id, request: payload, providerMessageIds, acceptedAt });
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ok: true, replayed: false, providerMessageIds, acceptedAt }),
+      response: jsonResponse({ ok: true, replayed: false, history: true, providerMessageIds, acceptedAt }),
       responseSummary: { deliveryId: payload.id, providerMessageIds },
     };
   }
@@ -485,9 +493,9 @@ export async function handleCloudAuthRequest(
         challenge,
         state: stateParam,
         networkSite,
-        userId: `cloud_user_${ctx.state.seed}_${ctx.state.seq}`,
-        organizationId: "org_eliza_twin",
-        stewardUserId: `steward_${ctx.state.seed}`,
+        userId: deterministicUuid(`cloud-user:${ctx.state.seed}:${ctx.state.seq}`),
+        organizationId: DEFAULT_ORG_ID,
+        stewardUserId: deterministicUuid(`cloud-steward:${ctx.state.seed}`),
         e164: defaultPhone,
         createdAtMs: nowMs,
         expiresAtMs: nowMs + 300_000,
@@ -560,9 +568,9 @@ export async function handleCloudAuthRequest(
       challenge,
       state: stateParam,
       networkSite: rawTarget,
-      userId: `cloud_user_${ctx.state.seed}_${ctx.state.seq}`,
-      organizationId: "org_eliza_twin",
-      stewardUserId: `steward_${ctx.state.seed}`,
+      userId: deterministicUuid(`cloud-user:${ctx.state.seed}:${ctx.state.seq}`),
+      organizationId: DEFAULT_ORG_ID,
+      stewardUserId: deterministicUuid(`cloud-steward:${ctx.state.seed}`),
       e164: phone,
       createdAtMs: nowMs,
       expiresAtMs: nowMs + 300_000,
@@ -591,7 +599,7 @@ export async function handleCloudAuthRequest(
     } catch {
       return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
     }
-    if (isProdDelegationExchange && req.headers.has("x-ntwrk-sig")) {
+    if (isProdDelegationExchange && req.headers.has(SVC_SIG_HEADER)) {
       const auth = await svcVerify(st.serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
       if (!auth.ok) {
         return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "unauthorized" }, 401) };
@@ -641,7 +649,7 @@ export async function handleCloudAuthRequest(
     });
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ...identity, identity, proof }, 200),
+      response: jsonResponse({ ok: true, ...identity, identity, proof }, 200),
       responseSummary: { userId: rec.userId, issuedProof: true },
     };
   }
@@ -659,7 +667,7 @@ export async function handleCloudAuthRequest(
     } catch {
       return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
     }
-    if (isProdDelegationValidate && req.headers.has("x-ntwrk-sig")) {
+    if (isProdDelegationValidate && req.headers.has(SVC_SIG_HEADER)) {
       const auth = await svcVerify(st.serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
       if (!auth.ok) {
         return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "unauthorized" }, 401) };
