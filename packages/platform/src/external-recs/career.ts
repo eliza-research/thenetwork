@@ -819,8 +819,8 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.snippet ?? row.summary ?? row.description ?? "", 220));
       const comp = stripInlineContacts(cleanExternalSnippet(row.compensation ?? row.salary ?? "", 60));
-      const rawUrl = typeof row.url === "string" ? row.url.trim() : "";
-      const canonicalUrl = rawUrl || (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
+      const rawUrl = typeof row.url === "string" ? validateExternalUrl(row.url.trim()) : null;
+      const canonicalUrl = rawUrl ?? (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
       if (!rawId || !title || !canonicalUrl) continue;
       const summary = comp
         ? `${desc || `${title}${company ? ` at ${company}` : ""}`} (${comp})`
