@@ -671,3 +671,41 @@ describe("corpRequest does not follow redirects", () => {
     }
   });
 });
+
+describe("DemandExchange Stage 2 requires a resolved offer", () => {
+  it("refuses an unresolved explicit offerId and leaves admitted offer, delivery count, and cleared bids unchanged", () => {
+    const corp = fundedCorp("unresolved-offer-stage2");
+    corp.demandExchange.registerMerchant("m_unres", "Roaster");
+    const stage1 = corp.demandExchange.admitStage1({
+      merchantId: "m_unres", offerId: "o_admitted", memberId: "adult_real", memberAge: 28, expectedUtility: 90, holdoutBucket: 50,
+    });
+    expect(stage1.ok).toBe(true);
+    // Bar the real recipient after Stage 1.
+    corp.ageAuthority.resolve({ personId: "adult_real", statedAge: 16 });
+
+    const beforeMerchant = corp.demandExchange.getMerchant("m_unres")!;
+    expect(beforeMerchant.state.deliveredCount).toBe(0);
+    expect(beforeMerchant.totalBidsClearedCents).toBe(0);
+
+    // An unresolved explicit offerId (including empty string) must fail with OFFER_NOT_FOUND rather than falling back.
+    for (const badOfferId of ["o_does_not_exist", ""]) {
+      const bad = corp.demandExchange.deliverOffer({
+        merchantId: "m_unres", offerId: badOfferId, memberId: "other_adult", memberAge: 30,
+        bidCents: 250, conciergeText: "Try this coffee shop nearby.",
+      });
+      expect(bad, `offerId=${JSON.stringify(badOfferId)}`).toMatchObject({ ok: false, code: "OFFER_NOT_FOUND" });
+    }
+    const afterMerchant = corp.demandExchange.getMerchant("m_unres")!;
+    expect(afterMerchant.state.deliveredCount).toBe(0);
+    expect(afterMerchant.totalBidsClearedCents).toBe(0);
+    expect(corp.demandExchange.getOffer("o_admitted")?.status).toBe("stage1_admitted");
+
+    // Omitting offerId when no Stage 1 admitted offer exists also fails with OFFER_NOT_FOUND.
+    corp.demandExchange.registerMerchant("m_empty", "Tea");
+    const noOffer = corp.demandExchange.deliverOffer({
+      merchantId: "m_empty", memberId: "other_adult", memberAge: 30,
+      bidCents: 200, conciergeText: "Try this tea shop nearby.",
+    });
+    expect(noOffer).toMatchObject({ ok: false, code: "OFFER_NOT_FOUND" });
+  });
+});

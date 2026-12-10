@@ -489,10 +489,20 @@ export class DemandExchangeEngine {
 
     // Resolve the offer before the age gate: the adult check belongs to the recipient recorded on
     // the offer at Stage 1, not to whoever the Stage 2 caller names (or omits).
-    const offer = input.offerId
+    const offer = input.offerId !== undefined
       ? this.offers.get(input.offerId)
       : this.findLatestMerchantOffer(merchant.merchantId, "stage1_admitted");
-    if (offer && offer.merchantId !== merchant.merchantId) {
+    if (!offer) {
+      return {
+        ok: false,
+        code: "OFFER_NOT_FOUND",
+        reason: input.offerId !== undefined
+          ? `Unknown demand offer '${input.offerId}'.`
+          : `No Stage 1 admitted demand offer found for merchant '${input.merchantId}'.`,
+        state: { ...merchant.state },
+      };
+    }
+    if (offer.merchantId !== merchant.merchantId) {
       return {
         ok: false,
         code: "OFFER_MERCHANT_MISMATCH",
