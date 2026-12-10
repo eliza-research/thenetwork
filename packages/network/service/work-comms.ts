@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   LeakGuard,
+  parseOptOut,
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
   type AppId,
@@ -582,8 +583,6 @@ const WORK_OOO_RE =
   /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
 const WORK_MINOR_RE =
   /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
-const WORK_STOP_RE =
-  /\b(?:stop|unsubscribe|opt[\s-]*out|do\s+not\s+(?:contact|email)|remove\s+me|leave\s+me\s+alone)\b/i;
 const WORK_SOFT_BOUNCE_RE =
   /\b(?:soft[\s_-]*bounce|transient|temporary|deferred|delivery\s+incomplete|mailbox\s+full|4\.\d+\.\d+)\b/i;
 
@@ -746,7 +745,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     rawType === "email.complained" ||
     rawType === "email.unsubscribed" ||
     rawType === "stop" ||
-    (text && WORK_STOP_RE.test(text))
+    (text !== undefined && parseOptOut(text).match !== "none")
   ) {
     return { kind: "stop", ...meta };
   }
