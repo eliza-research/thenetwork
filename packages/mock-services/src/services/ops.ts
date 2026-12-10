@@ -1121,6 +1121,27 @@ export async function handleOpsRequest(
           ),
         };
       }
+      const requiredStatus =
+        toolName === "claim_bounty" ? "open" : toolName === "submit_proof" ? "claimed" : "proof_submitted";
+      const resubmitProof = toolName === "submit_proof" && bounty.status === "proof_submitted";
+      if (bounty.status !== requiredStatus && !resubmitProof) {
+        return {
+          service: "rentahuman",
+          response: jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              error: {
+                code: -32009,
+                message: `Bounty ${targetId} is ${bounty.status}; ${toolName} requires ${requiredStatus}`,
+              },
+            },
+            200,
+            mcpHeaders,
+          ),
+          responseSummary: { bounty_id: bounty.bountyId, status: bounty.status, rejectedTool: toolName },
+        };
+      }
       let webhookEvent = "bounty.updated";
       if (toolName === "claim_bounty") {
         bounty.status = "claimed";

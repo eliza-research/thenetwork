@@ -623,15 +623,27 @@ describe("Digital Twin wire contracts", () => {
     });
     assert.equal(rahConflict.status, 409);
 
+    const rahClaim = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "claim_bounty", arguments: { bounty_id: rahCreate.result.bounty_id, worker_id: "wrk_rah_1" } } }),
+    })).json() as { result: { status: string } };
+    assert.equal(rahClaim.result.status, "claimed");
+    const rahProof = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "submit_proof", arguments: { bounty_id: rahCreate.result.bounty_id, proof_url: "https://example.com/rah-proof.jpg" } } }),
+    })).json() as { result: { status: string } };
+    assert.equal(rahProof.result.status, "proof_submitted");
     const rahApprove = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "approve_proof", arguments: { bounty_id: rahCreate.result.bounty_id } } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "approve_proof", arguments: { bounty_id: rahCreate.result.bounty_id } } }),
     })).json() as { result: { status: string } };
     assert.equal(rahApprove.result.status, "approved");
 
     const rahHooks = receiver.received.filter((r) => r.path === "/hooks/rah");
-    assert.equal(rahHooks.length, 2);
+    assert.equal(rahHooks.length, 4);
     for (const h of rahHooks) {
       assert.equal(h.headers["x-rentahuman-signature"], signRentAHumanPayload("rah_sec_1", h.rawBody));
     }
@@ -642,7 +654,7 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(rahState.bounties.length, 1);
     assert.equal(rahState.mcp.bounties.length, 1);
     assert.equal(rahState.mcp.bounties[0]!.status, "approved");
-    assert.equal(rahState.mcp.dispatchedWebhooks.length, 2);
+    assert.equal(rahState.mcp.dispatchedWebhooks.length, 4);
 
     await fetch(`${mock.url}/_mock/webhooks/register`, {
       method: "POST",
