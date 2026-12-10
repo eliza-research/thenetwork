@@ -1214,12 +1214,13 @@ describe("Autonomous Corporation Package — Live Loopback HTTP Round-Trips (All
       contributorId: "c_cloud",
       tier: "CloudGPU",
       tokensProcessed: 15_000,
-      rewardCents: 150,
+      rewardCents: 150,    
+      expectedToplocHash: "expected_corp_hash",
     });
     expect(bat.status).toBe(201);
     const bObj = bat.data.batch as Record<string, unknown>;
     expect(bObj.tier).toBe("cloud_gpu_fiat");
-    const ver = await cmpClient.verifyBatch(String(bObj.id), String(bObj.expectedToplocHash));
+    const ver = await cmpClient.verifyBatch(String(bObj.id), "expected_corp_hash");
     expect(ver.status).toBe(200);
 
     // 5. corp-missions (via CORP_MISSIONS_BASE_URL)
