@@ -117,7 +117,7 @@ async function readErrorBody(res: Response): Promise<{ code?: string; message?: 
   }
 }
 
-const MAX_RETRY_AFTER_MS = 900_000;
+const MAX_DATE_MS = 8_640_000_000_000_000;
 const MONTH_INDEX: Record<string, number> = {
   Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
 };
@@ -129,8 +129,8 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
   const h = res.headers.get("retry-after")?.trim();
   if (!h) return undefined;
   if (/^\d+(?:\.\d+)?$/.test(h)) {
-    const secs = Number(h);
-    return Number.isFinite(secs) ? Math.min(MAX_RETRY_AFTER_MS, secs * 1000) : undefined;
+    const delayMs = Number(h) * 1000;
+    return Number.isFinite(delayMs) && clock.now() + delayMs <= MAX_DATE_MS ? delayMs : undefined;
   }
   const dated = IMF_DATE_RX.exec(h) ?? RFC850_DATE_RX.exec(h);
   const asctime = dated ? null : ASCTIME_DATE_RX.exec(h);
@@ -143,7 +143,7 @@ function parseRetryAfter(res: Response, clock: Clock): number | undefined {
     || parsed.getUTCHours() !== Number(hour) || parsed.getUTCMinutes() !== Number(minute)
     || parsed.getUTCSeconds() !== Number(second);
   if (rolledOver) return undefined;
-  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, at - clock.now()));
+  return Math.max(0, at - clock.now());
 }
 
 const TRANSPORTS = new Set(["imessage", "sms", "rcs", "pending", "unknown"]);

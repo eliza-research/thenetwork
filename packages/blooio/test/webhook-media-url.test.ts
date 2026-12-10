@@ -100,7 +100,7 @@ describe("Blooio inbound media URL SSRF guard", () => {
     }
   });
 
-  test("a 429 Retry-After is capped and rolled-over HTTP-dates are rejected", async () => {
+  test("a 429 Retry-After keeps the provider deadline and rolled-over HTTP-dates are rejected", async () => {
     const nowMs = Date.UTC(2026, 11, 6, 9, 0, 0);
     const clock = new SimClock(nowMs);
     const sendWith = async (retryAfter: string) => {
@@ -132,10 +132,11 @@ describe("Blooio inbound media URL SSRF guard", () => {
     };
 
     await expectRetry("120", 120_000);
-    await expectRetry("901", 900_000);
-    await expectRetry("9".repeat(21), 900_000);
-    await expectRetry(new Date(nowMs + 2 * 60 * 60_000).toUTCString(), 900_000);
-    await expectRetry("Tue, 29 Feb 2028 09:00:00 GMT", 900_000);
+    await expectRetry("901", 901_000);
+    await expectRetry(new Date(nowMs + 2 * 60 * 60_000).toUTCString(), 7_200_000);
+    await expectRetry("Tue, 29 Feb 2028 09:00:00 GMT", Date.UTC(2028, 1, 29, 9) - nowMs);
+
+    await expectBlocked("9".repeat(21));
 
     await expectBlocked("Mon, 31 Feb 2027 09:00:00 GMT");
     await expectBlocked("Monday, 31-Feb-27 09:00:00 GMT");
