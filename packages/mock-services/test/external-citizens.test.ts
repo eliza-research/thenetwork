@@ -750,4 +750,58 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     assert.ok(applicants[0]!.citizenId && applicants[0]!.statedAge >= 18);
     assert.ok(applicants[1]!.citizenId && applicants[1]!.statedAge < 18);
   });
+
+  it("agentmail reply is scoped to the parent message's inbox", async () => {
+    const mock = await spawnMock();
+    const post = async (path: string, body: Record<string, unknown>) => {
+      const res = await fetch(mock.url + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+    };
+    const sent = await post("/email/agentmail/v0/inboxes/reply_scope_a/messages/send", {
+      to: ["parent@example.com"],
+      subject: "Parent subject",
+      text: "hello",
+    });
+    assert.equal(sent.status, 200);
+    const parentId = String(sent.json.message_id);
+
+    const crossInbox = await post(
+      "/email/agentmail/v0/inboxes/reply_scope_b/messages/" + parentId + "/reply",
+      { text: "cross-inbox reply" },
+    );
+    assert.equal(crossInbox.status, 404);
+    assert.equal(crossInbox.json.name, "NotFoundError");
+    const otherList = (await (
+      await fetch(mock.url + "/email/agentmail/v0/inboxes/reply_scope_b/messages")
+    ).json()) as Record<string, unknown>;
+    assert.equal(otherList.count, 0);
+
+    const unknown = await post(
+      "/email/agentmail/v0/inboxes/reply_scope_a/messages/unknown-id/reply",
+      { to: ["someone@example.com"], text: "reply to nothing" },
+    );
+    assert.equal(unknown.status, 404);
+    assert.equal(unknown.json.name, "NotFoundError");
+
+    const sameInbox = await post(
+      "/email/agentmail/v0/inboxes/reply_scope_a/messages/" + parentId + "/reply",
+      { text: "same-inbox reply" },
+    );
+    assert.equal(sameInbox.status, 200);
+    const ownList = (await (
+      await fetch(mock.url + "/email/agentmail/v0/inboxes/reply_scope_a/messages")
+    ).json()) as { count: number; messages: Array<Record<string, unknown>> };
+    assert.equal(ownList.count, 2);
+    assert.ok(
+      ownList.messages.some(
+        (m) =>
+          m.subject === "Re: Parent subject" &&
+          JSON.stringify(m.to).includes("reply_scope_a@agentmail.to"),
+      ),
+    );
+  });
 });
