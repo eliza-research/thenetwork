@@ -954,11 +954,17 @@ export class OutboundQueue {
       if (next === from) return undefined;
       if (next.phase === "ProviderFailed") {
         const error = `${u.errorCode ?? ""} ${u.errorMessage ?? ""}`.trim() || "failed";
-        const rows = await this.sql`update platform.outbound set status = 'failed',
-          transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
-          ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
-          to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
-          where id = ${row.id} and status = ${row.status} returning id`;
+        const rows = await this.sql.begin(async tx => {
+          const ended = await tx`update platform.outbound set status = 'failed',
+            transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
+            ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
+            to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
+            where id = ${row.id} and status = ${row.status} returning id`;
+          // spec/outboundReceipt.md lawFailedReceiptHasNoScrubbedRecipientCount: a receipt-owner acceptance
+          // counted this nonmember send; a failed receipt means it was not sent, so it keeps no count.
+          if (ended.length) await tx`delete from platform.outbound_recipient_window where outbound_id = ${row.id}`;
+          return ended;
+        });
         if (!rows.length) continue;
         if (row.personCap && returnsPersonSlot(next.phase)) await this.o.checks.capRelease?.(row).catch(() => {});
         return { id: row.id, app: row.app, memberId: row.memberId, status: "failed" };
