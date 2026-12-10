@@ -30,6 +30,16 @@ describe("venues runtime closure toggle", () => {
       expect(res.status).toBe(400);
     }
 
+    // A missing or unparseable body must not default to OPERATIONAL either.
+    for (const raw of ["", "{}", "null", "status=CLOSED_PERMANENTLY", "{\"status\":"]) {
+      const res = await fetch(`${mock.url}/_mock/venues/${id}/status`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: raw,
+      });
+      expect(res.status).toBe(400);
+    }
+
     const place = await fetch(`${mock.url}/google/places/v1/places/${id}`);
     expect(place.status).toBe(200);
     expect((await place.json()).businessStatus).toBe("CLOSED_PERMANENTLY");
