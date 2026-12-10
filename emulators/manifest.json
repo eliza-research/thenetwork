@@ -1521,7 +1521,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "f0ac5b13edaeda1147347ad59cb368e29b41d0dcbe37877ee1706fbbc6bba66e"
+      "contractHash": "30dc4e9f363683afe6f2ce62041fc3d0ecaaa9a333f6d405ec5f30ead1fc0351"
     },
     {
       "service": "wda",

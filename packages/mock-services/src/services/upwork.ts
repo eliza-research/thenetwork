@@ -92,7 +92,7 @@ export async function handleUpworkRequest(
     const openJobs = [...l2.upworkJobs.values()].filter((j) => j.status === "open");
     const byCity = openJobs.filter((j) => !city || j.city === city || j.remote);
     const matched = byCity.filter((j) => matchesQuery(`${j.title} ${j.description} ${j.category} ${j.skills.join(" ")}`, q));
-    const chosen = (matched.length > 0 ? matched : byCity).slice(0, limit);
+    const chosen = matched.slice(0, limit);
 
     const edges = chosen.map((j) => {
       const amountDollars = Number((j.budgetCents / 100).toFixed(2));
@@ -115,7 +115,7 @@ export async function handleUpworkRequest(
       };
     });
 
-    const connection = { totalCount: edges.length, edges };
+    const connection = { totalCount: matched.length, edges };
     const usesSearchAlias = queryStr.includes("marketplaceJobPostingsSearch");
     return {
       service: "upwork",
