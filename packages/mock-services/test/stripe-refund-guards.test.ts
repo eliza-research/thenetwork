@@ -24,6 +24,11 @@ describe("Stripe twin PaymentIntent confirm and refund guards", () => {
       return { status: res.status, json: (await res.json()) as Record<string, any> };
     };
 
+    // 0. Missing payment_intent on refund -> 400 parameter_missing
+    const omittedRefund = await post("/refunds", { amount: 999999 });
+    assert.equal(omittedRefund.status, 400);
+    assert.equal(omittedRefund.json.error?.code, "parameter_missing");
+
     // 1. Unknown PaymentIntent on refund -> 404
     const missingRefund = await post("/refunds", { payment_intent: "pi_missing", amount: 500 });
     assert.equal(missingRefund.status, 404);
