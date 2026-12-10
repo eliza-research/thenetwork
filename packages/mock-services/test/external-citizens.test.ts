@@ -750,4 +750,36 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     assert.ok(applicants[0]!.citizenId && applicants[0]!.statedAge >= 18);
     assert.ok(applicants[1]!.citizenId && applicants[1]!.statedAge < 18);
   });
+
+  it("rejects repeat dating unmatch/report instead of re-emitting moderation webhooks", async () => {
+    const mock = await spawnMock();
+    const sink = await spawnReceiver();
+    await registerWebhook(mock, "dating", `${sink.url}/wh/dating`);
+    const feed = (await (await fetch(`${mock.url}/dating/hinge/v1/feed?city=nyc`)).json()) as {
+      profiles: Array<{ id: string; age: number; mutualLike: boolean }>;
+    };
+    const profile = feed.profiles.find((p) => p.age >= 18 && p.mutualLike);
+    assert.ok(profile);
+    const likeJson = (await (
+      await fetch(`${mock.url}/dating/hinge/v1/like/${profile.id}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      })
+    ).json()) as { match: { id: string } };
+    const matchId = likeJson.match.id;
+    const unmatch = () =>
+      fetch(`${mock.url}/dating/hinge/v1/matches/${matchId}/unmatch`, { method: "POST" });
+    const report = () =>
+      fetch(`${mock.url}/dating/hinge/v1/matches/${matchId}/report`, { method: "POST" });
+    assert.equal((await unmatch()).status, 200);
+    assert.equal((await unmatch()).status, 409);
+    assert.equal((await report()).status, 200);
+    assert.equal((await report()).status, 409);
+    const types = sink.events
+      .filter((e) => e.path === "/wh/dating")
+      .map((e) => (e.json as { type?: string } | undefined)?.type);
+    assert.equal(types.filter((t) => t === "match.unmatched").length, 1);
+    assert.equal(types.filter((t) => t === "match.reported").length, 1);
+  });
 });
