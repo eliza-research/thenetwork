@@ -449,6 +449,14 @@ export async function handleEventsRequest(
     if (!eventId) {
       return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
     }
+    const ev = l2.events.get(eventId);
+    if (!ev || ev.site !== "luma") {
+      return {
+        service: "luma",
+        response: jsonResponse({ error: "event_not_found", eventId }, 404),
+        requestSummary: { site: "luma", op: "cancel.request", eventId },
+      };
+    }
     const token = ctx.registry.nextId(ctx.state, "luma_ctok");
     const expiresAt = new Date(nowMs + 15 * 60_000).toISOString();
     ctx.state.opsRecords.set(token, {
@@ -473,6 +481,14 @@ export async function handleEventsRequest(
     const shouldRefund = body.should_refund === true;
     if (!eventId) {
       return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
+    }
+    const ev = l2.events.get(eventId);
+    if (!ev || ev.site !== "luma") {
+      return {
+        service: "luma",
+        response: jsonResponse({ error: "event_not_found", eventId }, 404),
+        requestSummary: { site: "luma", op: "cancel", eventId, hasToken: Boolean(token) },
+      };
     }
     if (token) {
       const tokenRec = ctx.state.opsRecords.get(token);
