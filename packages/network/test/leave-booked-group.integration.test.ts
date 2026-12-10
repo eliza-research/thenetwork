@@ -74,6 +74,7 @@ async function leaveGroup(size: 3 | 4, phase: "booked" | "probing", notice: stri
         outcome: "accepted", providerMessageIds: outcome.replyIds.map(id => `sim:${id}`), historyRecorded: true,
       });
     }
+    return outcome;
   };
   try {
     await service.start();
@@ -116,11 +117,13 @@ async function leaveGroup(size: 3 | 4, phase: "booked" | "probing", notice: stri
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
     const before = phase === "probing" ? calls.length : 0;
+    let lastYesReplies: string[] = [];
     if (phase === "probing") {
       for (const index of [0, 1]) await answer(`yes-${index}`, people[index]!.e164, "yes");
       expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "probing" });
       await answer("leave", people[2]!.e164, "leave friends");
-      await answer("yes-3", people[3]!.e164, "yes");
+      const lastYes = await answer("yes-3", people[3]!.e164, "yes");
+      lastYesReplies = lastYes.outcome === "handled" ? lastYes.replies : [];
     } else {
       for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
       expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
@@ -138,6 +141,7 @@ async function leaveGroup(size: 3 | 4, phase: "booked" | "probing", notice: stri
     for (const person of phase === "probing" ? people.slice(0, 2) : others) {
       expect(heard(person)).toEqual(expect.arrayContaining([expect.stringContaining(notice)]));
     }
+    if (phase === "probing") expect([...lastYesReplies, ...heard(people[3]!)]).toEqual(expect.arrayContaining([expect.stringContaining(notice)]));
     for (const person of others) expect(heard(person).some(text => text.startsWith("Reminder:"))).toBe(reminder);
     const state = await runtime().pg.load();
     if (phase === "probing") expect(state?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", participants: ids.filter(id => id !== leaver) });
