@@ -294,12 +294,54 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect((await jsonPost(`${base}/proposals/${proposalId}/release`, {})).json.code).toBe("PROOF_REQUIRED_BEFORE_RELEASE");
 
     // Submit proof of fulfillment -> status becomes "fulfilled"
-    const proof = await jsonPost(`${base}/proposals/${proposalId}/proof`, {
-      attendanceCount: 34,
-      mediaHashes: ["sha256_salon_photo_01"],
-    });
+    const proof = await jsonPost(
+      `${base}/proposals/${proposalId}/proof`,
+      {
+        attendanceCount: 34,
+        mediaHashes: ["sha256_salon_photo_01"],
+      },
+      { "Idempotency-Key": "proof-initial-1" },
+    );
     expect(proof.status).toBe(200);
     expect((proof.json.proposal as Record<string, unknown>).status).toBe("fulfilled");
+
+    // Replaying the same Idempotency-Key still returns the original 200 without re-emitting proof.verified
+    const proofReplay = await jsonPost(
+      `${base}/proposals/${proposalId}/proof`,
+      {
+        attendanceCount: 34,
+        mediaHashes: ["sha256_salon_photo_01"],
+      },
+      { "Idempotency-Key": "proof-initial-1" },
+    );
+    expect(proofReplay.status).toBe(200);
+    expect(proofReplay.headers.get("x-idempotent-replayed")).toBe("true");
+
+    // Repeat proof submission on an already-fulfilled proposal must be rejected with 409
+    // without overwriting the verified proof or re-emitting proof.verified
+    const sinkBeforeRepeat = await jsonGet(`${mock.url}/_mock/state/webhooks-sink`);
+    const proofWebhooksBefore = (sinkBeforeRepeat.json.recent as Array<Record<string, unknown>>).filter((e) =>
+      String(e.path).includes("/webhooks-sink/corp/corp_sponsorship/proof.verified"),
+    ).length;
+    expect(proofWebhooksBefore).toBe(1);
+
+    const repeatProof = await jsonPost(`${base}/proposals/${proposalId}/proof`, {
+      attendanceCount: 99,
+      mediaHashes: ["sha256_tampered"],
+    });
+    expect(repeatProof.status).toBe(409);
+    expect(repeatProof.json.code).toBe("PROOF_ALREADY_VERIFIED");
+
+    const afterRepeat = await jsonGet(`${base}/proposals/${proposalId}`);
+    const storedProof = (afterRepeat.json.proposal as Record<string, unknown>).proof as Record<string, unknown>;
+    expect(storedProof.attendanceCount).toBe(34);
+    expect(storedProof.mediaHashes).toEqual(["sha256_salon_photo_01"]);
+
+    const sinkAfterRepeat = await jsonGet(`${mock.url}/_mock/state/webhooks-sink`);
+    const proofWebhooksAfter = (sinkAfterRepeat.json.recent as Array<Record<string, unknown>>).filter((e) =>
+      String(e.path).includes("/webhooks-sink/corp/corp_sponsorship/proof.verified"),
+    ).length;
+    expect(proofWebhooksAfter).toBe(1);
 
     // P0 FIX: Reject ALL mutations once fulfilled!
     const postFulfilledMut = await jsonPost(`${base}/proposals/${proposalId}/messages`, {

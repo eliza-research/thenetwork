@@ -519,6 +519,19 @@ export async function handleCorpSponsorshipRequest(
         response: jsonResponse(errBody, 409),
       };
     }
+    if (proposal.status === "fulfilled" || proposal.proofVerified) {
+      const errBody = {
+        ok: false,
+        code: "PROOF_ALREADY_VERIFIED",
+        error: "Fulfillment proof has already been verified for this proposal.",
+      };
+      idem.save(409, errBody);
+      return {
+        service: "corp_sponsorship",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { id, code: "PROOF_ALREADY_VERIFIED" },
+      };
+    }
     if (proposal.escrowStatus !== "funded") {
       const errBody = { ok: false, code: "ESCROW_NOT_FUNDED", error: "Escrow must be funded before submitting fulfillment proof." };
       idem.save(409, errBody);
