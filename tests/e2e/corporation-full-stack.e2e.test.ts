@@ -725,7 +725,7 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
           modelName: "qwen3-32b-open",
           tokensProcessed: 50_000,
           rewardCents: 150,
-        expectedToplocHash: "expected_e2e_hash",
+          expectedToplocHash: "expected_e2e_hash",
         },
         { idempotencyKey: "e2e-cmp-batch-1" },
       );
