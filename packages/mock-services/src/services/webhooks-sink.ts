@@ -133,7 +133,7 @@ export async function handleWebhooksSinkRequest(
           responseSummary: { kind: "alert", format: "slack", error: "invalid_payload" },
         };
       }
-      const slackBody = parsed as Record<string, unknown>; if (typeof slackBody.text !== "string" && !Array.isArray(slackBody.blocks) && !Array.isArray(slackBody.attachments)) { return { service: "webhooks_sink", response: new Response("no_text", { status: 400, headers: { "content-type": "text/plain; charset=utf-8" } }), responseSummary: { kind: "alert", format: "slack", error: "no_text" } }; } ctx.state.webhooksSink.alerts.push({
+      const slackBody = parsed as Record<string, unknown>; if (!(typeof slackBody.text === "string" && slackBody.text.length > 0) && !(Array.isArray(slackBody.blocks) && slackBody.blocks.length > 0) && !(Array.isArray(slackBody.attachments) && slackBody.attachments.length > 0)) { return { service: "webhooks_sink", response: new Response("no_text", { status: 400, headers: { "content-type": "text/plain; charset=utf-8" } }), responseSummary: { kind: "alert", format: "slack", error: "no_text" } }; } ctx.state.webhooksSink.alerts.push({
         receivedAtMs: nowMs,
         format: "slack",
         body: parsed as Record<string, unknown>,
