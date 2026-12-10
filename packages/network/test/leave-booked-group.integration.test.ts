@@ -20,7 +20,15 @@ const cases = [
 ] as const;
 
 test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear the truth when one member leaves the app", async ({ size, notice, reminder }) => {
-  const url = await migratedDb(`leave_booked_group_${size}`);
+  await leaveGroup(size, "booked", notice, reminder);
+}, 300_000);
+
+test.runIf(pgAvailable)("the others in a group plan that is still asking get booked when one invitee leaves the app", async () => {
+  await leaveGroup(4, "probing", "You're in", true);
+}, 300_000);
+
+async function leaveGroup(size: 3 | 4, phase: "booked" | "probing", notice: string, reminder: boolean) {
+  const url = await migratedDb(`leave_${phase}_group_${size}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.friends;
@@ -107,24 +115,32 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
     expect((await request(`/apps/friends/review/${encodeURIComponent(review.oppId)}`, {
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
-    for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
-    expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
-    for (const [index, person] of people.entries()) if (index !== 2) await answer(`thanks-${index}`, person.e164, "Great, see you there.");
-
-    const before = calls.length;
-    await answer("leave", people[2]!.e164, "leave friends");
+    const before = phase === "probing" ? calls.length : 0;
+    if (phase === "probing") {
+      for (const index of [0, 1]) await answer(`yes-${index}`, people[index]!.e164, "yes");
+      expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "probing" });
+      await answer("leave", people[2]!.e164, "leave friends");
+      await answer("yes-3", people[3]!.e164, "yes");
+    } else {
+      for (const [index, person] of people.entries()) await answer(`yes-${index}`, person.e164, "yes");
+      expect((await runtime().pg.load())?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
+      for (const [index, person] of people.entries()) if (index !== 2) await answer(`thanks-${index}`, person.e164, "Great, see you there.");
+    }
+    const after = phase === "probing" ? before : calls.length;
+    if (phase === "booked") await answer("leave", people[2]!.e164, "leave friends");
     for (let hour = 0; hour < 5 * 24; hour++) {
       clock.advance(HOUR);
       await runtime().tick();
       await runtime().deliver();
     }
     const others = people.filter((_, index) => index !== 2);
-    const heard = (person: typeof people[number]) => calls.slice(before).filter(call => call.to === person.e164).map(call => call.text);
-    for (const person of others) {
+    const heard = (person: typeof people[number]) => calls.slice(after).filter(call => call.to === person.e164).map(call => call.text);
+    for (const person of phase === "probing" ? people.slice(0, 2) : others) {
       expect(heard(person)).toEqual(expect.arrayContaining([expect.stringContaining(notice)]));
-      expect(heard(person).some(text => text.startsWith("Reminder:"))).toBe(reminder);
     }
+    for (const person of others) expect(heard(person).some(text => text.startsWith("Reminder:"))).toBe(reminder);
     const state = await runtime().pg.load();
+    if (phase === "probing") expect(state?.opps.find(o => o.id === review.oppId)).toMatchObject({ stage: "scheduled", participants: ids.filter(id => id !== leaver) });
     expect(JSON.stringify({ ...state, declinedIds: [] })).not.toContain(leaver);
     expect(await sql`select 1 from network.participations where app_id=${app.id} and member_id=${leaver}`).toHaveLength(0);
   } finally {
@@ -133,4 +149,4 @@ test.runIf(pgAvailable).each(cases)("the others in a booked group of $size hear 
     await sql.close();
     await dropDb(url);
   }
-}, 300_000);
+}
