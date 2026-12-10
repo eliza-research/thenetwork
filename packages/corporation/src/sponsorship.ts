@@ -425,6 +425,15 @@ export class SponsorshipEngine {
       };
     }
 
+    // Re-proposing an existing deal id would discard its escrow, negotiation and settlement record.
+    if (input.dealId !== undefined && this.deals.has(input.dealId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_DEAL_ID",
+        reason: `Sponsorship deal '${input.dealId}' already exists.`,
+      };
+    }
+
     const nextState = stepSponsorship(initialSponsorshipDeal, ev);
     const nowMs = this.clock.now();
     const dealId = input.dealId ?? this.nextId("deal");

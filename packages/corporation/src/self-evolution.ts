@@ -352,6 +352,16 @@ export class SelfEvolutionEngine {
       };
     }
 
+    // Re-clustering an existing proposal id would replace its protected-path classification, gate
+    // results and human sign-off state with a fresh proposal under the same audit identity.
+    if (input.proposalId !== undefined && this.proposals.has(input.proposalId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_PROPOSAL_ID",
+        reason: `Evolution proposal '${input.proposalId}' already exists.`,
+      };
+    }
+
     const nowMs = this.clock.now();
     const proposalId = input.proposalId ?? this.nextId("evo_pr");
     const proposal: ManagedEvolutionProposal = {
@@ -549,8 +559,9 @@ export class SelfEvolutionEngine {
     }
     const trimmedReviewer = reviewer.trim();
     if (reviewerAgeEvidence) {
-      const ageCheck = this.ageAuthority.assertAdult(
-        { personId: trimmedReviewer, ...reviewerAgeEvidence },
+      const ageCheck = this.ageAuthority.assertAdultSubject(
+        { personId: trimmedReviewer },
+        reviewerAgeEvidence,
         "Self-evolution human maintainer sign-off",
       );
       if (!ageCheck.ok) {

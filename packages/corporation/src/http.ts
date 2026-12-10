@@ -163,7 +163,13 @@ export async function corpRequest<T = Record<string, unknown>>(
     init.signal = AbortSignal.timeout(opts.timeoutMs);
   }
 
-  const url = fullPath.startsWith("http://") || fullPath.startsWith("https://") ? fullPath : `${base}${fullPath}`;
+  // The path is always relative to the configured base. An absolute or protocol-relative `path`
+  // would otherwise carry this client's bearer token and session header to a host the caller of
+  // this function chose, not the operator who configured the base URL.
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+    throw new Error("corpRequest path must be a base-relative path starting with a single '/'.");
+  }
+  const url = `${base}${fullPath}`;
   const res = await fetchFn(url, init);
   let data: unknown = {};
   const text = await res.text();

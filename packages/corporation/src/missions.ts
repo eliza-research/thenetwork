@@ -295,6 +295,14 @@ export class MissionsEngine {
       };
     }
 
+    // Re-creating a campaign would zero its boostSpentCents and lift the Bandit micro-boost cap.
+    if (input.campaignId !== undefined && this.campaigns.has(input.campaignId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_CAMPAIGN_ID",
+        reason: `Mission campaign '${input.campaignId}' already exists.`,
+      };
+    }
     const campaignId = input.campaignId ?? this.nextId("msn_cmp");
     const campaign: MissionCampaign = {
       campaignId,
@@ -331,12 +339,9 @@ export class MissionsEngine {
     missionRewardCents?: number;
     tier1PayoutCents?: number;
   }): MissionsResult<{ proof: MissionProofSubmission }> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.promoterId,
-        statedAge: input.promoterAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.promoterId, statedAge: input.promoterAge },
+      input.ageEvidence,
       "Paid growth mission promoter",
     );
     if (!ageCheck.ok) {
@@ -416,6 +421,16 @@ export class MissionsEngine {
     const campaign = this.campaigns.get(input.campaignId);
     const derivedCampaignReward = campaign ? campaign.tier2D7Cents + campaign.tier3D14Cents + campaign.tier4D30Cents : 0;
     const reward = Math.trunc(input.missionRewardCents ?? derivedCampaignReward);
+
+    // Checked before any promoter state is stepped: re-using a proof id would replace a vested or
+    // paid proof record with a fresh submission.
+    if (input.proofId !== undefined && this.proofs.has(input.proofId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_PROOF_ID",
+        reason: `Mission proof '${input.proofId}' already exists.`,
+      };
+    }
 
     const ev: MissionEvent = {
       type: "submitMissionProof",

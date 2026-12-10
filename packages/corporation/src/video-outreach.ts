@@ -174,12 +174,9 @@ export class VideoOutreachEngine {
   }
 
   scheduleCall(input: ScheduleVideoCallInput): VideoOutreachResult<{ call: ManagedVideoCall }> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.counterpartyId,
-        statedAge: input.recipientAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.counterpartyId, statedAge: input.recipientAge },
+      input.ageEvidence,
       "Disclosed AI video outreach",
     );
     if (!ageCheck.ok) {
@@ -246,6 +243,15 @@ export class VideoOutreachEngine {
       !videoOutreachEnabled(initialVideoCallSession, ev)
     ) {
       return { ok: false, code: "SCHEDULE_REJECTED", reason: "Call scheduling rejected by formal guard." };
+    }
+
+    // Re-scheduling an existing call id would erase its transcript, tool calls and metered cost.
+    if (input.callId !== undefined && this.calls.has(input.callId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_CALL_ID",
+        reason: `Video call '${input.callId}' already exists.`,
+      };
     }
 
     const nowMs = this.clock.now();

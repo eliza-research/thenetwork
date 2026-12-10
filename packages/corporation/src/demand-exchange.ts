@@ -229,12 +229,9 @@ export class DemandExchangeEngine {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
 
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.memberId,
-        statedAge: input.memberAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.memberId, statedAge: input.memberAge },
+      input.ageEvidence,
       "Demand Exchange Stage 1",
     );
     if (!ageCheck.ok) {
@@ -306,6 +303,16 @@ export class DemandExchangeEngine {
         ok: false,
         code: "STAGE1_NOT_ENABLED",
         reason: `Stage 1 admission not allowed for merchant '${input.merchantId}'.`,
+        state: { ...merchant.state },
+      };
+    }
+
+    // Re-admitting an existing offer id would replace a cleared or settled offer's formal state.
+    if (input.offerId !== undefined && this.offers.has(input.offerId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_OFFER_ID",
+        reason: `Demand offer '${input.offerId}' already exists.`,
         state: { ...merchant.state },
       };
     }
@@ -467,12 +474,9 @@ export class DemandExchangeEngine {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
 
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.memberId,
-        statedAge: input.memberAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.memberId, statedAge: input.memberAge },
+      input.ageEvidence,
       "Demand Exchange Stage 2",
     );
     if (!ageCheck.ok) {
