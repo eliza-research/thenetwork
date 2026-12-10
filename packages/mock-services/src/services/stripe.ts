@@ -837,7 +837,24 @@ export async function handleStripeRequest(
     }
     const remaining = Math.max(0, transfer.amount - transfer.amount_reversed);
     const requested = numField(body, "amount", remaining);
-    const revAmount = Math.max(0, Math.min(remaining, Math.round(requested)));
+    if (!Number.isInteger(requested) || requested <= 0 || requested > remaining) {
+      return {
+        service: "stripe",
+        response: jsonResponse(
+          {
+            error: {
+              type: "invalid_request_error",
+              code: "parameter_invalid_integer",
+              message: `Reversal amount must be a positive integer no greater than the remaining reversible amount (${remaining})`,
+            },
+          },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+    const revAmount = requested;
     const rev: StripeTransferReversalRecord = {
       id: ctx.registry.nextId(ctx.state, "trr"),
       object: "transfer_reversal",
