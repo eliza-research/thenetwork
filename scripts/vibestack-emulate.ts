@@ -401,6 +401,11 @@ export function refreshManifestHashes(
   options: RefreshManifestHashesOptions = {},
 ): RefreshManifestHashesResult {
   const policy = options.verified ?? "refuse";
+  if (policy !== "refuse" && policy !== "downgrade" && policy !== "allow") {
+    throw new Error(
+      `invalid verified refresh policy ${JSON.stringify(policy)}; expected "refuse", "downgrade", or "allow"`,
+    );
+  }
   const manifest = loadManifest(root, manifestPath);
   const changed: string[] = [];
   const verifiedChanged: string[] = [];

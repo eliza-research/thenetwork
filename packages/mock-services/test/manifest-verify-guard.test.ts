@@ -144,6 +144,17 @@ describe("refreshManifestHashes verified-entry guard", () => {
     expect(find("beta").status).toBe("verified");
   });
 
+  it("rejects unknown verified policy values before writing to disk", () => {
+    touch("alpha", "export const alpha = 2;\n");
+    const before = readRaw();
+    expect(() =>
+      refreshManifestHashes(root, DEFAULT_MANIFEST_PATH, {
+        verified: "deny" as unknown as "refuse",
+      }),
+    ).toThrow(/invalid verified refresh policy/i);
+    expect(readRaw()).toBe(before);
+  });
+
   describe("refresh-hashes CLI", () => {
     async function cli(args: string[]): Promise<{ code: number; stdout: string[]; stderr: string[] }> {
       const stdout: string[] = [];
