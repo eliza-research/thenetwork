@@ -49,10 +49,15 @@ const PROHIBITED_TOS_TIERS = new Set([
 
 const PII_TEXT_RE = /([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b\d{3}-\d{2}-\d{4}\b|(?:\+1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4})/i;
 
+function publicBatch(batch: CorpComputeBatchRecord) {
+  const { expectedToplocHash: _expectedToplocHash, ...rest } = batch;
+  return rest;
+}
+
 export function summarizeCorpComputePoolState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.computePool;
   return {
-    batches: [...st.batches.values()],
+    batches: [...st.batches.values()].map(publicBatch),
     payoutLedger: st.payoutLedger,
     totalPaidCents: st.totalPaidCents,
     rejectedAttempts: st.rejectedAttempts,
@@ -73,7 +78,7 @@ export async function handleCorpComputePoolRequest(
   const st = ctx.state.corp.computePool;
 
   if (sub === "/batches" && method === "GET") {
-    const page = paginateCorpList([...st.batches.values()], url);
+    const page = paginateCorpList([...st.batches.values()].map(publicBatch), url);
     return {
       service: "corp_compute_pool",
       response: jsonResponse({
@@ -214,7 +219,7 @@ export async function handleCorpComputePoolRequest(
       tier: batch.tier,
       rewardCents,
     });
-    const okBody = { ok: true, batch };
+    const okBody = { ok: true, batch: publicBatch(batch) };
     idem.save(201, okBody);
     return {
       service: "corp_compute_pool",
@@ -236,7 +241,7 @@ export async function handleCorpComputePoolRequest(
     }
     return {
       service: "corp_compute_pool",
-      response: jsonResponse({ ok: true, batch }),
+      response: jsonResponse({ ok: true, batch: publicBatch(batch) }),
     };
   }
 
