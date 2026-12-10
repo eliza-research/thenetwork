@@ -262,6 +262,17 @@ export class SelfEvolutionEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   verifyInvariants(): boolean {
     for (const p of this.proposals.values()) {
       if (!selfEvolutionInv(p.state)) return false;
@@ -363,7 +374,7 @@ export class SelfEvolutionEngine {
     }
 
     const nowMs = this.clock.now();
-    const proposalId = input.proposalId ?? this.nextId("evo_pr");
+    const proposalId = input.proposalId ?? this.nextFreeId("evo_pr", (id) => this.proposals.has(id));
     const proposal: ManagedEvolutionProposal = {
       proposalId,
       topic: input.topic,

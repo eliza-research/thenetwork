@@ -178,6 +178,17 @@ export class SponsorshipEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   verifyInvariants(): boolean {
     for (const deal of this.deals.values()) {
       if (!sponsorshipInv(deal.state)) return false;
@@ -434,9 +445,9 @@ export class SponsorshipEngine {
       };
     }
 
+    const dealId = input.dealId ?? this.nextFreeId("deal", (id) => this.deals.has(id));
     const nextState = stepSponsorship(initialSponsorshipDeal, ev);
     const nowMs = this.clock.now();
-    const dealId = input.dealId ?? this.nextId("deal");
     const deal: ManagedSponsorshipDeal = {
       dealId,
       cohortId: cohort.cohortId,

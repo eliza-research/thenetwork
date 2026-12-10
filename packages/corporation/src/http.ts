@@ -154,7 +154,9 @@ export async function corpRequest<T = Record<string, unknown>>(
   if (reqOpts?.idempotencyKey) {
     headers["Idempotency-Key"] = reqOpts.idempotencyKey;
   }
-  const init: RequestInit = { method, headers };
+  // Never follow redirects: fetch would replay custom headers such as `x-mock-session` to the
+  // redirect target, which the responding server chooses, not the operator who set the base URL.
+  const init: RequestInit = { method, headers, redirect: "manual" };
   if (body !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
@@ -171,6 +173,10 @@ export async function corpRequest<T = Record<string, unknown>>(
   }
   const url = `${base}${fullPath}`;
   const res = await fetchFn(url, init);
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400) || res.redirected) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(`corpRequest refused a redirect response (HTTP ${res.status}); redirects are never followed.`);
+  }
   let data: unknown = {};
   const text = await res.text();
   if (text.length > 0) {

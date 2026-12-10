@@ -136,6 +136,17 @@ export class DemandExchangeEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   registerMerchant(merchantId: string, name: string): MerchantExchangeRecord {
     const existing = this.merchants.get(merchantId);
     if (existing) return this.cloneMerchant(existing);
@@ -318,7 +329,7 @@ export class DemandExchangeEngine {
     }
 
     const nowMs = this.clock.now();
-    const offerId = input.offerId ?? this.nextId("dex_off");
+    const offerId = input.offerId ?? this.nextFreeId("dex_off", (id) => this.offers.has(id));
     let offerState = stepDemandExchange(baseOfferState, ev);
     const isPrimary = !this.primaryOfferByMerchant.has(merchant.merchantId) && canAdmitStage1(merchant.state, ageCheck.age, u, holdoutBucket);
     if (isPrimary) {
@@ -346,7 +357,9 @@ export class DemandExchangeEngine {
     const offer: ManagedDemandOffer = {
       offerId,
       merchantId: merchant.merchantId,
-      ...(input.memberId ? { memberId: input.memberId } : {}),
+      // The identity the age gate actually resolved (the action's subject, or the evidence's own
+      // person when the action named none). Stage 2 binds its adult check to this recipient.
+      ...(ageCheck.resolution.personId ? { memberId: ageCheck.resolution.personId } : {}),
       memberAge: ageCheck.age,
       expectedUtility: u,
       holdoutBucket,
@@ -474,8 +487,31 @@ export class DemandExchangeEngine {
       return { ok: false, code: "MERCHANT_NOT_FOUND", reason: `Unknown merchant '${input.merchantId}'.` };
     }
 
+    // Resolve the offer before the age gate: the adult check belongs to the recipient recorded on
+    // the offer at Stage 1, not to whoever the Stage 2 caller names (or omits).
+    const offer = input.offerId
+      ? this.offers.get(input.offerId)
+      : this.findLatestMerchantOffer(merchant.merchantId, "stage1_admitted");
+    if (offer && offer.merchantId !== merchant.merchantId) {
+      return {
+        ok: false,
+        code: "OFFER_MERCHANT_MISMATCH",
+        reason: `Demand offer '${offer.offerId}' does not belong to merchant '${input.merchantId}'.`,
+        state: { ...merchant.state },
+      };
+    }
+    const callerMemberId = input.memberId?.trim() || undefined;
+    if (offer?.memberId && callerMemberId && callerMemberId !== offer.memberId) {
+      return {
+        ok: false,
+        code: "OFFER_RECIPIENT_MISMATCH",
+        reason: `Demand offer '${offer.offerId}' was admitted for a different recipient.`,
+        state: { ...offer.state },
+      };
+    }
+
     const ageCheck = this.ageAuthority.assertAdultSubject(
-      { personId: input.memberId, statedAge: input.memberAge },
+      { personId: offer?.memberId ?? callerMemberId, statedAge: input.memberAge },
       input.ageEvidence,
       "Demand Exchange Stage 2",
     );
@@ -508,9 +544,6 @@ export class DemandExchangeEngine {
       };
     }
 
-    const offer = input.offerId
-      ? this.offers.get(input.offerId)
-      : this.findLatestMerchantOffer(merchant.merchantId, "stage1_admitted");
     const targetState = offer ? offer.state : merchant.state;
 
     if (targetState.holdoutCohort) {

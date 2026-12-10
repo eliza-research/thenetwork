@@ -184,6 +184,17 @@ export class ComputePoolEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   private nextChallengeNonce(): string {
     const a = this.rng.int(0, 0x7fffffff).toString(16).padStart(8, "0");
     const b = this.rng.int(0, 0x7fffffff).toString(16).padStart(8, "0");
@@ -296,7 +307,7 @@ export class ComputePoolEngine {
         reason: `Compute batch '${input.batchId}' already exists and cannot be re-assigned.`,
       };
     }
-    const batchId = input.batchId ?? this.nextId("cmp_bat");
+    const batchId = input.batchId ?? this.nextFreeId("cmp_bat", (id) => this.batches.has(id));
     const modelName = input.modelName ?? "qwen3-32b-open";
     const tokensProcessed = Math.max(1, Math.trunc(input.tokensProcessed ?? 10_000));
     const challengeNonce = input.challengeNonce ?? this.nextChallengeNonce();

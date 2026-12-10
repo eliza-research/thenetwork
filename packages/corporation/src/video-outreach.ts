@@ -139,6 +139,17 @@ export class VideoOutreachEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   verifyInvariants(): boolean {
     for (const c of this.calls.values()) {
       if (!videoOutreachInv(c.state)) return false;
@@ -255,7 +266,7 @@ export class VideoOutreachEngine {
     }
 
     const nowMs = this.clock.now();
-    const callId = input.callId ?? this.nextId("vid_call");
+    const callId = input.callId ?? this.nextFreeId("vid_call", (id) => this.calls.has(id));
     const call: ManagedVideoCall = {
       callId,
       provider: input.provider ?? "simli",

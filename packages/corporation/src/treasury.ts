@@ -249,6 +249,17 @@ export class TreasuryEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   getState(): TreasuryState {
     return { ...this.state };
   }
@@ -505,10 +516,12 @@ export class TreasuryEngine {
       return { ok: false, code, reason, state: this.getState() };
     }
 
+    // The payout id is final before the treasury is debited.
+    const payoutId = input.payoutId ?? this.nextFreeId("tr_pay", (id) => this.payoutIds.has(id));
     this.state = stepTreasury(this.state, ev);
     const currency: "USD" | "USDC" = input.rail === "IntlOssStablecoinOptIn" ? "USDC" : "USD";
     const payout: PayoutDisbursementRecord = {
-      payoutId: input.payoutId ?? this.nextId("tr_pay"),
+      payoutId,
       recipientId: input.recipientId,
       amountCents: amount,
       rail: input.rail,

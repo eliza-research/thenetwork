@@ -182,6 +182,17 @@ export class MissionsEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   private rollDailyBoostWindow(): string {
     const today = utcDayKey(this.clock.now());
     if (today !== this.boostDayKey) {
@@ -303,7 +314,7 @@ export class MissionsEngine {
         reason: `Mission campaign '${input.campaignId}' already exists.`,
       };
     }
-    const campaignId = input.campaignId ?? this.nextId("msn_cmp");
+    const campaignId = input.campaignId ?? this.nextFreeId("msn_cmp", (id) => this.campaigns.has(id));
     const campaign: MissionCampaign = {
       campaignId,
       title: input.title,
@@ -459,13 +470,14 @@ export class MissionsEngine {
       };
     }
 
+    // The proof id is final before any promoter state is stepped.
+    const proofId = input.proofId ?? this.nextFreeId("msn_prf", (id) => this.proofs.has(id));
     const next = stepMission(current, ev);
     this.promoterStates.set(input.promoterId, next);
     this.seenQrCodes.add(qrCode);
     this.seenNonces.add(nonce);
     this.seenMediaHashes.add(mediaHash);
 
-    const proofId = input.proofId ?? this.nextId("msn_prf");
     const proof: MissionProofSubmission = {
       proofId,
       campaignId: input.campaignId,
