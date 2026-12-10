@@ -1065,7 +1065,7 @@ export interface CorpDemandAdmissionRecord {
   category: string;
   expectedUtility: number;
   bidBlindVerified: true;
-  status: "admitted";
+  status: "admitted" | "filled";
   createdAtMs: number;
 }
 
