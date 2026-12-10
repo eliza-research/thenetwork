@@ -871,7 +871,11 @@ export async function handleVenuesRequest(
   if (toggleMatch && (req.method === "POST" || req.method === "PUT")) {
     const id = decodeURIComponent(toggleMatch[1]!);
     const body = await parseJsonBody(req);
-    const rawStatus = strField(body, "status", "OPERATIONAL").toUpperCase();
+    const knownStatuses = ["OPERATIONAL", "CLOSED_TEMPORARILY", "CLOSED_TEMPORARY", "CLOSED_PERMANENTLY", "CLOSED_PERMANENT"];
+    if (body.status !== undefined && (typeof body.status !== "string" || !knownStatuses.includes(body.status.trim().toUpperCase()))) {
+      return { service: "venues", response: jsonResponse({ ok: false, error: `Unknown venue status: ${String(body.status)}` }, 400) };
+    }
+    const rawStatus = strField(body, "status", "OPERATIONAL").trim().toUpperCase();
     const mapped: TwinGoogleBusinessStatus =
       rawStatus === "CLOSED_TEMPORARILY" || rawStatus === "CLOSED_TEMPORARY"
         ? "CLOSED_TEMPORARILY"
