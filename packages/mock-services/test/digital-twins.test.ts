@@ -335,6 +335,34 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(parsedContent.ok, true);
   });
 
+  it("caps LLM twin completion usage at max_completion_tokens", async () => {
+    const mock = await spawnMock(34);
+    const chat = async (extra: Record<string, unknown>) => {
+      const res = await fetch(mock.url + "/llm/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer openai-test" },
+        body: JSON.stringify({
+          model: "gpt-6-luna",
+          messages: [{ role: "user", content: "hi" }],
+          ...extra,
+        }),
+      });
+      assert.equal(res.status, 200);
+      return (await res.json()) as {
+        usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+      };
+    };
+    const capped = await chat({ max_completion_tokens: 1 });
+    assert.equal(capped.usage.completion_tokens, 1);
+    assert.equal(capped.usage.total_tokens, capped.usage.prompt_tokens + 1);
+    const uncapped = await chat({});
+    assert.ok(uncapped.usage.completion_tokens > 1);
+    assert.equal(
+      uncapped.usage.total_tokens,
+      uncapped.usage.prompt_tokens + uncapped.usage.completion_tokens,
+    );
+  });
+
   it("serves all Discovery routes including Meetup GraphQL, 7-city Socrata, YouTube Atom, Partiful JSON-LD, and rate-limits", async () => {
     const mock = await spawnMock(44);
 
