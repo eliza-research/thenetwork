@@ -472,9 +472,9 @@ export async function handleDiscoveryRequest(
     const matched = allUsers.filter((u) => {
       if (cleaned.length === 0) return true;
       const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login}`.toLowerCase();
-      return cleaned.some((t) => hay.includes(t));
+      return cleaned.every((t) => hay.includes(t));
     });
-    const chosen = (matched.length > 0 ? matched : allUsers).slice(0, ghPerPage);
+    const chosen = matched.slice(0, ghPerPage);
     const items = chosen.map((u) => ({
       login: u.login,
       id: u.id,
@@ -500,7 +500,7 @@ export async function handleDiscoveryRequest(
     return {
       service: "discovery",
       response: jsonResponse(
-        { total_count: matched.length > 0 ? matched.length : allUsers.length, incomplete_results: false, items },
+        { total_count: matched.length, incomplete_results: false, items },
         200,
         rateHeaders,
       ),
