@@ -1650,8 +1650,17 @@ export async function handleOpsRequest(
       return { service: "tremendous", response: jsonResponse({ errors: { message: "Order not found" } }, 404) };
     }
     const priorStatus = String(rec.payload.status ?? "EXECUTED");
+    if (priorStatus === "CANCELLED" || priorStatus === "FAILED") {
+      // Terminal orders do not transition again: a repeat cancel must not
+      // overwrite cancelled_at, refund twice, or re-dispatch the failure webhook.
+      return {
+        service: "tremendous",
+        response: jsonResponse({ order: rec.payload }, 200),
+        responseSummary: { id, status: priorStatus },
+      };
+    }
     const amountCents = Number(rec.payload.amount_cents ?? 0) || 0;
-    if (priorStatus !== "CANCELLED" && priorStatus !== "FAILED" && amountCents > 0) {
+    if (amountCents > 0) {
       ctx.state.tremendousBalanceCents += amountCents;
     }
     rec.payload.status = "CANCELLED";
