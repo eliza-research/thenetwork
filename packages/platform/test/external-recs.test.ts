@@ -2286,4 +2286,56 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(validateExternalUrl(adzRes.candidates[0]!.url)).toBe(adzRes.candidates[0]!.url);
     expect(adzRes.candidates[0]!.priceCents).toBe(Math.round((200_000 * 100) / 12));
   });
+
+  test("Partiful skips a dead submitted URL instead of losing the live ones after it", async () => {
+    const liveHtml = `<html><head><meta property="og:title" content="Rooftop Board Games"></head><body><script type="application/ld+json">${JSON.stringify({
+      "@type": "Event",
+      name: "Rooftop Board Games",
+      description: "Board games on a roof in Brooklyn",
+      startDate: "2026-11-20T23:00:00Z",
+      location: { name: "Williamsburg Rooftop" },
+    })}</script></body></html>`;
+    const fetchImpl: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("deletedEvent1")) return textResponse("not found", 404);
+      if (url.includes("flakyEvent22")) throw new Error("socket reset");
+      return textResponse(liveHtml);
+    };
+    const ctx = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: {},
+      fetchImpl,
+    };
+    const query = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+    const res = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: {
+        nyc: [
+          "https://partiful.com/e/deletedEvent1",
+          "https://partiful.com/e/flakyEvent22",
+          "https://partiful.com/e/liveEvent333",
+        ],
+      },
+    }).fetchCandidates(query, ctx);
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.url)).toEqual(["https://partiful.com/e/liveEvent333"]);
+
+    // When every submitted URL fails, the failure is still reported, not hidden as an empty success.
+    const allDead = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: { nyc: ["https://partiful.com/e/deletedEvent1"] },
+    }).fetchCandidates(query, ctx);
+    expect(allDead.ok).toBe(false);
+    expect(allDead.candidates).toEqual([]);
+    expect(allDead.errorReason).toBe("partiful_http_404");
+  });
 });
