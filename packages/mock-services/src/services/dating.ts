@@ -406,6 +406,13 @@ export async function handleDatingRequest(
     const profileId = passMatch[1]
       ? decodeURIComponent(passMatch[1])
       : strField(body, "profileId", "") || strField(body, "id", "");
+    const profile = l2.datingProfiles.get(profileId);
+    if (!profile || profile.app !== app) {
+      return {
+        service: "dating",
+        response: jsonResponse({ error: "profile_not_found", app, profileId }, 404),
+      };
+    }
     return {
       service: "dating",
       response: jsonResponse({ ok: true, app, profileId, action: "passed" }),
