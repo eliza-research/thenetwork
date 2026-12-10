@@ -283,6 +283,9 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     const mailHtml = await (await fetch(`${server.url}/web/mail`, { headers: { "x-mock-session": session } })).text();
     expect(mailHtml).toContain("Checking availability for NYC casting.");
 
+    const malformedMailRes = await fetch(`${server.url}/web/mail/%zz`, { headers: { "x-mock-session": session } });
+    expect(malformedMailRes.status).toBe(404);
+
     const gmailRes = await fetch(`${server.url}/gmail`, { headers: { "x-mock-session": session } });
     expect(gmailRes.status).toBe(200);
 

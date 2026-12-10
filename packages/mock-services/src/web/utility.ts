@@ -52,7 +52,13 @@ export async function handleUtilityWeb(
 
   const mailDetail = /^\/web\/mail\/([^/]+)$/.exec(path);
   if (mailDetail) {
-    const id = decodeURIComponent(mailDetail[1]!);
+    let id = mailDetail[1]!;
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // A malformed escape names no message; fall through to the 404 below
+      // with the raw segment instead of throwing URIError.
+    }
     const email = ctx.state.emailMessages.get(id);
     if (!email) {
       return {
