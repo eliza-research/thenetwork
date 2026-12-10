@@ -157,6 +157,9 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
     });
     const extId = await launchOnTwin(registry, "tiktok_ads", "adv_7", 1);
+    // Create must carry advertiser_id so the twin stores the campaign under
+    // the same advertiser the status update later scopes to.
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.accountId).toBe("adv_7");
 
     const paused = await registry.pauseCampaign({
       platform: "tiktok_ads",

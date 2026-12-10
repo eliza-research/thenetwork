@@ -406,6 +406,7 @@ export class AdAdapterRegistry {
             }
           : input.platform === "tiktok_ads"
             ? {
+                advertiser_id: resolved.accountId,
                 campaign_name: input.campaignName,
                 city: input.city,
                 objective_type: input.objective,

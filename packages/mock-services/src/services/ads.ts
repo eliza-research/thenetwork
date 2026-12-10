@@ -446,8 +446,9 @@ export async function handleAdsRequest(
     }
 
     if ((req.method === "GET" || req.method === "POST") && normSub === "/open_api/v1.3/report/integrated/get") {
+      const advId = url.searchParams.get("advertiser_id")?.trim() || strField(body, "advertiser_id", "");
       const list = [...ctx.state.adCampaigns.values()]
-        .filter((c) => c.platform === "tiktok_ads")
+        .filter((c) => c.platform === "tiktok_ads" && (!advId || c.accountId === advId))
         .map((c) => ({
           dimensions: { campaign_id: c.id },
           metrics: {
@@ -478,6 +479,7 @@ export async function handleAdsRequest(
 
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
       const ids = Array.isArray(body.campaign_ids) ? body.campaign_ids.map(String) : [];
+      const advId = strField(body, "advertiser_id", "");
       const operationStatus = strField(body, "operation_status", "");
       const nextStatus =
         operationStatus === "DISABLE" ? "PAUSED" : operationStatus === "ENABLE" ? "ACTIVE" : null;
@@ -486,7 +488,7 @@ export async function handleAdsRequest(
       }
       for (const cid of ids) {
         const camp = ctx.state.adCampaigns.get(cid);
-        if (!camp || camp.platform !== "tiktok_ads") {
+        if (!camp || camp.platform !== "tiktok_ads" || (advId && camp.accountId !== advId)) {
           return { service, response: jsonResponse({ code: 40001, message: `Campaign ${cid} not found` }, 404, headers), rateLimit: rateMeta };
         }
         camp.status = nextStatus;
