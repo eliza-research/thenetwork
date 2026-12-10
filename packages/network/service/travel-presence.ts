@@ -144,7 +144,8 @@ const TRAVEL_CANCEL_RX = new RegExp(
 );
 
 export function travelCancellationCommand(text: string): { city: City } | undefined {
-  const line = text.trim().replace(/[.!]$/, "").replace(/[^\S\n]+/g, " ");
+  // Collapse the spaces first, so a spaced final mark ("My NYC trip is cancelled !") is dropped too.
+  const line = text.trim().replace(/[^\S\n]+/g, " ").replace(/ ?[.!]$/, "");
   const match = TRAVEL_CANCEL_RX.exec(line);
   if (!match) return;
   const named = match.slice(1).find(part => part !== undefined)!.toLowerCase();

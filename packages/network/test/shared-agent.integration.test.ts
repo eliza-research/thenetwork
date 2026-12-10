@@ -434,7 +434,8 @@ test("a trip cancellation text removes the saved trip", async () => {
   expect(removedReply).toContain("Removed");
   expect(removedReply).toContain(day(20));
   expect(removedReply).toContain(day(22));
-  const cancelledAgain = await declare("travel-cancel-text-again", "my trip to Chicago is cancelled");
+  // A space before the final mark, as some keyboards add, still cancels the trip.
+  const cancelledAgain = await declare("travel-cancel-text-again", "My trip to Chicago is cancelled !");
   expect(cancelledAgain.status).toBe(200);
   expect(await tripsOf(memberId)).toEqual([{ city: "sf" }]);
   expect((await cancelledAgain.json()).replies[0]).toContain(day(40));
