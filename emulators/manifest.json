@@ -369,7 +369,7 @@
         "packages/mock-services/src/services/corp-video-avatar.ts"
       ],
       "status": "unverified",
-      "contractHash": "06c82ca401f105a65daba469c83c837d07d505c51958828551e46084a58dc14e",
+      "contractHash": "468c3e7d7102c9685ac21df5d123cb5e140bb70873cb8b88281f8f33991f932f",
       "notes": "Stateful video avatar and meeting bot twin (LiveKit/Simli/Tavus/Recall.ai) with AI disclosure, 2-party consent, and Reg D gates."
     },
     {
