@@ -587,11 +587,20 @@ export async function handleEventsRequest(
     const body = await parseJsonBody(req);
     const eventId = strField(body, "event_api_id", "") || strField(body, "event_id", "");
     const guestId = strField(body, "guest_id", "") || strField(body, "guest_api_id", "") || strField(body, "id", "");
-    const status = strField(body, "status", "approved") as SeedEventGuest["status"];
+    const statusRaw = strField(body, "status", "approved");
     const ev = l2.events.get(eventId);
-    if (!ev) {
+    if (!ev || ev.site !== "luma") {
       return { service: "luma", response: jsonResponse({ error: "event_not_found", eventId }, 404) };
     }
+    if (
+      statusRaw !== "approved" &&
+      statusRaw !== "pending_approval" &&
+      statusRaw !== "waitlist" &&
+      statusRaw !== "declined"
+    ) {
+      return { service: "luma", response: jsonResponse({ error: "invalid_status", status: statusRaw }, 400) };
+    }
+    const status: SeedEventGuest["status"] = statusRaw;
     const idx = ev.guests.findIndex((g) => g.id === guestId);
     if (idx < 0) {
       return { service: "luma", response: jsonResponse({ error: "guest_not_found", guestId }, 404) };
