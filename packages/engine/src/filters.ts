@@ -687,6 +687,13 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
     // Fall back to the longest interval if the first is short.
     const longest = [...ov.intervals].sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0]!;
     c.window = { start: longest[0], end: longest[1] };
+    // The longest interval can still be shorter than the minimum: the geo gate
+    // totals shared hours across fragments (geo.ts overlapInMarkets), so a pair
+    // can pass it with no single slot long enough to meet in. Refuse instead of
+    // proposing a sub-minimum meeting window.
+    if (c.window.end - c.window.start < Math.min(cfg.minOverlapHours * HOUR, (end - start) * 0.99)) {
+      return "no_presence_overlap";
+    }
   }
   return null;
 }
