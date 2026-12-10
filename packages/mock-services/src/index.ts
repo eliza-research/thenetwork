@@ -45,7 +45,6 @@ import {
   handleCfAccessRequest,
   mintCfAccessJwt,
   rotateCfAccessKey,
-  summarizeCfAccessKeyring,
   summarizeCfAccessState,
   type MockCfAccessMintOptions,
 } from "./services/cf-access.ts";
@@ -504,7 +503,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
   if (service === "cloud_auth" || service === "cloud-auth") return summarizeCloudAuthState(state);
-  if (service === "cf_access" || service === "cf-access") return summarizeCfAccessKeyring(state);
+  if (service === "cf_access" || service === "cf-access") return summarizeCfAccessState(state);
   if (service === "webhooks_sink" || service === "webhooks-sink") {
     return {
       ...summarizeWebhooksSinkState(state),
@@ -1199,8 +1198,6 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     if (path.startsWith("/_mock/cf-access/")) {
       const cfCtrlRes = await handleCfAccessControlRequest(ctx, req, url);
       if (cfCtrlRes) return cfCtrlRes;
-      const cfRes = await handleCfAccessRequest(ctx, req, url);
-      if (cfRes) return cfRes.response;
     }
     if (path.startsWith("/_mock/tiles/")) {
       const tileRes = handleTilesRequest(ctx, req, url);

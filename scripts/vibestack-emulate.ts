@@ -10,6 +10,7 @@ import {
   resolveManifestStatus,
   saveManifest,
   type AuditedExternalService,
+  type EmulatorEntry,
   type ExternalServiceAudit,
   type ExternalServiceReference,
 } from "../tools/vibestack/vibestack/emulate/registry.ts";
@@ -351,15 +352,75 @@ export function auditThenetworkExternalServices(
   };
 }
 
-/** Recompute `contractHash` for every entry in `emulators/manifest.json` from current files on disk. */
-export function refreshManifestHashes(root = REPO_ROOT, manifestPath = DEFAULT_MANIFEST_PATH): number {
+/**
+ * How `refreshManifestHashes` treats `status: "verified"` entries whose tracked files changed
+ * since the stored `contractHash` was stamped:
+ * - `"refuse"` (default): throw `VerifiedHashDriftError` and write nothing.
+ * - `"downgrade"`: restamp the hash, set `status: "unverified"`, and clear `verifiedAt` + `verifiedEndpoints`.
+ * - `"allow"`: restamp the hash and keep `status: "verified"` (explicit operator override only).
+ */
+export type VerifiedRefreshPolicy = "refuse" | "downgrade" | "allow";
+
+export interface RefreshManifestHashesOptions {
+  readonly verified?: VerifiedRefreshPolicy;
+}
+
+export interface RefreshManifestHashesResult {
+  /** Total entries in the manifest. */
+  readonly total: number;
+  /** Services whose `contractHash` changed. */
+  readonly changed: readonly string[];
+  /** `verified` services whose `contractHash` changed (drifted since verification). */
+  readonly verifiedChanged: readonly string[];
+  /** Services downgraded from `verified` to `unverified` by this refresh. */
+  readonly downgraded: readonly string[];
+}
+
+/** Thrown when a refresh would silently restamp `verified` entries whose files changed. */
+export class VerifiedHashDriftError extends Error {
+  readonly services: readonly string[];
+  constructor(services: readonly string[], manifestPath: string) {
+    super(
+      `refusing to restamp contractHash for ${services.length} verified emulator entr${services.length === 1 ? "y" : "ies"} ` +
+        `in ${manifestPath} whose files changed since verification: ${services.join(", ")}. ` +
+        "Re-run `emulate verify` against captures to re-verify, pass --downgrade-verified to mark them unverified, " +
+        "or pass --allow-verified to keep the verified status without re-verification.",
+    );
+    this.name = "VerifiedHashDriftError";
+    this.services = services;
+  }
+}
+
+/**
+ * Recompute `contractHash` for every entry in `emulators/manifest.json` from current files on disk.
+ * Entries stamped `verified` are guarded: see `VerifiedRefreshPolicy`. Nothing is written when the refresh is refused.
+ */
+export function refreshManifestHashes(
+  root = REPO_ROOT,
+  manifestPath = DEFAULT_MANIFEST_PATH,
+  options: RefreshManifestHashesOptions = {},
+): RefreshManifestHashesResult {
+  const policy = options.verified ?? "refuse";
   const manifest = loadManifest(root, manifestPath);
-  const updatedEntries = manifest.entries.map((entry) => ({
-    ...entry,
-    contractHash: computeContractHash(root, entry.files),
-  }));
+  const changed: string[] = [];
+  const verifiedChanged: string[] = [];
+  const downgraded: string[] = [];
+  const updatedEntries = manifest.entries.map((entry): EmulatorEntry => {
+    const contractHash = computeContractHash(root, entry.files);
+    if (contractHash === entry.contractHash) return entry;
+    changed.push(entry.service);
+    if (entry.status !== "verified") return { ...entry, contractHash };
+    verifiedChanged.push(entry.service);
+    if (policy !== "downgrade") return { ...entry, contractHash };
+    downgraded.push(entry.service);
+    const { verifiedAt: _verifiedAt, verifiedEndpoints: _verifiedEndpoints, ...rest } = entry;
+    return { ...rest, status: "unverified", contractHash };
+  });
+  if (policy === "refuse" && verifiedChanged.length > 0) {
+    throw new VerifiedHashDriftError(verifiedChanged, manifestPath);
+  }
   saveManifest(root, { ...manifest, version: 1, entries: updatedEntries }, manifestPath);
-  return updatedEntries.length;
+  return { total: updatedEntries.length, changed, verifiedChanged, downgraded };
 }
 
 function extractManifestFlag(args: readonly string[]): string {
@@ -383,7 +444,7 @@ export async function runThenetworkEmulateCli(
 
   if (!subcommand || subcommand === "--help" || subcommand === "-h" || subcommand === "help") {
     out(
-      `${EMULATE_USAGE}\n\nAdditional repo command:\n  refresh-hashes [--manifest <path>]\n      Recompute contractHash for every entry in emulators/manifest.json from disk.`,
+      `${EMULATE_USAGE}\n\nAdditional repo command:\n  refresh-hashes [--downgrade-verified | --allow-verified] [--manifest <path>] [--json]\n      Recompute contractHash for every entry in emulators/manifest.json from disk.\n      Refuses (exit 1, nothing written) when a verified entry's files changed since verification.\n      --downgrade-verified  restamp and mark those entries unverified (clears verifiedAt + verifiedEndpoints).\n      --allow-verified      restamp and keep verified status without re-verification (explicit override).`,
     );
     return 0;
   }
@@ -422,12 +483,40 @@ export async function runThenetworkEmulateCli(
     }
 
     if (subcommand === "refresh-hashes") {
-      const count = refreshManifestHashes(root, manifestPath);
+      const allowVerified = rest.includes("--allow-verified");
+      const downgradeVerified = rest.includes("--downgrade-verified");
+      if (allowVerified && downgradeVerified) {
+        throw new Error("refresh-hashes: --allow-verified and --downgrade-verified are mutually exclusive");
+      }
+      const result = refreshManifestHashes(root, manifestPath, {
+        verified: downgradeVerified ? "downgrade" : allowVerified ? "allow" : "refuse",
+      });
       const status = resolveManifestStatus(root, loadManifest(root, manifestPath), manifestPath);
       if (wantsJson) {
-        out(JSON.stringify({ ok: true, updated: count, summary: status.summary }, null, 2));
+        out(
+          JSON.stringify(
+            {
+              ok: true,
+              updated: result.total,
+              changed: result.changed,
+              verifiedChanged: result.verifiedChanged,
+              downgraded: result.downgraded,
+              summary: status.summary,
+            },
+            null,
+            2,
+          ),
+        );
       } else {
-        out(`✓ Refreshed contractHash for ${count} emulator entries in ${manifestPath} (stale: ${status.summary.stale})`);
+        out(
+          `✓ Refreshed contractHash for ${result.total} emulator entries in ${manifestPath} ` +
+            `(changed: ${result.changed.length}, stale: ${status.summary.stale})`,
+        );
+        if (result.downgraded.length > 0) {
+          out(`  downgraded verified -> unverified: ${result.downgraded.join(", ")}`);
+        } else if (result.verifiedChanged.length > 0) {
+          out(`  warning: kept verified status without re-verification (--allow-verified): ${result.verifiedChanged.join(", ")}`);
+        }
       }
       return 0;
     }
