@@ -1554,9 +1554,24 @@ export async function handleOpsRequest(
       rewardObj.value && typeof rewardObj.value === "object" && !Array.isArray(rewardObj.value)
         ? (rewardObj.value as Record<string, unknown>)
         : {};
-    const denominationUsd = Number(valueObj.denomination ?? body.amount_usd ?? 0) || 0;
+    const rawDenomination = valueObj.denomination ?? body.amount_usd;
+    const denominationUsd = Number(rawDenomination ?? 0) || 0;
     const currencyCode = strField(valueObj, "currency_code", "USD");
     const amountCents = denominationUsd > 0 ? Math.round(denominationUsd * 100) : numField(body, "amount_cents", 2500);
+    if (
+      (rawDenomination !== undefined && !(denominationUsd > 0)) ||
+      !Number.isInteger(amountCents) ||
+      amountCents <= 0
+    ) {
+      return {
+        service: "tremendous",
+        response: jsonResponse(
+          { errors: { message: "Payout amount must be a positive whole number of cents" } },
+          400,
+        ),
+        responseSummary: { error: "invalid_amount" },
+      };
+    }
     if (amountCents > ctx.state.tremendousBalanceCents) {
       return {
         service: "tremendous",
