@@ -361,13 +361,19 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     // P0 FIX: Wrong TOPLOC hash returns 422 WITHOUT leaking expectedToplocHash AND permanently blocks retries!
     const badBatchRes = await jsonPost(`${base}/batches`, {
       contributorId: "contrib_probe",
+      expectedToplocHash: "expected_bad_hash",
       tier: "byok_local",
       tokensProcessed: 20_000,
       rewardCents: 100,
     });
     const badBatch = badBatchRes.json.batch as Record<string, unknown>;
     const badBatchId = String(badBatch.id);
-    const leakedSecretHash = String(badBatch.expectedToplocHash);
+    expect(badBatch.expectedToplocHash).toBeUndefined();
+    const listedBatches = await jsonGet(`${base}/batches`);
+    expect(JSON.stringify(listedBatches.json)).not.toContain("expected_bad_hash");
+    const fetchedBatch = await jsonGet(`${base}/batches/${badBatchId}`);
+    expect((fetchedBatch.json.batch as Record<string, unknown>).expectedToplocHash).toBeUndefined();
+    const leakedSecretHash = "expected_bad_hash";
 
     const failedVerify = await jsonPost(`${base}/batches/${badBatchId}/verify`, { toplocHash: "tampered_hash" });
     expect(failedVerify.status).toBe(422);
@@ -383,6 +389,7 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     // Happy path: fresh compliant batch verifies cleanly and credits payout ledger
     const goodBatchRes = await jsonPost(`${base}/batches`, {
       contributorId: "contrib_m4",
+      expectedToplocHash: "expected_good_hash",
       tier: "cloud_gpu_fiat",
       modelName: "qwen3-32b-q4",
       tokensProcessed: 40_000,
@@ -390,7 +397,8 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     });
     const goodBatch = goodBatchRes.json.batch as Record<string, unknown>;
     const goodId = String(goodBatch.id);
-    const expectedHash = String(goodBatch.expectedToplocHash);
+    expect(goodBatch.expectedToplocHash).toBeUndefined();
+    const expectedHash = "expected_good_hash";
 
     const okVerify = await jsonPost(`${base}/batches/${goodId}/verify`, { toplocHash: expectedHash });
     expect(okVerify.status).toBe(200);
