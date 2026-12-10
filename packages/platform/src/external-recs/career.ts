@@ -915,7 +915,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       let structuredPriceCents: number | undefined;
       if (salMin !== undefined || salMax !== undefined) {
         const mid = salMin !== undefined && salMax !== undefined ? (salMin + salMax) / 2 : (salMax ?? salMin)!;
-        const monthlyCents = mid >= 30_000 ? Math.round((mid * 100) / 12) : Math.round(mid * 100);
+        const monthlyCents = Math.round((mid * 100) / 12);
         if (monthlyCents > 0 && monthlyCents <= MAX_EXTERNAL_GIG_PRICE_CENTS) structuredPriceCents = monthlyCents;
       }
       const priceCents = structuredPriceCents ?? parseCompensationCents(desc);
@@ -1896,7 +1896,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
                     : undefined;
               const monthlyFromAnnual =
                 annualSalaryCents !== undefined
-                  ? Math.round(annualSalaryCents >= 3_000_000 ? annualSalaryCents / 12 : annualSalaryCents)
+                  ? Math.round(annualSalaryCents / 12)
                   : undefined;
               const priceCents =
                 monthlyFromAnnual !== undefined && monthlyFromAnnual <= MAX_EXTERNAL_GIG_PRICE_CENTS
