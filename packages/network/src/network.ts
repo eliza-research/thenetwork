@@ -9291,8 +9291,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       const tz = this.cityTz();
       for (const id of fallback.members) {
         const m = this.members.get(id);
-        if (m && ev) this.send(m, copy.planEvent(ev.title, whenPhrase(ev.start, tz), ev.listing?.venue ?? ev.area),
-          { type: "info", items: [{ key: ev.id, label: ev.title, tags: ev.tags }] }, "info");
+        if (m && ev && this.send(m, copy.planEvent(ev.title, whenPhrase(ev.start, tz), ev.listing?.venue ?? ev.area),
+          { type: "info", items: [{ key: ev.id, label: ev.title, tags: ev.tags }] }, "info") !== "refused") continue;
+        this.noteFor(id, copy.planNotTogether);
       }
     } else if (fallback.kind === "next_week") for (const id of fallback.members) this.noteFor(id, copy.planNotTogether);
   }
