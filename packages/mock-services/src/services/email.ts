@@ -619,6 +619,17 @@ export async function handleEmailRequest(
     if (amReplyMatch) {
       const parentId = decodeURIComponent(amReplyMatch[2]!);
       const parent = ctx.state.emailMessages.get(parentId);
+      if (!parent || parent.provider !== "agentmail" || (parent.inboxId && parent.inboxId !== inboxId)) {
+        return {
+          service: "agentmail",
+          response: jsonResponse(
+            { name: "NotFoundError", message: "Message '" + parentId + "' not found" },
+            404,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       inReplyTo = parent?.inReplyTo ?? parentId;
       const toRaw = body.to;
       to = Array.isArray(toRaw)
