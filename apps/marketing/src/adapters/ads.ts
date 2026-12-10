@@ -789,7 +789,7 @@ export class AdAdapterRegistry {
 
   private buildStatusUpdateRequest(
     platform: AdPlatform,
-    resolved: { campaignUrl: string },
+    resolved: { campaignUrl: string; accountId: string },
     externalCampaignId: string,
     status: "ACTIVE" | "PAUSED",
     accountId?: string,
@@ -831,7 +831,7 @@ export class AdAdapterRegistry {
         url: resolved.campaignUrl.replace(/\/campaign\/create\/?$/, "/campaign/status/update/"),
         method: "POST",
         body: {
-          advertiser_id: accountId ?? "act_default",
+          advertiser_id: resolved.accountId,
           campaign_ids: [externalCampaignId],
           operation_status: status === "PAUSED" ? "DISABLE" : "ENABLE",
         },

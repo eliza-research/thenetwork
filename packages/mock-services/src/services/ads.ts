@@ -422,7 +422,7 @@ export async function handleAdsRequest(
     const normSub = subPath.replace(/^\/v1\.3(?=\/open_api\/v1\.3\/)/, "").replace(/^\/v1\.3\//, "/open_api/v1.3/");
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/create" || normSub === "/campaign/create")) {
       const id = ctx.registry.nextId(ctx.state, "ttads_c");
-      const advId = strField(body, "advertiser_id", "adv_default");
+      const advId = strField(body, "advertiser_id", "").trim() || "adv_default";
       const campaign: AdCampaignState = {
         id,
         platform: "tiktok_ads",
@@ -446,7 +446,7 @@ export async function handleAdsRequest(
     }
 
     if ((req.method === "GET" || req.method === "POST") && normSub === "/open_api/v1.3/report/integrated/get") {
-      const advId = url.searchParams.get("advertiser_id")?.trim() || strField(body, "advertiser_id", "");
+      const advId = url.searchParams.get("advertiser_id")?.trim() || strField(body, "advertiser_id", "").trim();
       const list = [...ctx.state.adCampaigns.values()]
         .filter((c) => c.platform === "tiktok_ads" && (!advId || c.accountId === advId))
         .map((c) => ({
@@ -479,18 +479,22 @@ export async function handleAdsRequest(
 
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
       const ids = Array.isArray(body.campaign_ids) ? body.campaign_ids.map(String) : [];
-      const advId = strField(body, "advertiser_id", "");
+      const advId = strField(body, "advertiser_id", "").trim();
       const operationStatus = strField(body, "operation_status", "");
       const nextStatus =
         operationStatus === "DISABLE" ? "PAUSED" : operationStatus === "ENABLE" ? "ACTIVE" : null;
       if (nextStatus === null) {
         return { service, response: jsonResponse({ code: 40001, message: "Invalid operation_status" }, 400, headers), rateLimit: rateMeta };
       }
+      const camps: AdCampaignState[] = [];
       for (const cid of ids) {
         const camp = ctx.state.adCampaigns.get(cid);
         if (!camp || camp.platform !== "tiktok_ads" || (advId && camp.accountId !== advId)) {
           return { service, response: jsonResponse({ code: 40001, message: `Campaign ${cid} not found` }, 404, headers), rateLimit: rateMeta };
         }
+        camps.push(camp);
+      }
+      for (const camp of camps) {
         camp.status = nextStatus;
       }
       return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };

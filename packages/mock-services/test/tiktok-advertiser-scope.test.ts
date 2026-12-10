@@ -85,4 +85,66 @@ describe("tiktok advertiser_id scoping", () => {
       ),
     ).toEqual([second]);
   });
+
+  it("rejects a mixed batch atomically: no campaign changes when one id is foreign", async () => {
+    const own = await createCampaign("adv_1", "Batch own");
+    const foreign = await createCampaign("adv_2", "Batch foreign");
+
+    const res = await jsonPost(`${mock.url}/ads/tiktok/open_api/v1.3/campaign/status/update`, {
+      advertiser_id: "adv_1",
+      campaign_ids: [own, foreign],
+      operation_status: "DISABLE",
+    });
+    expect(res.status).toBe(404);
+    expect(await campaignStatus(own)).toBe("ACTIVE");
+    expect(await campaignStatus(foreign)).toBe("ACTIVE");
+  });
+
+  it("trims advertiser_id in status update and report bodies", async () => {
+    const id = await createCampaign("adv_1", "Padded adv");
+    const other = await createCampaign("adv_2", "Other adv");
+
+    const paused = await jsonPost(`${mock.url}/ads/tiktok/open_api/v1.3/campaign/status/update`, {
+      advertiser_id: " adv_1 ",
+      campaign_ids: [id],
+      operation_status: "DISABLE",
+    });
+    expect(paused.status).toBe(200);
+    expect(await campaignStatus(id)).toBe("PAUSED");
+
+    const report = await jsonPost(`${mock.url}/ads/tiktok/open_api/v1.3/report/integrated/get`, {
+      advertiser_id: " adv_1 ",
+    });
+    expect(report.status).toBe(200);
+    expect(
+      (report.json.data.list as Array<{ dimensions: { campaign_id: string } }>).map(
+        (row) => row.dimensions.campaign_id,
+      ),
+    ).toEqual([id]);
+    expect(other).toBeTruthy();
+  });
+
+  it("treats a whitespace-only advertiser_id as unscoped in the report and default on create", async () => {
+    const first = await createCampaign("adv_1", "Whitespace report adv_1");
+    const created = await jsonPost(`${mock.url}/ads/tiktok/open_api/v1.3/campaign/create`, {
+      advertiser_id: "   ",
+      campaign_name: "Whitespace create",
+    });
+    expect(created.status).toBe(200);
+    const createdId = created.json.data.campaign_id as string;
+
+    const state = await fetch(`${mock.url}/_mock/state/ads`);
+    const data = (await state.json()) as { campaigns: Array<{ id: string; accountId: string }> };
+    expect(data.campaigns.find((c) => c.id === createdId)?.accountId).toBe("adv_default");
+
+    const report = await jsonPost(`${mock.url}/ads/tiktok/open_api/v1.3/report/integrated/get`, {
+      advertiser_id: "   ",
+    });
+    expect(report.status).toBe(200);
+    const ids = (report.json.data.list as Array<{ dimensions: { campaign_id: string } }>).map(
+      (row) => row.dimensions.campaign_id,
+    );
+    expect(ids).toContain(first);
+    expect(ids).toContain(createdId);
+  });
 });
