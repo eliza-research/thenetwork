@@ -156,9 +156,13 @@ export function createLiveFiatPayoutTransport(
           return { kind: "unknown" };
         }
         if (!res.ok) return classifyLiveHttpFailure(claim, res.status);
-        const body = (await res.json().catch(() => ({}))) as { id?: string; order?: { id?: string } };
+        const body = (await res.json().catch(() => ({}))) as { id?: string; status?: string; order?: { id?: string; status?: string } };
         const ref = (typeof body.order?.id === "string" ? body.order.id : typeof body.id === "string" ? body.id : "").trim();
-        if (!ref) return { kind: "unknown" };
+        const orderStatus = typeof body.order?.status === "string" ? body.order.status : body.status;
+        if (orderStatus === "FAILED" || orderStatus === "CANCELLED") {
+          return { kind: "no_effect", claim, externalRef: `rejected:fiat_tremendous:order_${orderStatus.toLowerCase()}` };
+        }
+        if (!ref || orderStatus !== "EXECUTED") return { kind: "unknown" };
         rememberSettled(claim.correlation, ref);
         return { kind: "settled", claim, externalRef: ref };
       }
@@ -226,10 +230,10 @@ export function createLiveFiatPayoutTransport(
         }
         if (!res.ok) return { kind: "unknown" };
         const body = (await res.json().catch(() => ({}))) as {
-          orders?: Array<{ id?: string; external_id?: string }>;
+          orders?: Array<{ id?: string; external_id?: string; status?: string }>;
         };
         const match = Array.isArray(body.orders)
-          ? body.orders.find((o) => o.external_id === claim.correlation && typeof o.id === "string" && o.id.trim().length > 0)
+          ? body.orders.find((o) => o.external_id === claim.correlation && o.status === "EXECUTED" && typeof o.id === "string" && o.id.trim().length > 0)
           : undefined;
         if (!match?.id) return { kind: "unknown" };
         const ref = match.id.trim();
