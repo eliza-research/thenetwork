@@ -313,6 +313,8 @@ describe("Pass 3 Wave 2: Live Top-1 venue pivot, red-line backups, and 5-city ti
       expect(venueBookingLink(seedWithBooking.venue.name, seedWithBooking.city)).toBe(seedWithBooking.venue.bookingUrl);
     }
     expect(venueBookingLink("Nonexistent Spot", "sf")).toBeUndefined();
+    expect(venueBookingLink("Brooklyn Museum", "nyc")).toBe("https://secure.brooklynmuseum.org/");
+    expect(venueBookingLink("Brooklyn Museum", "sf")).toBeUndefined();
   });
 });
 
