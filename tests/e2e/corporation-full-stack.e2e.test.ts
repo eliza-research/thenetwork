@@ -698,8 +698,8 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
       expect(holdoutFill.status).toBe(201);
       expect((holdoutFill.data.fill as Record<string, unknown>).outcome).toBe("holdout_organic");
 
-      const commFill = await demandExchange.createFill(
-        { admissionId, sponsorId: "vital_bk", memberId: "adult_alice", holdoutBucket: 42, bidCents: 250 },
+      const adm2 = await demandExchange.admitStage1({ slotKey: "bouldering_bk", expectedUtility: 85 }, { idempotencyKey: "e2e-de-adm-2" }); expect(adm2.status).toBe(201); const admissionId2 = String((adm2.data.admission as Record<string, unknown>).id); const commFill = await demandExchange.createFill(
+        { admissionId: admissionId2, sponsorId: "vital_bk", memberId: "adult_alice", holdoutBucket: 42, bidCents: 250 },
         { idempotencyKey: "e2e-de-fill-comm" },
       );
       expect(commFill.status).toBe(201);
