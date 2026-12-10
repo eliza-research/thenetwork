@@ -24,6 +24,9 @@ test.each([
   "I haven't been there",
   "I haven't been there, that place looks fun",
   "I have not been there, that spot works",
+  "it's not at all too far",
+  "it's not remotely too loud",
+  "I never said to change the venue",
 ])("negated venue complaint %s does not swap the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
