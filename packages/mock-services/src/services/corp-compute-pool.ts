@@ -327,7 +327,7 @@ export async function handleCorpComputePoolRequest(
     });
     const okBody = {
       ok: true,
-      batch,
+      batch: publicBatch(batch),
       payout,
       totalPaidCents: st.totalPaidCents,
     };
