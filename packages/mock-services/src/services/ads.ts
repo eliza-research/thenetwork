@@ -19,6 +19,10 @@ const BASE_CTR: Record<AdCampaignState["platform"], number> = {
   x_ads: 0.015,
 };
 
+function unknownStatus(value: unknown, allowed: readonly string[]): boolean {
+  return value !== undefined && !(typeof value === "string" && allowed.includes(value));
+}
+
 export function advanceAdAuctions(
   ctx: ServiceContext,
   hours = 1,
@@ -144,6 +148,17 @@ export async function handleAdsRequest(
           rateLimit: rateMeta,
         };
       }
+      if (unknownStatus(body.status, ["ACTIVE", "PAUSED"])) {
+        return {
+          service,
+          response: jsonResponse(
+            { error: { code: 100, type: "OAuthException", message: "(#100) Invalid parameter: status must be ACTIVE or PAUSED" } },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       const id = ctx.registry.nextId(ctx.state, kind === "adsets" ? "meta_as" : "meta_c");
       const campaign: AdCampaignState = {
         id,
@@ -239,6 +254,17 @@ export async function handleAdsRequest(
       if (!campaign || campaign.platform !== "meta_ads") {
         return { service, response: jsonResponse({ error: { code: 100, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
+      if (unknownStatus(body.status, ["ACTIVE", "PAUSED"])) {
+        return {
+          service,
+          response: jsonResponse(
+            { error: { code: 100, type: "OAuthException", message: "(#100) Invalid parameter: status must be ACTIVE or PAUSED" } },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       const nextStatus = strField(body, "status");
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
@@ -285,6 +311,13 @@ export async function handleAdsRequest(
         if (!target || target.platform !== "google_ads") {
           return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${firstUpdate.resourceName} not found` } }, 404, headers), rateLimit: rateMeta };
         }
+        if (unknownStatus(firstUpdate.status, ["ENABLED", "PAUSED"])) {
+          return {
+            service,
+            response: jsonResponse({ error: { code: 400, message: "Invalid status: must be ENABLED or PAUSED" } }, 400, headers),
+            rateLimit: rateMeta,
+          };
+        }
         if (firstUpdate.status === "PAUSED") target.status = "PAUSED";
         else if (firstUpdate.status === "ENABLED") target.status = "ACTIVE";
         return {
@@ -303,6 +336,13 @@ export async function handleAdsRequest(
         atomicCampaignCreate ??
         (ops[0]?.create as Record<string, unknown> | undefined) ??
         body;
+      if (unknownStatus(firstCreate.status, ["ENABLED", "PAUSED"])) {
+        return {
+          service,
+          response: jsonResponse({ error: { code: 400, message: "Invalid status: must be ENABLED or PAUSED" } }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
       const budgetMicros =
         numField(atomicBudgetCreate ?? {}, "amountMicros", 0) ||
         Number(atomicBudgetCreate?.amountMicros ?? 0) ||
@@ -501,6 +541,13 @@ export async function handleAdsRequest(
       const accountId = campMatch[1]!;
       const id = ctx.registry.nextId(ctx.state, "rdads_c");
       const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
+      if (unknownStatus(dataObj.configured_status, ["ACTIVE", "PAUSED"])) {
+        return {
+          service,
+          response: jsonResponse({ error: { code: 400, message: "Invalid configured_status: must be ACTIVE or PAUSED" } }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
       const budgetMicro = numField(dataObj, "daily_budget_micro", 0);
       const dailyBudgetCents = budgetMicro > 0
         ? Math.max(100, Math.round(budgetMicro / 10_000))
@@ -536,6 +583,13 @@ export async function handleAdsRequest(
         return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
       const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
+      if (unknownStatus(dataObj.configured_status, ["ACTIVE", "PAUSED"])) {
+        return {
+          service,
+          response: jsonResponse({ error: { code: 400, message: "Invalid configured_status: must be ACTIVE or PAUSED" } }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
       const nextStatus = strField(dataObj, "configured_status", "");
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
@@ -587,6 +641,13 @@ export async function handleAdsRequest(
     const campMatch = /^\/12\/accounts\/([^/]+)\/campaigns$/.exec(subPath);
     if (req.method === "POST" && campMatch) {
       const accountId = campMatch[1]!;
+      if (unknownStatus(body.entity_status, ["ACTIVE", "PAUSED"])) {
+        return {
+          service,
+          response: jsonResponse({ error: { code: 400, message: "Invalid entity_status: must be ACTIVE or PAUSED" } }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
       const id = ctx.registry.nextId(ctx.state, "xads_c");
       const budgetMicro = numField(body, "daily_budget_amount_local_micro", 0);
       const dailyBudgetCents = budgetMicro > 0
@@ -621,6 +682,13 @@ export async function handleAdsRequest(
       const campaign = ctx.state.adCampaigns.get(campaignId);
       if (!campaign || campaign.platform !== "x_ads" || campaign.accountId !== accountId) {
         return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
+      }
+      if (unknownStatus(body.entity_status, ["ACTIVE", "PAUSED"])) {
+        return {
+          service,
+          response: jsonResponse({ error: { code: 400, message: "Invalid entity_status: must be ACTIVE or PAUSED" } }, 400, headers),
+          rateLimit: rateMeta,
+        };
       }
       const nextStatus = strField(body, "entity_status", "");
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
