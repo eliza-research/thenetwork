@@ -547,6 +547,28 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     );
   });
 
+  it("dating pass returns profile_not_found for unknown or cross-app profiles", async () => {
+    const mock = await spawnMock(404);
+    const unknown = await fetch(mock.url + "/dating/hinge/v1/pass/nope", { method: "POST" });
+    assert.equal(unknown.status, 404);
+    assert.equal(((await unknown.json()) as { error: string }).error, "profile_not_found");
+    const feed = (await (await fetch(mock.url + "/dating/hinge/v1/feed?city=nyc")).json()) as { profiles: Array<{ id: string }> };
+    assert.ok(feed.profiles.length >= 1);
+    const hingeId = feed.profiles[0]!.id;
+    const crossApp = await fetch(mock.url + "/dating/tinder/v1/pass/" + hingeId, { method: "POST" });
+    assert.equal(crossApp.status, 404);
+    assert.equal(((await crossApp.json()) as { error: string }).error, "profile_not_found");
+    const sameApp = await fetch(mock.url + "/dating/hinge/v1/pass/" + hingeId, { method: "POST" });
+    assert.equal(sameApp.status, 200);
+    assert.equal(((await sameApp.json()) as { action: string }).action, "passed");
+    const bodyForm = await fetch(mock.url + "/dating/hinge/v1/pass", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ profileId: hingeId }),
+    });
+    assert.equal(bodyForm.status, 200);
+  });
+
   it("enforces Blooio STOP opt-out, Twilio StatusCallback & venue DTMF, Social spam shadowban, Dating/ATS/Exchange/Events/RentAHuman/Dub/Stripe parity", async () => {
     const mock = await spawnMock(303);
     const sink = await spawnReceiver();
