@@ -209,6 +209,34 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     expect(wdaStatus.status).toBe(200);
   });
 
+  test("Workers AI choice probabilities sum to 1 for single and empty criteria", async () => {
+    const ask = async (criteria: Record<string, string>) => {
+      const res = await fetch(
+        server.url + "/cf/client/v4/accounts/acc_twin/ai/run/@cf/cloudflare/clef-flash",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: "Bearer twin-api-key" },
+          body: JSON.stringify({
+            questions: { pick: { type: "choice", instructions: "Pick one", criteria } },
+          }),
+        },
+      );
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as {
+        result: { answers: { pick: { choice: string; probabilities: Record<string, number> } } };
+      };
+      return json.result.answers.pick;
+    };
+    const single = await ask({ only: "the only option" });
+    expect(single.choice).toBe("only");
+    expect(single.probabilities).toEqual({ only: 1 });
+    const empty = await ask({});
+    expect(empty.choice).toBe("average");
+    expect(empty.probabilities).toEqual({ average: 1 });
+    const two = await ask({ a: "first", b: "second" });
+    expect(Object.values(two.probabilities).sort((x, y) => x - y)).toEqual([0.28, 0.72]);
+  });
+
   test("Layer-2 APIs, 5 HTML5 Web Twin families, /web/mail + /gmail coexistence, and captcha_wave 403", async () => {
     const session = "l2-web-suite";
     const headers = { "content-type": "application/json", "x-mock-session": session };
