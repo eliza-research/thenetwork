@@ -188,6 +188,15 @@ export async function handleUpworkRequest(
         response: jsonResponse({ ok: false, error: "job_not_found", jobId }, 404),
       };
     }
+    if (job.status !== "open") {
+      return {
+        service: "upwork",
+        response: jsonResponse(
+          { ok: false, error: "job_not_open", jobId, status: job.status },
+          409,
+        ),
+      };
+    }
     const proposal: SeedUpworkProposal = {
       id: ctx.registry.nextId(ctx.state, "upw_prop"),
       jobId: job.id,
