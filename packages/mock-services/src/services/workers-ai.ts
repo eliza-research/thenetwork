@@ -238,11 +238,12 @@ export async function handleWorkersAiRequest(
         : Number(rng.range(maxIdx * 0.42, maxIdx * 0.82).toFixed(3));
       answers[qId] = { type: "score", score };
     } else if (qType === "choice") {
-      const keys = q.criteria && !Array.isArray(q.criteria) ? Object.keys(q.criteria) : ["average"];
+      const criteriaKeys = q.criteria && !Array.isArray(q.criteria) ? Object.keys(q.criteria) : [];
+      const keys = criteriaKeys.length > 0 ? criteriaKeys : ["average"]; 
       const choice = keys[rng.int(0, Math.max(0, keys.length - 1))] ?? "average";
       const probs: Record<string, number> = {};
       for (const k of keys) {
-        probs[k] = k === choice ? 0.72 : Number((0.28 / Math.max(1, keys.length - 1)).toFixed(4));
+        probs[k] = keys.length === 1 ? 1 : k === choice ? 0.72 : Number((0.28 / (keys.length - 1)).toFixed(4));
       }
       answers[qId] = { type: "choice", choice, probabilities: probs };
     }
