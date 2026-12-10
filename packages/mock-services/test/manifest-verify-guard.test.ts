@@ -155,6 +155,17 @@ describe("refreshManifestHashes verified-entry guard", () => {
     expect(readRaw()).toBe(before);
   });
 
+  it("rejects explicit null verified policy even when only unverified entries drifted", () => {
+    touch("gamma", "export const gamma = 2;\n");
+    const before = readRaw();
+    expect(() =>
+      refreshManifestHashes(root, DEFAULT_MANIFEST_PATH, {
+        verified: null as unknown as "refuse",
+      }),
+    ).toThrow(/invalid verified refresh policy/i);
+    expect(readRaw()).toBe(before);
+  });
+
   describe("refresh-hashes CLI", () => {
     async function cli(args: string[]): Promise<{ code: number; stdout: string[]; stderr: string[] }> {
       const stdout: string[] = [];

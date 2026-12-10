@@ -400,7 +400,7 @@ export function refreshManifestHashes(
   manifestPath = DEFAULT_MANIFEST_PATH,
   options: RefreshManifestHashesOptions = {},
 ): RefreshManifestHashesResult {
-  const policy = options.verified ?? "refuse";
+  const policy = options.verified === undefined ? "refuse" : options.verified;
   if (policy !== "refuse" && policy !== "downgrade" && policy !== "allow") {
     throw new Error(
       `invalid verified refresh policy ${JSON.stringify(policy)}; expected "refuse", "downgrade", or "allow"`,
