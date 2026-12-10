@@ -808,7 +808,17 @@ export async function handleSocialRequest(
     ) {
       const postInfo = (body.post_info as Record<string, unknown> | undefined) ?? body;
       const title = strField(postInfo, "title") || "short video";
-      const post = createPost(ctx, "tiktok", acc, title, accountGuard.shadowbanned, accountGuard.reachMultiplier);
+      const sourceInfo = body.source_info as Record<string, unknown> | undefined;
+      const post = createPost(
+        ctx,
+        "tiktok",
+        acc,
+        title,
+        accountGuard.shadowbanned,
+        accountGuard.reachMultiplier,
+        undefined,
+        strField(sourceInfo ?? {}, "source") === "PULL_FROM_URL" ? "published" : "processing",
+      );
       if (accountGuard.shadowbanned) {
         post.impressions = Math.min(post.impressions, 180);
       }
@@ -838,7 +848,7 @@ export async function handleSocialRequest(
       const filters = (body.filters as Record<string, unknown> | undefined) ?? {};
       const ids = Array.isArray(filters.video_ids) ? filters.video_ids.map(String) : [];
       const videos = [...ctx.state.socialPosts.values()]
-        .filter((p) => p.platform === "tiktok" && (ids.length === 0 || ids.includes(p.id)))
+        .filter((p) => p.platform === "tiktok" && p.status === "published" && (ids.length === 0 || ids.includes(p.id)))
         .map((p) => ({
           id: p.id,
           title: p.text,
