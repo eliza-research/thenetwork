@@ -1219,7 +1219,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(muniRes.ok).toBe(true);
     expect(muniRes.candidates.length).toBeGreaterThan(0);
 
-    // 3. Webhooks sink routes
+    expect((await fetch(`${mock.url}/webhooks-sink/slack`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) })).status).toBe(400); expect((await fetch(`${mock.url}/webhooks-sink/slack`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ channel: "#x" }) })).status).toBe(400); expect((await fetch(`${mock.url}/webhooks-sink/slack`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "hi" }) })).status).toBe(200); expect((await fetch(`${mock.url}/webhooks-sink/slack`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ blocks: [{ type: "section", text: { type: "mrkdwn", text: "hi" } }] }) })).status).toBe(200);
     expect((await fetch(`${mock.url}/webhooks-sink/ops/alert`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1238,7 +1238,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       backupHeartbeats: unknown[];
       attributions: unknown[];
     };
-    expect(sinkState.alerts).toHaveLength(1);
+    expect(sinkState.alerts).toHaveLength(3);
     expect(sinkState.alerts[0]!.format).toBe("slack");
     expect(sinkState.opsHeartbeats).toHaveLength(1);
     expect(sinkState.backupHeartbeats).toHaveLength(1);
