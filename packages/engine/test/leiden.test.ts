@@ -64,32 +64,32 @@ describe("buildAdultCsrGraph city+tag ring", () => {
 
 // alice — carol — bob chain. bob is only reachable as a 2-hop target of alice.
 const positive = new Map([
-    ["alice", new Map([["carol", 0.9]])],
-    ["carol", new Map([["alice", 0.9], ["bob", 0.8]])],
-    ["bob", new Map([["carol", 0.8]])],
-  ]);
+  ["alice", new Map([["carol", 0.9]])],  
+  ["carol", new Map([["alice", 0.9], ["bob", 0.8]])],  
+  ["bob", new Map([["carol", 0.8]])],  
+]);  
 const ids = ["alice", "bob", "carol"];
 const none = new Set<string>();
 
 describe("computeAdamicAdar held/paused targets", () => {
-    test("a held member is never recommended as a 2-hop target", () => {
-          const out = computeAdamicAdar(ids, positive, new Set(["bob"]), none, none, none);
-          expect(out.get("alice")?.has("bob")).toBe(false);
-    });
+  test("a held member is never recommended as a 2-hop target", () => { 
+    const out = computeAdamicAdar(ids, positive, new Set(["bob"]), none, none, none);       
+    expect(out.get("alice")?.has("bob")).toBe(false);       
+  });       
 
-           test("a paused member is never recommended as a 2-hop target", () => {
-                 const out = computeAdamicAdar(ids, positive, none, new Set(["bob"]), none, none);
-                 expect(out.get("alice")?.has("bob")).toBe(false);
-           });
+  test("a paused member is never recommended as a 2-hop target", () => { 
+    const out = computeAdamicAdar(ids, positive, none, new Set(["bob"]), none, none);       
+    expect(out.get("alice")?.has("bob")).toBe(false);       
+  });       
 
-           test("control: with nobody held or paused the target keeps its exact score", () => {
-                 const out = computeAdamicAdar(ids, positive, none, none, none, none);
-                 // sx * sb * 1/log(1 + deg(carol)) = 0.9 * 0.8 / ln(3)
-                    expect(out.get("alice")?.get("bob")).toBeCloseTo((0.9 * 0.8) / Math.log(3), 9);
-           });
+  test("control: with nobody held or paused the target keeps its exact score", () => { 
+    const out = computeAdamicAdar(ids, positive, none, none, none, none);       
+    // sx * sb * 1/log(1 + deg(carol)) = 0.9 * 0.8 / ln(3)       
+    expect(out.get("alice")?.get("bob")).toBeCloseTo((0.9 * 0.8) / Math.log(3), 9);       
+  });       
 
-           test("control: a held intermediary still blocks the path (existing behaviour)", () => {
-                 const out = computeAdamicAdar(ids, positive, new Set(["carol"]), none, none, none);
-                 expect(out.get("alice")).toBeUndefined();
-           });
-});
+  test("control: a held intermediary still blocks the path (existing behaviour)", () => { 
+    const out = computeAdamicAdar(ids, positive, new Set(["carol"]), none, none, none);       
+    expect(out.get("alice")).toBeUndefined();       
+  });       
+});         
