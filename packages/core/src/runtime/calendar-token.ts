@@ -10,6 +10,11 @@ export function signCalendarToken(payload: CalendarTokenPayload, secret: string)
   if (!payload.app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)) {
     throw new Error("Calendar token payload is incomplete");
   }
+  // verifyCalendarToken only accepts a non-negative safe-integer revision; refuse to mint a
+  // token it would always reject (a dead calendar link) instead of failing here.
+  if (payload.rev !== undefined && (!Number.isSafeInteger(payload.rev) || payload.rev < 0)) {
+    throw new Error("Calendar token revision must be a non-negative safe integer");
+  }
   const wire: Record<string, unknown> = {
     a: payload.app,
     o: payload.oppId,

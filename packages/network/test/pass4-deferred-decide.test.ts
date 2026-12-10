@@ -235,6 +235,10 @@ describe("Pass 4 [DECIDE-4]: Privacy-safe RFC 5545 .ics, HMAC tokens & reveal ca
     expect(verifyCalendarToken(token, "wrong-secret", NOW)).toBeUndefined();
     expect(isOwnCalendarIcsUrl(`https://ntwrk.party/cal/${token}.ics`, "ntwrk.party")).toBe(true);
     expect(isOwnCalendarIcsUrl(`https://evil.example/cal/${token}.ics`, "ntwrk.party")).toBe(false);
+    // A revision verifyCalendarToken would reject must not be mintable into a dead link.
+    for (const rev of [-1, 1.5, Number.NaN]) {
+      expect(() => signCalendarToken({ app: "ntwrk", oppId: "opp-1", memberId: "m-1", exp, rev }, SECRET)).toThrow(/revision/);
+    }
   });
 
   test("ConsentNetwork appends first-party calendarLinkFor on booked reveals without tripping LeakGuard and ignores foreign links", async () => {
