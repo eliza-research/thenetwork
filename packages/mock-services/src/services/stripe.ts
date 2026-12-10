@@ -432,6 +432,13 @@ export async function handleStripeRequest(
     if (!pi) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `No such payment_intent: ${id}` } }, 404, headers), rateLimit: rateMeta };
     }
+    if (pi.status === "succeeded") {
+      return {
+        service: "stripe",
+        response: jsonResponse({ error: { type: "invalid_request_error", code: "payment_intent_unexpected_state", message: `You cannot confirm this PaymentIntent (${id}) because it has already succeeded` } }, 400, headers),
+        rateLimit: rateMeta,
+      };
+    }
     pi.status = "succeeded";
     recordIdempotent(200, pi);
     const hooks = await emitStripeEvent(ctx, "payment_intent.succeeded", pi);
@@ -455,10 +462,27 @@ export async function handleStripeRequest(
     if (req.method === "POST") {
       const piId = strField(body, "payment_intent");
       const pi = piId ? st.paymentIntents.get(piId) : undefined;
-      const defaultAmount = typeof pi?.amount === "number" ? pi.amount : 0;
+      if (piId && !pi) {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "resource_missing", message: `No such payment_intent: ${piId}` } }, 404, headers), rateLimit: rateMeta };
+      }
+      if (pi && pi.status !== "succeeded") {
+        return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "charge_not_succeeded", message: `PaymentIntent ${piId} has not succeeded and cannot be refunded` } }, 400, headers), rateLimit: rateMeta };
+      }
+      const alreadyRefunded = typeof pi?.amount_refunded === "number" ? pi.amount_refunded : 0;
+      const defaultAmount = typeof pi?.amount === "number" ? Math.max(0, pi.amount - alreadyRefunded) : 0;
       const amount = Math.round(numField(body, "amount", defaultAmount));
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "refund amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      }
+      if (pi && typeof pi.amount === "number" && alreadyRefunded + amount > pi.amount) {
+        return {
+          service: "stripe",
+          response: jsonResponse({ error: { type: "invalid_request_error", code: "charge_already_refunded", message: `Refund amount (${amount}) exceeds remaining refundable amount (${Math.max(0, pi.amount - alreadyRefunded)})` } }, 400, headers),
+          rateLimit: rateMeta,
+        };
+      }
+      if (pi) {
+        pi.amount_refunded = alreadyRefunded + amount;
       }
       const id = ctx.registry.nextId(ctx.state, "re");
       const refund: Record<string, unknown> = {
