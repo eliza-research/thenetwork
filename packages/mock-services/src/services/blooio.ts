@@ -170,6 +170,14 @@ export async function triggerBlooioInbound(
   return { message: msg, deliveries: results.length };
 }
 
+function safeDecode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 export async function handleBlooioRequest(
   ctx: ServiceContext,
   req: Request,
@@ -178,7 +186,10 @@ export async function handleBlooioRequest(
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const mediaMatch = /^\/(?:blooio\/)?media\/([^/]+)$/.exec(path);
   if (mediaMatch) {
-    const mediaId = decodeURIComponent(mediaMatch[1]!);
+    const mediaId = safeDecode(mediaMatch[1]!);
+    if (mediaId === null) {
+      return { service: "blooio", response: jsonResponse({ error: { code: "invalid_request", message: "Invalid media identifier encoding" } }, 400) };
+    }
     const extra = getBlooioExtraState(ctx.state);
     if (req.method === "PUT" || req.method === "POST") {
       const bytes = new Uint8Array(await req.arrayBuffer());
@@ -338,7 +349,10 @@ export async function handleBlooioRequest(
 
   const capMatch = /^\/channels\/([^/]+)\/(capabilities|settings)$/.exec(subPath);
   if (req.method === "GET" && capMatch) {
-    const lineAddr = decodeURIComponent(capMatch[1]!);
+    const lineAddr = safeDecode(capMatch[1]!);
+    if (lineAddr === null) {
+      return { service: "blooio", response: jsonResponse({ error: { code: "invalid_request", message: "Invalid channel identifier encoding" } }, 400, rateHeaders), rateLimit: rateMeta };
+    }
     const kind = capMatch[2]!;
     const line = primaryLine(ctx, lineAddr);
     const payload =
@@ -361,8 +375,11 @@ export async function handleBlooioRequest(
 
   const statusMatch = /^\/chats\/([^/]+)\/messages\/([^/]+)\/status$/.exec(subPath);
   if (req.method === "GET" && statusMatch) {
-    const chatId = decodeURIComponent(statusMatch[1]!);
-    const msgId = decodeURIComponent(statusMatch[2]!);
+    const chatId = safeDecode(statusMatch[1]!);
+    const msgId = safeDecode(statusMatch[2]!);
+    if (chatId === null || msgId === null) {
+      return { service: "blooio", response: jsonResponse({ error: { code: "invalid_request", message: "Invalid chat or message identifier encoding" } }, 400, rateHeaders), rateLimit: rateMeta };
+    }
     const msg = ctx.state.blooioMessages.get(msgId);
     if (!msg || (msg.chatId !== chatId && msg.to !== chatId)) {
       return { service: "blooio", response: jsonResponse({ error: { code: "not_found", message: "Message not found" } }, 404, rateHeaders), rateLimit: rateMeta };
@@ -382,7 +399,11 @@ export async function handleBlooioRequest(
     const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
     const text = strField(body, "text");
     const attachments = Array.isArray(body.attachments) ? body.attachments.map(String) : [];
-    const to = chatSendMatch ? decodeURIComponent(chatSendMatch[1]!) : strField(body, "to");
+    const decodedChatId = chatSendMatch ? safeDecode(chatSendMatch[1]!) : undefined;
+    if (chatSendMatch && decodedChatId === null) {
+      return { service: "blooio", response: jsonResponse({ error: { code: "invalid_request", message: "Invalid chat identifier encoding" } }, 400, rateHeaders), rateLimit: rateMeta };
+    }
+    const to = decodedChatId ?? strField(body, "to");
     const from = strField(body, "from") || undefined;
     if (!to || (!text && attachments.length === 0)) {
       return { service: "blooio", response: jsonResponse({ error: { code: "invalid_request", message: "recipient and text/attachments required" } }, 400, rateHeaders), rateLimit: rateMeta };
@@ -426,6 +447,22 @@ export async function handleBlooioRequest(
         ),
         requestSummary: { to, optedOut: true },
         responseSummary: { code: "recipient_opted_out" },
+        rateLimit: rateMeta,
+      };
+    }
+
+    if (line.suspended) {
+      return {
+        service: "blooio",
+        response: jsonResponse({ error: { code: "line_suspended", message: "Sending line is suspended" } }, 403, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
+
+    if (!line.isActive) {
+      return {
+        service: "blooio",
+        response: jsonResponse({ error: { code: "line_inactive", message: "Sending line is inactive" } }, 403, rateHeaders),
         rateLimit: rateMeta,
       };
     }
