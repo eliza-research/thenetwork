@@ -303,7 +303,7 @@ export function buildAnalyticsEngineFromState(
         isAdultVerified: ageBand === "18+",
       });
       const st = o.status[memberId];
-      if (st === "attended" || o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED") {
+      if (st === "attended") {
         const at = o.meetingAt ?? o.updatedAt;
         const enj = o.enjoyment[memberId];
         const prevMeet = firstMeetingByMember.get(memberId);

@@ -17,7 +17,7 @@ import {
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { buildAnalyticsEngineFromState, computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import type { ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
@@ -132,6 +132,31 @@ describe("SQL analytics guard", () => {
     const keepsLiteral = scopeAnalyticsSqlToApp("SELECT 'analytics.funnel_daily' AS tbl, day FROM analytics.funnel_daily", "ntwrk");
     expect(keepsLiteral).toContain("'analytics.funnel_daily'");
     expect(keepsLiteral).toContain("FROM _obs_funnel_daily");
+  });
+});
+
+describe("analytics meeting events", () => {
+  it("counts only attended participants of a completed opportunity as meeting", () => {
+    const start = Date.UTC(2026, 11, 1);
+    const member = (id: string) => ({
+      id, city: "nyc", joined: true, joinedAt: start, state: "active",
+      counters: { msgsIn: 1, accepted: 1, meetings: 0, proactive: 0 },
+    });
+    const state = {
+      clock: { start, now: start + 7 * DAY },
+      members: [member("m-attended"), member("m-no-show"), member("m-declined")],
+      opportunities: [{
+        id: "opp-1", city: "nyc", state: "COMPLETED",
+        participants: ["m-attended", "m-no-show", "m-declined"],
+        status: { "m-attended": "attended", "m-no-show": "no_show", "m-declined": "declined" },
+        enjoyment: { "m-attended": 0.8 },
+        createdAt: start + DAY, updatedAt: start + 2 * DAY, meetingAt: start + 2 * DAY,
+      }],
+      feed: [], stats: {}, requests: [],
+    } as unknown as ObsState;
+    const { engine } = buildAnalyticsEngineFromState(state, "ntwrk");
+    const series = computeTimeSeries(engine, state, "day", {});
+    expect(series.series.meetings.reduce((sum, point) => sum + point.value, 0)).toBe(1);
   });
 });
 
