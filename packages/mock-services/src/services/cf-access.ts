@@ -454,24 +454,32 @@ export async function handleCfAccessRequest(
     const expSec = typeof body.expSec === "number" ? body.expSec : typeof body.exp === "number" ? body.exp : nowSec + 3600;
     const nbfSec = typeof body.nbfSec === "number" ? body.nbfSec : typeof body.nbf === "number" ? body.nbf : undefined;
     const amr = Array.isArray(body.amr) ? body.amr.map(String) : ["mfa", "pwd"];
-    const minted = await mintCfAccessJwt(ctx.state, nowMs, {
-      aud,
-      email,
-      iss,
-      iatSec,
-      expSec,
-      nbfSec,
-      amr,
-      kid: strField(body, "kid").trim() || undefined,
-      forge: body.forge === true,
-      useRogueKey: body.useRogueKey === true,
-      tamperSignature: body.tamperSignature === true,
-    });
-    return {
-      service: "cf_access",
-      response: jsonResponse({ ok: true, jwt: minted.token, kid: minted.kid }),
-      responseSummary: { minted: true, kid: minted.kid },
-    };
+    try {
+      const minted = await mintCfAccessJwt(ctx.state, nowMs, {
+        aud,
+        email,
+        iss,
+        iatSec,
+        expSec,
+        nbfSec,
+        amr,
+        kid: strField(body, "kid").trim() || undefined,
+        forge: body.forge === true,
+        useRogueKey: body.useRogueKey === true,
+        tamperSignature: body.tamperSignature === true,
+      });
+      return {
+        service: "cf_access",
+        response: jsonResponse({ ok: true, jwt: minted.token, kid: minted.kid }),
+        responseSummary: { minted: true, kid: minted.kid },
+      };
+    } catch (err) {
+      return {
+        service: "cf_access",
+        response: jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400),
+        responseSummary: { minted: false, error: "mint_failed" },
+      };
+    }
   }
 
   if (path.startsWith("/_mock/cf-access/")) {

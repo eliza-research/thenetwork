@@ -923,6 +923,16 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     const minted = (await mintRes.json()) as { jwt: string };
     expect(minted.jwt.split(".")).toHaveLength(3);
 
+    const badKidMintRes = await fetch(`${mock.url}/cf-access/__control/mint`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "staff@ntwrk.party", kid: "no-such-kid" }),
+    });
+    expect(badKidMintRes.status).toBe(400);
+    const badKidMint = (await badKidMintRes.json()) as { ok: boolean; error: string };
+    expect(badKidMint.ok).toBe(false);
+    expect(badKidMint.error).toContain("Unknown CF Access kid");
+
     const opsTelemetry = await fetch(`${mock.url}/telemetry/sink`, {
       method: "POST",
       headers: { "content-type": "application/json" },
