@@ -223,15 +223,23 @@ const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FRE
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
 const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
-const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
+const FREE_RE = /\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b)|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
+const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
 const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|(?:free|wanted|swap(?:ping)?|offer|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
 
+function isFreeListing(text: string): boolean {
+  // A perk noun after "free" (free delivery/parking/...) only reads as a
+  // perk when the offer carries its own price; unpriced, the noun can be
+  // the item itself (free parking spot, free shipping boxes).
+  return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !PRICE_RE.test(text));
+}
+
 function parsePriceCents(text: string): number | null {
-  if (FREE_RE.test(text) && !PRICE_RE.test(text)) return 0;
+  if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
   const match = PRICE_RE.exec(text);
   if (!match) return null;
   const raw = Number(match[1]!.replaceAll(",", ""));
@@ -444,7 +452,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   const isSpareSeat = SPARE_SEAT_RE.test(raw);
   const isSwap = SWAP_RE.test(raw);
   const isIso = ISO_RE.test(raw);
-  const isFree = FREE_RE.test(raw);
+  const isFree = isFreeListing(raw);
   const isSplit = SPLIT_COST_RE.test(raw);
 
   const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree);

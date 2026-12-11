@@ -102,6 +102,36 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand keeps a priced smoke-free or free-delivery listing paid, not free", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const apartment = parseExchangeCommand("list smoke-free 1br apartment $2400/mo in Brooklyn", ctx);
+    expect(apartment.kind).toBe("command");
+    if (apartment.kind === "command" && apartment.command.kind === "create") {
+      expect(apartment.command.draft.mode).toBe("paid_in_person");
+      expect(apartment.command.draft.priceCents).toBe(240000);
+    }
+    const bike = parseExchangeCommand("selling bike $300, free delivery", ctx);
+    expect(bike.kind).toBe("command");
+    if (bike.kind === "command" && bike.command.kind === "create") {
+      expect(bike.command.draft.mode).toBe("paid_in_person");
+      expect(bike.command.draft.priceCents).toBe(30000);
+    }
+    for (const giveaway of ["list free parking spot in Brooklyn", "free shipping boxes for pickup"]) {
+      const result = parseExchangeCommand(giveaway, ctx);
+      expect(result.kind).toBe("command");
+      if (result.kind === "command" && result.command.kind === "create") {
+        expect(result.command.draft.mode).toBe("free");
+        expect(result.command.draft.priceCents).toBe(0);
+      }
+    }
+    const couch = parseExchangeCommand("free couch, pickup in Brooklyn", ctx);
+    expect(couch.kind).toBe("command");
+    if (couch.kind === "command" && couch.command.kind === "create") {
+      expect(couch.command.draft.mode).toBe("free");
+      expect(couch.command.draft.priceCents).toBe(0);
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
