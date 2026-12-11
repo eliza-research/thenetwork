@@ -40,6 +40,21 @@ const ALLOWED_TIERS = new Set<CorpComputeTier>([
   "verified_bounty_fiat",
 ]);
 
+function safeDecode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+function invalidEncodingResult(): ServiceResult {
+  return {
+    service: "corp_compute_pool",
+    response: jsonResponse({ ok: false, code: "INVALID_ENCODING", error: "Invalid batch id encoding" }, 400),
+  };
+}
+
 const PROHIBITED_TOS_TIERS = new Set([
   "consumer_oauth_pool",
   "consumer_sub_share",
@@ -226,7 +241,8 @@ export async function handleCorpComputePoolRequest(
 
   const batchGet = /^\/batches\/([^/]+)$/.exec(sub);
   if (batchGet && method === "GET") {
-    const id = decodeURIComponent(batchGet[1]!);
+    const id = safeDecode(batchGet[1]!);
+    if (id === null) return invalidEncodingResult();
     const batch = st.batches.get(id);
     if (!batch) {
       return {
@@ -242,7 +258,8 @@ export async function handleCorpComputePoolRequest(
 
   const verifyMatch = /^\/batches\/([^/]+)\/verify$/.exec(sub);
   if (verifyMatch && method === "POST") {
-    const id = decodeURIComponent(verifyMatch[1]!);
+    const id = safeDecode(verifyMatch[1]!);
+    if (id === null) return invalidEncodingResult();
     const batch = st.batches.get(id);
     if (!batch) {
       return {
