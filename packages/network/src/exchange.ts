@@ -226,6 +226,8 @@ const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:
 const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
+const ITEM_OFFER_RE = /\b(?:couch|sofa|armchair|loveseat|dresser|bookshelf|bookcase|nightstand|desk|table|chair|shelf|mattress|bed\s*frame|headboard|lamp|crib|piano|tv|television|monitor|bike|bicycle|rug|mirror|stroller|air\s*conditioner)\b/i;
+const ROOMMATE_DEPARTURE_RE = /\b(?:(?:my|our|the)\s+)?(?:roommate|housemate)\s+(?:just\s+)?(?:moved\s+(?:out|away)|moving\s+out|left)\b/i;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
 const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|(?:free|wanted|swap(?:ping)?|offer|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
@@ -249,6 +251,11 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   }
   if (/\b(?:house\s+swap|apartment\s+swap|home\s+swap)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_swap" };
+  }
+  if (ITEM_OFFER_RE.test(lower) && ROOMMATE_DEPARTURE_RE.test(lower)) {
+    return isFree && !isSwap
+      ? { category: "items", subCategory: "items_free" }
+      : { category: "items", subCategory: "items_general" };
   }
   if (/\b(?:roommate|housemate|co-?search|looking\s+for\s+a?\s*roommate)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_roommate_search" };

@@ -75,6 +75,50 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand keeps an item offer after a roommate moved out an item listing, not a roommate search", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const giveaway = parseExchangeCommand("free couch, my roommate moved out, pickup in Brooklyn", ctx);
+    expect(giveaway.kind).toBe("command");
+    if (giveaway.kind === "command" && giveaway.command.kind === "create") {
+      expect(giveaway.command.draft.category).toBe("items");
+      expect(giveaway.command.draft.subCategory).toBe("items_free");
+      expect(giveaway.command.draft.mode).toBe("free");
+      expect(giveaway.command.draft.priceCents).toBe(0);
+    }
+    const sale = parseExchangeCommand("selling my bookshelf $30, my roommate moved out last week", ctx);
+    expect(sale.kind).toBe("command");
+    if (sale.kind === "command" && sale.command.kind === "create") {
+      expect(sale.command.draft.category).toBe("items");
+      expect(sale.command.draft.subCategory).toBe("items_general");
+      expect(sale.command.draft.priceCents).toBe(3000);
+    }
+    const want = parseExchangeCommand("looking for a couch, my roommate moved out", ctx);
+    expect(want.kind).toBe("command");
+    if (want.kind === "command" && want.command.kind === "create") {
+      expect(want.command.draft.category).toBe("items");
+      expect(want.command.draft.subCategory).toBe("items_general");
+    }
+    // Genuine roommate searches still read as housing.
+    const search = parseExchangeCommand("looking for a roommate, budget $900", ctx);
+    expect(search.kind).toBe("command");
+    if (search.kind === "command" && search.command.kind === "create") {
+      expect(search.command.draft.category).toBe("housing");
+      expect(search.command.draft.subCategory).toBe("housing_roommate_search");
+    }
+    const vacancy = parseExchangeCommand("my roommate moved out, looking for a new roommate $900/mo", ctx);
+    expect(vacancy.kind).toBe("command");
+    if (vacancy.kind === "command" && vacancy.command.kind === "create") {
+      expect(vacancy.command.draft.category).toBe("housing");
+      expect(vacancy.command.draft.subCategory).toBe("housing_roommate_search");
+    }
+    const iso = parseExchangeCommand("ISO roommate for 2BR apartment in Brooklyn $1600", ctx);
+    expect(iso.kind).toBe("command");
+    if (iso.kind === "command" && iso.command.kind === "create") {
+      expect(iso.command.draft.category).toBe("housing");
+      expect(iso.command.draft.subCategory).toBe("housing_roommate_search");
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
