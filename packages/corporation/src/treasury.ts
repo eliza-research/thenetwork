@@ -313,6 +313,7 @@ export class TreasuryEngine {
     amountCents: number,
     currency: "USD" | "USDC",
     memo: string,
+    balanceAfterCents: number = this.state.cashCents,
   ): void {
     if (amountCents <= 0) return;
     this.ledgerEntries.push({
@@ -321,7 +322,7 @@ export class TreasuryEngine {
       creditAccount,
       amountCents,
       currency,
-      balanceAfterCents: this.state.cashCents,
+      balanceAfterCents,
       memo,
       atMs: this.clock.now(),
     });
@@ -364,8 +365,12 @@ export class TreasuryEngine {
       return { ok: false, code, reason, state: this.getState() };
     }
 
+    const cashBeforeCents = this.state.cashCents;
     this.state = stepTreasury(this.state, ev);
-    if (rev > 0) this.recordLedger("pbc_operating_cash", "operating_revenue", rev, "USD", "Metered operating revenue");
+    // One step books both legs; the revenue row shows the cash before the cost leg is paid.
+    if (rev > 0) {
+      this.recordLedger("pbc_operating_cash", "operating_revenue", rev, "USD", "Metered operating revenue", cashBeforeCents + rev);
+    }
     if (cost > 0) this.recordLedger("infra_cogs_expense", "pbc_operating_cash", cost, "USD", "Metered infra COGS");
 
     const metrics: CashflowMetrics = {
