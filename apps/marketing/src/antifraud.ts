@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import {
   consumerLifetimeBonusCapCents,
+  MIN_BILATERAL_ORGANIC_INTERACTIONS,
+  minPayableVestingTier,
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
 } from "./constants.ts";
@@ -69,6 +71,13 @@ export interface SybilClaimNode {
   readonly paidReferred: boolean;
   readonly organicAnchorVerified?: boolean;
   readonly matchedPersonKeys?: readonly string[];
+  readonly bilateralOrganicInteractionCount?: number;
+  readonly verifiedIrlEventAttendance?: boolean;
+  readonly asn?: string | null;
+  readonly deviceFingerprint?: string | null;
+  readonly carrierBucket?: string | null;
+  readonly phoneLineType?: PhoneLineType;
+  readonly createdAtIso?: string | null;
 }
 
 export interface DetectedSybilCluster {
@@ -102,6 +111,8 @@ export interface AntiFraudEvaluationInput {
   readonly createdAtIso: string;
   readonly trustedOperator?: boolean;
   readonly organicAnchorVerified?: boolean;
+  readonly bilateralOrganicInteractionCount?: number;
+  readonly verifiedIrlEventAttendance?: boolean;
   readonly mediaHash?: string | null;
   readonly knownMediaHashes?: ReadonlySet<string>;
   readonly clusterQuarantined?: boolean;
@@ -344,6 +355,25 @@ export function computeCappedCreatorBonusCents(input: {
   return Math.max(0, Math.min(cap, viewsPay, conversionCap));
 }
 
+const SIM_FARM_BURST_WINDOW_MS = 15 * 60_000;
+const SIM_FARM_MIN_BURST_PERSONS = 3;
+
+function isVerifiedOrganicAnchor(claim: SybilClaimNode): boolean {
+  if (claim.verifiedIrlEventAttendance === true) {
+    return true;
+  }
+  if (typeof claim.bilateralOrganicInteractionCount === "number") {
+    return (
+      Number.isFinite(claim.bilateralOrganicInteractionCount) &&
+      claim.bilateralOrganicInteractionCount >= MIN_BILATERAL_ORGANIC_INTERACTIONS
+    );
+  }
+  if (claim.verifiedIrlEventAttendance === false) {
+    return false;
+  }
+  return claim.organicAnchorVerified === true;
+}
+
 export function detectSybilCluster(
   claims: readonly SybilClaimNode[],
 ): SybilClusterScanResult {
@@ -377,6 +407,9 @@ export function detectSybilCluster(
   const bySubnet = new Map<string, number[]>();
   const byPayoutRef = new Map<string, number[]>();
   const byPerson = new Map<string, number[]>();
+  const byDevice = new Map<string, number[]>();
+  const byAsn = new Map<string, number[]>();
+  const byBurstGroup = new Map<string, Array<{ idx: number; ts: number; personKey: string }>>();
 
   const pushTo = (map: Map<string, number[]>, key: string | null | undefined, idx: number) => {
     const trimmed = key?.trim();
@@ -393,12 +426,65 @@ export function detectSybilCluster(
     pushTo(bySubnet, c.subnetPrefix, i);
     pushTo(byPayoutRef, c.payoutAccountRef, i);
     pushTo(byPerson, c.personKey, i);
+    pushTo(byDevice, c.deviceFingerprint, i);
+    pushTo(byAsn, c.asn, i);
+
+    const ts = c.createdAtIso ? Date.parse(c.createdAtIso) : Number.NaN;
+    if (Number.isFinite(ts) && (c.paidReferred || c.phoneLineType === "postpaid")) {
+      const burstKey =
+        c.carrierBucket?.trim() ||
+        c.asn?.trim() ||
+        c.subnetPrefix?.trim() ||
+        c.workerId?.trim();
+      if (burstKey) {
+        const list = byBurstGroup.get(burstKey) ?? [];
+        list.push({ idx: i, ts, personKey: c.personKey });
+        byBurstGroup.set(burstKey, list);
+      }
+    }
   }
 
   linkBucket(byMedia);
   linkBucket(bySubnet);
   linkBucket(byPayoutRef);
   linkBucket(byPerson);
+  linkBucket(byDevice);
+  for (const indices of byAsn.values()) {
+    const distinctPersons = new Set(
+      indices.map((idx) => claims[idx]?.personKey).filter((p): p is string => Boolean(p)),
+    );
+    if (distinctPersons.size >= 3) {
+      linkBucket(new Map([["asn", indices]]));
+    }
+  }
+
+  const burstClaimIndices = new Set<number>();
+  for (const entries of byBurstGroup.values()) {
+    if (entries.length < SIM_FARM_MIN_BURST_PERSONS) continue;
+    entries.sort((a, b) => a.ts - b.ts);
+    let left = 0;
+    for (let right = 0; right < entries.length; right += 1) {
+      const rightEntry = entries[right];
+      if (!rightEntry) continue;
+      while (left < right) {
+        const leftEntry = entries[left];
+        if (!leftEntry || rightEntry.ts - leftEntry.ts <= SIM_FARM_BURST_WINDOW_MS) break;
+        left += 1;
+      }
+      const windowSlice = entries.slice(left, right + 1);
+      const distinctPersons = new Set(windowSlice.map((e) => e.personKey));
+      if (distinctPersons.size >= SIM_FARM_MIN_BURST_PERSONS) {
+        const hub = windowSlice[0]?.idx;
+        for (const e of windowSlice) {
+          burstClaimIndices.add(e.idx);
+          if (hub !== undefined && e.idx !== hub) {
+            adj.get(hub)?.add(e.idx);
+            adj.get(e.idx)?.add(hub);
+          }
+        }
+      }
+    }
+  }
 
   for (let i = 0; i < claims.length; i += 1) {
     const c = claims[i];
@@ -445,7 +531,7 @@ export function detectSybilCluster(
     const uniqueClaimIds = compClaims.map((c) => c.id).sort();
     const paidCount = compClaims.filter((c) => c.paidReferred).length;
     const paidShare = compClaims.length > 0 ? paidCount / compClaims.length : 0;
-    const organicAnchorCount = compClaims.filter((c) => c.organicAnchorVerified === true).length;
+    const organicAnchorCount = compClaims.filter((c) => isVerifiedOrganicAnchor(c)).length;
     const organicConductance =
       compClaims.length > 0 ? organicAnchorCount / compClaims.length : 0;
 
@@ -470,6 +556,8 @@ export function detectSybilCluster(
     );
 
     const subnetPersons = new Map<string, Set<string>>();
+    const devicePersons = new Map<string, Set<string>>();
+    const asnPersons = new Map<string, Set<string>>();
     for (const c of compClaims) {
       const sub = c.subnetPrefix?.trim();
       if (sub) {
@@ -477,8 +565,26 @@ export function detectSybilCluster(
         set.add(c.personKey);
         subnetPersons.set(sub, set);
       }
+      const fp = c.deviceFingerprint?.trim();
+      if (fp) {
+        const set = devicePersons.get(fp) ?? new Set<string>();
+        set.add(c.personKey);
+        devicePersons.set(fp, set);
+      }
+      const asn = c.asn?.trim();
+      if (asn) {
+        const set = asnPersons.get(asn) ?? new Set<string>();
+        set.add(c.personKey);
+        asnPersons.set(asn, set);
+      }
     }
     const denseSubnetCluster = Array.from(subnetPersons.values()).some((s) => s.size >= 3);
+    const maxSharedDevicePersons = Array.from(devicePersons.values()).reduce(
+      (max, s) => Math.max(max, s.size),
+      0,
+    );
+    const denseAsnCluster = Array.from(asnPersons.values()).some((s) => s.size >= 3);
+    const hasSimFarmBurst = comp.some((idx) => burstClaimIndices.has(idx));
 
     const reasons: string[] = [];
     if (uniquePersons.length >= 3 && paidShare > 0.5 && organicConductance < 0.35) {
@@ -488,6 +594,18 @@ export function detectSybilCluster(
     }
     if (denseSubnetCluster && organicConductance < 0.35) {
       reasons.push("shared_subnet_sybil_cluster");
+    }
+    if (
+      (maxSharedDevicePersons >= 2 && organicConductance < 0.35) ||
+      maxSharedDevicePersons >= 3
+    ) {
+      reasons.push(`shared_device_fingerprint_cluster (persons=${maxSharedDevicePersons})`);
+    }
+    if (denseAsnCluster && organicConductance < 0.35) {
+      reasons.push("shared_asn_sybil_cluster");
+    }
+    if (hasSimFarmBurst && organicConductance < 0.35) {
+      reasons.push("postpaid_sim_farm_burst_velocity");
     }
     if (mediaCollisions > 0) {
       reasons.push(`duplicate_media_hash_collisions (${mediaCollisions})`);
@@ -662,9 +780,15 @@ export class AntiFraudEngine {
     ) {
       status = "quarantined";
       adjudicationDueIso = new Date(nowMs + OP_Q_ADJUDICATION_SLA_MS).toISOString();
-    } else if (input.vestingTier === 1 && nowMs < unlockMs) {
+    } else if (
+      (input.vestingTier === 2 || input.vestingTier === 3) &&
+      typeof input.bilateralOrganicInteractionCount === "number" &&
+      (!Number.isFinite(input.bilateralOrganicInteractionCount) ||
+        input.bilateralOrganicInteractionCount < MIN_BILATERAL_ORGANIC_INTERACTIONS) &&
+      input.verifiedIrlEventAttendance !== true
+    ) {
       status = "vesting";
-      reasons.push("tier1_zero_instant_release");
+      reasons.push("insufficient_bilateral_organic_interactions");
     } else if (input.vestingTier === 2 && nowMs < unlockMs) {
       status = "vesting";
       reasons.push("tier2_vesting_hold_active");
@@ -714,6 +838,7 @@ export class AntiFraudEngine {
 
 export {
   consumerLifetimeBonusCapCents,
+  minPayableVestingTier,
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
 };

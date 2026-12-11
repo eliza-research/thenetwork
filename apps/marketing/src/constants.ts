@@ -7,9 +7,13 @@ import {
 } from "../../../packages/core/src/generated/marketingDevice.ts";
 import {
   banditMaxStopRateBps,
+  banditMinStopSamples,
+  banditQ1Q2MaxCpaCents,
+  banditSteadyStateMaxCpaCents,
   consumerLifetimeBonusCapCents,
   marketingAdultAge,
   marketingMaxAge,
+  minPayableVestingTier,
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
@@ -64,6 +68,9 @@ export interface AutomatedEmailTemplate {
 
 export {
   banditMaxStopRateBps,
+  banditMinStopSamples,
+  banditQ1Q2MaxCpaCents,
+  banditSteadyStateMaxCpaCents,
   consumerLifetimeBonusCapCents,
   deviceBatteryMax,
   deviceBatteryMin,
@@ -71,6 +78,7 @@ export {
   deviceTempMinC,
   marketingAdultAge,
   marketingMaxAge,
+  minPayableVestingTier,
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
 };
@@ -356,7 +364,23 @@ export const DEFAULT_DAILY_TURN_CAP = 60;
 export const DEFAULT_OPERATOR_TURN_CAP = 80;
 export const DEFAULT_REVIEW_BACKLOG_LIMIT = 20;
 export const DEFAULT_OUTBOUND_BACKLOG_LIMIT = 200;
-export const DEFAULT_BANDIT_MAX_CPA_CENTS = 2_125;
+export const BANDIT_MAX_CPA_CENTS_BY_PHASE = {
+  q1_q2_calibration: banditQ1Q2MaxCpaCents,
+  q3_q4_growth: 3_500,
+  q5_plus_steady: banditSteadyStateMaxCpaCents,
+} as const;
+
+export type BanditCpaPhase = keyof typeof BANDIT_MAX_CPA_CENTS_BY_PHASE;
+
+export function resolveBanditMaxCpaCents(
+  phase: BanditCpaPhase = "q1_q2_calibration",
+): number {
+  return BANDIT_MAX_CPA_CENTS_BY_PHASE[phase];
+}
+
+export const DEFAULT_BANDIT_MAX_CPA_CENTS = banditQ1Q2MaxCpaCents;
+export const AGENCY_PAYOUT_HOLDBACK_RATE = 0.5;
+export const MIN_BILATERAL_ORGANIC_INTERACTIONS = 2;
 export const DEFAULT_APOLLO_DAILY_CREDIT_CAP = 50;
 export const DEFAULT_APOLLO_MONTHLY_CREDIT_CAP = 1_000;
 export const DEFAULT_APOLLO_DAILY_SEARCH_CAP = 100;
