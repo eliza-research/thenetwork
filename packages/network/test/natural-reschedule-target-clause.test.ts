@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseNaturalReschedule } from "../src/rescheduling.ts";
+import { parseNamedRescheduleRequest, parseNaturalReschedule } from "../src/rescheduling.ts";
 
 const NOW_MS = Date.UTC(2026, 9, 5, 16, 0);
 const ORIGINAL_AT = Date.UTC(2026, 9, 7, 22, 0);
@@ -109,4 +109,46 @@ test("rescheduling to today's weekday at a future time stays today, not next wee
       originalAt: saturday6pm,
     }),
   ).toEqual({ kind: "request", originalAt: saturday6pm, proposedAt: nextFriday9am });
+});
+
+test("bare same-weekday rolls to next week while explicit 'this <weekday>' or explicit future time stays today across both parsers", () => {
+  const nextMonday6pm = Date.UTC(2026, 9, 12, 22, 0); // Mon Oct 12, 18:00 EDT
+  const todayMonday6pm = Date.UTC(2026, 9, 5, 22, 0); // Mon Oct 5, 18:00 EDT
+  const todayMonday7pm = Date.UTC(2026, 9, 5, 23, 0); // Mon Oct 5, 19:00 EDT
+  const friday6pm = Date.UTC(2026, 9, 9, 22, 0); // Fri Oct 9, 18:00 EDT
+  const bookings = [{ meetingAt: ORIGINAL_AT }, { meetingAt: friday6pm }];
+
+  expect(
+    parseNaturalReschedule("move it to Monday", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: nextMonday6pm });
+
+  expect(
+    parseNaturalReschedule("can we move it to this Monday", {
+      nowMs: NOW_MS,
+      tz: TZ,
+      originalAt: ORIGINAL_AT,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: todayMonday6pm });
+
+  expect(
+    parseNamedRescheduleRequest("move Wednesday to Monday", {
+      now: NOW_MS,
+      receivedAt: NOW_MS,
+      tz: TZ,
+      bookings,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: nextMonday6pm });
+
+  expect(
+    parseNamedRescheduleRequest("move Wednesday to Monday at 7pm", {
+      now: NOW_MS,
+      receivedAt: NOW_MS,
+      tz: TZ,
+      bookings,
+    }),
+  ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: todayMonday7pm });
 });

@@ -96,12 +96,14 @@ function nextLocalOccurrence(
   anchorMs: number,
   tz: string,
   minMs: number,
+  sameWeekdayNextWeek = false,
 ): number | undefined {
   const target = resolveNaturalDayTarget(dayToken, anchorMs, tz);
   if (!target) return undefined;
   const lp = localParts(anchorMs, tz);
   const startOffset = target.dayOffset ?? ((target.weekday - lp.weekday + 7) % 7);
-  for (let step = startOffset; step <= 14; step += target.dayOffset !== undefined ? 15 : 7) {
+  const firstStep = sameWeekdayNextWeek && target.dayOffset === undefined && startOffset === 0 ? 7 : startOffset;
+  for (let step = firstStep; step <= 14; step += target.dayOffset !== undefined ? 15 : 7) {
     const day = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + step));
     const two = (n: number) => String(n).padStart(2, "0");
     const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(clock.hour)}:${two(clock.minute)}`;
@@ -173,7 +175,14 @@ export function parseNaturalRescheduleRequest(
     : { hour: origParts.hour, minute: origParts.minute };
   if (!propClock) return undefined;
 
-  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, dateAnchor, tz, dateAnchor);
+  const proposedAt = nextLocalOccurrence(
+    match.groups.propDay,
+    propClock,
+    dateAnchor,
+    tz,
+    dateAnchor,
+    !match.groups.propTime,
+  );
   if (proposedAt === undefined || proposedAt <= now || proposedAt === originalAt) return undefined;
   // Keep natural proposals within a reasonable 14-day horizon from originalAt/now.
   if (proposedAt > Math.max(now, originalAt) + 14 * DAY) return undefined;
@@ -258,12 +267,12 @@ const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:afternoon)\b/i, 15],
   [/\b(?:evening|dinner|tonight|night)\b/i, 19],
 ];
-const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
+const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:(?:this|next)\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
 const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['’]?t|cannot|can\s+not|won['’]?t)\s+(?:do|make)(?:\s+it)?)\s*$/i;
 const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
 const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
-const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
+const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
 function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
@@ -309,7 +318,7 @@ function targetFollowsTo(before: string, originalAt: number, nowMs: number, tz: 
   const from = /\bfrom\s+([^,.;!?]*)$/i.exec(before)?.[1];
   if (from !== undefined && (DAY_REF_RX.test(from) || parseClockTime(from) !== undefined)) return true;
   const orig = localParts(originalAt, tz);
-  const day = DAY_REF_RX.exec(before)?.[1]!.toLowerCase().replace(/^next\s+/, "");
+  const day = DAY_REF_RX.exec(before)?.[1]!.toLowerCase().replace(/^(?:this|next)\s+/, "");
   if (day !== undefined) {
     const offset = day === "today" || day === "tonight" ? 0 : day === "tomorrow" || day === "tmrw" || day === "tmr" ? 1 : undefined;
     const weekday = offset === undefined ? DAY_TO_LOCAL_WEEKDAY[day] : localParts(addLocalDays(nowMs, offset, 12, 0, tz) ?? nowMs, tz).weekday;
@@ -407,14 +416,16 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     } else if (token === "tomorrow" || token === "tmrw" || token === "tmr") {
       proposedAt = addLocalDays(opts.nowMs, 1, hour, minute, tz);
     } else {
-      const explicitNext = token.startsWith("next ");
-      const wdName = token.replace(/^next\s+/, "");
+      const explicitNext = /^next\s+/.test(token);
+      const explicitThis = /^this\s+/.test(token);
+      const wdName = token.replace(/^(?:this|next)\s+/, "");
       const targetWd = DAY_TO_LOCAL_WEEKDAY[wdName];
       if (targetWd !== undefined) {
         let delta = (targetWd - nowLocal.weekday + 7) % 7;
         if (delta === 0) {
           const today = addLocalDays(opts.nowMs, 0, hour, minute, tz);
-          if (explicitNext || today === undefined || today <= opts.nowMs || today === opts.originalAt) delta = 7;
+          const allowToday = explicitThis || clock !== undefined;
+          if (explicitNext || !allowToday || today === undefined || today <= opts.nowMs || today === opts.originalAt) delta = 7;
         } else if (explicitNext && delta < 4) delta += 7;
         proposedAt = addLocalDays(opts.nowMs, delta, hour, minute, tz);
       }
