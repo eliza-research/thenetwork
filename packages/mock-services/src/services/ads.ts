@@ -3,6 +3,14 @@ import type { AdCampaignState } from "../state.ts";
 
 const ADS_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 
+function safeDecode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 const BASE_CPM_CENTS: Record<AdCampaignState["platform"], number> = {
   meta_ads: 1150,
   google_ads: 1650,
@@ -234,17 +242,27 @@ export async function handleAdsRequest(
 
     const updateMatch = /^\/v\d+\.\d+\/([^/]+)$/.exec(subPath);
     if (req.method === "POST" && updateMatch) {
-      const campaignId = decodeURIComponent(updateMatch[1]!);
+      const campaignId = safeDecode(updateMatch[1]!);
+      if (campaignId === null) {
+        return { service, response: jsonResponse({ error: { code: 400, message: "Invalid campaign identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+      }
       const campaign = ctx.state.adCampaigns.get(campaignId);
       if (!campaign || campaign.platform !== "meta_ads") {
         return { service, response: jsonResponse({ error: { code: 100, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
       const nextStatus = strField(body, "status");
-      if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
-        campaign.status = nextStatus;
+      if (nextStatus && nextStatus !== "ACTIVE" && nextStatus !== "PAUSED") {
+        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid status '${nextStatus}'` } }, 400, headers), rateLimit: rateMeta };
       }
       if (body.daily_budget !== undefined) {
-        campaign.dailyBudgetCents = Math.max(100, numField(body, "daily_budget", campaign.dailyBudgetCents));
+        const parsedBudget = Number(body.daily_budget);
+        if (!Number.isFinite(parsedBudget) || parsedBudget < 100) {
+          return { service, response: jsonResponse({ error: { code: 400, message: "daily_budget must be at least 100 cents" } }, 400, headers), rateLimit: rateMeta };
+        }
+        campaign.dailyBudgetCents = Math.round(parsedBudget);
+      }
+      if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
+        campaign.status = nextStatus;
       }
       return {
         service,
@@ -530,13 +548,19 @@ export async function handleAdsRequest(
     const updateMatch = /^\/api\/v3\/ad_accounts\/([^/]+)\/campaigns\/([^/]+)$/.exec(subPath);
     if (req.method === "PATCH" && updateMatch) {
       const accountId = updateMatch[1]!;
-      const campaignId = decodeURIComponent(updateMatch[2]!);
+      const campaignId = safeDecode(updateMatch[2]!);
+      if (campaignId === null) {
+        return { service, response: jsonResponse({ error: { code: 400, message: "Invalid campaign identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+      }
       const campaign = ctx.state.adCampaigns.get(campaignId);
       if (!campaign || campaign.platform !== "reddit_ads" || campaign.accountId !== accountId) {
         return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
       const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
       const nextStatus = strField(dataObj, "configured_status", "");
+      if (nextStatus && nextStatus !== "ACTIVE" && nextStatus !== "PAUSED") {
+        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid configured_status '${nextStatus}'` } }, 400, headers), rateLimit: rateMeta };
+      }
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
       }
@@ -617,12 +641,18 @@ export async function handleAdsRequest(
     const updateMatch = /^\/12\/accounts\/([^/]+)\/campaigns\/([^/]+)$/.exec(subPath);
     if (req.method === "PUT" && updateMatch) {
       const accountId = updateMatch[1]!;
-      const campaignId = decodeURIComponent(updateMatch[2]!);
+      const campaignId = safeDecode(updateMatch[2]!);
+      if (campaignId === null) {
+        return { service, response: jsonResponse({ error: { code: 400, message: "Invalid campaign identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+      }
       const campaign = ctx.state.adCampaigns.get(campaignId);
       if (!campaign || campaign.platform !== "x_ads" || campaign.accountId !== accountId) {
         return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
       const nextStatus = strField(body, "entity_status", "");
+      if (nextStatus && nextStatus !== "ACTIVE" && nextStatus !== "PAUSED") {
+        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid entity_status '${nextStatus}'` } }, 400, headers), rateLimit: rateMeta };
+      }
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
       }
