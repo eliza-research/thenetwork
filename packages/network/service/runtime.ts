@@ -58,7 +58,7 @@ import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
 import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
-import { capitalWiring, type CapitalEvent } from "../src/capital.ts";
+import { capitalWiring, replayCapitalEvents, type CapitalEvent } from "../src/capital.ts";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
 import { applyVenueFeedbackPg, upsertWorkIntro } from "../../platform/src/venue-store.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
@@ -1057,9 +1057,8 @@ export class NetworkRuntime {
    * about an opportunity that closed.
    */
   async start() {
-    for (const r of await this.scoped(tx => tx<{ event: CapitalEvent | string }[]>`select event from network.capital_events where app_id = ${this.app.id} order by seq`)) {
-      try { this.capital.ledger.record(typeof r.event === "string" ? JSON.parse(r.event) : r.event); } catch { /* out of order: counted by the wiring only for new events */ }
-    }
+    const stored = await this.scoped(tx => tx<{ event: CapitalEvent | string }[]>`select event from network.capital_events where app_id = ${this.app.id} order by seq`);
+    replayCapitalEvents(this.capital, stored.map(r => (typeof r.event === "string" ? JSON.parse(r.event) : r.event) as CapitalEvent));
     // spec/runtimeUnit.md, "Runtime follow-up depends on the adapter and whether the tick ran"
     if (startupPlan(!!this.adapter.enqueue) === "RepairProjection") { await this.projectNotifications(); return; }
     const recovered = (await this.adapter.recover?.()) ?? 0;

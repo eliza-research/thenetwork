@@ -6,6 +6,7 @@
 // packages/capital is imported by relative path, as packages/capital imports core and engine,
 // so that no workspace dependency or lockfile change is added.
 import type { MemberId } from "@thenetwork/core";
+import { contributionEventReplayPriority } from "../../core/src/generated/contributionHistory.ts";
 import { CapitalLedger, detectGaming, effortOverlay, organizingReach, resolveCapital, vouchCapacity, type CapitalConfigInput, type CapitalEvent, type CapitalEventInput, type GamingFlag, type NetworkEffort, type OrganizingReach } from "../../capital/src/index.ts";
 
 export type { CapitalEvent, CapitalEventInput, GamingFlag, NetworkEffort, OrganizingReach };
@@ -57,4 +58,18 @@ export function capitalWiring(ledger = new CapitalLedger(), o: { reader?: boolea
     try { ledger.record(e); return true; } catch (err) { rejected++; rejects.push({ id: e.id, reason: err instanceof Error ? err.message.slice(0, 120) : "rejected" }); return false; }
   };
   return { ledger, onLedger, counts, rejected: () => rejected, rejects: () => [...rejects], ...(o.reader === false ? {} : { capital: ledgerReader(ledger) }) };
+}
+
+/** The committed log in replay order: event time, then the kind priority of spec/contributionHistory.md. */
+export function sortCapitalEventsForReplay(events: readonly CapitalEvent[]): CapitalEvent[] {
+  return [...events].sort((a, b) => a.t - b.t || contributionEventReplayPriority(a.type) - contributionEventReplayPriority(b.type));
+}
+
+/**
+ * Replay the stored log of one app into a wiring. Runtimes of the same app save into one log, so
+ * stored order can run against event time; replaying in stored order would drop the late event
+ * from the ledger (out of time order) while the contribution history, which sorts, keeps it.
+ */
+export function replayCapitalEvents(wiring: ReturnType<typeof capitalWiring>, events: readonly CapitalEvent[]): void {
+  for (const e of sortCapitalEventsForReplay(events)) wiring.onLedger(e);
 }
