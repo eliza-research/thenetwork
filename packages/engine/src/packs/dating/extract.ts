@@ -912,8 +912,15 @@ function readFree(t: string, asked: OnboardField | undefined): { add: Cand<Slot>
       let head = clause, rest = "";
       const ex = /\b(?:except|but not|other than|besides|not|but(?=\s+(?:mon|tue|wed|thu|fri|sat|sun)))\b([^,]*)/.exec(clause);
       if (ex) { head = clause.slice(0, ex.index) + " " + clause.slice(ex.index + ex[0].length); rest = ex[1]!; }
-      const busy = /\b(?:i work|working|busy|booked|slammed)\b/.test(head);
-      if (busy) { remove.push(...slotsIn(head)); continue; }
+            const busyAt = head.search(/\b(?:i work|working|busy|booked|slammed)\b/);
+            const freeAt = head.search(/\b(?:free|available|open|can do|good for me|works? for me)\b/);
+            if (busyAt >= 0 && (freeAt < 0 || busyAt < freeAt)) {
+                      remove.push(...slotsIn(freeAt < 0 ? head : head.slice(0, freeAt)));
+                      if (freeAt < 0) continue;
+                      head = head.slice(freeAt);
+            } else if (busyAt >= 0) {
+                      remove.push(...slotsIn(head.slice(busyAt)));
+            }
       if (!(asked === "free" || FREE_CTX.test(head))) continue;
       for (const slot of slotsIn(head)) add.push({ value: slot, start: at, end: at + clause.trimEnd().length, conf: 0.85 });
       if (rest) remove.push(...slotsIn(rest));
