@@ -75,6 +75,44 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand keeps an item pickup from a spare bedroom an item listing, not a shared room", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const giveaway = parseExchangeCommand("free couch, pickup from my spare bedroom in Brooklyn", ctx);
+    expect(giveaway.kind).toBe("command");
+    if (giveaway.kind === "command" && giveaway.command.kind === "create") {
+      expect(giveaway.command.draft.category).toBe("items");
+      expect(giveaway.command.draft.subCategory).toBe("items_free");
+      expect(giveaway.command.draft.mode).toBe("free");
+      expect(giveaway.command.draft.priceCents).toBe(0);
+    }
+    const sale = parseExchangeCommand("selling my bookshelf $30, in my spare bedroom, pickup Saturday", ctx);
+    expect(sale.kind).toBe("command");
+    if (sale.kind === "command" && sale.command.kind === "create") {
+      expect(sale.command.draft.category).toBe("items");
+      expect(sale.command.draft.subCategory).toBe("items_general");
+      expect(sale.command.draft.priceCents).toBe(3000);
+    }
+    const want = parseExchangeCommand("looking for a couch for my spare bedroom", ctx);
+    expect(want.kind).toBe("command");
+    if (want.kind === "command" && want.command.kind === "create") {
+      expect(want.command.draft.category).toBe("items");
+      expect(want.command.draft.subCategory).toBe("items_general");
+    }
+    // Genuine shared-room listings still read as housing.
+    const room = parseExchangeCommand("list shared room $800/mo in Brooklyn", ctx);
+    expect(room.kind).toBe("command");
+    if (room.kind === "command" && room.command.kind === "create") {
+      expect(room.command.draft.category).toBe("housing");
+      expect(room.command.draft.subCategory).toBe("housing_room_shared");
+    }
+    const spare = parseExchangeCommand("list spare bedroom $600/mo in Bed-Stuy", ctx);
+    expect(spare.kind).toBe("command");
+    if (spare.kind === "command" && spare.command.kind === "create") {
+      expect(spare.command.draft.category).toBe("housing");
+      expect(spare.command.draft.subCategory).toBe("housing_room_shared");
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
