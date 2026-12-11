@@ -378,6 +378,22 @@ export async function handleCorpMissionsRequest(
       ? explicitDays
       : Math.floor(Math.max(0, nowMs - proof.submittedAtMs) / MS_PER_UTC_DAY);
 
+    const targetTier = !retained || retentionDays < 7 ? 1 : retentionDays < 14 ? 2 : retentionDays < 30 ? 3 : 4;
+    if (targetTier < proof.currentTier) {
+      const errBody = {
+        ok: false,
+        code: "VESTING_REGRESSION",
+        error: `Proof already vested at tier ${proof.currentTier}; a later evaluation cannot un-vest it to tier ${targetTier}.`,
+        proof,
+      };
+      idem.save(409, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { id, currentTier: proof.currentTier, targetTier },
+      };
+    }
+
     if (!retained || retentionDays < 7) {
       proof.currentTier = 1;
       proof.vestedCents = 0;
