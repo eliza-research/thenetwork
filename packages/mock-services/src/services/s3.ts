@@ -249,23 +249,33 @@ export async function handleS3Request(
       .filter((k) => k.startsWith(prefix) && (!cursor || k > cursor))
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-    type ListEntry = { kind: "object"; key: string } | { kind: "prefix"; prefix: string };
+    type ListEntry =
+      | { kind: "object"; key: string; lastKey: string }
+      | { kind: "prefix"; prefix: string; lastKey: string };
     const entries: ListEntry[] = [];
-    const seenPrefixes = new Set<string>();
+    const prefixEntries = new Map<string, Extract<ListEntry, { kind: "prefix" }>>();
     for (const k of matchedKeys) {
       if (delimiter) {
         const afterPrefix = k.slice(prefix.length);
         const delimIdx = afterPrefix.indexOf(delimiter);
         if (delimIdx >= 0) {
           const commonPrefix = prefix + afterPrefix.slice(0, delimIdx + delimiter.length);
-          if (!seenPrefixes.has(commonPrefix)) {
-            seenPrefixes.add(commonPrefix);
-            entries.push({ kind: "prefix", prefix: commonPrefix });
+          const existing = prefixEntries.get(commonPrefix);
+          if (existing) {
+            existing.lastKey = k;
+          } else {
+            const entry: Extract<ListEntry, { kind: "prefix" }> = {
+              kind: "prefix",
+              prefix: commonPrefix,
+              lastKey: k,
+            };
+            prefixEntries.set(commonPrefix, entry);
+            entries.push(entry);
           }
           continue;
         }
       }
-      entries.push({ kind: "object", key: k });
+      entries.push({ kind: "object", key: k, lastKey: k });
     }
 
     const isTruncated = entries.length > maxKeys;
@@ -277,9 +287,7 @@ export async function handleS3Request(
       .filter((e): e is { kind: "prefix"; prefix: string } => e.kind === "prefix")
       .map((e) => e.prefix);
     const lastEntry = pageEntries[pageEntries.length - 1];
-    const nextToken = isTruncated && lastEntry
-      ? (lastEntry.kind === "object" ? lastEntry.key : lastEntry.prefix)
-      : "";
+    const nextToken = isTruncated && lastEntry ? lastEntry.lastKey : "";
 
     const contentsXml = pageKeys
       .map((k) => {

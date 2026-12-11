@@ -1185,7 +1185,7 @@
         "test/twins/sigv4.ts"
       ],
       "status": "unverified",
-      "contractHash": "646438ed3152c92b9da88cd1781a7815d8b579c207948a5bdfd414998d345fd7"
+      "contractHash": "decd23dfee2372c2192549d6e4d80ecf8ce85772b822add9cc840a459a51c42d"
     },
     {
       "service": "reddit",
