@@ -5,7 +5,7 @@ describe("corp-treasury pool balance floor and minor-age fail-closed guard", () 
   let mock: MockServicesServer;
 
   beforeAll(async () => {
-    mock = await startMockServices({ seed: 188, quiet: true });
+    mock = await startMockServices({ seed: 188 });
   });
 
   afterAll(async () => {
