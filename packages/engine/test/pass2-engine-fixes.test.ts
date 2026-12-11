@@ -231,6 +231,24 @@ describe("Pass 2 engine fixes", () => {
     expect(bornLater.minor).toBe(true);
     expect(bornLater.age?.value).toBe(17);
   });
+  test("readFree keeps an explicitly free day named with a busy day in the same clause", () => {
+      const freeOf = (p: ReturnType<typeof extractSlopProfile>) => p.free.map((f) => f.value);
+      // mixed busy/free in one clause: the free day survives, the busy day is removed
+      expect(freeOf(extractSlopProfile([{ text: "i'm busy monday, free tuesday", asked: "free" }]))).toEqual(["tue_eve"]);
+      expect(freeOf(extractSlopProfile([{ text: "i'm busy monday but free tuesday", asked: "free" }]))).toEqual(["tue_eve"]);
+      expect(freeOf(extractSlopProfile([{ text: "i work monday, free tuesday", asked: "free" }]))).toEqual(["tue_eve"]);
+      expect(freeOf(extractSlopProfile([{ text: "free tuesday, busy monday", asked: "free" }]))).toEqual(["tue_eve"]);
+      expect(freeOf(extractSlopProfile([{ text: "busy saturday, free sunday", asked: "free" }]))).toEqual(["sun_day", "sun_eve"]);
+      expect(freeOf(extractSlopProfile([{ text: "i work weekends, free friday", asked: "free" }]))).toEqual(["fri_eve"]);
+      // removal half: a previously recorded slot is dropped by the busy part
+      const prior = extractSlopProfile([{ text: "free monday", asked: "free" }]);
+      expect(freeOf(extractSlopProfile([{ text: "i'm busy monday, free tuesday", asked: "free" }, prior]))).toEqual(["tue_eve"]);
+      // regressions (must stay exactly as today)
+      expect(freeOf(extractSlopProfile([{ text: "free mon, tue, wed", asked: "free" }]))).toEqual(["mon_eve", "tue_eve", "wed_eve"]);
+      expect(freeOf(extractSlopProfile([{ text: "free monday but not tuesday", asked: "free" }]))).toEqual(["mon_eve"]);
+      expect(freeOf(extractSlopProfile([{ text: "i'm not free monday", asked: "free" }]))).toEqual([]);
+      expect(freeOf(extractSlopProfile([{ text: "not free tuesday, free wednesday", asked: "free" }]))).toEqual(["wed_eve"]);
+  });
 
   test("clef.ts passes AbortSignal.timeout and parallelizes features() while preserving deterministic photo order", async () => {
     const signals: (AbortSignal | undefined)[] = [];
