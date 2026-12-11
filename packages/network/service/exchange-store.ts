@@ -179,7 +179,10 @@ export async function createExchangeItem(
   }
 
   await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${input.memberId}`}))`;
-  const activeCount = await countActiveExchangeItems(tx, input.memberId);
+  const status = input.status ?? "active";
+  // The tier cap counts active listings; a draft is not active yet and
+  // publishExchangeDraft rechecks the cap when it becomes one.
+  const activeCount = status === "draft" ? 0 : await countActiveExchangeItems(tx, input.memberId);
   if (
     !exchangeListingAllowedForTier(
       input.qualityBand,
@@ -193,7 +196,6 @@ export async function createExchangeItem(
 
   const id = input.id ?? randomUUID();
   const ref = input.ref ?? newExchangeRef();
-  const status = input.status ?? "active";
   const ttlMs = draft.ttlMs > 0 ? draft.ttlMs : defaultExchangeTtlMs(draft.subCategory, draft.mode);
   const nowDate = new Date(input.now);
   const expiresAt = new Date(input.now + ttlMs);
