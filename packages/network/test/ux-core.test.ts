@@ -75,6 +75,56 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand keeps an item pickup from a sublet an item listing, not a sublet", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const giveaway = parseExchangeCommand("free couch, pickup from my sublet in Brooklyn", ctx);
+    expect(giveaway.kind).toBe("command");
+    if (giveaway.kind === "command" && giveaway.command.kind === "create") {
+      expect(giveaway.command.draft.category).toBe("items");
+      expect(giveaway.command.draft.subCategory).toBe("items_free");
+      expect(giveaway.command.draft.mode).toBe("free");
+      expect(giveaway.command.draft.priceCents).toBe(0);
+    }
+    const sale = parseExchangeCommand("selling my bookshelf $30, in my sublet, pickup Saturday", ctx);
+    expect(sale.kind).toBe("command");
+    if (sale.kind === "command" && sale.command.kind === "create") {
+      expect(sale.command.draft.category).toBe("items");
+      expect(sale.command.draft.subCategory).toBe("items_general");
+      expect(sale.command.draft.priceCents).toBe(3000);
+    }
+    const want = parseExchangeCommand("looking for a couch for my sublet", ctx);
+    expect(want.kind).toBe("command");
+    if (want.kind === "command" && want.command.kind === "create") {
+      expect(want.command.draft.category).toBe("items");
+      expect(want.command.draft.subCategory).toBe("items_general");
+    }
+    const stay = parseExchangeCommand("free couch, pickup during my short-term stay in Brooklyn", ctx);
+    expect(stay.kind).toBe("command");
+    if (stay.kind === "command" && stay.command.kind === "create") {
+      expect(stay.command.draft.category).toBe("items");
+      expect(stay.command.draft.subCategory).toBe("items_free");
+    }
+    // Genuine sublets still read as housing.
+    const sublet = parseExchangeCommand("sublet my 1br $1200/mo in Brooklyn", ctx);
+    expect(sublet.kind).toBe("command");
+    if (sublet.kind === "command" && sublet.command.kind === "create") {
+      expect(sublet.command.draft.category).toBe("housing");
+      expect(sublet.command.draft.subCategory).toBe("housing_sublet");
+    }
+    const sublease = parseExchangeCommand("list sublease $1200/mo in Williamsburg", ctx);
+    expect(sublease.kind).toBe("command");
+    if (sublease.kind === "command" && sublease.command.kind === "create") {
+      expect(sublease.command.draft.category).toBe("housing");
+      expect(sublease.command.draft.subCategory).toBe("housing_sublet");
+    }
+    const shortStay = parseExchangeCommand("list short-term stay $1200/mo in Brooklyn", ctx);
+    expect(shortStay.kind).toBe("command");
+    if (shortStay.kind === "command" && shortStay.command.kind === "create") {
+      expect(shortStay.command.draft.category).toBe("housing");
+      expect(shortStay.command.draft.subCategory).toBe("housing_sublet");
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
