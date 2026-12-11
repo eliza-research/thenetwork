@@ -75,6 +75,44 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand keeps an item pickup from a storage unit an item listing, not parking", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const giveaway = parseExchangeCommand("free couch, pickup from my storage unit in Brooklyn", ctx);
+    expect(giveaway.kind).toBe("command");
+    if (giveaway.kind === "command" && giveaway.command.kind === "create") {
+      expect(giveaway.command.draft.category).toBe("items");
+      expect(giveaway.command.draft.subCategory).toBe("items_free");
+      expect(giveaway.command.draft.mode).toBe("free");
+      expect(giveaway.command.draft.priceCents).toBe(0);
+    }
+    const sale = parseExchangeCommand("selling my couch $50, pickup from my storage unit in Bed-Stuy", ctx);
+    expect(sale.kind).toBe("command");
+    if (sale.kind === "command" && sale.command.kind === "create") {
+      expect(sale.command.draft.category).toBe("items");
+      expect(sale.command.draft.subCategory).toBe("items_general");
+      expect(sale.command.draft.priceCents).toBe(5000);
+    }
+    const garage = parseExchangeCommand("free bike, pickup from my garage spot in Brooklyn", ctx);
+    expect(garage.kind).toBe("command");
+    if (garage.kind === "command" && garage.command.kind === "create") {
+      expect(garage.command.draft.category).toBe("items");
+      expect(garage.command.draft.subCategory).toBe("items_free");
+    }
+    // Genuine parking listings still read as parking.
+    const spot = parseExchangeCommand("list parking spot $80/mo in Brooklyn", ctx);
+    expect(spot.kind).toBe("command");
+    if (spot.kind === "command" && spot.command.kind === "create") {
+      expect(spot.command.draft.category).toBe("housing");
+      expect(spot.command.draft.subCategory).toBe("housing_parking");
+    }
+    const lease = parseExchangeCommand("wanted to lease a parking spot", ctx);
+    expect(lease.kind).toBe("command");
+    if (lease.kind === "command" && lease.command.kind === "create") {
+      expect(lease.command.draft.category).toBe("housing");
+      expect(lease.command.draft.subCategory).toBe("housing_parking");
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
