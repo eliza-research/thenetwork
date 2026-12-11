@@ -239,7 +239,7 @@ function parsePriceCents(text: string): number | null {
   return Math.round(raw * (match[2] ? 100_000 : 100));
 }
 
-function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: boolean, isFree: boolean): {
+function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: boolean, isFree: boolean, isIso: boolean): {
   category: ExchangeCategory;
   subCategory: ExchangeSubCategory;
 } {
@@ -267,6 +267,9 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   }
   if (/\b(?:rehearsal\s+space|photo\s+studio|recording\s+studio|court\s+time|tennis\s+court|makerspace|event\s+space)\b/.test(lower)) {
     return { category: "rentals", subCategory: "rentals_space" };
+  }
+  if (isIso && /\brent(?:ing)?\s+(?:a|my|the)\s+(?:spare\s+)?room\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_room_shared" };
   }
   if (/\b(?:borrow|lend(?:ing)?|rent(?:ing)?\s+(?:a|my|out)|tool\s+library|camera\s+lens|projector|camping\s+gear|crash\s+pad|pa\s+system|drill|ladder)\b/.test(lower)) {
     return { category: "rentals", subCategory: "rentals_gear" };
@@ -447,7 +450,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   const isFree = FREE_RE.test(raw);
   const isSplit = SPLIT_COST_RE.test(raw);
 
-  const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree);
+  const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree, isIso);
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(subCategory))) {
     return {
       kind: "refused",
