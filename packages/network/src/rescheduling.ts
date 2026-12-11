@@ -247,8 +247,22 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
 const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good|works?(?:\s+for\s+me)?|that\s+works|perfect|great|ok|okay|fine\s+by\s+me|all\s+good|👍)[.!\s]*$/i;
 const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|doesn'?t\s+work|won'?t\s+work|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
 const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
-const RELATIVE_SHIFT_RX = /\b(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|one|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b/i;
-const RELATIVE_SHIFT_PREFIX_RX = /\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|one|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b))/i;
+/** Spelled-out shift amounts ("two hours", "thirty minutes") read as the same amounts the digit forms read. */
+const WORD_SHIFT_NUMBERS: Record<string, number> = {
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25, thirty: 30,
+  "thirty-five": 35, "thirty five": 35, forty: 40, "forty-five": 45, "forty five": 45, fifty: 50,
+  "fifty-five": 55, "fifty five": 55,
+};
+const WORD_SHIFT_NUMBER =
+  "(?:twenty-five|twenty five|thirty-five|thirty five|forty-five|forty five|fifty-five|fifty five|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)";
+const WORD_SHIFT_MINUTES = `((?<![\\d.])\\d{1,2}|${WORD_SHIFT_NUMBER})`;
+const wordShiftNumber = (token: string | undefined): number | undefined => {
+  if (token === undefined) return undefined;
+  return WORD_SHIFT_NUMBERS[token.toLowerCase().replace(/\s+/g, " ")];
+};
+const RELATIVE_SHIFT_RX = new RegExp(String.raw`\b(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b`, "i");
+const RELATIVE_SHIFT_PREFIX_RX = new RegExp(String.raw`\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))`, "i");
 const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump)\b[^.!?,]*$/i;
 const HALF_TAIL_RX = /\band\s+a\s*$/i;
 const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
@@ -374,8 +388,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
       const hourToken = rel ? rel[3] : relPrefix![4];
       const minToken = rel ? (rel[2] ?? rel[4] ?? rel[5]) : (relPrefix![3] ?? relPrefix![5] ?? relPrefix![6]);
       const dir = dirWord === "earlier" || dirWord === "up" ? -1 : 1;
-      const hours = halfToken ? 0 : hourToken ? (hourToken.toLowerCase() === "a" || hourToken.toLowerCase() === "an" || hourToken.toLowerCase() === "one" ? 1 : Number(hourToken)) : 0;
-      const mins = (halfToken ? 30 : 0) + (minToken ? Number(minToken) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
+      const hours = halfToken ? 0 : hourToken ? (wordShiftNumber(hourToken) ?? Number(hourToken)) : 0;
+      const mins = (halfToken ? 30 : 0) + (minToken ? (wordShiftNumber(minToken) ?? Number(minToken)) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
       const deltaMs = dir * Math.round(hours * HOUR + mins * MINUTE);
       const proposedAt = opts.originalAt + deltaMs;
       if (deltaMs !== 0 && proposedAt > opts.nowMs) {
