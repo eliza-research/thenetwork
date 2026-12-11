@@ -135,7 +135,8 @@ export async function handleCorpTreasuryRequest(
         : "contractor";
     const recipientCountry = strField(body, "recipientCountry", "US").trim().toUpperCase();
     const amountCents = Math.round(numField(body, "amountCents", 0));
-    const recipientAge = typeof body.recipientAge === "number" ? body.recipientAge : ADULT_AGE;
+    const hasExplicitAge = body.recipientAge !== undefined;
+    const recipientAge = hasExplicitAge && typeof body.recipientAge === "number" ? body.recipientAge : hasExplicitAge ? NaN : ADULT_AGE;
 
     if (!recipientId) {
       const errBody = { ok: false, code: "RECIPIENT_REQUIRED", error: "recipientId is required." };
@@ -147,7 +148,7 @@ export async function handleCorpTreasuryRequest(
       idem.save(400, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
     }
-    if (body.isMinor === true || recipientAge < ADULT_AGE) {
+    if (body.isMinor === true || (hasExplicitAge && (!Number.isFinite(recipientAge) || recipientAge < ADULT_AGE)) || recipientAge < ADULT_AGE) {
       const reason = "Treasury payouts strictly exclude minors.";
       st.rejectedAttempts.push({ code: "MINOR_PAYOUT_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_PAYOUT_PROHIBITED", error: reason };
@@ -279,8 +280,12 @@ export async function handleCorpTreasuryRequest(
     if (idem.hit) return idem.hit;
 
     const kindRaw = strField(body, "kind", "ownership_allocation").trim().toLowerCase();
-    const kind: CorpTreasuryLedgerEntry["kind"] =
-      kindRaw === "settlement" || kindRaw === "adjustment" ? kindRaw : "ownership_allocation";
+    if (kindRaw !== "ownership_allocation" && kindRaw !== "settlement" && kindRaw !== "adjustment") {
+      const errBody = { ok: false, code: "INVALID_KIND", error: `Unsupported ledger entry kind '${kindRaw}'.` };
+      idem.save(400, errBody);
+      return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
+    }
+    const kind: CorpTreasuryLedgerEntry["kind"] = kindRaw;
     const memo = strField(body, "memo", "50/50 Patron & Capital surplus allocation").trim();
 
     let lines: CorpTreasuryLedgerLine[] = [];
@@ -288,14 +293,21 @@ export async function handleCorpTreasuryRequest(
     let capitalShareCents = 0;
 
     if (Array.isArray(body.lines) && body.lines.length > 0) {
-      lines = body.lines.map((raw) => {
+      for (const raw of body.lines) {
         const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-        return {
+        const rawDebit = rec.debitCents !== undefined ? Number(rec.debitCents) : 0;
+        const rawCredit = rec.creditCents !== undefined ? Number(rec.creditCents) : 0;
+        if (!Number.isFinite(rawDebit) || rawDebit < 0 || !Number.isFinite(rawCredit) || rawCredit < 0) {
+          const errBody = { ok: false, code: "INVALID_LEDGER_LINE", error: "Ledger line debitCents and creditCents must be non-negative finite numbers." };
+          idem.save(400, errBody);
+          return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
+        }
+        lines.push({
           account: strField(rec, "account", "unknown"),
-          debitCents: Math.max(0, Math.round(numField(rec, "debitCents", 0))),
-          creditCents: Math.max(0, Math.round(numField(rec, "creditCents", 0))),
-        };
-      });
+          debitCents: Math.round(rawDebit),
+          creditCents: Math.round(rawCredit),
+        });
+      }
       const totalDebits = lines.reduce((acc, l) => acc + l.debitCents, 0);
       const totalCredits = lines.reduce((acc, l) => acc + l.creditCents, 0);
       if (totalDebits <= 0 || totalDebits !== totalCredits) {
@@ -336,6 +348,16 @@ export async function handleCorpTreasuryRequest(
         { account: "patron_pool", debitCents: 0, creditCents: patronShareCents },
         { account: "capital_pool", debitCents: 0, creditCents: capitalShareCents },
       ];
+    }
+
+    if (st.patronPoolBalanceCents + patronShareCents < 0 || st.capitalPoolBalanceCents + capitalShareCents < 0) {
+      const errBody = {
+        ok: false,
+        code: "INSUFFICIENT_POOL_BALANCE",
+        error: "Ledger entry would drive patron or capital pool balance negative.",
+      };
+      idem.save(400, errBody);
+      return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
     }
 
     st.patronPoolBalanceCents += patronShareCents;
