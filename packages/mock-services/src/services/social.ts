@@ -1004,14 +1004,16 @@ export async function handleSocialRequest(
       const company = (url.searchParams.get("company") ?? "").trim().toLowerCase();
       const archetype = (url.searchParams.get("archetype") ?? "").trim().toLowerCase();
       const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? "25") || 25));
+      const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
       const reg = getCitizensRegistry(ctx.state);
-      const matched = [...reg.citizens.values()]
+      const filtered = [...reg.citizens.values()]
         .filter((c) => !city || c.city === city)
         .filter((c) => !archetype || c.archetype === archetype)
         .filter((c) => !title || c.role.toLowerCase().includes(title))
         .filter((c) => !company || c.company.toLowerCase().includes(company))
-        .filter((c) => !q || `${c.name} ${c.role} ${c.company} ${c.neighborhood} ${c.city} ${c.identities.linkedinHandle}`.toLowerCase().includes(q))
-        .slice(0, limit)
+        .filter((c) => !q || `${c.name} ${c.role} ${c.company} ${c.neighborhood} ${c.city} ${c.identities.linkedinHandle}`.toLowerCase().includes(q));
+      const matched = filtered
+        .slice((page - 1) * limit, page * limit)
         .map((c) => ({
           citizenId: c.citizenId,
           id: c.identities.apolloPersonId,
@@ -1030,8 +1032,8 @@ export async function handleSocialRequest(
         }));
       return {
         service: "linkedin",
-        response: jsonResponse({ elements: matched, total: matched.length }, 200, rateHeaders),
-        responseSummary: { total: matched.length },
+        response: jsonResponse({ elements: matched, total: filtered.length, page }, 200, rateHeaders),
+        responseSummary: { total: filtered.length },
         rateLimit: rateMeta,
       };
     }
