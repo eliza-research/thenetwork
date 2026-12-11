@@ -161,7 +161,7 @@ import {
   registerStripeWebhook,
   summarizeStripeState,
 } from "./services/stripe.ts";
-import { handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
+import { classifyTwilioKeyword, handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
 import { handleWdaRequest } from "./services/wda.ts";
 import {
   getVenuesTwinState,
@@ -1955,7 +1955,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         } else if (em.service === "twilio" && em.format === "form" && em.formParams) {
           const fromPhone = em.formParams.From ?? "";
           const smsBody = em.formParams.Body ?? "";
-          if (fromPhone && (em.formParams.OptOutType === "STOP" || /^\s*(stop|unsubscribe|cancel|end|quit)\b/i.test(smsBody))) {
+          if (fromPhone && (em.formParams.OptOutType === "STOP" || classifyTwilioKeyword(smsBody) === "opt_out")) {
             ctx.state.twilioOptedOut.add(fromPhone);
           }
           if (smsBody) {
