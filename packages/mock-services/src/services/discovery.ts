@@ -1107,24 +1107,37 @@ export async function handleDiscoveryRequest(
       ...l2Users,
       ...buildEnrichedGithubRoster(ctx.state.seed).filter((u) => !seenLogins.has(u.login)),
     ];
-    const explicitCity = (url.searchParams.get("city") ?? "").trim().toLowerCase() || inferDiscoveryCity(q) || "";
-    const followersMatch = /followers:>?(\d+)/.exec(q);
-    const minFollowers = followersMatch ? Number(followersMatch[1]) : 0;
+    const explicitCityParam = (url.searchParams.get("city") ?? "").trim().toLowerCase();
+    const followerBounds: Array<{ op: string; n: number }> = [];
     const cleaned = q
-      .replace(/location:|language:|is:|type:|in:|followers:>?\d+/g, " ")
-      .replace(/["']/g, " ")
-      .split(/[\s,+]+/)
+      .replace(/([a-z][a-z0-9_-]*):("[^"]*"|\S+)/g, (_token, key: string, value: string) => {
+        if (key === "location" || key === "language") return ` ${value} `;
+        if (key === "followers") {
+          const bound = /^(>=|<=|>|<)?(\d+)$/.exec(value);
+          const range = /^(\d+|\*)\.\.(\d+|\*)$/.exec(value);
+          if (bound) followerBounds.push({ op: bound[1] ?? "=", n: Number(bound[2]) });
+          else if (range) {
+            if (range[1] !== "*") followerBounds.push({ op: ">=", n: Number(range[1]) });
+            if (range[2] !== "*") followerBounds.push({ op: "<=", n: Number(range[2]) });
+          }
+        }
+        return " ";
+      })
+      .split(/[\s,+"]+/)
       .filter((t) => t.length >= 2);
-    const cityScoped = explicitCity ? allUsers.filter((u) => u.city === explicitCity) : allUsers;
-    const basePool = (cityScoped.length > 0 ? cityScoped : allUsers).filter((u) => u.followers >= minFollowers);
-    const nonEmptyBase = basePool.length > 0 ? basePool : (cityScoped.length > 0 ? cityScoped : allUsers);
-    const matched = nonEmptyBase.filter((u) => {
-      if (cleaned.length === 0) return true;
+    const basePool = explicitCityParam ? allUsers.filter((u) => u.city === explicitCityParam) : allUsers;
+    const matched = basePool.filter((u) => {
       const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login} ${u.name}`.toLowerCase();
-      return cleaned.some((t) => hay.includes(t));
+      if (!cleaned.every((t) => hay.includes(t))) return false;
+      return followerBounds.every(({ op, n }) =>
+        op === ">" ? u.followers > n
+        : op === ">=" ? u.followers >= n
+        : op === "<" ? u.followers < n
+        : op === "<=" ? u.followers <= n
+        : u.followers === n,
+      );
     });
-    const fullList = matched.length > 0 ? matched : nonEmptyBase;
-    const chosen = fullList.slice(paging.offset, paging.offset + paging.limit);
+    const chosen = matched.slice(paging.offset, paging.offset + paging.limit);
     const items = chosen.map((u) => ({
       login: u.login,
       id: u.id,
@@ -1149,7 +1162,11 @@ export async function handleDiscoveryRequest(
     }));
     return {
       service: "discovery",
-      response: jsonResponse({ total_count: fullList.length, incomplete_results: false, items }, 200, rateHeaders),
+      response: jsonResponse(
+        { total_count: matched.length, incomplete_results: false, items },
+        200,
+        rateHeaders,
+      ),
       rateLimit: rateMeta,
     };
   }
