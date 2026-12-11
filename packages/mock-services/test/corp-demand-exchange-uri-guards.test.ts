@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "vitest";
+import { startMockServices } from "../src/index.js";
+
+describe("Corp demand exchange twin safe URI decoding", () => {
+  const running: Awaited<ReturnType<typeof startMockServices>>[] = [];
+
+  afterEach(async () => {
+    while (running.length > 0) {
+      const s = running.pop();
+      if (s) await s.stop(true);
+    }
+  });
+
+  it("returns 400 INVALID_ENCODING for malformed percent-encoding in sponsor lookup", async () => {
+    const mock = await startMockServices({ port: 0 });
+    running.push(mock);
+
+    const res = await fetch(`${mock.url}/mock/corp/demand-exchange/sponsors/%E0%A4%A`);
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { ok: boolean; code: string };
+    assert.equal(body.ok, false);
+    assert.equal(body.code, "INVALID_ENCODING");
+  });
+});

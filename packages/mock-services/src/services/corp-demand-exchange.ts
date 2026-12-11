@@ -372,7 +372,15 @@ export async function handleCorpDemandExchangeRequest(
 
   const sponsorGet = /^\/sponsors\/([^/]+)$/.exec(sub);
   if (sponsorGet && method === "GET") {
-    const sponsorId = decodeURIComponent(sponsorGet[1]!);
+    let sponsorId: string;
+    try {
+      sponsorId = decodeURIComponent(sponsorGet[1]!);
+    } catch {
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse({ ok: false, code: "INVALID_ENCODING", error: "Invalid sponsor id encoding" }, 400),
+      };
+    }
     const health = st.sponsorHealth.get(sponsorId);
     if (!health) {
       return {
