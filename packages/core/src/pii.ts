@@ -11,10 +11,33 @@ const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source
 const LONG_DIGITS = /\d{6,}/g;
 /** 9-digit hyphenated US Social Security Number (e.g. 123-45-6789). */
 const US_SSN = /\b\d{3}[-‐‑‒–—−]\d{2}[-‐‑‒–—−]\d{4}\b/g;
+// Keep punctuation separate from horizontal spacing so a period followed by a space ends a group.
+const NUMBER_SEPARATOR = String.raw`(?:[ \t\u00a0]+|[.‐‑‒–—−-])`;
+const NUMBER_SEPARATORS = new RegExp(NUMBER_SEPARATOR, "g");
+/** ISO 13616 IBAN (15-34 alphanumeric chars and at least 10 digits). */
+const IBAN = new RegExp(String.raw`\b[A-Z]{2}\d{2}(?:${NUMBER_SEPARATOR}?[A-Z0-9]{2,4}){2,7}(?:${NUMBER_SEPARATOR}?[A-Z0-9]{1,4})?\b`, "gi");
+/** 13+ digit card/account numbers, with or without grouping. */
+const GROUPED_LONG_DIGITS = new RegExp(String.raw`(?<![\d+])(?:\d${NUMBER_SEPARATOR}?){12,}\d(?!\d)`, "g");
+const YEAR = String.raw`(?:19|20)\d{2}`;
+const ISO_DATE = String.raw`${YEAR}-\d{2}-\d{2}`;
+const YEAR_OR_DATE_LIST = new RegExp(String.raw`^(?:${YEAR}(?:${NUMBER_SEPARATOR}${YEAR})+|${ISO_DATE}(?:\s+${ISO_DATE})+)$`);
 
-/** The text with SSNs, contact details and long digit runs replaced by labels. */
+function maskIban(match: string): string {
+  const compact = match.replace(NUMBER_SEPARATORS, "");
+  if (compact.length < 15 || compact.length > 34) return match;
+  return compact.replace(/\D/g, "").length >= 10 ? "[number]" : match;
+}
+
+function maskGroupedDigits(match: string): string {
+  return YEAR_OR_DATE_LIST.test(match) ? match : "[number]";
+}
+
+/** The text with SSNs, IBANs, grouped card/account numbers, contact details and long digit runs replaced by labels. */
 function maskContactPatterns(text: string): string {
-  let t = text.replace(US_SSN, "[REDACTED_SSN]");
+  let t = text
+    .replace(US_SSN, "[REDACTED_SSN]")
+    .replace(IBAN, maskIban)
+    .replace(GROUPED_LONG_DIGITS, maskGroupedDigits);
   for (const m of MASKS) t = t.replace(m.re, x => (/^[\s(]/.test(x) ? x[0] + m.label : m.label));
   return t.replace(LONG_DIGITS, "[number]");
 }
