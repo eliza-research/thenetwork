@@ -1255,6 +1255,20 @@ describe("packages/mock-services external HTTP contracts", () => {
       configureTwilioVerify(mock.registry.session("default"), { verifyTtlMs: undefined });
       if (savedEnv === undefined) delete process.env.MOCK_TWILIO_VERIFY_TTL_MS;
       else process.env.MOCK_TWILIO_VERIFY_TTL_MS = savedEnv;
+
+  it("filters YC cofounders by the 'City, ST' location spelling, not only bare codes", async () => {
+    for (const [city, want] of [
+      ["Chicago, IL", "chicago"],
+      ["Miami, FL", "miami"],
+      ["NYC, NY", "nyc"],
+      ["SF, CA", "sf"],
+      ["LA, CA", "la"],
+    ] as const) {
+      const body = (await (
+        await fetch(`${mock.url}/jobs/yc/cofounders?city=${encodeURIComponent(city)}&limit=50`)
+      ).json()) as { cofounders: Array<{ city: string }> };
+      expect(body.cofounders.length, city).toBeGreaterThan(0);
+      expect([...new Set(body.cofounders.map((c) => c.city))], city).toEqual([want]);
     }
   });
 });
