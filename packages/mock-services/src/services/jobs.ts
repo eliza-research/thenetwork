@@ -113,6 +113,7 @@ const MCP_TOOLS = [
         excludedEmployers: { type: "array", items: { type: "string" } },
         systems: { type: "array", items: { type: "string" } },
         limit: { type: "number" },
+        page: { type: "number" },
       },
     },
   },
@@ -256,22 +257,23 @@ export async function handleJobsRequest(
           ? args.excludedEmployers.map((x) => String(x))
           : [];
         const systems = Array.isArray(args.systems) ? args.systems.map((x) => String(x)) : [];
-        const limit = numField(args, "limit", 20);
-        const page = Math.max(1, numField(args, "page", 1));
-        const matched = filterJobs(l2.jobs.values(), {
+        const limit = Math.max(1, Math.min(50, Math.floor(numField(args, "limit", 20))));
+        const page = Math.max(1, Math.floor(numField(args, "page", 1)));
+        const allMatched = filterJobs(l2.jobs.values(), {
           city,
           keywords,
           remote,
           excludedEmployers,
           systems,
-          limit: Math.max(1, Math.min(50, limit)),
-        }).map(formatMcpJob);
+        });
+        const offset = (page - 1) * limit;
+        const matched = allMatched.slice(offset, offset + limit).map(formatMcpJob);
 
         const payload = {
           results: matched,
           jobs: matched,
-          total: matched.length,
-          total_count: matched.length,
+          total: allMatched.length,
+          total_count: allMatched.length,
           page,
         };
         return {

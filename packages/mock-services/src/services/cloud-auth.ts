@@ -322,7 +322,9 @@ export async function handleCloudAuthRequest(
     }
     const calState = st.calendarBusyByMember.get(memberId);
     const connectionId = calState?.connectionId ?? identityFor(memberId).connectionId ?? DEFAULT_CONN_ID;
-    const busy = (calState?.busy ?? []).filter((b) => b.start >= coverage.start && b.end <= coverage.end);
+    const busy = (calState?.busy ?? [])
+      .map((b) => ({ start: Math.max(b.start, coverage.start), end: Math.min(b.end, coverage.end) }))
+      .filter((b) => b.start < b.end);
     const replyObj = {
       app,
       personId,

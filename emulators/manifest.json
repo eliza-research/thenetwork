@@ -23,7 +23,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "b017c7ca0bfc3c0b5e26d6ad6553cff797fdca57365c8c99d61c054d3145189c"
+      "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b"
     },
     {
       "service": "agentmail",
@@ -98,7 +98,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "b017c7ca0bfc3c0b5e26d6ad6553cff797fdca57365c8c99d61c054d3145189c",
+      "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b",
       "verifiedAt": "2026-12-06T10:31:15.026Z",
       "verifiedEndpoints": [
         "GET /ats/ashby/posting-api/job-board/all"
@@ -336,7 +336,7 @@
         "packages/mock-services/src/services/corp-treasury.ts"
       ],
       "status": "unverified",
-      "contractHash": "a355fcd08f87d7c4872973c902911aa7540b27a17db52afab48569c01d221a92",
+      "contractHash": "92bd41e82ba0d481dea2fa3f727a8c2ebf70703987f6957ccc6b23a9efa29e83",
       "notes": "Stateful fiat-first Treasury (Mercury/Stripe Connect/ACH), 50/50 ledger, Assembly votes, Rule 152, and W-9/1099-NEC twin."
     },
     {
@@ -392,8 +392,8 @@
         "packages/mock-services/src/web/dating.ts"
       ],
       "status": "verified",
-      "contractHash": "218285233663c993254a499a595b7b2d71a1007015ad04b9111916d61586c072",
-      "verifiedAt": "2026-12-06T10:31:14.918Z",
+      "contractHash": "b70a38a29b9491467a87046b8d5181dd4979a404a02484aa55ba567dc3cfa600",
+      "verifiedAt": "2026-12-11T21:37:43.743Z",
       "verifiedEndpoints": [
         "GET /web/dating/hinge"
       ],
@@ -474,7 +474,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "eliza-cloud",
@@ -501,7 +501,7 @@
         "test/twins/services/eliza-cloud.ts"
       ],
       "status": "unverified",
-      "contractHash": "47dbfecdc3b36259210a15a4fa7e05c483db257b91cf03181d34cfd1ac85a900"
+      "contractHash": "1a805099550e5c803fb748af0b487de244c8bb1a464dd2f11915b00eea2cd4bf"
     },
     {
       "service": "email",
@@ -617,7 +617,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "github",
@@ -720,7 +720,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "b017c7ca0bfc3c0b5e26d6ad6553cff797fdca57365c8c99d61c054d3145189c",
+      "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b",
       "verifiedAt": "2026-12-06T10:31:14.942Z",
       "verifiedEndpoints": [
         "GET /ats/greenhouse/v1/boards/all/jobs"
@@ -743,7 +743,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "heygen",
@@ -761,7 +761,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "hn-algolia",
@@ -778,7 +778,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "67a831c04dc4c1178a5064aebfabc0b592caf363f26a0a3186f8d41ad7b87e65",
+      "contractHash": "ec7f4ed4b0c3d30751e267653a816765a19cb048c674d62b5bcdc0d71b680ec5",
       "verifiedAt": "2026-12-06T10:31:15.032Z",
       "verifiedEndpoints": [
         "GET /jobs/hn/api/v1/search"
@@ -799,7 +799,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "b017c7ca0bfc3c0b5e26d6ad6553cff797fdca57365c8c99d61c054d3145189c"
+      "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b"
     },
     {
       "service": "instagram",
@@ -840,7 +840,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "lever",
@@ -856,7 +856,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "b017c7ca0bfc3c0b5e26d6ad6553cff797fdca57365c8c99d61c054d3145189c",
+      "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b",
       "verifiedAt": "2026-12-06T10:31:15.017Z",
       "verifiedEndpoints": [
         "GET /ats/lever/v0/postings/all"
@@ -898,7 +898,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "luma",
@@ -927,8 +927,8 @@
         "test/twins/services/luma.ts"
       ],
       "status": "verified",
-      "contractHash": "e2468843b96f14020ae0950a2b820319c7ea8263163a87623fc562a0d7a02abb",
-      "verifiedAt": "2026-12-11T20:25:04.568Z",
+      "contractHash": "8a40386248f078c7c53e817561fdceb91031786efb1958714aabd99eae054ceb",
+      "verifiedAt": "2026-12-11T21:36:40.385Z",
       "verifiedEndpoints": [
         "GET /web/luma",
         "GET /web/luma/nyc"
@@ -1095,7 +1095,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "propublica",
@@ -1237,7 +1237,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "dae2709eafecd28022e87e4709746db6421e02b2f52fb95f50018a0b175d5220"
+      "contractHash": "fe0082a9e55590fe3226786499109d96927471d2bb91db57091bdcfadb815b7a"
     },
     {
       "service": "resend",
@@ -1278,7 +1278,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "sec",
@@ -1372,7 +1372,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "b017c7ca0bfc3c0b5e26d6ad6553cff797fdca57365c8c99d61c054d3145189c"
+      "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b"
     },
     {
       "service": "thumbtack",
@@ -1395,7 +1395,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "b017c7ca0bfc3c0b5e26d6ad6553cff797fdca57365c8c99d61c054d3145189c"
+      "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b"
     },
     {
       "service": "tiktok",
@@ -1442,7 +1442,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
+      "contractHash": "aab052da4c505bb8990bfafea1a3f48134b894a317924158fa4238f033a6cac4"
     },
     {
       "service": "turnstile",
@@ -1464,8 +1464,8 @@
         "test/twins/services/turnstile.ts"
       ],
       "status": "verified",
-      "contractHash": "93361e364eba192c8a13579cb189d5a31a6889ffccd47a96d585664d723dd574",
-      "verifiedAt": "2026-12-11T20:17:55.002Z",
+      "contractHash": "4de628e71f3cdbf9844e0834d8f7db6c81e5a713c2a483109feeb4ad2b514060",
+      "verifiedAt": "2026-12-11T21:36:40.408Z",
       "verifiedEndpoints": [
         "POST /turnstile/v0/siteverify"
       ],
@@ -1495,7 +1495,7 @@
         "test/twins/services/twilio-verify.ts"
       ],
       "status": "unverified",
-      "contractHash": "4b05d49db4575e5171453105dec339c497cc180a5deab0b21fbf40b316607df8"
+      "contractHash": "09c747d129b2361df8113fe460cbb128a8206069941c41d0c445356e7b118af1"
     },
     {
       "service": "upwork",
@@ -1537,7 +1537,7 @@
         "packages/mock-services/src/services/wda.ts"
       ],
       "status": "unverified",
-      "contractHash": "0e324fa177db422a09b3dd7cafe3e9c901b56c30b6e3d8e0405ca9bda3c35df2",
+      "contractHash": "14fe8901a0813a200ff4ca7261a972ae6f4cfc5262f9046f3dfcf1009dd91834",
       "notes": "Stateful WebDriverAgent iOS automation twin."
     },
     {
@@ -1558,7 +1558,7 @@
         "test/twins/services/webhooks-sink.ts"
       ],
       "status": "unverified",
-      "contractHash": "f448e973ae2ee37c497247cc8d20cc9ba961f6742af7042b7acb8acdcadd5e23"
+      "contractHash": "1cadb29585e215f6428eabfdb9c298f39156665c463887f6f738b3a842834265"
     },
     {
       "service": "work-comms",
