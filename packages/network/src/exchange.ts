@@ -223,6 +223,7 @@ const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FRE
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
 const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
+const HOUSING_OFFERING_CUE_RE = /\b(?:(?:my|our)\s+(?:spare|extra)\s+(?:bedroom|room)|(?:spare|extra)\s+(?:bedroom|room)\s+in\s+(?:my|our)\b|(?:shared\s+)?room\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|share\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:sublet|sublease)\s+(?:my|our)\b|(?:tenant|renter|subletter|roommate|housemate)\s+for\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home|spare|extra|shared\s+room|room|bedroom|lease))\b/i;
 const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
@@ -487,14 +488,15 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  const side: ExchangeSide = isIso ? "seeking" : "offering";
+  const isHousingOffering = category === "housing" && HOUSING_OFFERING_CUE_RE.test(raw);
+  const side: ExchangeSide = isIso && !isHousingOffering ? "seeking" : "offering";
   const mode: ExchangeMode = isSwap
     ? "swap"
     : isSplit
       ? "split_cost"
       : isFree
         ? "free"
-        : isIso
+        : isIso && !isHousingOffering
           ? "iso"
           : "paid_in_person";
 

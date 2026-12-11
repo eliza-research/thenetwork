@@ -75,6 +75,35 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand treats possessive housing offers as offering, not ISO seeking", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    for (const text of [
+      "looking for a roommate for shared room in my apartment $200",
+      "looking for a roommate for the spare bedroom in my apartment $200/mo",
+      "looking for someone to sublet my apartment $200/mo",
+      "looking for a tenant for my apartment $200/mo",
+      "wanted: roommate for my spare bedroom $200",
+      "need a roommate for the extra bedroom in my place $250",
+      "looking for a roommate to share my apartment $200",
+    ]) {
+      expect(parseExchangeCommand(text, ctx)).toMatchObject({ kind: "refused", reason: "price_outlier_scam" });
+    }
+    expect(parseExchangeCommand("looking for a roommate for shared room in my apartment $900", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { side: "offering", mode: "paid_in_person", priceCents: 90_000 } },
+    });
+    for (const text of [
+      "looking for a roommate, budget $200",
+      "looking for a roommate near my apartment, budget $200",
+      "looking for a roommate in my neighborhood, budget $200",
+    ]) {
+      expect(parseExchangeCommand(text, ctx)).toMatchObject({
+        kind: "command",
+        command: { kind: "create", draft: { side: "seeking", mode: "iso" } },
+      });
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
