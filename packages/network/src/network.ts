@@ -201,7 +201,7 @@ import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
-import { detectGigScam, gigCloseTarget, gigFromFacts, GIG_COPY, gigProblem, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { detectGigScam, gigCloseTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
 import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { gigSeatIdOf, isAnyBusinessSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./peon-hire-dispatch.ts";
@@ -12896,7 +12896,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(waiting ?? {}),
       ...(parsed.title ? { title: parsed.title } : plainTitle && plainTitle.length >= 2 ? { title: plainTitle } : {}),
       ...(parsed.category ? { category: parsed.category } : {}),
-      ...(parsed.rateUnit ? { rateUnit: parsed.rateUnit } : {}),
+      ...(parsed.rateUnit ? { rateUnit: waiting?.asked === "rate" && waiting.rateUnit && !/(\/\s*(?:hr|hour|day)\b|per\s+(?:hour|day)\b|\b(?:hourly|daily|fixed|flat|total)\b)/i.test(body) ? waiting.rateUnit : parsed.rateUnit } : {}),
       ...(parsed.rateMinCents !== undefined ? { rateMinCents: parsed.rateMinCents } : {}),
       ...(parsed.rateMaxCents !== undefined ? { rateMaxCents: parsed.rateMaxCents } : {}),
       ...(parsed.rateConflict ? { rateUnit: undefined, rateMinCents: undefined, rateMaxCents: undefined } : {}),
@@ -12913,13 +12913,21 @@ export class ConsentNetwork implements NetworkUnderTest {
       && (parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
     );
     const asks = isInlineEdit ? (waiting?.asks ?? 1) : (waiting?.asks ?? 0) + 1;
-    if (asks > 3) {
-      clear();
-      return reply(POSTING_COPY.dropped);
-    }
     const missingTitle = !merged.title;
     const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
     const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
+    if (asks > 3 && (missingTitle || missingRate || missingArea || !gigRateInRange(merged))) {
+      clear();
+      return reply(POSTING_COPY.dropped);
+    }
+    if (!missingRate && !gigRateInRange(merged)) {
+      m.gigPosting = { ...merged, asks, asked: "rate", ready: false };
+      m.awaiting = { kind: "gig_posting", at: this.now() };
+      const bounds = merged.rateUnit === "hourly" ? "between $15 and $500 an hour"
+        : merged.rateUnit === "daily" ? "between $100 and $4,000 a day"
+          : "between $25 and $50,000 fixed";
+      return reply(`That pay rate is outside the range I can post. What is the pay rate (${bounds})?`);
+    }
     if (missingTitle || missingRate || missingArea) {
       const asked: GigPostingDraft["asked"] = missingTitle ? "title" : missingRate ? "rate" : "area";
       m.gigPosting = { ...merged, asks, asked, ready: false };
