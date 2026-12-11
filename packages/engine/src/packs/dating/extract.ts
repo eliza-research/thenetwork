@@ -1192,7 +1192,8 @@ export function slopOnboardTags(p: SlopOnboarding): { tags: SlopTag[]; replaces:
   for (const d of p.dealbreakers) add(`slop:dealbreaker:${d.value}`, "boundary", "agent_private", d.confidence);
   for (const i of p.interests) add(i.value, "interest", "matchable", i.confidence);
   for (const a of p.activities) add(`slop:activity:${a.value}`, "preference", "matchable", a.confidence);
-  if (p.free.length) replaces.push("slop:free:");
+  // Same whole-truth list: cancelling every free slot drops its tags too.
+  replaces.push("slop:free:");
   for (const f of p.free) add(`slop:free:${f.value}`, "availability_pattern", "agent_private", f.confidence);
   if (p.typeWants) { TASTE_DIMS.forEach((d, i) => add(`slop:wants:${d}=${p.typeWants!.value[i] ?? 0}`, "preference", "agent_private", p.typeWants!.confidence)); replaces.push("slop:wants:"); }
   if (p.typeSelf) { TASTE_DIMS.forEach((d, i) => add(`slop:self:${d}=${p.typeSelf!.value[i] ?? 0}`, "fact", "matchable", p.typeSelf!.confidence)); replaces.push("slop:self:"); }

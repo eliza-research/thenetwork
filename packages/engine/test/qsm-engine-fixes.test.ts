@@ -104,6 +104,18 @@ describe("QSM ported engine fixes", () => {
     expect(after.replaces).toContain("slop:dealbreaker:");
   });
 
+  test("cancelling every free slot still replaces the old slop:free: tags", () => {
+    let ob = extractSlopProfile(["free weekends"], undefined, { market: "nyc" });
+    expect(ob.free.length).toBeGreaterThan(0);
+    expect(slopOnboardTags(ob).tags.some(t => t.tag.startsWith("slop:free:"))).toBe(true);
+
+    ob = extractSlopProfile(["I work weekends"], ob, { market: "nyc" });
+    expect(ob.free).toEqual([]);
+    const after = slopOnboardTags(ob);
+    expect(after.tags.some(t => t.tag.startsWith("slop:free:"))).toBe(false);
+    expect(after.replaces).toContain("slop:free:");
+  });
+
   test("SD-063: recordProbeAnswer ends a 1-participant probe flow at revealed on yes", () => {
     const flow = attention.startProbeFlow({ id: "growth-1", participants: ["a"], roles: { a: "guest" } });
     const next = attention.recordProbeAnswer(flow, "a", true);
