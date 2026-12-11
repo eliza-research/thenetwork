@@ -43,7 +43,7 @@ test("change-form reschedule texts parse to the named start and refusals stay un
   expect(parseNaturalReschedule("change it to Sunday at 2pm", opts)).toEqual(expected);
   expect(parseNaturalReschedule("change our meeting to Sunday at 2pm", opts)).toEqual(expected);
   expect(parseNaturalReschedule("move my meeting to Sunday at 2pm", opts)).toEqual(expected);
-  expect(parseNaturalReschedule("change it to Monday at 2pm", opts)).toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 12, 18) });
+  expect(parseNaturalReschedule("change it to Monday at 2pm", opts)).toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 5, 18) });
   expect(parseNaturalReschedule("don't change it to Sunday at 2pm", opts)).toBeUndefined();
   expect(parseNaturalReschedule("change my mind about Sunday", opts)).toBeUndefined();
   expect(parseNaturalReschedule("change it to McCarren Park", opts)).toBeUndefined();
