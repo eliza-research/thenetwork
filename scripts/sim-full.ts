@@ -13,7 +13,11 @@ import {
 } from "../packages/sim/src/fullAppTypes.ts";
 import { requirePositiveSimulationValue, simulationNumber, simulationSeed } from "../packages/sim/src/input.ts";
 
+const rawArgs = process.argv.slice(2);
+const cliArgs = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
+
 const { values: args } = parseArgs({
+  args: cliArgs,
   options: {
     seed: { type: "string", default: "1" },
     days: { type: "string" },

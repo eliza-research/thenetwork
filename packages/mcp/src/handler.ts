@@ -513,9 +513,10 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     const fail = () => json(401, { error: "invalid_client" }, { "www-authenticate": 'Basic realm="oauth"' });
     let id = form.get("client_id"), secret = form.get("client_secret"), basic = false;
     const auth = c.req.headers.get("authorization");
-    if (auth?.startsWith("Basic ")) {
+    const basicMatch = auth ? /^Basic +(.*)$/i.exec(auth) : null;
+    if (basicMatch) {
       let dec = "";
-      try { dec = Buffer.from(auth.slice(6), "base64").toString("utf8"); } catch { return fail(); }
+      try { dec = Buffer.from(basicMatch[1]!, "base64").toString("utf8"); } catch { return fail(); }
       const i = dec.indexOf(":");
       if (i < 0) return fail();
       let bid: string, bsec: string;
@@ -1351,7 +1352,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
       const { grant, flow: authorized } = await checkTokenGrant(read, t.grantId, t.expiresAt, at);
       if (!grant || !canReadRefreshBinding(authorized)) return refused(authorized);
       if (grantAppClosed(grant)) return json(401, { error: "invalid_client" });
-      const asked = form.get("scope") === null ? t.scopes : parseScopes(form.get("scope"), scopesOn(grant.app));
+      const scopeParam = form.get("scope");
+      const asked = scopeParam === null || scopeParam.trim() === "" ? t.scopes : parseScopes(scopeParam, scopesOn(grant.app));
       const scopeAllowed = !!asked && asked.every(s => t.scopes.includes(s));
       const res = form.get("resource");
       const resourceMatches = scopeAllowed && (!res || servedResource(res, c)?.resource === t.resource);
@@ -1527,7 +1529,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
   async function bearer(c: Ctx, resource: string): Promise<Authed | null | "invalid" | "unavailable"> {
     const h = c.req.headers.get("authorization");
     if (!h) return null;
-    const m = /^Bearer ([A-Za-z0-9\-._~+/]+=*)$/.exec(h);
+    const m = /^Bearer +([A-Za-z0-9\-._~+/]+=*)$/i.exec(h);
     if (!m) return "invalid";
     const at = now();
     const t = await store.getToken(sha256hex(m[1]!));

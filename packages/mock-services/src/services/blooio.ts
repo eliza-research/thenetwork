@@ -253,8 +253,35 @@ export async function handleBlooioRequest(
     if (!to || !text) {
       return { service: "blooio", response: jsonResponse({ error: "invalid_request", message: "identifier and message required" }, 400, rateHeaders), rateLimit: rateMeta };
     }
+    const conv = getOrCreateConversation(ctx, to, to);
+    if (conv.optedOut) {
+      return {
+        service: "blooio",
+        response: jsonResponse(
+          { error: { code: "recipient_opted_out", message: `Recipient ${to} has opted out via STOP` } },
+          403,
+          rateHeaders,
+        ),
+        requestSummary: { to, optedOut: true },
+        responseSummary: { code: "recipient_opted_out" },
+        rateLimit: rateMeta,
+      };
+    }
+    if (conv.unansweredOutbound >= MAX_UNANSWERED_STREAK) {
+      return {
+        service: "blooio",
+        response: jsonResponse({ error: { code: "conversation_streak_limit", message: "Wait for recipient reply before sending another message" } }, 422, rateHeaders),
+        requestSummary: { to, unansweredOutbound: conv.unansweredOutbound },
+        responseSummary: { code: "conversation_streak_limit" },
+        rateLimit: rateMeta,
+      };
+    }
     const id = ctx.registry.nextId(ctx.state, "bl_v1");
     const line = primaryLine(ctx);
+    if (conv.lastOutboundAtMs === undefined && conv.lastInboundAtMs === undefined) line.dailyNewConversations += 1;
+    line.dailyOutboundCount += 1;
+    conv.unansweredOutbound += 1;
+    conv.lastOutboundAtMs = nowMs;
     ctx.state.blooioMessages.set(id, {
       id,
       chatId: to,

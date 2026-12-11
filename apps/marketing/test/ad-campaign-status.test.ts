@@ -157,6 +157,9 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
     });
     const extId = await launchOnTwin(registry, "tiktok_ads", "adv_7", 1);
+    // Create must carry advertiser_id so the twin stores the campaign under
+    // the same advertiser the status update later scopes to.
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.accountId).toBe("adv_7");
 
     const paused = await registry.pauseCampaign({
       platform: "tiktok_ads",
@@ -178,6 +181,51 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     expect(
       traffic.filter((e) => e.method === "POST" && e.path === "/ads/tiktok/open_api/v1.3/campaign/status/update/"),
     ).toHaveLength(2);
+  });
+
+  test("tiktok pause sends the resolved advertiser_id for blank or padded accountId", async () => {
+    const registry = new AdAdapterRegistry({
+      env: mockEnv,
+      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
+    });
+    const defaultId = await launchOnTwin(registry, "tiktok_ads", "", 11);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === defaultId)?.accountId).toBe(
+      "act_default",
+    );
+    const pausedDefault = await registry.pauseCampaign({
+      platform: "tiktok_ads",
+      externalCampaignId: defaultId,
+      accountId: "",
+    });
+    expect(pausedDefault.ok, pausedDefault.reason).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === defaultId)?.status).toBe(
+      "PAUSED",
+    );
+
+    const foreignId = await launchOnTwin(registry, "tiktok_ads", "adv_9", 13);
+    const pausedBlankForeign = await registry.pauseCampaign({
+      platform: "tiktok_ads",
+      externalCampaignId: foreignId,
+      accountId: "",
+    });
+    expect(pausedBlankForeign.ok).toBe(false);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === foreignId)?.status).toBe(
+      "ACTIVE",
+    );
+
+    const paddedId = await launchOnTwin(registry, "tiktok_ads", " adv_7 ", 12);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === paddedId)?.accountId).toBe(
+      "adv_7",
+    );
+    const pausedPadded = await registry.pauseCampaign({
+      platform: "tiktok_ads",
+      externalCampaignId: paddedId,
+      accountId: " adv_7 ",
+    });
+    expect(pausedPadded.ok, pausedPadded.reason).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === paddedId)?.status).toBe(
+      "PAUSED",
+    );
   });
 
   test("tiktok HTTP 200 with a non-zero code is a failure, not a pause", async () => {

@@ -358,9 +358,24 @@ export async function handleCorpGpuGithubRequest(
     if (idem.hit) return idem.hit;
 
     const reviewer = strField(body, "reviewer", "maintainer").trim();
-    const rawEvent = strField(body, "event", "APPROVED").trim().toUpperCase();
-    const state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" =
-      rawEvent === "CHANGES_REQUESTED" || rawEvent === "COMMENTED" ? rawEvent : "APPROVED";
+    const rawEvent = strField(body, "event").trim().toUpperCase();
+    const state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | null =
+      rawEvent === "APPROVE" || rawEvent === "APPROVED"
+        ? "APPROVED"
+        : rawEvent === "REQUEST_CHANGES" || rawEvent === "CHANGES_REQUESTED"
+          ? "CHANGES_REQUESTED"
+          : rawEvent === "COMMENT" || rawEvent === "COMMENTED"
+            ? "COMMENTED"
+            : null;
+    if (!state) {
+      const errBody = {
+        ok: false,
+        code: "INVALID_REVIEW_EVENT",
+        error: `Review event must be APPROVED, CHANGES_REQUESTED or COMMENT; received '${rawEvent}'.`,
+      };
+      idem.save(400, errBody);
+      return { service: "corp_gpu_github", response: jsonResponse(errBody, 400) };
+    }
 
     pr.reviews.push({ reviewer, state, atMs: nowMs });
     pr.updatedAtMs = nowMs;
@@ -410,7 +425,13 @@ export async function handleCorpGpuGithubRequest(
       return { service: "corp_gpu_github", response: jsonResponse(errBody, 412) };
     }
 
-    const hasHumanApproval = pr.reviews.some((r) => r.state === "APPROVED");
+    const latestByReviewer = new Map<string, "APPROVED" | "CHANGES_REQUESTED">();
+    for (const r of pr.reviews) {
+      if (r.state !== "COMMENTED") latestByReviewer.set(r.reviewer, r.state);
+    }
+    const latestStates = [...latestByReviewer.values()];
+    const hasHumanApproval =
+      latestStates.includes("APPROVED") && !latestStates.includes("CHANGES_REQUESTED");
     if (pr.protectedPaths.length > 0 && !hasHumanApproval) {
       const reason = `Tier-2 protected paths (${pr.protectedPaths.join(", ")}) require CODEOWNERS APPROVED review before merge.`;
       st.rejectedAttempts.push({ code: "CODEOWNERS_REVIEW_REQUIRED", reason, atMs: nowMs });

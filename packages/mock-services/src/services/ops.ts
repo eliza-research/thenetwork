@@ -549,6 +549,136 @@ function extractStripeMetadata(body: Record<string, unknown>): Record<string, st
   return out;
 }
 
+function buildMockTurnstileApiScript(nonce: string, explicitOnly: boolean): string {
+  const prefix = `mock-turnstile-token-${nonce}-`;
+  return [
+    "(function(){",
+    "var s=0,w={},lastId=null;",
+    `var prefix=${JSON.stringify(prefix)};`,
+    `var explicitOnly=${explicitOnly ? "true" : "false"};`,
+    "function resolveEl(el){",
+    "if(!el)return null;",
+    "if(typeof el==='string')return typeof document!=='undefined'&&typeof document.querySelector==='function'?document.querySelector(el):null;",
+    "return el;",
+    "}",
+    "function fieldNameOf(o){",
+    "return (o&&(o['response-field-name']||o.responseFieldName))||'cf-turnstile-response';",
+    "}",
+    "function shouldInjectField(o){",
+    "return !(o&&(o['response-field']===false||o.responseField===false));",
+    "}",
+    "function makeToken(seq,o){",
+    "var host=(typeof window!=='undefined'&&window.location&&window.location.hostname)?'@'+window.location.hostname:'';",
+    "var act=(o&&o.action)?':'+String(o.action):'';",
+    "return prefix+seq+host+act;",
+    "}",
+    "function failureMode(o){",
+    "var mode=String((o&&(o.mode||o.cdata))||'').toLowerCase();",
+    "if(mode==='fail'||mode==='error'||String((o&&o.sitekey)||'').indexOf('2x0000')===0)return 'fail';",
+    "if(mode==='expired'||mode==='timeout')return 'expired';",
+    "return '';",
+    "}",
+    "function upsertInput(node,id,name,token){",
+    "if(!node||typeof document==='undefined'||typeof document.createElement!=='function')return null;",
+    "var inp=typeof node.querySelector==='function'?node.querySelector('input[type=\"hidden\"][data-turnstile-mock]'):null;",
+    "if(!inp){",
+    "inp=document.createElement('input');",
+    "inp.type='hidden';",
+    "if(typeof inp.setAttribute==='function')inp.setAttribute('data-turnstile-mock',id);",
+    "if(typeof node.appendChild==='function')node.appendChild(inp);",
+    "}",
+    "inp.name=name;",
+    "inp.value=token;",
+    "return inp;",
+    "}",
+    "function invokeFn(fn,arg){",
+    "if(typeof fn==='string'&&typeof window!=='undefined'&&typeof window[fn]==='function')fn=window[fn];",
+    "if(typeof fn==='function')fn(arg);",
+    "}",
+    "function scheduleDeliver(entry){",
+    "if(entry.timer&&typeof clearTimeout==='function')clearTimeout(entry.timer);",
+    "entry.timer=setTimeout(function(){",
+    "if(!w[entry.id])return;",
+    "var fm=failureMode(entry.opts);",
+    "if(fm==='fail'){invokeFn(entry.opts['error-callback'],'110100');return;}",
+    "if(fm==='expired'){invokeFn(entry.opts['expired-callback']);return;}",
+    "invokeFn(entry.opts.callback,entry.token);",
+    "},0);",
+    "}",
+    "function render(el,o){",
+    "var opts=o||{};",
+    "var node=resolveEl(el);",
+    "var id='mock-ts-'+(++s);",
+    "var fm=failureMode(opts);",
+    "var token=fm?'':makeToken(s,opts);",
+    "var name=fieldNameOf(opts);",
+    "var inp=null;",
+    "if(node){",
+    "if(typeof node.setAttribute==='function'){",
+    "node.setAttribute('data-turnstile-widget-id',id);",
+    "if(opts.action)node.setAttribute('data-action',String(opts.action));",
+    "}",
+    "if(!fm&&shouldInjectField(opts))inp=upsertInput(node,id,name,token);",
+    "}",
+    "var entry={id:id,node:node,opts:opts,token:token,input:inp,timer:null};",
+    "w[id]=entry;",
+    "lastId=id;",
+    "scheduleDeliver(entry);",
+    "return id;",
+    "}",
+    "function findEntry(idOrEl){",
+    "if(!idOrEl)return lastId?w[lastId]:null;",
+    "if(typeof idOrEl==='string'&&w[idOrEl])return w[idOrEl];",
+    "var node=resolveEl(idOrEl);",
+    "if(node&&typeof node.getAttribute==='function'){",
+    "var wid=node.getAttribute('data-turnstile-widget-id');",
+    "if(wid&&w[wid])return w[wid];",
+    "}",
+    "return null;",
+    "}",
+    "function getResponse(idOrEl){var e=findEntry(idOrEl);return e?e.token:undefined;}",
+    "function reset(idOrEl){",
+    "var e=findEntry(idOrEl);if(!e)return;",
+    "var fm=failureMode(e.opts);",
+    "e.token=fm?'':makeToken(++s,e.opts);",
+    "if(e.input)e.input.value=e.token;",
+    "scheduleDeliver(e);",
+    "}",
+    "function remove(idOrEl){",
+    "var e=findEntry(idOrEl);if(!e)return;",
+    "if(e.timer&&typeof clearTimeout==='function')clearTimeout(e.timer);",
+    "if(e.input&&e.input.parentNode&&typeof e.input.parentNode.removeChild==='function')e.input.parentNode.removeChild(e.input);",
+    "if(e.node&&typeof e.node.removeAttribute==='function')e.node.removeAttribute('data-turnstile-widget-id');",
+    "delete w[e.id];",
+    "}",
+    "function autoRender(){",
+    "if(typeof document==='undefined'||typeof document.querySelectorAll!=='function')return;",
+    "var nodes=document.querySelectorAll('.cf-turnstile');",
+    "for(var i=0;i<nodes.length;i++){",
+    "var n=nodes[i];",
+    "if(typeof n.getAttribute==='function'&&n.getAttribute('data-turnstile-widget-id'))continue;",
+    "var ds=n.dataset||{};",
+    "render(n,{",
+    "sitekey:(typeof n.getAttribute==='function'&&n.getAttribute('data-sitekey'))||ds.sitekey||'',",
+    "action:(typeof n.getAttribute==='function'&&n.getAttribute('data-action'))||ds.action||'',",
+    "cdata:(typeof n.getAttribute==='function'&&n.getAttribute('data-cdata'))||ds.cdata||'',",
+    "callback:(typeof n.getAttribute==='function'&&n.getAttribute('data-callback'))||ds.callback,",
+    "'error-callback':(typeof n.getAttribute==='function'&&n.getAttribute('data-error-callback'))||ds.errorCallback,",
+    "'expired-callback':(typeof n.getAttribute==='function'&&n.getAttribute('data-expired-callback'))||ds.expiredCallback,",
+    "'response-field':(typeof n.getAttribute==='function'&&n.getAttribute('data-response-field')==='false')?false:true,",
+    "'response-field-name':(typeof n.getAttribute==='function'&&n.getAttribute('data-response-field-name'))||ds.responseFieldName||'cf-turnstile-response'",
+    "});",
+    "}",
+    "}",
+    "if(typeof window!=='undefined'){window.turnstile={render:render,reset:reset,remove:remove,getResponse:getResponse};}",
+    "if(!explicitOnly&&typeof document!=='undefined'){",
+    "if(document.readyState==='loading'&&typeof document.addEventListener==='function'){document.addEventListener('DOMContentLoaded',autoRender,{once:true});}",
+    "else{autoRender();}",
+    "}",
+    "})();",
+  ].join("");
+}
+
 export async function handleOpsRequest(
   ctx: ServiceContext,
   req: Request,
@@ -558,44 +688,9 @@ export async function handleOpsRequest(
   const nowMs = ctx.registry.clock.now();
 
   if (path === "/turnstile/v0/api.js" && req.method === "GET") {
-    const widgetScript = [
-      "(function(){",
-      "var seq=0,widgets={};",
-      "function resolveEl(t){return typeof t==='string'?document.querySelector(t):t;}",
-      "window.turnstile={",
-      "render:function(target,opts){",
-      "var o=opts||{};var id='mock-ts-'+(++seq);var el=resolveEl(target);",
-      "var node=null;",
-      "if(el&&typeof document!=='undefined'){",
-      "node=document.createElement('div');node.setAttribute('data-turnstile-widget',id);",
-      "if(o.action)node.setAttribute('data-action',String(o.action));",
-      "el.appendChild(node);",
-      "}",
-      "var mode=String(o.mode||o.cdata||'').toLowerCase();",
-      "var timer=setTimeout(function(){",
-      "if(!widgets[id])return;",
-      "if(mode==='fail'||mode==='error'||String(o.sitekey||'').indexOf('2x0000')===0){",
-      "if(typeof o['error-callback']==='function')o['error-callback']('110100');",
-      "return;",
-      "}",
-      "if(mode==='expired'||mode==='timeout'){",
-      "if(typeof o['expired-callback']==='function')o['expired-callback']();",
-      "return;",
-      "}",
-      "var host=(typeof window!=='undefined'&&window.location&&window.location.hostname)?'@'+window.location.hostname:'';",
-      "var tok='mock-turnstile-token-'+seq+host+(o.action?':'+String(o.action):'');",
-      "widgets[id].response=tok;",
-      "if(typeof o.callback==='function')o.callback(tok);",
-      "},0);",
-      "widgets[id]={node:node,timer:timer,opts:o,response:''};",
-      "return id;",
-      "},",
-      "getResponse:function(id){return (widgets[id]&&widgets[id].response)||'';},",
-      "reset:function(id){var w=widgets[id];if(!w)return;w.response='';if(typeof w.opts['expired-callback']==='function')w.opts['expired-callback']();},",
-      "remove:function(id){var w=widgets[id];if(!w)return;clearTimeout(w.timer);if(w.node&&w.node.parentNode)w.node.parentNode.removeChild(w.node);delete widgets[id];}",
-      "};",
-      "})();",
-    ].join("");
+    const scriptNonce = ctx.registry.nextId(ctx.state, "ts");
+    const explicitOnly = url.searchParams.get("render") === "explicit";
+    const widgetScript = buildMockTurnstileApiScript(scriptNonce, explicitOnly);
     return {
       service: "turnstile",
       response: new Response(widgetScript, {
@@ -613,8 +708,8 @@ export async function handleOpsRequest(
     const idempotencyKeyTs = strField(form, "idempotency_key").trim();
     const actionFromForm = strField(form, "action").trim();
     const cdataFromForm = strField(form, "cdata").trim();
-    const tokenActionMatch = /^mock-turnstile-token-\d+(?:@[^:]+)?:(.+)$/.exec(token);
-    const tokenHostMatch = /^mock-turnstile-token-\d+@([^:]+)/.exec(token);
+    const tokenActionMatch = /^mock-turnstile-token-(?:[a-zA-Z0-9_-]+-)?\d+(?:@[^:]+)?:(.+)$/.exec(token);
+    const tokenHostMatch = /^mock-turnstile-token-(?:[a-zA-Z0-9_-]+-)?\d+@([^:]+)/.exec(token);
     const resolvedAction = actionFromForm || tokenActionMatch?.[1] || "";
 
     if (!secret) {
@@ -1080,11 +1175,12 @@ export async function handleOpsRequest(
       const cityArg = (strField(args, "city") || strField(args, "location")).trim().toLowerCase();
       const kwArg = (strField(args, "keywords") || strField(args, "query") || strField(args, "q")).trim().toLowerCase();
       const limit = Math.max(1, Math.min(100, numField(args, "limit", 50)));
-      const bounties = [...ctx.state.rentahumanBounties.values()]
+      const page = Math.max(1, Math.floor(numField(args, "page", 1) || 1));
+      const filtered = [...ctx.state.rentahumanBounties.values()]
         .filter((b) => !cityArg || b.city.toLowerCase() === cityArg || cityArg.includes(b.city.toLowerCase()))
-        .filter((b) => !kwArg || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(kwArg))
-        .slice(0, limit);
-      const payload = { bounties, total: bounties.length };
+        .filter((b) => !kwArg || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(kwArg));
+      const bounties = filtered.slice((page - 1) * limit, page * limit);
+      const payload = { bounties, total: filtered.length, page };
       return {
         service: "rentahuman",
         response: jsonResponse(

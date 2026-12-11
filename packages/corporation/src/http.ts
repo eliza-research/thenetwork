@@ -154,7 +154,9 @@ export async function corpRequest<T = Record<string, unknown>>(
   if (reqOpts?.idempotencyKey) {
     headers["Idempotency-Key"] = reqOpts.idempotencyKey;
   }
-  const init: RequestInit = { method, headers };
+  // Never follow redirects: fetch would replay custom headers such as `x-mock-session` to the
+  // redirect target, which the responding server chooses, not the operator who set the base URL.
+  const init: RequestInit = { method, headers, redirect: "manual" };
   if (body !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
@@ -163,8 +165,18 @@ export async function corpRequest<T = Record<string, unknown>>(
     init.signal = AbortSignal.timeout(opts.timeoutMs);
   }
 
-  const url = fullPath.startsWith("http://") || fullPath.startsWith("https://") ? fullPath : `${base}${fullPath}`;
+  // The path is always relative to the configured base. An absolute or protocol-relative `path`
+  // would otherwise carry this client's bearer token and session header to a host the caller of
+  // this function chose, not the operator who configured the base URL.
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+    throw new Error("corpRequest path must be a base-relative path starting with a single '/'.");
+  }
+  const url = `${base}${fullPath}`;
   const res = await fetchFn(url, init);
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400) || res.redirected) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(`corpRequest refused a redirect response (HTTP ${res.status}); redirects are never followed.`);
+  }
   let data: unknown = {};
   const text = await res.text();
   if (text.length > 0) {

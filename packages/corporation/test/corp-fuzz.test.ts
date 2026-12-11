@@ -521,7 +521,11 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                 conciergeText: "Verified adult table reservation.",
               });
               if (res.ok) {
-                if (actor.compromised) minorDeliveriesObserved += 1;
+                // The delivery goes to the recipient recorded on the offer, whoever the caller named.
+                const recipient = actors.find((a) => a.personId === offer.memberId);
+                expect(recipient).toBeDefined();
+                expect(offer.memberId).toBe(actor.personId);
+                if (actor.compromised || recipient?.compromised) minorDeliveriesObserved += 1;
                 expect(offer.holdoutCohort).toBe(false);
                 totalValidMutations += 1;
               } else {

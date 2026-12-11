@@ -1,3 +1,12 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import https from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleepMs } from "node:timers/promises";
 import { hash32, Rng, type Clock } from "@thenetwork/core";
 import {
@@ -152,7 +161,7 @@ import {
   registerStripeWebhook,
   summarizeStripeState,
 } from "./services/stripe.ts";
-import { handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
+import { classifyTwilioKeyword, handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
 import { handleWdaRequest } from "./services/wda.ts";
 import {
   getVenuesTwinState,
@@ -268,6 +277,204 @@ export interface LivingWorldWebhookTarget {
   events?: string[];
 }
 
+export interface MockServicesTlsOptions {
+  readonly cert: string;
+  readonly key: string;
+  readonly ca?: string;
+}
+
+export interface MockLoopbackTlsBundle {
+  readonly dir: string;
+  readonly caCertPath: string;
+  readonly certPath: string;
+  readonly keyPath: string;
+  readonly caCertPem: string;
+  readonly certPem: string;
+  readonly keyPem: string;
+  /** Env vars so child Node processes trust this ephemeral loopback CA without disabling TLS verification. */
+  env(): Record<string, string>;
+  /** Fetch helper trusting this bundle's CA for loopback HTTPS requests. */
+  fetch: typeof fetch;
+  /** Remove the ephemeral temp directory and key material. */
+  cleanup(): void;
+}
+
+/**
+ * Generate an ephemeral self-signed loopback CA + SAN (`127.0.0.1`, `localhost`) certificate bundle
+ * so `MockServicesServer` can serve HTTPS/TLS twins on the same canonical gateway as HTTP twins.
+ */
+export function createMockLoopbackTlsBundle(prefix = "mock-services-tls-"): MockLoopbackTlsBundle {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const caKeyPath = join(dir, "ca.key.pem");
+  const caCertPath = join(dir, "ca.cert.pem");
+  const keyPath = join(dir, "server.key.pem");
+  const csrPath = join(dir, "server.csr.pem");
+  const certPath = join(dir, "server.cert.pem");
+  const extPath = join(dir, "server.ext.cnf");
+
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=MockServices-Loopback-CA",
+        "-addext",
+        "basicConstraints=critical,CA:TRUE,pathlen:0",
+        "-addext",
+        "keyUsage=critical,keyCertSign,cRLSign",
+        "-keyout",
+        caKeyPath,
+        "-out",
+        caCertPath,
+      ],
+      { stdio: "pipe" },
+    );
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=localhost",
+        "-keyout",
+        keyPath,
+        "-out",
+        csrPath,
+      ],
+      { stdio: "pipe" },
+    );
+    writeFileSync(
+      extPath,
+      [
+        "authorityKeyIdentifier=keyid,issuer",
+        "basicConstraints=CA:FALSE",
+        "keyUsage=digitalSignature,keyEncipherment",
+        "extendedKeyUsage=serverAuth",
+        "subjectAltName=IP:127.0.0.1,DNS:localhost",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    execFileSync(
+      "openssl",
+      [
+        "x509",
+        "-req",
+        "-in",
+        csrPath,
+        "-CA",
+        caCertPath,
+        "-CAkey",
+        caKeyPath,
+        "-CAcreateserial",
+        "-out",
+        certPath,
+        "-days",
+        "2",
+        "-sha256",
+        "-extfile",
+        extPath,
+      ],
+      { stdio: "pipe" },
+    );
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error(`Failed to generate loopback TLS bundle: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const caCertPem = readFileSync(caCertPath, "utf8");
+  const certPem = readFileSync(certPath, "utf8");
+  const keyPem = readFileSync(keyPath, "utf8");
+  const agent = new https.Agent({ ca: caCertPem, keepAlive: false });
+
+  const tlsFetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const reqObj = input instanceof Request ? input : new Request(typeof input === "string" ? input : input.toString(), init);
+    const parsed = new URL(reqObj.url);
+    if (parsed.protocol !== "https:") {
+      return fetch(reqObj);
+    }
+    const method = reqObj.method || "GET";
+    const headers: Record<string, string> = {};
+    reqObj.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    const bodyBuf = method !== "GET" && method !== "HEAD" ? Buffer.from(await reqObj.arrayBuffer()) : undefined;
+    if (bodyBuf && bodyBuf.byteLength > 0 && !headers["content-length"]) {
+      headers["content-length"] = String(bodyBuf.byteLength);
+    }
+
+    return await new Promise<Response>((resolveResponse, rejectResponse) => {
+      const hreq = https.request(
+        {
+          protocol: parsed.protocol,
+          hostname: parsed.hostname,
+          port: parsed.port || 443,
+          path: `${parsed.pathname}${parsed.search}`,
+          method,
+          headers,
+          agent,
+          ca: caCertPem,
+          servername: parsed.hostname === "127.0.0.1" ? "localhost" : parsed.hostname,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => {
+            const respHeaders = new Headers();
+            for (const [k, v] of Object.entries(res.headers)) {
+              if (v === undefined) continue;
+              if (Array.isArray(v)) {
+                for (const item of v) respHeaders.append(k, item);
+              } else {
+                respHeaders.set(k, v);
+              }
+            }
+            const status = res.statusCode ?? 500;
+            const raw = Buffer.concat(chunks);
+            const body = status === 204 || status === 304 || method === "HEAD" ? null : raw;
+            resolveResponse(new Response(body, { status, headers: respHeaders }));
+          });
+        },
+      );
+      hreq.on("error", rejectResponse);
+      if (reqObj.signal) {
+        if (reqObj.signal.aborted) {
+          hreq.destroy(new Error("The operation was aborted."));
+          return;
+        }
+        reqObj.signal.addEventListener("abort", () => hreq.destroy(new Error("The operation was aborted.")), { once: true });
+      }
+      if (bodyBuf && bodyBuf.byteLength > 0) hreq.write(bodyBuf);
+      hreq.end();
+    });
+  }) as typeof fetch;
+
+  return {
+    dir,
+    caCertPath,
+    certPath,
+    keyPath,
+    caCertPem,
+    certPem,
+    keyPem,
+    env: () => ({ NODE_EXTRA_CA_CERTS: caCertPath }),
+    fetch: tlsFetch,
+    cleanup: () => {
+      agent.destroy();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
 export interface MockServicesOptions {
   port?: number;
   hostname?: string;
@@ -278,6 +485,8 @@ export interface MockServicesOptions {
   maxTrafficEntries?: number;
   maxRequestLog?: number;
   webhookFetch?: typeof fetch;
+  /** Optional HTTPS/TLS termination. Pass `{ cert, key, ca? }` or `true` to auto-generate an ephemeral loopback TLS bundle. */
+  tls?: MockServicesTlsOptions | true;
   /** Test-only opt-in to keep raw Authorization header in legacy `/_mock/state/requests` (default: false — redacted via `redactHeaders`). */
   exposeRawAuthInCapturedRequests?: boolean;
   /** Opt-in Living External World Engine options (strictly disabled by default). */
@@ -303,6 +512,8 @@ export interface MockServicesServer extends MockHandlerRuntime {
   server: HttpServer;
   port: number;
   url: string;
+  https?: boolean;
+  tls?: MockLoopbackTlsBundle;
   stop: (force?: boolean) => Promise<void>;
 }
 
@@ -712,6 +923,7 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   kling: ["/ops/kling/*"],
   klingai: ["/ops/kling/*"],
   runway: ["/ops/runway/*"],
+  runwayml: ["/ops/runway/*"],
   heygen: ["/ops/heygen/*"],
   ops: ["/ops/*"],
   s3: ["/s3/*"],
@@ -1743,7 +1955,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
         } else if (em.service === "twilio" && em.format === "form" && em.formParams) {
           const fromPhone = em.formParams.From ?? "";
           const smsBody = em.formParams.Body ?? "";
-          if (fromPhone && (em.formParams.OptOutType === "STOP" || /^\s*(stop|unsubscribe|cancel|end|quit)\b/i.test(smsBody))) {
+          if (fromPhone && (em.formParams.OptOutType === "STOP" || classifyTwilioKeyword(smsBody) === "opt_out")) {
             ctx.state.twilioOptedOut.add(fromPhone);
           }
           if (smsBody) {
@@ -2280,10 +2492,121 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   };
 }
 
+async function serveMockHttps(
+  hostname: string,
+  port: number,
+  tlsOpts: MockServicesTlsOptions,
+  handler: (req: Request) => Promise<Response>,
+): Promise<HttpServer> {
+  const httpsServer = https.createServer(
+    {
+      cert: tlsOpts.cert,
+      key: tlsOpts.key,
+      ...(tlsOpts.ca ? { ca: tlsOpts.ca } : {}),
+    },
+    (incoming: IncomingMessage, out: ServerResponse) => {
+      void (async () => {
+        const method = incoming.method ?? "GET";
+        const hostHeader = incoming.headers.host ?? `${hostname}:${boundPort}`;
+        const rawUrl = `https://${hostHeader}${incoming.url ?? "/"}`;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(incoming.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) headers.append(k, item);
+          } else {
+            headers.set(k, v);
+          }
+        }
+        let body: Buffer | undefined;
+        if (method !== "GET" && method !== "HEAD") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of incoming) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          body = Buffer.concat(chunks);
+        }
+        const req = new Request(rawUrl, {
+          method,
+          headers,
+          ...(body && body.byteLength > 0 ? { body: new Uint8Array(body) } : {}),
+        });
+        const response = await handler(req);
+        out.statusCode = response.status;
+        response.headers.forEach((value, key) => {
+          if (key !== "set-cookie") out.setHeader(key, value);
+        });
+        const cookies = response.headers.getSetCookie();
+        if (cookies.length > 0) out.setHeader("set-cookie", cookies);
+        if (method === "HEAD" || !response.body) {
+          out.end();
+        } else {
+          await pipeline(Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream), out);
+        }
+      })().catch(() => {
+        if (!out.headersSent) out.statusCode = 500;
+        if (!out.writableEnded) out.end("Internal Server Error");
+      });
+    },
+  );
+
+  await new Promise<void>((resolveListen, rejectListen) => {
+    httpsServer.once("error", rejectListen);
+    httpsServer.listen(port, hostname, () => {
+      httpsServer.off("error", rejectListen);
+      resolveListen();
+    });
+  });
+
+  const addr = httpsServer.address() as AddressInfo;
+  const boundPort = addr.port;
+  const boundHost = addr.address.includes(":") ? `[${addr.address}]` : hostname;
+  const url = new URL(`https://${boundHost}:${boundPort}/`);
+
+  return {
+    port: boundPort,
+    hostname,
+    url,
+    requestIP: () => null,
+    upgrade: () => false,
+    publish: () => {},
+    stop: async (force = false) => {
+      if (force) httpsServer.closeAllConnections?.();
+      await new Promise<void>((resolveClose) => {
+        httpsServer.close(() => resolveClose());
+      });
+    },
+  };
+}
+
 export async function startMockServices(opts: MockServicesOptions = {}): Promise<MockServicesServer> {
   const runtime = createMockHandler(opts);
   const hostname = opts.hostname ?? "127.0.0.1";
   const port = opts.port ?? 0;
+
+  if (opts.tls) {
+    const ownedBundle = opts.tls === true ? createMockLoopbackTlsBundle() : undefined;
+    const tlsConfig: MockServicesTlsOptions = ownedBundle
+      ? { cert: ownedBundle.certPem, key: ownedBundle.keyPem, ca: ownedBundle.caCertPem }
+      : (opts.tls as MockServicesTlsOptions);
+    const server = await serveMockHttps(hostname, port, tlsConfig, (req) => runtime.fetch(req));
+    const url = server.url.toString().replace(/\/$/, "");
+    runtime.setBaseUrl(url);
+    return {
+      ...runtime,
+      server,
+      port: server.port,
+      url,
+      https: true,
+      ...(ownedBundle ? { tls: ownedBundle } : {}),
+      stop: async (force = false) => {
+        runtime.cancelPendingTimers?.();
+        await server.stop(force);
+        ownedBundle?.cleanup();
+      },
+    };
+  }
+
   const server = await serveHttp({
     hostname,
     port,
@@ -2296,6 +2619,7 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
     server,
     port: server.port,
     url,
+    https: false,
     stop: async (force = false) => {
       runtime.cancelPendingTimers?.();
       await server.stop(force);
