@@ -414,8 +414,10 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
       const targetWd = DAY_TO_LOCAL_WEEKDAY[wdName];
       if (targetWd !== undefined) {
         let delta = (targetWd - nowLocal.weekday + 7) % 7;
-        if (delta === 0) delta = 7;
-        else if (explicitNext && delta < 4) delta += 7;
+        if (delta === 0) {
+          const today = addLocalDays(opts.nowMs, 0, hour, minute, tz);
+          if (explicitNext || today === undefined || today <= opts.nowMs || today === opts.originalAt) delta = 7;
+        } else if (explicitNext && delta < 4) delta += 7;
         proposedAt = addLocalDays(opts.nowMs, delta, hour, minute, tz);
       }
     }
