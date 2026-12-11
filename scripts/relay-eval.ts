@@ -24,6 +24,7 @@
 //       recall (contact + rating). Then rules + Clef from the recorded answers when the cache covers
 //       the file; otherwise Clef is reported as not measured. Aggregates and reason codes only.
 import { fileAt, writePath } from "../packages/core/src/runtime/files.ts";
+import { devLoopbackUrl } from "../packages/core/src/dev-loopback.ts";
 import { cloudflareAiToken } from "../packages/core/src/llm.ts";
 import { appendFile } from "node:fs/promises";
 import { CLEF_MODEL_IDS, type ClefModel } from "../packages/engine/src/packs/slop/clef.ts";
@@ -83,8 +84,9 @@ if (live && missing.length) {
   const budget = num("budget-usd", 1);
   if (estUsd > budget) die(`estimate ${usd(estUsd)} is over --budget-usd ${budget}; raise it to run`);
   const events: RelayClefEvent[] = [];
+  const baseUrl = devLoopbackUrl(process.env.CLOUDFLARE_AI_BASE_URL, process.env);
   const hook = clefRelayClassifier({
-    token, accountId, model, timeoutMs: num("timeout-ms", 15000),
+    token, accountId, model, timeoutMs: num("timeout-ms", 15000), ...(baseUrl ? { baseUrl } : {}),
     answers: k => { const r = cache.get(k); return r ? { answers: r.answers } : undefined; },
     record: async (key, result) => {
       const row: RelayClefCacheRow = { key, model, bank: RELAY_CLEF_BANK_VERSION, answers: result.answers, ...(result.usage?.input_tokens ? { inputTokens: result.usage.input_tokens } : {}) };
