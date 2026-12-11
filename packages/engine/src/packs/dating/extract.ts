@@ -1532,7 +1532,10 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
       if (FUTURE_IN_QUOTE.test(q) || FUTURE_IMMEDIATELY_AFTER.test(afterQ)) continue;
       if (NOT_NOW.test(t.slice(Math.max(0, at - 24), at))) continue;
       const a = x.value as number;
-      if (a < 18 && a >= MIN_MEMBER_AGE && (!p.age || a < p.age.value)) { p.age = mk(a, x.quote); p.minor = true; }
+      if (a >= MIN_MEMBER_AGE && (!p.age || a < p.age.value)) {
+        p.age = mk(a, x.quote);
+        if (a < 18) p.minor = true;
+      }
       continue;
     }
     if (k === "gender") {
