@@ -138,6 +138,32 @@ test.runIf(pgAvailable)("a member who texts that they stopped an interest remove
     expect((await say("ari-add-running", people[0]!.e164, "add tag running")).outcome).not.toBe("ignored");
     const added = await engineTagsForAri();
     expect(added.entityTags).toContain("interest:running");
+
+    for (const [tagId, interest, text] of [
+      ["interest:tennis", "tennis", "I stopped playing tennis"],
+      ["interest:yoga", "yoga", "I quit doing yoga"],
+    ] as const) {
+      await rt.scoped(async tx => {
+        await tx`insert into network.entity_tags
+          (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member)
+          values (${app.id}, ${ari}, 'member', ${ari}, ${tagId}, 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true)`;
+      });
+      await rt.unitOfWork(net => {
+        const members = (net as unknown as { members: Map<string, { learned: { interests: Set<string> } }> }).members;
+        members.get(ari)!.learned.interests.add(interest);
+        return true;
+      });
+      expect((await engineTagsForAri()).entityTags).toContain(tagId);
+      expect((await say(`ari-${interest}`, people[0]!.e164, text)).outcome).not.toBe("ignored");
+      const [learned] = await rt.scoped(tx => tx<{ interests: unknown }[]>`select member->'learned'->'interests' as interests
+        from network.network_state, jsonb_array_elements(state->'members') member
+        where id = ${networkId} and member->>'id' = ${ari}`);
+      expect(Array.isArray(learned?.interests) ? learned.interests : [], text).not.toContain(interest);
+      const removed = await engineTagsForAri();
+      expect(removed.entityTags, text).not.toContain(tagId);
+      expect(removed.facetTags, text).not.toContain(interest);
+      expect(removed.entityTags, text).toContain("interest:hiking");
+    }
     expect(calls.length).toBeGreaterThan(0);
   } finally {
     await loopback?.stop(true);
