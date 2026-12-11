@@ -44,11 +44,11 @@ export function selectFallbackChannel(
   return null;
 }
 
-function normalizeReceiptStatus(raw: unknown): DeliveryStatus {
+function normalizeReceiptStatus(raw: unknown): DeliveryStatus | undefined {
   const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (s === "delivered" || s === "read" || s === "failed" || s === "sent" || s === "queued") return s;
   if (s === "pending" || s === "accepted") return "queued";
-  return "sent";
+  return undefined;
 }
 
 function normalizeReceiptTransport(raw: unknown): Transport | undefined {
@@ -126,10 +126,14 @@ export class BlooioAdapter implements ChannelAdapter {
           : messageId;
     const resolvedChatId =
       typeof data.chat_id === "string" && data.chat_id ? data.chat_id : chatId;
+    const status = normalizeReceiptStatus(data.status);
+    if (!status) {
+      throw new ChannelSendError("Blooio receipt lookup returned no known status", "retryable");
+    }
     return {
       providerMessageId,
       chatId: resolvedChatId,
-      status: normalizeReceiptStatus(data.status),
+      status,
       transport: normalizeReceiptTransport(data.protocol ?? data.transport) ?? cached?.transport,
     };
   }
