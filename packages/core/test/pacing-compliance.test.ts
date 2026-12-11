@@ -260,6 +260,27 @@ describe("Deterministic Jitter & Pacing", () => {
     expect(p1).toBeGreaterThanOrEqual(4_000);
     expect(p1).toBeLessThanOrEqual(25_000);
   });
+
+  test("non-finite jitter parameters fall back instead of yielding a NaN delay", () => {
+    // A NaN base/attempt/previous delay (e.g. from a parsed config value)
+    // used to propagate through the clamps: Math.max(1, NaN) is NaN, so the
+    // retry delay itself was NaN and a timer would fire immediately.
+    for (const delay of [
+      fullJitterDelayMs("msg-1", 3, Number.NaN, 120_000),
+      fullJitterDelayMs("msg-1", Number.NaN, 30_000, 120_000),
+      fullJitterDelayMs("msg-1", 3, 30_000, Number.POSITIVE_INFINITY),
+      decorrelatedJitterDelayMs("msg-1", Number.NaN, 10_000, 120_000),
+      decorrelatedJitterDelayMs("msg-1", 30_000, Number.POSITIVE_INFINITY, 120_000),
+      poissonSpacingMs(new Rng(42), Number.NaN),
+      poissonSpacingMs(new Rng(42), Number.POSITIVE_INFINITY),
+      poissonSpacingMs(new Rng(42), 10_000, Number.NaN, Number.NaN),
+    ]) {
+      expect(Number.isFinite(delay)).toBe(true);
+      expect(delay).toBeGreaterThanOrEqual(0);
+    }
+    expect(fullJitterDelayMs("msg-1", 3, 30_000, Number.POSITIVE_INFINITY)).toBeLessThanOrEqual(30_000);
+    expect(decorrelatedJitterDelayMs("msg-1", 30_000, Number.POSITIVE_INFINITY, 120_000)).toBeLessThanOrEqual(120_000);
+  });
 });
 
 describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
