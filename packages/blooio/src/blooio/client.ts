@@ -250,20 +250,22 @@ export class BlooioClient {
         classifyFailure(res.status, code, retryAfterMs), res.status, code, retryAfterMs,
       );
     }
-    let receipt: Record<string, unknown>;
+    let receipt: unknown;
     try {
-      receipt = (await res.json()) as Record<string, unknown>;
+      receipt = await res.json();
     } catch {
       // Accepted without a parseable receipt: treat as retryable; the idempotency key prevents a double send.
       throw new ChannelSendError("Blooio accepted send without a JSON receipt", "retryable", res.status);
     }
-    const r = (receipt.data && typeof receipt.data === "object" ? receipt.data : receipt) as Record<string, unknown>;
-    const id = typeof r.id === "string" ? r.id : typeof r.message_id === "string" ? r.message_id : undefined;
+    const envelope = (receipt && typeof receipt === "object" && !Array.isArray(receipt) ? receipt : {}) as Record<string, unknown>;
+    const r = (envelope.data && typeof envelope.data === "object" && !Array.isArray(envelope.data) ? envelope.data : envelope) as Record<string, unknown>;
+    const rawId = typeof r.id === "string" && r.id.trim() ? r.id : typeof r.message_id === "string" && r.message_id.trim() ? r.message_id : undefined;
+    const id = rawId?.trim();
     if (!id) throw new ChannelSendError("Blooio accepted send without a message id", "retryable", res.status);
     if (this.requireKnownSendStatus && (typeof r.status !== "string" || !STATUSES.has(r.status))) throw new ChannelSendError("Blooio accepted send without a known status", "retryable", res.status);
     return {
       providerMessageId: id,
-      chatId: typeof r.chat_id === "string" ? r.chat_id : chatId ?? undefined,
+      chatId: typeof r.chat_id === "string" && r.chat_id.trim() ? r.chat_id.trim() : chatId ?? undefined,
       status: toStatus(r.status),
       transport: toTransport(r.protocol),
       replayed: res.status === 200,
