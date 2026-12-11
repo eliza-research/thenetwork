@@ -463,7 +463,7 @@ export function contactOrCode(text: string): boolean {
     // three or more groups totalling 6+ digits block unless they read as a thousands-grouped
     // number ("1,234,567"); a colon-only form reads as a time ("12:34:56"), so colon groups
     // block only with a code label before or after, as does any shorter labelled grouping.
-    for (const m of s.matchAll(/(?<![\w.])\d+(?:[,;|*:]\d+)+(?![\w.])/g)) {
+    for (const m of s.matchAll(/(?<!\w|\d\.)\d+(?:[,;|*:]\d+)+(?!\w|\.\d)/g)) {
       const groups = m[0].split(/[,;|*:]/);
       const digits = groups.join("").length;
       const thousands = groups[0]!.length <= 3 && groups.slice(1).every(g => g.length === 3);
