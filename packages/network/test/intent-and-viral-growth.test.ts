@@ -101,6 +101,24 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
         throw new Error(`expected exchange create command for: ${phrase}`);
       }
     }
+
+    // Item nouns sharing the service keyword stay in items_general.
+    const itemCases: ReadonlyArray<readonly [string, string]> = [
+      ["I'm selling a copywriting course $49", "items_general"],
+      ["I'm selling a copywriting book $10", "items_general"],
+    ];
+    for (const [phrase, subCategory] of itemCases) {
+      const ex = parseExchangeCommand(phrase, { age: 27, source: "thread", defaultCity: "nyc" });
+      expect(ex.kind).toBe("command");
+      if (ex.kind === "command" && ex.command.kind === "create") {
+        expect(ex.command.draft.side).toBe("offering");
+        expect(ex.command.draft.category).toBe("items");
+        expect(ex.command.draft.subCategory).toBe(subCategory);
+        expect(ex.command.draft.tags).toContain("exchange:items_general");
+      } else {
+        throw new Error(`expected exchange create command for: ${phrase}`);
+      }
+    }
   });
 
   test("3. 'I want to hire a React dev' routes to hiring job posting without misclassifying as job seeker", () => {
