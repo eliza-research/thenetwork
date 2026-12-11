@@ -415,7 +415,7 @@
         "packages/mock-services/src/services/devices.ts"
       ],
       "status": "unverified",
-      "contractHash": "a97e3d018967c3f3193a20e490707624d7575927406df58c177389f07cd16135",
+      "contractHash": "702210ef0a65199f9f1093a67f52492c6d589f42913adafaf782c1e0f1482ad3",
       "notes": "Stateful iOS/Android device telemetry and ADB control twin."
     },
     {
