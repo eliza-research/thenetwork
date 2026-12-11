@@ -190,6 +190,21 @@ export async function handleCorpChannelsRequest(
     }
     const key = normalizeRecipient(to);
     const action = strField(body, "action", "stop").trim().toLowerCase();
+    if (
+      body.action !== undefined &&
+      action !== "stop" &&
+      action !== "opt_out" &&
+      action !== "start" &&
+      action !== "opt_in"
+    ) {
+      const errBody = {
+        ok: false,
+        code: "INVALID_OPT_OUT_ACTION",
+        error: `Unknown opt-out action '${action}'. Use 'stop'/'opt_out' or 'start'/'opt_in'.`,
+      };
+      idem.save(400, errBody);
+      return { service: "corp_channels", response: jsonResponse(errBody, 400) };
+    }
     if (action === "start" || action === "opt_in") {
       st.optedOutRecipients.delete(key);
     } else {
