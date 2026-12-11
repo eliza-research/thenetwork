@@ -261,7 +261,7 @@ jobs:
             .cache/turbo
           key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-${{ github.sha }}
           restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-
-      - name: Run typecheck, lint, UI tests, contract mirror, plugins, sites build, and router checks in parallel
+      - name: Run typecheck, lint, UI tests, contract mirror, plugins, sites build, router, journey-eval, and emulate audit checks in parallel
         shell: bash
         env:
           DEPLOY_TARGET: production
@@ -296,8 +296,12 @@ jobs:
           p_ui=$!
           run_task sites-and-router bash -e -c 'node --import tsx --env-file-if-exists=.env sites/sites.ts && pnpm exec vitest run --config deploy/vitest.config.ts' &
           p_sites=$!
+          run_task journey-eval pnpm run journey-eval -- --offline &
+          p_journey=$!
+          run_task emulate-audit pnpm run spec:emulate audit --json &
+          p_emulate=$!
           failed=0
-          for entry in "typecheck:$p_tc" "lint-ui:$p_lint" "mirror-design-plugins:$p_meta" "ui-test:$p_ui" "sites-and-router:$p_sites"; do
+          for entry in "typecheck:$p_tc" "lint-ui:$p_lint" "mirror-design-plugins:$p_meta" "ui-test:$p_ui" "sites-and-router:$p_sites" "journey-eval:$p_journey" "emulate-audit:$p_emulate"; do
             name="${entry%%:*}"
             pid="${entry##*:}"
             if ! wait "$pid"; then
@@ -419,7 +423,9 @@ jobs:
           SINCE: ${{ needs.plan.outputs.since }}
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
-          args=(--kind "$KIND" --shard "$SHARD" --max-workers 4)
+          max_workers=4
+          if [[ "$KIND" == browser ]]; then max_workers=2; fi
+          args=(--kind "$KIND" --shard "$SHARD" --max-workers "$max_workers")
           if [[ "$MODE" == changed ]]; then
             if [[ "$SINCE" != HEAD^1 ]]; then
               git fetch --no-tags --depth=1 origin "$SINCE"

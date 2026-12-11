@@ -4,7 +4,40 @@ This runbook tells you how to run the simulated world, read its results, and cha
 
 Design: [network.md](network.md) (the ConsentNetwork), [observatory.md](observatory.md) (the Observatory). Latest numbers: [results/2026-10-07-network-consent.md](results/2026-10-07-network-consent.md). The real (non-simulated) side: [runbook-real.md](runbook-real.md).
 
-Every command below was run on 2026-10-07 from the repository root, unless the step says `cd`.
+Every command below was originally recorded on 2026-10-07 and updated through 2026-12-06 (`origin/develop@190056b3` + full-stack simulation, Living External World, and digital-twin upgrades) from the repository root, unless a step says `cd`.
+
+## 0. Full-App Operational Simulation & Local Emulated Stack (`sim:full`, `sim:full-app`, `emulate:dev`)
+
+The canonical end-to-end simulation boots real Postgres (`packages/db/dev-pg.ts`), Backend, `NetworkService`, Marketing (`createMarketingServer` + `MarketingAutopilotDaemon`), and MCP (`createServiceMcp`) against loopback Digital Twins (`packages/mock-services/`, **65/65** manifest-registered services including `runway` and `heygen`, **23 live-verified API captures** under `emulators/captures/*`, zero external egress, and optional HTTPS/TLS mode via `startMockServices({ tls: true })`):
+
+```bash
+# Fast end-to-end full-app simulation (both --quick and -- --quick work identically)
+pnpm run sim:full --quick
+pnpm run sim:full -- --quick --with-observatory
+
+# External Citizens world + LLM/hybrid citizen response modes (runs offline against Mock LLM)
+pnpm run sim:full --quick --citizens 60 --response-mode hybrid
+
+# Multi-city full-app run
+pnpm run sim:full --cities nyc,sf --quick
+
+# Unified interactive local emulated stack (Living External World + Backend + Marketing + Observatory)
+pnpm run emulate:dev
+
+# All-20-networks lifecycle harness (incl. real inbound onboarding + real engine matching)
+pnpm run sim:full-app -- --days 7 --seed 1
+```
+
+Key operational guarantees:
+- **Zero-setup fresh checkout:** `pnpm install` (`prepare`) builds design tokens and `connector.css`, and `packages/mcp/src/pages/styles.ts` lazily builds `connector.css` in local dev/test while remaining strictly fail-closed in `PLATFORM_ENV=staging|production`.
+- **Living External World & External Citizens:** `packages/mock-services/src/world/*` and `packages/sim/src/externalCitizens.ts` drive stateful external citizens across 6 acquisition/conversion surfaces (LinkedIn/Apollo/Email/Dub, BD venue DTMF/clickwrap/Luma, hosted event RSVPs, dating SMS outreach, recruiting work-email/video, and gig payout exchange) with `--citizens` and `--response-mode (canned|hybrid|llm)`.
+- **Single-player cold-start & autonomous recruiting:** `buildMockServicesEnv()` sets `NETWORK_EXTERNAL_FALLBACK=1` and `NETWORK_EXTERNAL_FALLBACK_LIVE=1` so `proactiveColdStartFallbackTick()` fires organically. `SimulatedExternalProvider` fails closed in staging/production unless live external providers are explicitly enabled. `ExternalMatchmakerRunner` (`packages/network/service/external-matchmaker-runner.ts`, feature-flagged by `NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS=1`) executes adult-only, STOP-fenced external recruiting across `dating`, `upwork`, `ycombinator`, `exchange`, and `linkedin` twins, complementing the dev `POST /matchmakers/tickets/:id/scout` endpoint and `external_prospect_conversion` auto-proposal on join.
+- **Offline Mock LLM fake AI users & judges:** `defaultLLM({ env })`, `judgeLLM({ env })`, and `recommenderLLM({ env })` accept isolated `env` overrides; `DualResponseEngine`, `LLMPersonaAgent`, and `ExternalWorldDriver` receive persona-aware JSON (`{"text", "decision", "worthwhile"}`) from Mock LLM, while mock `reviewJudge` and 3-pass `engineJudge` inspect fenced packets for safety/red-line violations.
+- **Live-verified & paginated multi-city discovery twins:** The 8 discovery twins (`arxiv`, `clinicaltrials`, `github`, `hn-algolia`, `openalex`, `propublica`, `sec`, `youtube`) in `packages/mock-services/src/services/discovery.ts` preserve all 23 live-captured wire contracts (`emulators/captures/*`) while serving parameterized, city/query-aware, paginated fixtures across all 5 launch cities (`nyc`, `sf`, `la`, `chicago`, `miami`) plus `austin`.
+- **Offline evals & strict CI checks:**
+  - `pnpm run journey-eval -- --offline` (15/15 blocking gates; runs in CI `fast` parallel job).
+  - `pnpm run review-eval` warns clearly on stderr when offline cache answers are missing; pass `--strict` (`node --import tsx scripts/review-eval.ts --strict`) to fail closed (`exit 1`) on unanswered packets or missing required cases.
+  - `pnpm run spec:emulate audit --json` & `pnpm run spec:emulate status` verify **65/65** manifest entries (23 live-verified) with 0 uncovered, 0 stale, and 0 missing files (runs in CI `fast` parallel job).
 
 ## 1. What the simulation is
 
@@ -188,11 +221,7 @@ process.exit(0);
 
 Checked on 2026-10-08 (2 days, seed 1): `{"arm":"consent","judge":{"invariants":0,"byRule":{},"canaryLeaks":0,"minorContacts":0}}`. The app changes the copy and the join age only. It runs the NYC world and The Network's engine.
 
-What does not exist yet:
-
-- Per-app simulated worlds (slop daters, peon candidates and employers, friends crews) and their oracles. The engine session owns the app packs and their sim packs (PRD 40.8). The slop world is on `origin/main` (`packages/sim/src/apps`); this worktree does not have it yet.
-- The `cross_app_leak` judge invariant. `packages/network/test/crossapp.test.ts` checks one two-app world (ntwrk and friends) in a test.
-- STOP versus STOP ALL and person-to-person blocks in the simulator. The simulator runs one network.
+Per-app simulated worlds now live in `packages/sim/src/apps` and run directly through `pnpm run sim --only slop`, `peon`, `friends`, `peon-seats`, `exchange`, `fallback`, `pipeline-slop`, `five-city`, `marketing`, `journeys`, and `full-app`. Cross-app leak checks run in `pnpm run sim --only audit` and `packages/network/test/crossapp.test.ts`.
 
 ## 4. Scenarios
 
@@ -404,7 +433,12 @@ The simulations are the validation layer (2026-10-08: the unit and golden tests 
 | Changed | Command |
 |---|---|
 | `packages/network`, `packages/sim` | `pnpm run sim --only network` (the invariant run, consent vs push on seeds 1-3, every NYC scenario, the sim scenarios at pass^3; about 4-10 minutes depending on machine load) |
-| An app pack or world | `pnpm run sim --only slop` (or `peon`, `friends`) |
+| Full-stack digital-twin & Living World simulation | `pnpm run sim:full --quick`, `pnpm run sim --only full-app`, `pnpm run sim:full-app -- --days 7 --seed 1`, and `pnpm run emulate:dev` |
+| External fallback & cold-start ramp | `pnpm run sim --only fallback --quick` and `pnpm run sim --only fallback` (9/9 blocking gates) |
+| Slop shared-line pipeline (PG) | `pnpm run sim --only pipeline-slop` (14/14 blocking gates) |
+| Multi-channel journeys & review evals | `pnpm run journey-eval -- --offline` (15/15) and `node --import tsx scripts/review-eval.ts --strict` (fails closed on cache gaps; refresh with `--live`) |
+| Mock services & emulator manifest | `pnpm run spec:emulate audit --json`, `pnpm run spec:emulate status` (65 entries, 23 live-verified, 0 uncovered, 0 stale) |
+| An app pack or world | `pnpm run sim --only slop` (or `peon`, `friends`, `marketing`) |
 | Parsers, corpora, the leak guard, opt-out | `pnpm run sim --only evals` |
 | `packages/capital` | `pnpm run sim --only capital` (32 paired seeds; slow) |
 | Platform, MCP, backend, service, console (Postgres, HTTP) | `pnpm run test:integration` and `pnpm run test:e2e` (need the dev Postgres; `pnpm run security` is the security subset) |

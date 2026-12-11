@@ -262,6 +262,17 @@ export class SelfEvolutionEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   verifyInvariants(): boolean {
     for (const p of this.proposals.values()) {
       if (!selfEvolutionInv(p.state)) return false;
@@ -352,8 +363,18 @@ export class SelfEvolutionEngine {
       };
     }
 
+    // Re-clustering an existing proposal id would replace its protected-path classification, gate
+    // results and human sign-off state with a fresh proposal under the same audit identity.
+    if (input.proposalId !== undefined && this.proposals.has(input.proposalId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_PROPOSAL_ID",
+        reason: `Evolution proposal '${input.proposalId}' already exists.`,
+      };
+    }
+
     const nowMs = this.clock.now();
-    const proposalId = input.proposalId ?? this.nextId("evo_pr");
+    const proposalId = input.proposalId ?? this.nextFreeId("evo_pr", (id) => this.proposals.has(id));
     const proposal: ManagedEvolutionProposal = {
       proposalId,
       topic: input.topic,
@@ -549,8 +570,9 @@ export class SelfEvolutionEngine {
     }
     const trimmedReviewer = reviewer.trim();
     if (reviewerAgeEvidence) {
-      const ageCheck = this.ageAuthority.assertAdult(
-        { personId: trimmedReviewer, ...reviewerAgeEvidence },
+      const ageCheck = this.ageAuthority.assertAdultSubject(
+        { personId: trimmedReviewer },
+        reviewerAgeEvidence,
         "Self-evolution human maintainer sign-off",
       );
       if (!ageCheck.ok) {

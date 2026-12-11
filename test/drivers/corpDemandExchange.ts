@@ -9,6 +9,7 @@ interface EngineSlot {
   engine: any;
   ageAuthority: any;
   activeOfferId?: string;
+  activeMemberId?: string;
 }
 
 let runtimePromise: Promise<{ SimClock: any; Rng: any; AgeAuthority: any; DemandExchangeEngine: any }> | undefined;
@@ -81,6 +82,7 @@ export const driver: Driver = {
           return "refused";
         }
         slot.activeOfferId = res.offer.offerId;
+        slot.activeMemberId = res.offer.memberId;
         return "accepted";
       }
 
@@ -98,7 +100,8 @@ export const driver: Driver = {
         const res = engine.deliverOffer({
           offerId: slot.activeOfferId,
           merchantId: key,
-          memberId: `mem_${++seq}`,
+          // Stage 2 is bound to the recipient recorded on the offer at Stage 1.
+          memberId: slot.activeMemberId,
           memberAge: event.memberAge,
           bidCents: event.bidCents,
           conciergeText: "Helpful adult venue recommendation.",

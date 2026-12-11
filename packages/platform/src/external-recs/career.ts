@@ -197,7 +197,9 @@ function matchesCityOrRemote(locationText: string, cityId: SanitizedExternalQuer
   const lower = locationText.toLowerCase();
   if (!lower) return false;
   if (/\b(?:remote|hybrid)\b/.test(lower)) return true;
-  return cityMatchTerms(cityId).some((term) => term.length >= 2 && lower.includes(term));
+  return cityMatchTerms(cityId).some(
+    (term) => term.length >= 2 && new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower),
+  );
 }
 
 async function readCappedUtf8(res: Response, maxBytes: number): Promise<string | "too_large"> {

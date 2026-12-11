@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
+import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -2499,6 +2499,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (this.opts.onboardingRequests && c.kind === "people_request" && c.desireId && c.category !== "social" && !m.minor) this.openRequest(m, c, { quiet: true });
       return;
     }
+    const intakeCity = this.networkCity();
+    const stated = extractProfile(body, intakeCity);
+    if (!stated.area && this.understood?.area) { stated.area = this.understood.area; delete stated.areaUnknown; }
+    // Only a home statement teaches the home area here: a place named in a request ("Any plans near Chelsea?") is where to meet, not where the member lives.
+    if (/\b(?:i (?:just )?(?:moved|relocated) to|just (?:moved|relocated) to|i live|i'?m living|living in|based (?:in|out of)|my (?:place|apartment|apt|neighborhood|hood|home|area) is|i stay in|now live)\b/i.test(body)) this.learnArea(m, stated, intakeCity);
     if (!isRequest && m.stage !== "active") this.activate(m); // onboarding stalled; carry on
     if (isRequest && m.stage !== "active") { this.activate(m); m.awaiting = undefined; }
     const lastSentBody = m.lastSent?.body;
@@ -3249,6 +3254,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     return this.copy.minorScopeNotice(this.minorNoticeKind(m));
   }
 
+  private learnArea(m: MemberState, x: Profile, city: City) {
+    if (x.area && findCityNeighborhood(x.area, city)) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; this.dirty = true; }
+    else if (x.areaUnknown && !m.area && !m.areaUnknown) { m.areaUnknown = true; this.dirty = true; this.ctx.log("area_unknown", { memberId: m.id }); }
+  }
+
   private learnFrom(m: MemberState, body: string, reasons: readonly string[] = []) {
     this.learnAppTags(m, body, reasons);
     const city = this.networkCity();
@@ -3307,8 +3317,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
     }
     x.desireIds.filter(t => !x.notWanted.includes(t)).forEach(t => { if (this.standingAddGate(m, { desireId: t, tags: [] }, false, true)) m.learned.desires.set(t, now); });
-    if (x.area && findCityNeighborhood(x.area, city)) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }
-    else if (x.areaUnknown && !m.area && !m.areaUnknown) { m.areaUnknown = true; this.ctx.log("area_unknown", { memberId: m.id }); }
+    this.learnArea(m, x, city);
     if (x.eveningsOpen !== undefined) m.learned.eveningsOpen = x.eveningsOpen;
     else if (
       redLines.includes("daytime_only") ||
@@ -5976,7 +5985,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       && notDoubleBooked(slot)
       && present(slot)
       && this.teenSlotAllowed(o, slot)
-      && daytimeOk(slot);
+      && daytimeOk(slot)
+      && o.participants.every(memberId => plans.planWindowMatchesStated(this.member(memberId).stated, slot, now));
     if (o.publicEventRevision) {
       const listing = this.currentPublishedEvent(o);
       return listing && !o.declinedTimes?.includes(listing.start) && calendarAllows(listing) ? keyed([listing]) : [];
@@ -6091,7 +6101,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         && slot.start <= now + DEFAULT_ATTENTION.availability.horizonDays * DAY
         && !declined.has(slot.start)
         && evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
-        && this.teenSlotAllowed(o, slot);
+        && this.teenSlotAllowed(o, slot)
+        && o.participants.every(memberId => plans.planWindowMatchesStated(this.member(memberId).stated, slot, now));
     };
     const out: attention.TimeSlot[] = [];
     const seen = new Set<number>();
@@ -7014,7 +7025,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const calendarAllows = (slot: attention.TimeSlot) => evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
       && o.participants.every(id => !this.bookedNear(id, slot.start, o.id))
       && o.participants.every(id => this.inNyc(id, slot.start, slot.end))
-      && this.teenSlotAllowed(o, { start: slot.start, end: slot.start + teenMeetingMs });
+      && this.teenSlotAllowed(o, { start: slot.start, end: slot.start + teenMeetingMs })
+      && o.participants.every(id => plans.planWindowMatchesStated(this.member(id).stated, slot, now));
     if (named.length) {
       const all = named.reduce((acc, xs) => acc.filter(t => xs.includes(t))).filter(t => t >= now + MIN_NOTICE && !declined.has(t) && calendarAllows(slotFor(t))).sort((a, b) => a - b);
       if (all.length && named.length === picks.length) return { at: all[0]!, how: "picked" };
@@ -7737,7 +7749,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (m?.awaiting?.kind === "growth" && growthFriendFromReply(body)) return true;
     const draft = m?.pendingInviteDraft;
     if (!draft || !memberInviteDraftCurrent(this.now() - draft.at)) return false;
-    if ((isLateArrivalReport(body) || this.rescheduleRequestTurn(m, msg, body)) && !inviteVouchEvidence(body)) return false;
+    if ((isLateArrivalReport(body) || this.rescheduleRequestTurn(m, msg, body) || this.rescheduleVoteTurn(m, msg, body)) && !inviteVouchEvidence(body)) return false;
     if (explicitBookingCancellation(body) && !inviteVouchEvidence(body)) return false;
     const competing = m.awaiting?.kind;
     if (competing === "probe" || competing === "booked" || competing === "crew") {
@@ -7757,6 +7769,27 @@ export class ConsentNetwork implements NetworkUnderTest {
     const command = parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings })
       ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: bookings.length === 1 ? bookings[0]!.meetingAt : undefined });
     return command?.kind === "request";
+  }
+
+  private rescheduleVoteTurn(m: MemberState, msg: InboundMessage, body: string): boolean {
+    if (msg.reaction || !inboundMayCommand(msg.source ?? "thread")) return false;
+    const now = this.now();
+    const receivedAt = msg.signedReceivedAt ?? msg.ts;
+    const offers = [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id)
+      && this.currentReschedule(o, o.reschedule, now));
+    if (!offers.length) return false;
+    const strict = parseRescheduleCommand(body, this.cityTz());
+    if (strict?.kind === "vote") {
+      const match = offers.find(o => rescheduleMemberRef(o.reschedule!, m.id) === strict.ref);
+      if (!match?.reschedule) return false;
+      const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(match.reschedule, m.id));
+      const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : match.reschedule.deliveredAt?.[m.id];
+      return rescheduleAnswerAfterReceipt(acceptedAt !== undefined, acceptedAt ?? 0, receivedAt, now);
+    }
+    const aw = m.awaiting?.kind;
+    if (aw === "probe" || aw === "feedback" || aw === "interview" || offers.length !== 1) return false;
+    if (this.currentRescheduleOfferAcceptedAt(m, now, receivedAt) === undefined) return false;
+    return parseNaturalReschedule(body, { nowMs: now, tz: this.cityTz(), openRef: rescheduleMemberRef(offers[0]!.reschedule!, m.id) })?.kind === "vote";
   }
 
   private inviteVouchReply(m: MemberState, body: string, memberInviteReviewReference?: string): SendResult {
@@ -11875,7 +11908,10 @@ export class ConsentNetwork implements NetworkUnderTest {
         maxBudgetTier = maxBudgetTier === undefined ? tier : (Math.min(maxBudgetTier, tier) as VenuePriceTier);
         continue;
       }
-      const spendKey = t.startsWith("hv:spend:") ? t.slice(9) : t.startsWith("spend:") ? t.slice(6) : undefined;
+      const spendKey = t.startsWith("hv:spend:") ? t.slice(9)
+        : t.startsWith("spend:") ? t.slice(6)
+        : t.startsWith("lifestyle:spend_") ? t.slice("lifestyle:spend_".length)
+        : undefined;
       if (spendKey && spendMap[spendKey]) {
         const tier = spendTierRank(spendMap[spendKey]!) as VenuePriceTier;
         maxBudgetTier = maxBudgetTier === undefined ? tier : (Math.min(maxBudgetTier, tier) as VenuePriceTier);
@@ -11896,9 +11932,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(m?.appTags ?? []).map(t => t.tag),
     ];
     const rl = extractMemberRedLines(snapFacets, extraTags);
+    const entitySpendTags = (this.snapshotCached().entityTags?.[id] ?? [])
+      .filter(tag => (tag.polarity === "has" || tag.polarity === "wants") && tag.tagId.startsWith("lifestyle:spend_"))
+      .map(tag => tag.tagId);
     const allTags = [
       ...snapFacets.flatMap(f => [...f.tags, f.value]),
       ...extraTags,
+      ...entitySpendTags,
     ];
     const explicitBudgetTier = this.budgetTierFromTags(allTags);
     const hobbies = [...new Set([...snapFacets.filter(f => f.kind === "interest").flatMap(f => f.tags), ...(m?.learned.interests ?? [])])];

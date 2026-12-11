@@ -3,8 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
-import { ALL_SEED_VENUES, CITY_IDS, DAY, getCity, type City } from "@thenetwork/core";
-import { seedFiveCities } from "../db/seed.ts";
+import { ALL_SEED_VENUES, CITY_IDS, DAY, getCity, registerCity, unregisterCity, type City } from "@thenetwork/core";
+import { seedFiveCities, upsertSeedVenues } from "../db/seed.ts";
 import { rowsFromGame } from "../db/writer.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
@@ -207,5 +207,41 @@ describe.skipIf(!pgAvailable)("Observatory five-city seed, RealSource, roles and
     const badRes = await fetch(`${obs.url}/api/venues?city=atlantis`, { headers: AUTH });
     expect(badRes.status).toBe(400);
     expect(await badRes.json()).toMatchObject({ code: "unknown_city" });
+  }, T);
+
+  test("upsertSeedVenues skips dynamic non-DB cities without violating venues_city_fkey", async () => {
+    const ephemeralVenue = {
+      ...ALL_SEED_VENUES[0]!,
+      id: "ephemeral-non-db-venue",
+      city: "ephemeral_non_db_city",
+      neighborhood: "Test Hub",
+    };
+    const launchCount = ALL_SEED_VENUES.length;
+    try {
+      registerCity({
+        id: "ephemeral_non_db_city",
+        name: "Ephemeral Test City",
+        shortName: "EPH",
+        tz: "America/Denver",
+        primaryMode: "car",
+        anchorZip: "80202",
+        aliases: ["ephemeral"],
+        center: { lat: 39.7392, lng: -104.9903 },
+        dateMaxMinutes: 30,
+        groupMaxMinutes: 40,
+        kmPerMinute: 0.45,
+        baseMinutes: 8,
+        zones: [{ id: "core", name: "Core" }],
+        neighborhoods: [{ name: "Test Hub", zone: "core", lat: 39.7392, lng: -104.9903, aliases: ["test hub"], hubSupply: 5 }],
+        barriers: [],
+        seedVenues: [ephemeralVenue],
+      });
+      expect(await upsertSeedVenues(sql, [ephemeralVenue])).toBe(0);
+      expect(await upsertSeedVenues(sql)).toBe(launchCount);
+      const leaked = await sql<{ id: string }[]>`select id from platform.venues where id = ${ephemeralVenue.id}`;
+      expect(leaked).toEqual([]);
+    } finally {
+      unregisterCity("ephemeral_non_db_city");
+    }
   }, T);
 });

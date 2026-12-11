@@ -308,7 +308,7 @@ export interface IntakeStep { draft?: PostingDraft; text: string; ready: boolean
  */
 export function postingRevision(p: JobPosting): string {
   return JSON.stringify([
-    p.id, p.title, p.family, p.seniority, p.jobType, p.timezone, p.openings, p.payMin, p.payMax, p.mode, p.area, p.sponsors,
+    p.id, p.managerId, p.title, p.family, p.seniority, p.jobType, p.timezone, p.openings, p.payMin, p.payMax, p.mode, p.area, p.city, p.sponsors,
     p.status, p.closedReason, p.createdAt, p.updatedAt,
     p.must.map(m => `${m.skill}:${m.level}`).sort(),
     [...p.nice].sort(),

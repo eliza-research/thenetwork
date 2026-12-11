@@ -7,6 +7,7 @@ import {
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { AppId, FacetKind, PrivacyScope, Provenance } from "../../core/src/types.ts";
 import { keyedHash } from "../../platform/src/phone.ts";
+import { extractProfile } from "../src/classify.ts";
 import { MEMBER_FACT_PAGE_SIZE, MEMBER_FACT_VALUE_LIMIT, type MemberFactChange, type MemberFactView } from "./member-fact-command.ts";
 
 export interface ProfileFactOwner { app: AppId; memberId: string }
@@ -31,6 +32,12 @@ const UNSAFE_TEXT = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 const ALGORITHM = "aes-256-gcm";
 const OPERATIONS = { correct: "CorrectFact", remove: "RemoveFact", scope: "ChangeFactScope" } as const satisfies Record<ProfileFactChange["kind"], ProfileFactEditOperation>;
 const SIGNUP_INTEREST = "member-fact:signup-interest:";
+
+function correctedTags(kind: FacetKind, value: string): string[] {
+  if (kind !== "interest" && kind !== "skill") return [];
+  const extracted = extractProfile(value);
+  return kind === "interest" ? extracted.interests : extracted.skills;
+}
 
 function letters(hex: string): string {
   return hex.replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + Number.parseInt(digit, 16)));
@@ -236,7 +243,7 @@ export class ProfileFactEdits {
     } else if (change.kind === "correct") {
       const id = `${signupInterest ? SIGNUP_INTEREST : "member-fact:"}${randomUUID()}`;
       await tx`update network.facets set id=${id},value=${change.value},
-        tags=case when ${clearDerived} then '{}'::text[] else tags end,
+        tags=${tx.array(correctedTags(fact.kind, change.value), "TEXT")},
         provenance='said',source='chat',confidence=1,revision=revision+1,observed_at=${new Date(confirmedAt)}
         where app_id=${owner.app} and member_id=${owner.memberId} and id=${fact.id}`;
     } else {

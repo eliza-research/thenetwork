@@ -1428,7 +1428,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     });
     const task = await store.createTask({
       campaignId: camp.id,
-      tier: 2,
+      tier: 4,
       taskKind: "creator_video",
       vendorChannel: "rentahuman",
       city: "nyc",
