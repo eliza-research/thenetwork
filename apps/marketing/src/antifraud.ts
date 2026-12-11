@@ -318,7 +318,7 @@ export function evaluateTripleFtc(input: TripleFtcCheckInput): TripleFtcCheckRes
   if (
     input.captionOrTranscript &&
     input.captionOrTranscript.trim().length > 0 &&
-    !/(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(
+    !/(?<!\b(?:not|no|never|isn['’]t|isnt|aren['’]t|wasn['’]t|weren['’]t|non[-\s]?|un)(?:\s+(?:an?|longer))?\s*)(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(
       input.captionOrTranscript,
     )
   ) {
