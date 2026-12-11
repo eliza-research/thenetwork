@@ -67,7 +67,7 @@ const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|one|two|three|four|five|six|seven|eight|nine|ten)`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
-const TITLE_OPENING_COUNT = /\bhiring\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\b)(?=[a-z][a-z /&+.-]*?(?:\s*(?:[,.;(]|$|\$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d)))/i;
+const TITLE_OPENING_COUNT = /\b(?:hiring|need)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\b)(?=[a-z][a-z /&+.-]*?(?:\s*(?:[,.;(]|$|\$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d)))/i;
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
@@ -143,9 +143,10 @@ function filledPosting(t: string): RegExpExecArray | undefined {
 }
 
 const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
+const BARE_NEED_COUNT = /^\s*(?:i|we)\s+need\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+[a-z]/i;
 
 function isBareHiringPost(t: string): boolean {
-  if (!BARE_HIRING.test(t) || /\?\s*$/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
+  if ((!BARE_HIRING.test(t) && !BARE_NEED_COUNT.test(t)) || /\?\s*$/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
   const d = parsePosting(t);
   if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
   const titleAt = t.toLowerCase().indexOf(d.title);
