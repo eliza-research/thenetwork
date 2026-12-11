@@ -145,3 +145,74 @@ test.runIf(pgAvailable)("a member who texts that they stopped an interest remove
     await dropDb(url);
   }
 }, 300_000);
+
+test.runIf(pgAvailable)("a tag removed through a connected agent's profile leaves the next engine input", async () => {
+  const url = await migratedDb("member_tag_removal_agent");
+  const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
+  const app = APPS.friends;
+  const networkId = "friends:nyc";
+  const e164 = "+12125550493";
+  const adapter = new BlooioAdapter({ app: app.id, from: "+12125550489", clock, log: () => {}, provider: {
+    kind: "sim", send: async request => ({ providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" }),
+  } });
+  const service = new NetworkService({
+    url, clock, log: () => {}, photoStorage: null, adapter: () => adapter, notify: false,
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: "synthetic-member-tag-removal-agent-secret" }, reviewJudge: holdEveryItem.judge,
+    networks: [{ id: networkId }], devMatching: [networkId],
+    network: { plans: false, growth: false, maxNewPerDay: 0 },
+    tokens: "safety@friends:tag-removal-agent-safety",
+  });
+  try {
+    await service.start();
+    const rt = service.runtimes.get(networkId)!;
+    const joined = await service.accounts.join(app, { e164, personId: null }, {
+      firstName: "Cass", age: 30, homeCity: "nyc", neighborhood: "Inwood", interests: ["climbing", "hiking"],
+      consent: { sms: true, wording: app.consent.text },
+    });
+    if (!joined.ok) throw new Error("Fixture join refused for Cass");
+    const cass = joined.membership.memberId;
+    await adapter.engaged(e164);
+    for (const check of ["age", "liveness"]) await service.fetch(new Request(`http://127.0.0.1/apps/friends/members/${encodeURIComponent(cass)}/verify`, {
+      method: "POST", headers: { authorization: "Bearer tag-removal-agent-safety", "content-type": "application/json" },
+      body: JSON.stringify({ check, result: "pass", note: "Member tag removal fixture" }),
+    }));
+    await rt.identities();
+    await rt.scoped(async tx => {
+      for (const tagId of ["interest:climbing", "interest:hiking"]) {
+        await tx`insert into network.entity_tags
+          (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member)
+          values (${app.id}, ${cass}, 'member', ${cass}, ${tagId}, 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true)`;
+      }
+    });
+    await rt.unitOfWork(net => {
+      const members = (net as unknown as { members: Map<string, { stage: string; learned: { interests: Set<string> } }> }).members;
+      const member = members.get(cass)!;
+      member.stage = "active";
+      member.learned.interests.add("climbing");
+      member.learned.interests.add("hiking");
+      return true;
+    });
+    const engineTags = async () => {
+      const input = await rt.unitOfWork(net => net.engineInput(clock.now()));
+      return {
+        facetTags: input.facets.filter(f => f.memberId === cass).flatMap(f => f.tags),
+        entityTags: (input.entityTags?.[cass] ?? []).map(t => t.tagId),
+      };
+    };
+    expect((await engineTags()).facetTags).toContain("climbing");
+
+    expect(await service.submitProfile(joined.membership.personId, app.id, e164, "Weekends work best for me.", { extras: { removeTags: ["climbing"] } })).toBe("accepted");
+
+    const after = await engineTags();
+    expect(after.entityTags).toEqual(["interest:hiking"]);
+    expect(after.facetTags).not.toContain("climbing");
+    expect(after.facetTags).not.toContain("interest:climbing");
+    expect(after.facetTags).toContain("hiking");
+    const [membership] = await rt.scoped(tx => tx<{ interests: unknown }[]>`select profile->'interests' as interests from platform.memberships
+      where app_id = ${app.id} and member_id = ${cass}`);
+    expect(membership?.interests).not.toContain("climbing");
+  } finally {
+    await service.close();
+    await dropDb(url);
+  }
+}, 300_000);
