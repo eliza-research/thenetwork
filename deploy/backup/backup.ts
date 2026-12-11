@@ -41,12 +41,27 @@ export function resolveBackupHeartbeatUrl(raw: string | undefined, env: DevLoopb
 /** libpq environment for a URL: the password never appears in a process list. */
 export function pgEnv(url: string): Record<string, string> {
   const u = new URL(url);
+  const q = u.searchParams;
   const env: Record<string, string> = {
-    PGHOST: u.hostname.replace(/^\[|\]$/g, ""), PGPORT: u.port || "5432", PGDATABASE: decodeURIComponent(u.pathname.slice(1)), PGUSER: decodeURIComponent(u.username),
+    PGHOST: q.get("host") || u.hostname.replace(/^\[|\]$/g, ""),
+    PGPORT: q.get("port") || (u.port || "5432"),
+    PGDATABASE: q.get("dbname") || decodeURIComponent(u.pathname.slice(1)),
+    PGUSER: q.get("user") || decodeURIComponent(u.username),
   };
-  if (u.password) env.PGPASSWORD = decodeURIComponent(u.password);
-  const ssl = u.searchParams.get("sslmode");
-  if (ssl) env.PGSSLMODE = ssl;
+  const password = q.get("password") || (u.password ? decodeURIComponent(u.password) : null);
+  if (password) env.PGPASSWORD = password;
+  const params: Record<string, string> = {
+    sslmode: "PGSSLMODE", sslrootcert: "PGSSLROOTCERT", sslcert: "PGSSLCERT",
+    sslkey: "PGSSLKEY", sslcrl: "PGSSLCRL", sslsni: "PGSSLSNI",
+    connect_timeout: "PGCONNECT_TIMEOUT", options: "PGOPTIONS",
+    application_name: "PGAPPNAME", channel_binding: "PGCHANNELBINDING",
+    target_session_attrs: "PGTARGETSESSIONATTRS", hostaddr: "PGHOSTADDR",
+    sslpassword: "PGSSLPASSWORD", passfile: "PGPASSFILE", service: "PGSERVICE",
+  };
+  for (const [param, name] of Object.entries(params)) {
+    const value = q.get(param);
+    if (value) env[name] = value;
+  }
   return env;
 }
 
