@@ -1034,11 +1034,12 @@ export async function runFullAppLifecycle(
     { app: "peon", city: "sf", neighborhood: "Hayes Valley", name: "Ivy", age: 32 },
   ];
   let sfLocalId = "";
-  const extraFriendsNycIds: string[] = [];
+  const extraFriendsNyc: Array<{ id: string; phone: string; name: string; neighborhood: string }> = [];
   for (const spec of denseAdultSpecs) {
+    const memberPhone = nextPhone();
     const joined = await stack.joinViaWeb({
       app: spec.app,
-      phone: nextPhone(),
+      phone: memberPhone,
       firstName: spec.name,
       age: spec.age,
       homeCity: spec.city,
@@ -1048,7 +1049,64 @@ export async function runFullAppLifecycle(
     if (!joined.ok || !joined.memberId) throw new Error(`Dense join failed for ${spec.name}`);
     await stack.verifyMember(spec.app, joined.memberId);
     if (spec.app === "ntwrk" && spec.city === "sf") sfLocalId = joined.memberId;
-    if (spec.app === "friends" && spec.city === "nyc") extraFriendsNycIds.push(joined.memberId);
+    if (spec.app === "friends" && spec.city === "nyc") {
+      extraFriendsNyc.push({ id: joined.memberId, phone: memberPhone, name: spec.name, neighborhood: spec.neighborhood });
+    }
+  }
+  const extraFriendsNycIds = extraFriendsNyc.map(m => m.id);
+
+  // Genuine inbound onboarding + real matching engine verification (zero rt.unitOfWork mutations):
+  // drive the first 4 NYC Friends adults through real signed HTTP turns, let svc.tick() + engineJudge
+  // + reviewJudgeTick() propose & probe organically, and reply via real signed Blooio webhooks.
+  const realFlowCohort = extraFriendsNyc.slice(0, 4);
+  const onboardingTurns = (neighborhood: string) => [
+    `I'm in ${neighborhood} looking for local friends for weekend coffee walks, book clubs, and running. Free Thursday evenings and Saturday mornings.`,
+    "Coffee or a walk in the park sounds great, small groups or 1-on-1 both work for me.",
+    "Yep, that all looks right!",
+  ];
+  for (const member of realFlowCohort) {
+    for (const text of onboardingTurns(member.neighborhood)) {
+      const stage = await friendsNycRt.readState(n => n.member(member.id as MemberId).stage);
+      if (stage === "active") break;
+      await stack.sendSignedTurn({
+        from: member.phone,
+        app: "friends",
+        text,
+      });
+    }
+  }
+  const realInboundOnboardingCompleted = await friendsNycRt.readState(
+    n => realFlowCohort.filter(m => n.member(m.id as MemberId).stage === "active").length,
+  );
+
+  // Advance simulated clock so real engine-v1 + engineJudge + reviewJudgeTick() run organically.
+  await stack.advance(12 * HOUR);
+  await stack.svc.reviewJudgeTick();
+  await stack.advance(2 * HOUR);
+
+  const organicProbedIds = await friendsNycRt.readState(n => {
+    const probed = new Set<string>();
+    for (const opp of n.opps.values()) {
+      if (opp.id.startsWith("sim-opp-")) continue;
+      for (const pid of opp.participants) {
+        if (opp.contacted.has(pid) || opp.stage === "probing") {
+          probed.add(pid);
+        }
+      }
+    }
+    return [...probed];
+  });
+  let realInboundProbesAccepted = 0;
+  for (const member of realFlowCohort) {
+    if (organicProbedIds.includes(member.id)) {
+      await stack.sendBlooioInbound(member.phone, "Yes, I'd love to meet! The first time works for me.", {
+        app: "friends",
+      });
+      realInboundProbesAccepted += 1;
+    }
+  }
+  if (realInboundProbesAccepted > 0) {
+    await stack.advance(HOUR);
   }
 
   const travelerPhone = nextPhone();
@@ -1158,15 +1216,24 @@ export async function runFullAppLifecycle(
     await stack.svc.meetup.updateVenueStatus(beforePivot.venueId, "closed_temporary", "sim_water_main_break");
     const advanceDelta = Math.max(0, beforePivot.meetingAt - 10 * MINUTE - stack.clock.now());
     if (advanceDelta > 0) stack.clock.advance(advanceDelta);
-    await friendsNycRt.unitOfWork(async n => {
-      await n.onInbound({
-        id: "sim-pivot-msg-1",
-        memberId: pivotPair[0],
-        body: "The place is closed!",
-        ts: stack.clock.now(),
-        channel: "imessage",
+    const pivotPhone0 = extraFriendsNyc[4]?.phone;
+    if (pivotPhone0) {
+      await stack.sendSignedTurn({
+        from: pivotPhone0,
+        app: "friends",
+        text: "The place is closed!",
       });
-    });
+    } else {
+      await friendsNycRt.unitOfWork(async n => {
+        await n.onInbound({
+          id: "sim-pivot-msg-1",
+          memberId: pivotPair[0],
+          body: "The place is closed!",
+          ts: stack.clock.now(),
+          channel: "imessage",
+        });
+      });
+    }
     const afterPivot = await friendsNycRt.readState(n => {
       const opp = n.opps.get("sim-opp-venue-pivot");
       return opp ? { venueId: opp.venueId, backupPivoted: opp.backupPivoted === true } : undefined;
@@ -1243,6 +1310,9 @@ export async function runFullAppLifecycle(
   `;
   const [totalOppsRow] = await stack.sql<{ n: number }[]>`
     select count(*)::int as n from network.opportunities
+  `;
+  const [realEngineOppsRow] = await stack.sql<{ n: number }[]>`
+    select count(*)::int as n from network.opportunities where id not like 'sim-opp-%'
   `;
   const [invRow] = await stack.sql<{ n: number }[]>`
     select count(*)::int as n from network.events where type = 'invariant_violation'
@@ -1342,6 +1412,9 @@ export async function runFullAppLifecycle(
           peonState.members.length,
         observatoryVenues: friendsVenues.length,
         observatoryClockNow: friendsState.clock.now,
+        realInboundOnboardingCompleted,
+        realEngineProposals: Number(realEngineOppsRow?.n ?? 0),
+        realInboundProbesAccepted,
       },
     },
     safety: {

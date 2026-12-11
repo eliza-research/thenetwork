@@ -279,13 +279,19 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
 
   it("persists k>=5 supply_gap_signals and reads marketing.supply_deficit_k5 via PgNetworkCoreBridge when Postgres is available", async () => {
     const dbUrl = process.env.NETWORK_DATABASE_URL?.trim() || `postgres://${encodeURIComponent(process.env.USER?.trim() || "postgres")}@localhost:54339/network`;
-    const sql = new SQL({ url: dbUrl, max: 2, connect_timeout: 2 });
-    let connected: boolean;
-    try {
-      const [reg] = await sql<{ fn: string | null }[]>`select to_regprocedure('marketing.supply_deficit_k5(text)') as fn`;
-      connected = Boolean(reg?.fn);
-    } catch {
-      connected = false;
+    const sql = new SQL({ url: dbUrl, max: 2, connect_timeout: 5 });
+    let connected = false;
+    for (let attempt = 0; attempt < 3 && !connected; attempt += 1) {
+      try {
+        const [reg] = await sql<{ fn: string | null }[]>`select to_regprocedure('marketing.supply_deficit_k5(text)') as fn`;
+        connected = Boolean(reg?.fn);
+        if (connected) break;
+      } catch {
+        connected = false;
+      }
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+      }
     }
 
     if (!connected) {

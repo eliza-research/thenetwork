@@ -59,6 +59,7 @@ import {
   DEFAULT_DAILY_COST_CAP_MICROS,
   DEFAULT_DAILY_TOKEN_CAP,
   type CliProcessRunner,
+  type OAuthOrApiRunner,
 } from "./agent-lifecycle.ts";
 import {
   MarketingAnalyticsRuntime,
@@ -383,6 +384,7 @@ export interface MarketingServerOptions {
   compliance?: MarketingComplianceRuntime;
   discoveryFetch?: typeof fetch;
   cliRunner?: CliProcessRunner;
+  oauthOrApiRunner?: OAuthOrApiRunner;
   openGmailDraft?: typeof openGmailDraft;
   gmailAdapter?: GmailLocalAdapter;
   gmailSetup?: {
@@ -1514,7 +1516,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     bridge,
     trajectoryWriter: analytics.trajectoryWriter,
     cliRunner: opts.cliRunner,
-    dryRun: opts.cliRunner ? false : undefined,
+    oauthOrApiRunner: opts.oauthOrApiRunner,
+    dryRun: opts.cliRunner || opts.oauthOrApiRunner ? false : undefined,
     dailyTokenCap,
     dailyCostCapMicros,
     onSafetyEvent: (kind) => analytics.recordSafetyEvent(kind),

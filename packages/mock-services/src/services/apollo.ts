@@ -601,6 +601,8 @@ export async function handleApolloRequest(
       body.reveal_personal_emails === true || url.searchParams.get("reveal_personal_emails") === "true";
     const matches: Array<Record<string, unknown> | null> = [];
     let enrichedCount = 0;
+    let creditsConsumed = 0;
+    const enrichedIds = new Set<string>();
 
     for (const entry of rawDetails.slice(0, 10)) {
       const detail =
@@ -622,8 +624,21 @@ export async function handleApolloRequest(
       const found = resolveApolloPerson(ctx, detail);
       if (found) {
         const creditCost = 1 + (revealPhone && found.phone_numbers?.length ? 1 : 0);
+        if (ctx.state.apollo.creditsUsed + creditCost > ctx.state.apollo.creditLimit) {
+          return {
+            service: "apollo",
+            response: jsonResponse(
+              { error: "Apollo enrichment credit balance exhausted", code: "INSUFFICIENT_CREDITS", matches },
+              402,
+              headers,
+            ),
+            rateLimit: rateMeta,
+          };
+        }
         ctx.state.apollo.creditsUsed += creditCost;
+        creditsConsumed += creditCost;
         enrichedCount += 1;
+        enrichedIds.add(found.id);
         matches.push(sanitizeApolloPerson(found, { revealPhone, revealPersonalEmails }));
       } else {
         matches.push(null);
@@ -640,9 +655,9 @@ export async function handleApolloRequest(
         {
           status: "success",
           total_requested_enrichments: rawDetails.length,
-          unique_enriched_records: enrichedCount,
+          unique_enriched_records: enrichedIds.size,
           missing_records: Math.max(0, rawDetails.length - enrichedCount),
-          credits_consumed: enrichedCount,
+          credits_consumed: creditsConsumed,
           matches,
         },
         200,

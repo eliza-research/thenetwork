@@ -153,11 +153,18 @@ export async function handleCorpComputePoolRequest(
     }
 
     // 2. Non-PII / non-minor workload check (and adult contributor check).
-    const contributorAge = typeof body.contributorAge === "number" ? body.contributorAge : ADULT_AGE;
+    // An omitted age defaults to adult; a present age must be a finite number
+    // at or above ADULT_AGE. A string or object age ("12") used to fall back
+    // to ADULT_AGE and wave a minor contributor through.
+    const ageUnproven =
+      body.contributorAge !== undefined &&
+      (typeof body.contributorAge !== "number" ||
+        !Number.isFinite(body.contributorAge) ||
+        body.contributorAge < ADULT_AGE);
     if (
       body.containsMinorData === true ||
       body.minorCohort === true ||
-      contributorAge < ADULT_AGE
+      ageUnproven
     ) {
       const reason = "Distributed compute pool strictly prohibits minor data workloads and minor contributors.";
       st.rejectedAttempts.push({ code: "MINOR_WORKLOAD_PROHIBITED", reason, atMs: nowMs });
