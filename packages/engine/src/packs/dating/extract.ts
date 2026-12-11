@@ -1157,11 +1157,15 @@ export function slopOnboardTags(p: SlopOnboarding): { tags: SlopTag[]; replaces:
   if (p.minor || p.declined || !canBeMatched(p.age?.value ?? 18)) return { tags, replaces };
   const add = (tag: string, kind: Facet["kind"], scope: Facet["scope"], c: number) => tags.push({ tag, kind, scope, confidence: c });
   if (p.gender) { add(`romance:is:${p.gender.value}`, "preference", "agent_private", p.gender.confidence); replaces.push("romance:is:"); }
-  if (p.seeks) { for (const g of seeksAnswerOf(p) ?? []) add(`romance:seeks:${g}`, "preference", "agent_private", p.seeks.confidence); replaces.push("romance:seeks:"); }
+  // The onboarding state is the whole truth: a correction that unsets
+  // seeks (e.g. straight -> bi) must clear the stored tag too.
+  replaces.push("romance:seeks:");
+  if (p.seeks) { for (const g of seeksAnswerOf(p) ?? []) add(`romance:seeks:${g}`, "preference", "agent_private", p.seeks.confidence); }
   if (p.ageRange) { add(`romance:age:${p.ageRange.value[0]}-${p.ageRange.value[1]}`, "preference", "agent_private", p.ageRange.confidence); replaces.push("romance:age:"); }
   if (p.identity) { add(`slop:identity:${p.identity.value}`, "fact", "agent_private", p.identity.confidence); replaces.push("slop:identity:"); }
   const trans = transStatusOf(p.identity?.value);
-  if (trans && p.identity) { add(`romance:trans:${trans}`, "fact", "agent_private", p.identity.confidence); replaces.push("romance:trans:"); }
+  replaces.push("romance:trans:");
+  if (trans && p.identity) { add(`romance:trans:${trans}`, "fact", "agent_private", p.identity.confidence); }
   if (p.transOpenness) {
     const answer = transAnswerOf(p);
     if (answer) add(`romance:open_trans:${answer}`, "preference", "agent_private", p.transOpenness.confidence);
