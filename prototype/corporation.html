@@ -1060,6 +1060,7 @@
         } catch (_e) {
           // Opaque-origin safe fallback
         }
+        window.scrollTo({ top: 0, behavior: "instant" });
         render();
       }
 
@@ -3640,7 +3641,9 @@
       });
 
       window.addEventListener("hashchange", () => {
+        const prevTab = state.tab;
         readTabFromHash();
+        if (state.tab === prevTab) return;
         window.scrollTo({ top: 0, behavior: "instant" });
         render();
       });
