@@ -392,7 +392,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
     const targets = calendarIds.length > 0 ? calendarIds.slice(0, 4) : [undefined];
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
-    let lastStatus = 200;
+    let lastSuccessStatus: number | undefined;
     let firstFailure: ExternalRecProviderResult | undefined;
 
     for (const calId of targets) {
@@ -411,7 +411,6 @@ export class LumaEventsProvider implements ExternalRecProvider {
           },
           signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
         });
-        lastStatus = res.status;
         const bytes = await readCapped(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
         if (bytes === "too_large") {
           void res.body?.cancel().catch(() => {});
@@ -434,6 +433,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
           continue;
         }
         const parsed = JSON.parse(text) as { entries?: Array<Record<string, unknown>>; events?: Array<Record<string, unknown>> };
+        lastSuccessStatus = res.status;
         const rows = parsed.entries ?? parsed.events ?? [];
         const nowMs = ctx.clock.now();
         for (const row of rows) {
@@ -478,8 +478,8 @@ export class LumaEventsProvider implements ExternalRecProvider {
         continue;
       }
     }
-    if (candidates.length === 0 && firstFailure) return firstFailure;
-    return { ok: true, provider: this.id, candidates, status: lastStatus };
+    if (lastSuccessStatus === undefined && firstFailure) return firstFailure;
+    return { ok: true, provider: this.id, candidates, status: lastSuccessStatus ?? 200 };
   }
 
   private async fetchPublicCityJsonLd(
