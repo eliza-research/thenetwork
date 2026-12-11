@@ -244,6 +244,32 @@ describe("token expiry and refresh rotation", () => {
     const ok = await tokenRequest(env, PEON, form, { authorization: basic });
     expect(ok.res.status).toBe(200);
   });
+
+  test("Authorization scheme names are case-insensitive for Bearer and Basic", async () => {
+    const env = setup();
+    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    const { token } = await connect(env, PEON, PHONE_A);
+    const url = `${origin(PEON)}/mcp`;
+    const lower = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `bearer ${token.access_token}` } });
+    expect(lower.res.status).toBe(200);
+    expect(lower.body!.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
+    const upper = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `BEARER ${token.access_token}` } });
+    expect(upper.res.status).toBe(200);
+    const wrongScheme = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `Token ${token.access_token}` } });
+    expect(wrongScheme.res.status).toBe(401);
+    expect(wrongScheme.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
+
+    const reg = await register(env, PEON, { token_endpoint_auth_method: "client_secret_basic" });
+    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const form = { grant_type: "authorization_code", code: new URL(flow.location!).searchParams.get("code")!, redirect_uri: "https://client.example/callback", code_verifier: VERIFIER };
+    const credentials = Buffer.from(`${reg.body.client_id}:${reg.body.client_secret}`).toString("base64");
+    const wrongBasicScheme = await tokenRequest(env, PEON, form, { authorization: `Digest ${credentials}` });
+    expect(wrongBasicScheme.res.status).toBe(401);
+    expect(wrongBasicScheme.body.error).toBe("invalid_client");
+    const lowerBasic = await tokenRequest(env, PEON, form, { authorization: `basic ${credentials}` });
+    expect(lowerBasic.res.status).toBe(200);
+    expect(lowerBasic.body.access_token).toMatch(/^ntwa_/);
+  });
 });
 
 describe("scopes", () => {
