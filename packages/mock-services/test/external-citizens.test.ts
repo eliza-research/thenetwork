@@ -547,6 +547,48 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     );
   });
 
+  it("upwork proposals are refused on jobs that are no longer open", async () => {
+    const mock = await spawnMock(409);
+    const post = (path: string, body: unknown) =>
+      fetch(mock.url + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const jobRes = await post("/exchange/upwork/jobs", { title: "Logo" });
+    assert.equal(jobRes.status, 201);
+    const job = ((await jobRes.json()) as { job: { id: string } }).job;
+    const first = await post("/exchange/upwork/proposals", {
+      jobId: job.id,
+      freelancerName: "Free One",
+      coverLetter: "hi",
+      bidCents: 5000,
+    });
+    assert.equal(first.status, 201);
+    const proposal = ((await first.json()) as { proposal: { id: string } }).proposal;
+    const award = await post("/exchange/upwork/proposals/" + proposal.id + "/award", {});
+    assert.equal(award.status, 200);
+    const second = await post("/exchange/upwork/proposals", {
+      jobId: job.id,
+      freelancerName: "Free Two",
+      coverLetter: "late",
+      bidCents: 4000,
+    });
+    assert.equal(second.status, 409);
+    assert.equal(((await second.json()) as { error: string }).error, "job_not_open");
+    const listed = (await (await fetch(mock.url + "/exchange/upwork/proposals?jobId=" + job.id)).json()) as { proposals: Array<unknown> };
+    assert.equal(listed.proposals.length, 1);
+    const openRes = await post("/exchange/upwork/jobs", { title: "Site" });
+    const openJob = ((await openRes.json()) as { job: { id: string } }).job;
+    const openProposal = await post("/exchange/upwork/proposals", {
+      jobId: openJob.id,
+      freelancerName: "Free Two",
+      coverLetter: "hi",
+      bidCents: 4000,
+    });
+    assert.equal(openProposal.status, 201);
+  });
+
   it("enforces Blooio STOP opt-out, Twilio StatusCallback & venue DTMF, Social spam shadowban, Dating/ATS/Exchange/Events/RentAHuman/Dub/Stripe parity", async () => {
     const mock = await spawnMock(303);
     const sink = await spawnReceiver();
