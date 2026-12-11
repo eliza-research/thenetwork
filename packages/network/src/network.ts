@@ -9708,7 +9708,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
       if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation")) continue;
       const timing = d.timing ?? "logistics";
-      const waitForReply = d.o.hook?.t === "drop_notice" || d.o.hook?.t === "meetup_pivot"
+      const waitForReply = d.o.hook?.t === "drop_notice" || d.o.hook?.t === "meetup_pivot" || d.o.hook?.t === "reschedule_updated"
         || (d.o.hook?.t === "arrival_relay" && d.body.startsWith(arrivalDigestPrefix));
       if (!this.timingOk(m, timing, now) || (waitForReply && !this.streakOpen(m, d.kind, timing))
         || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) {
@@ -11422,7 +11422,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const timing = o.minorClose ? "now" : this.timingOf(kind, proactive || unsol, reply);
     if (timing !== "now") {
       const streak = !this.streakOpen(m, kind, timing);
-      if (streak && ((o.hook?.t !== "drop_notice" && o.hook?.t !== "meetup_pivot") || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
+      if (streak && ((o.hook?.t !== "drop_notice" && o.hook?.t !== "meetup_pivot" && o.hook?.t !== "reschedule_updated") || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
       if (streak || !this.timingOk(m, timing, now)) {
         if (o.noDefer) return "deferred";
         const options = o.hook?.t === "no_show_ping" ? { ...o, key: o.hook.key } : o;
