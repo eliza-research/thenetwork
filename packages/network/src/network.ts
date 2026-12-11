@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
+import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -2444,7 +2444,10 @@ export class ConsentNetwork implements NetworkUnderTest {
         const counterpartIds = o.participants.filter(p => p !== m.id);
         const f = feedbackOf(body, counterpartIds.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
           this.knownOtherCounterpartNames(m.id, counterpartIds));
-        const ack = c.kind === "ack" && f.sentiment === "neutral" && !f.selfNoShow && !f.otherNoShow && !(o.plan && planAgainOf(body) !== "unclear");
+        // The prompt asks "would you want to see them again?": a bare yes or no is its answer, not an acknowledgement.
+        const bareAnswer = aw?.kind === "feedback" ? bareYesNoAnswer(body) : undefined;
+        if (bareAnswer === "yes" && !o.workIntro) f.again = true;
+        const ack = bareAnswer === undefined && c.kind === "ack" && f.sentiment === "neutral" && !f.selfNoShow && !f.otherNoShow && !(o.plan && planAgainOf(body) !== "unclear");
         const receiptAt = this.feedbackReceiptAt(o, m.id);
         const receivedAt = msg.signedReceivedAt ?? msg.ts;
         if (!ack && meetingFeedbackReplyAllowed(this.memberReply && !msg.reaction, true, receiptAt !== undefined,
