@@ -39,5 +39,14 @@ describe("discovery GitHub user search matching", () => {
     const popular = await search("location:NYC followers:>400");
     expect(popular.items.map((u) => u.login)).toEqual(["maya_ts_nyc"]);
     expect(popular.total_count).toBe(1);
+
+    // GitHub range form: maya_ts_nyc has 520 followers, devon_rust_nyc 390.
+    const ranged = await search("location:NYC followers:500..600");
+    expect(ranged.items.map((u) => u.login)).toEqual(["maya_ts_nyc"]);
+    expect(ranged.total_count).toBe(1);
+
+    const emptyRange = await search("location:NYC followers:600..700");
+    expect(emptyRange.items).toEqual([]);
+    expect(emptyRange.total_count).toBe(0);
   });
 });

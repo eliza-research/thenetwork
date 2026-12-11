@@ -471,7 +471,12 @@ export async function handleDiscoveryRequest(
         if (key === "location" || key === "language") return ` ${value} `;
         if (key === "followers") {
           const bound = /^(>=|<=|>|<)?(\d+)$/.exec(value);
+          const range = /^(\d+|\*)\.\.(\d+|\*)$/.exec(value);
           if (bound) followerBounds.push({ op: bound[1] ?? "=", n: Number(bound[2]) });
+          else if (range) {
+            if (range[1] !== "*") followerBounds.push({ op: ">=", n: Number(range[1]) });
+            if (range[2] !== "*") followerBounds.push({ op: "<=", n: Number(range[2]) });
+          }
         }
         return " ";
       })
