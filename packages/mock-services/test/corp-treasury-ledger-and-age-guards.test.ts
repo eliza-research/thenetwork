@@ -23,6 +23,22 @@ describe("Corp treasury ledger and minor-age guards", () => {
     });
     assert.equal(badAge.status, 403);
     assert.equal(((await badAge.json()) as { code: string }).code, "MINOR_PAYOUT_PROHIBITED");
+
+    const nullAge = await fetch(`${mock.url}/mock/corp/treasury/transfers`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ recipientId: "u_1", amountCents: 1000, recipientAge: null }),
+    });
+    assert.equal(nullAge.status, 403);
+    assert.equal(((await nullAge.json()) as { code: string }).code, "MINOR_PAYOUT_PROHIBITED");
+
+    const stringMinor = await fetch(`${mock.url}/mock/corp/treasury/transfers`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ recipientId: "u_1", amountCents: 1000, isMinor: "true" }),
+    });
+    assert.equal(stringMinor.status, 403);
+    assert.equal(((await stringMinor.json()) as { code: string }).code, "MINOR_PAYOUT_PROHIBITED");
   });
 
   it("rejects unsupported ledger kinds, negative line amounts, and negative pool balances", async () => {

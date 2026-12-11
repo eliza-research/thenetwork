@@ -148,7 +148,8 @@ export async function handleCorpTreasuryRequest(
       idem.save(400, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
     }
-    if (body.isMinor === true || (hasExplicitAge && (!Number.isFinite(recipientAge) || recipientAge < ADULT_AGE)) || recipientAge < ADULT_AGE) {
+    const invalidIsMinor = body.isMinor !== undefined && body.isMinor !== false;
+    if (invalidIsMinor || (hasExplicitAge && (!Number.isFinite(recipientAge) || recipientAge < ADULT_AGE)) || recipientAge < ADULT_AGE) {
       const reason = "Treasury payouts strictly exclude minors.";
       st.rejectedAttempts.push({ code: "MINOR_PAYOUT_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_PAYOUT_PROHIBITED", error: reason };
