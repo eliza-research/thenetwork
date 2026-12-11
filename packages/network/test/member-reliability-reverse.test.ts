@@ -23,7 +23,7 @@ describe("reverse_provisional_no_show", () => {
   });
 
   it("keeps a confirmed no-show that came before the provisional", () => {
-    const confirmed = recordReliabilityChange(start, "no_show");
+    const confirmed = recordReliabilityChange(start, "confirmed_no_show");
     const provisional = recordReliabilityChange(confirmed, "provisional_no_show");
     expect(provisional.strikes).toBe(5);
     const reversed = recordReliabilityChange(provisional, "reverse_provisional_no_show");
