@@ -138,12 +138,11 @@
       "docsUrl": "https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/",
       "files": [
         "packages/mock-services/src/services/cf-access.ts",
-        "packages/mock-services/src/services/ops.ts",
         "test/twins/services/cf-access.ts"
       ],
       "status": "verified",
-      "contractHash": "83a2e1ffe7482a51f864cd7abc8c33436619aca0e2f587707f123758592877f5",
-      "verifiedAt": "2026-12-06T10:31:14.600Z",
+      "contractHash": "579575f831c40beefd528d2467d8ed15131b610681e922513de2601aadee7768",
+      "verifiedAt": "2026-12-10T03:08:55.959Z",
       "verifiedEndpoints": [
         "GET /cf-access/cdn-cgi/access/certs"
       ],
@@ -475,7 +474,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "eliza-cloud",
@@ -618,7 +617,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "github",
@@ -744,7 +743,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "heygen",
@@ -762,7 +761,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "hn-algolia",
@@ -841,7 +840,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "lever",
@@ -899,7 +898,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "luma",
@@ -928,9 +927,10 @@
         "test/twins/services/luma.ts"
       ],
       "status": "verified",
-      "contractHash": "29b4faead3690569f104d8dc8455f4d2697aa818fe4cf628ce0740291754a953",
-      "verifiedAt": "2026-12-06T10:31:14.749Z",
+      "contractHash": "e2468843b96f14020ae0950a2b820319c7ea8263163a87623fc562a0d7a02abb",
+      "verifiedAt": "2026-12-11T20:25:04.568Z",
       "verifiedEndpoints": [
+        "GET /web/luma",
         "GET /web/luma/nyc"
       ],
       "capturesDir": "emulators/captures/luma"
@@ -1095,7 +1095,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "propublica",
@@ -1237,7 +1237,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "09c4442cc061bafe3dc25a858265436d955d42deb69d068c81efeba433921140"
+      "contractHash": "dae2709eafecd28022e87e4709746db6421e02b2f52fb95f50018a0b175d5220"
     },
     {
       "service": "resend",
@@ -1278,7 +1278,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "sec",
@@ -1442,7 +1442,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "c2fcdef9276cfd796d671ef74f0b87638bedbcdabc8f968ab086072e55f318f1"
+      "contractHash": "7310a74b79d6ca6083b7121384e2140aad5ea92471d828d0800b5d52128295b2"
     },
     {
       "service": "turnstile",
@@ -1464,8 +1464,8 @@
         "test/twins/services/turnstile.ts"
       ],
       "status": "verified",
-      "contractHash": "0cf1f1fc25b9adbfb6d4441405ba58468b831272afbf280a40dcb6205921a5b3",
-      "verifiedAt": "2026-12-06T10:31:14.127Z",
+      "contractHash": "93361e364eba192c8a13579cb189d5a31a6889ffccd47a96d585664d723dd574",
+      "verifiedAt": "2026-12-11T20:17:55.002Z",
       "verifiedEndpoints": [
         "POST /turnstile/v0/siteverify"
       ],
@@ -1558,7 +1558,7 @@
         "test/twins/services/webhooks-sink.ts"
       ],
       "status": "unverified",
-      "contractHash": "de1283245ac3b38966abc472e8129ed1cc002a7aec8118321112fa8c2d815a34"
+      "contractHash": "f448e973ae2ee37c497247cc8d20cc9ba961f6742af7042b7acb8acdcadd5e23"
     },
     {
       "service": "work-comms",
