@@ -102,8 +102,28 @@ const PROTECTED_PRIORITY: Record<AffectedPathClass, number> = {
   AgePolicy: 6,
 };
 
+/**
+ * Collapse `.` / `..` segments so a protected path cannot be disguised
+ * as routine (e.g. `./.github/workflows/ci.yml` or
+ * `packages/../.github/workflows/ci.yml`). `..` at the repo root is
+ * clamped: changedPaths are repo-relative, and classification must
+ * fail closed toward Tier2Protected.
+ */
+function normalizeRepoPath(rawPath: string): string {
+  const segments: string[] = [];
+  for (const segment of rawPath.trim().replace(/\\/g, "/").split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  return segments.join("/");
+}
+
 function classifySinglePath(rawPath: string): AffectedPathClass {
-  const normalized = rawPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  const normalized = normalizeRepoPath(rawPath);
   const lower = normalized.toLowerCase();
 
   // 1. AgePolicy
@@ -198,7 +218,7 @@ export function classifyAffectedPaths(changedPaths: readonly string[]): {
   let pathClass: AffectedPathClass = "RoutineFeature";
 
   for (const raw of changedPaths) {
-    const normalized = raw.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+    const normalized = normalizeRepoPath(raw);
     const cls = classifySinglePath(normalized);
     if (cls !== "RoutineFeature") {
       protectedPaths.push(normalized);

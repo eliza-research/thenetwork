@@ -825,6 +825,22 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F71b SelfEvolutionEngine: dot segments cannot disguise a protected path as routine", () => {
+    for (const [filePath, expectedClass] of [
+      ["./.github/workflows/ci.yml", "CiOrLockfile"],
+      ["packages/../.github/workflows/ci.yml", "CiOrLockfile"],
+      ["./spec/corpComputePool.md", "SelfEvolutionSpec"],
+      ["./packages/core/src/generated/corpComputePool.ts", "SelfEvolutionSpec"],
+    ] as const) {
+      const cls = classifyAffectedPaths([filePath]);
+      expect(cls.pathClass).toBe(expectedClass);
+      expect(cls.tier).toBe("Tier2Protected");
+      expect(cls.protectedPaths).toHaveLength(1);
+    }
+    // A genuinely routine path with dot segments stays routine.
+    expect(classifyAffectedPaths(["./packages/core/src/ics.ts"]).tier).not.toBe("Tier2Protected");
+  });
+
   it("F72 ModelFlywheelEngine: real AES-256-GCM TrajectoryKeyRing, calibrated Laplace DP noise, and strict >60,000 MAU crossover", async () => {
     const clock = new SimClock(START_MS);
     const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-seed") });
