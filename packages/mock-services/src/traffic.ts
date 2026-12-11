@@ -111,7 +111,8 @@ export class TrafficLog {
     sinceSeq?: number;
     limit?: number;
   } = {}): MockTrafficEntry[] {
-    const limit = Math.max(1, Math.min(2000, Math.floor(opts.limit ?? 200)));
+    const requested = opts.limit !== undefined && Number.isFinite(opts.limit) ? opts.limit : 200;
+    const limit = Math.max(1, Math.min(2000, Math.floor(requested)));
     const results: MockTrafficEntry[] = [];
     const startIdx = this.count < this.maxEntries ? 0 : this.head;
     for (let i = 0; i < this.count; i += 1) {
