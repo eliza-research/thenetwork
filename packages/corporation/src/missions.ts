@@ -306,10 +306,11 @@ export class MissionsEngine {
       tier3D14Cents: Math.max(0, Math.trunc(input.tier3D14Cents ?? 1_000)),
       tier4D30Cents: Math.max(0, Math.trunc(input.tier4D30Cents ?? 1_500)),
       microBoostCapCents: cap,
-      boostSpentCents: 0,
+      boostSpentCents: this.unknownCampaignSpend.get(campaignId) ?? 0,
       createdAtMs: this.clock.now(),
     };
     this.campaigns.set(campaignId, campaign);
+    this.unknownCampaignSpend.delete(campaignId);
     return { ok: true, campaign: { ...campaign } };
   }
 
