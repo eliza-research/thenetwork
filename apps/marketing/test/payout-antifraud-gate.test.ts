@@ -245,3 +245,208 @@ describe("proof payout anti-fraud gate", () => {
     expect(after?.status).not.toBe("paid");
   });
 });
+
+describe("proof payout concurrency", () => {
+  const fixedNow = Date.parse("2026-12-01T12:00:00.000Z");
+  const clock: Clock = { now: () => fixedNow };
+  const hashKey = "test-platform-hash-key-payout-concurrency!";
+
+  let seq = 0;
+  async function setup(opts?: {
+    extraClaims?: readonly { amountCents: number; status: "approved" | "vesting" }[];
+  }) {
+    seq += 1;
+    const store = new MemoryMarketingStore({ clock, hashKey });
+    const campaign = await store.createCampaign({
+      slug: `payout-concurrency-${seq}`,
+      name: "Payout Concurrency",
+      city: "nyc",
+      appId: "slop",
+      status: "active",
+      monthlyBudgetCents: 10_000_000,
+      dailyCapCents: 10_000_000,
+      maxTaskCents: 10_000_000,
+      billingArmed: true,
+    });
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: `concurrency-worker-${seq}`,
+      displayLabel: "Concurrency Worker",
+      phoneE164: "+12125550199",
+      channel: "email",
+      role: "creator",
+      city: "nyc",
+      lowestAge: 27,
+    });
+    await store.createAntiFraudClaim({
+      campaignId: campaign.id,
+      personKey: human.id,
+      workerId: human.id,
+      phoneLineType: "postpaid",
+      vestingTier: 4,
+      amountCents: 100,
+      status: "approved",
+      reason: null,
+    });
+    for (const extra of opts?.extraClaims ?? []) {
+      await store.createAntiFraudClaim({
+        campaignId: campaign.id,
+        personKey: human.id,
+        workerId: human.id,
+        phoneLineType: "postpaid",
+        vestingTier: 4,
+        amountCents: extra.amountCents,
+        status: extra.status,
+        reason: null,
+      });
+    }
+    const mkTask = (amountCents: number) =>
+      store.createTask({
+        campaignId: campaign.id,
+        tier: 4,
+        taskKind: "street_fliering",
+        city: "nyc",
+        title: "Concurrency Shift",
+        briefText: "Concurrency shift",
+        vendorChannel: "craigslist",
+        assigneeHumanId: human.id,
+        assigneeAgeYears: 27,
+        amountCents,
+        payoutRail: "fiat_stripe",
+        status: "hired",
+      });
+    const engine = new CrowdsourcingEngine({ store, clock });
+    return { store, engine, campaign, human, mkTask };
+  }
+
+  const proof = (hashes: string[]) => ({
+    proofKind: "street_shift" as const,
+    evidenceUrl: "https://cdn.example.com/invented.jpg",
+    checkinMediaHashes: hashes,
+    qrScansCount: 10,
+    verifiedSignupsCount: 3,
+    ftcDisclosed: true,
+    geoTimeValid: true,
+    likenessReleaseOk: true,
+    workerAge: 27,
+  });
+
+  test("concurrent double-submit on one task pays exactly once", async () => {
+    const { store, engine, campaign, mkTask } = await setup();
+    const task = await mkTask(10_000);
+    const results = await Promise.all([
+      engine.submitAndEvaluateProof({ taskId: task.id, ...proof(["race-a1", "race-a2"]) }),
+      engine.submitAndEvaluateProof({ taskId: task.id, ...proof(["race-b1", "race-b2"]) }),
+    ]);
+    expect(results.filter((r) => r.payoutAuthorized)).toHaveLength(1);
+    expect((await store.getCampaign(campaign.id))?.spentCents).toBe(10_000);
+    expect((await store.getTask(task.id))?.status).toBe("paid");
+  });
+
+  test("concurrent W-9 split across two tasks pays only up to the threshold", async () => {
+    const { store, engine, mkTask } = await setup({
+      extraClaims: [{ amountCents: 49_400, status: "approved" }],
+    });
+    const t1 = await mkTask(400);
+    const t2 = await mkTask(400);
+    const results = await Promise.all([
+      engine.submitAndEvaluateProof({ taskId: t1.id, ...proof(["w9-race-1a", "w9-race-1b"]) }),
+      engine.submitAndEvaluateProof({ taskId: t2.id, ...proof(["w9-race-2a", "w9-race-2b"]) }),
+    ]);
+    expect(results.filter((r) => r.payoutAuthorized)).toHaveLength(1);
+    const statuses = [(await store.getTask(t1.id))?.status, (await store.getTask(t2.id))?.status];
+    expect(statuses.filter((s) => s === "paid")).toHaveLength(1);
+  });
+
+  test("concurrent same media hash on two tasks pays only one", async () => {
+    const { engine, mkTask } = await setup();
+    const t1 = await mkTask(5_000);
+    const t2 = await mkTask(5_000);
+    const results = await Promise.all([
+      engine.submitAndEvaluateProof({ taskId: t1.id, ...proof(["dup-hash", "dup-x1"]) }),
+      engine.submitAndEvaluateProof({ taskId: t2.id, ...proof(["dup-hash", "dup-x2"]) }),
+    ]);
+    expect(results.filter((r) => r.payoutAuthorized)).toHaveLength(1);
+  });
+
+  test("store-level concurrent markTaskPaid on one task pays exactly once", async () => {
+    const { store, campaign, mkTask } = await setup();
+    const task = await mkTask(10_000);
+    const submitted = await store.createProof({
+      taskId: task.id,
+      proofKind: "street_shift",
+      evidenceUrl: "https://cdn.example.com/race-shift.jpg",
+      checkinMediaHashes: ["store-race-a", "store-race-b"],
+      qrScansCount: 6,
+      verifiedSignupsCount: 2,
+      geoTimeValid: true,
+      ftcDisclosed: true,
+      likenessReleaseOk: true,
+    });
+    const evaluated = await store.evaluateProof(submitted.id, {
+      workerAge: 27,
+      workerBanned: false,
+      shiftDone: true,
+    });
+    expect(evaluated.approved).toBe(true);
+    const results = await Promise.allSettled([
+      store.markTaskPaid(task.id, { adapterId: "payouts", idempotencyKey: "store-race-a" }),
+      store.markTaskPaid(task.id, { adapterId: "payouts", idempotencyKey: "store-race-b" }),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0]?.reason as { code?: string }).code).toBe("TASK_ALREADY_PAID");
+    expect((await store.getCampaign(campaign.id))?.spentCents).toBe(10_000);
+  });
+
+  test("store-level W-9 recheck blocks the second straddling commit", async () => {
+    const { store, mkTask } = await setup({
+      extraClaims: [{ amountCents: 49_400, status: "approved" }],
+    });
+    const verify = async (taskId: string, hashes: string[]) => {
+      const submitted = await store.createProof({
+        taskId,
+        proofKind: "street_shift",
+        evidenceUrl: "https://cdn.example.com/w9-race.jpg",
+        checkinMediaHashes: hashes,
+        qrScansCount: 6,
+        verifiedSignupsCount: 2,
+        geoTimeValid: true,
+        ftcDisclosed: true,
+        likenessReleaseOk: true,
+      });
+      const evaluated = await store.evaluateProof(submitted.id, {
+        workerAge: 27,
+        workerBanned: false,
+        shiftDone: true,
+      });
+      expect(evaluated.approved).toBe(true);
+    };
+    const t1 = await mkTask(400);
+    const t2 = await mkTask(400);
+    await verify(t1.id, ["store-w9-1a", "store-w9-1b"]);
+    await verify(t2.id, ["store-w9-2a", "store-w9-2b"]);
+    const results = await Promise.allSettled([
+      store.markTaskPaid(t1.id, {
+        adapterId: "payouts",
+        idempotencyKey: "store-w9-a",
+        annualW9Recheck: { hasW9: false },
+      }),
+      store.markTaskPaid(t2.id, {
+        adapterId: "payouts",
+        idempotencyKey: "store-w9-b",
+        annualW9Recheck: { hasW9: false },
+      }),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0]?.reason as { code?: string }).code).toBe("W9_REQUIRED");
+    const statuses = [(await store.getTask(t1.id))?.status, (await store.getTask(t2.id))?.status];
+    expect(statuses.filter((s) => s === "paid")).toHaveLength(1);
+  });
+});
