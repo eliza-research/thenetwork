@@ -215,6 +215,16 @@ export class ComputePoolEngine {
   }
 
   assignBatch(input: AssignComputeBatchInput): ComputePoolResult<{ batch: ManagedComputeBatch }> {
+    // A batch id names one unit of paid work for its whole life:
+    // re-assigning an existing id would overwrite the settled/rejected
+    // record with a fresh assigned batch that can verify and pay again.
+    if (input.batchId !== undefined && this.batches.has(input.batchId)) {
+      return {
+        ok: false,
+        code: "BATCH_ALREADY_EXISTS",
+        reason: `Compute batch '${input.batchId}' already exists and cannot be re-assigned.`,
+      };
+    }
     if (
       !computeTierAllowed(input.tier) ||
       input.consumerOAuth === true ||
@@ -289,7 +299,10 @@ export class ComputePoolEngine {
       };
     }
 
-    const batchId = input.batchId ?? this.nextId("cmp_bat");
+    let batchId = input.batchId ?? this.nextId("cmp_bat");
+    while (input.batchId === undefined && this.batches.has(batchId)) {
+      batchId = this.nextId("cmp_bat");
+    }
     const modelName = input.modelName ?? "qwen3-32b-open";
     const tokensProcessed = Math.max(1, Math.trunc(input.tokensProcessed ?? 10_000));
     const challengeNonce = input.challengeNonce ?? this.nextChallengeNonce();

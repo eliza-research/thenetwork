@@ -640,6 +640,34 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F68b ComputePoolEngine: re-assigning a paid batch id cannot pay it twice", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ComputePoolEngine({ clock, rng: new Rng("cmp-dup") });
+    const input = {
+      batchId: "cmp_paid_once",
+      contributorId: "contrib_dup",
+      contributorAge: 28,
+      tier: "CloudGPU" as const,
+      hasMemberPii: false,
+      hasMinorData: false,
+      rewardCents: 250,
+    };
+    const assigned = engine.assignBatch(input);
+    expect(assigned.ok).toBe(true);
+    if (!assigned.ok) return;
+    expect(engine.verifyBatch(input.batchId, { toplocHash: assigned.batch.expectedToplocHash }).ok).toBe(true);
+    expect(engine.payBatch(input.batchId).ok).toBe(true);
+    expect(engine.getTotalPaidCents()).toBe(250);
+
+    // Same id again must not resurrect the settled batch for a second payout.
+    const again = engine.assignBatch(input);
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.code).toBe("BATCH_ALREADY_EXISTS");
+    expect(engine.payBatch(input.batchId).ok).toBe(false);
+    expect(engine.getTotalPaidCents()).toBe(250);
+    expect(engine.getPayoutLedger()).toHaveLength(1);
+  });
+
   it("F69 MissionsEngine: Tier4Sustained (vestD30), injected PhoneCarrierChecker, stateful Bandit, and Clock UTC-day rollover", () => {
     const clock = new SimClock(START_MS);
     const carrierChecker: PhoneCarrierChecker = {
