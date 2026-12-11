@@ -2917,7 +2917,11 @@ const VIP_BD_DISCOVERY_SOURCES: readonly DiscoverySource[] = [
   "clinical_trials",
 ];
 
-function wrapFetchForMockDiscovery(
+function hostIs(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+export function wrapFetchForMockDiscovery(
   baseFetch: FetchLike,
   env: Record<string, string | undefined>,
 ): FetchLike {
@@ -2932,33 +2936,33 @@ function wrapFetchForMockDiscovery(
     try {
       const parsed = new URL(rawUrl);
       const host = parsed.hostname.toLowerCase();
-      if (host.includes("hn.algolia.com")) mapped = `${mockBase}/discovery/hn${parsed.search}`;
-      else if (host.includes("api.github.com")) {
+      if (hostIs(host, "hn.algolia.com")) mapped = `${mockBase}/discovery/hn${parsed.search}`;
+      else if (hostIs(host, "api.github.com")) {
         mapped = parsed.pathname.startsWith("/users/")
           ? `${mockBase}/discovery/github${parsed.pathname}${parsed.search}`
           : `${mockBase}/discovery/github${parsed.search}`;
       }
-      else if (host.includes("arxiv.org")) mapped = `${mockBase}/discovery/arxiv${parsed.search}`;
-      else if (host.includes("openalex.org")) mapped = `${mockBase}/discovery/openalex${parsed.search}`;
-      else if (host.includes("sec.gov")) mapped = `${mockBase}/discovery/sec${parsed.search}`;
-      else if (host.includes("propublica.org")) mapped = `${mockBase}/discovery/propublica${parsed.search}`;
-      else if (host.includes("clinicaltrials.gov")) mapped = `${mockBase}/discovery/clinicaltrials${parsed.search}`;
-      else if (host.includes("data.cityofnewyork.us")) {
+      else if (hostIs(host, "arxiv.org")) mapped = `${mockBase}/discovery/arxiv${parsed.search}`;
+      else if (hostIs(host, "openalex.org")) mapped = `${mockBase}/discovery/openalex${parsed.search}`;
+      else if (hostIs(host, "sec.gov")) mapped = `${mockBase}/discovery/sec${parsed.search}`;
+      else if (hostIs(host, "propublica.org")) mapped = `${mockBase}/discovery/propublica${parsed.search}`;
+      else if (hostIs(host, "clinicaltrials.gov")) mapped = `${mockBase}/discovery/clinicaltrials${parsed.search}`;
+      else if (hostIs(host, "data.cityofnewyork.us")) {
         mapped = parsed.pathname.includes("w3wp-dpdi")
           ? `${mockBase}/discovery/nyc-parks${parsed.search}`
           : `${mockBase}/discovery/nyc_open_data${parsed.search}`;
       }
-      else if (host.includes("data.ny.gov")) {
+      else if (hostIs(host, "data.ny.gov")) {
         mapped = parsed.pathname.includes("hrvs-fxs2")
           ? `${mockBase}/discovery/nys_sla_pending${parsed.search}`
           : `${mockBase}/discovery/nys_sla${parsed.search}`;
       }
-      else if (host.includes("reddit.com")) mapped = `${mockBase}/discovery/reddit${parsed.pathname}${parsed.search}`;
-      else if (host.includes("lu.ma") || host === "luma.com" || host.endsWith(".luma.com")) mapped = `${mockBase}/discovery/luma${parsed.pathname}${parsed.search}`;
-      else if (host.includes("eventbrite.")) mapped = `${mockBase}/discovery/eventbrite${parsed.pathname}${parsed.search}`;
-      else if (host.includes("partiful.com")) mapped = `${mockBase}/discovery/partiful${parsed.pathname}${parsed.search}`;
-      else if (host.includes("meetup.com")) mapped = `${mockBase}/discovery/meetup${parsed.search}`;
-      else if (host.includes("youtube.com")) mapped = `${mockBase}/discovery/youtube${parsed.search}`;
+      else if (hostIs(host, "reddit.com")) mapped = `${mockBase}/discovery/reddit${parsed.pathname}${parsed.search}`;
+      else if (hostIs(host, "lu.ma") || hostIs(host, "luma.com")) mapped = `${mockBase}/discovery/luma${parsed.pathname}${parsed.search}`;
+      else if (hostIs(host, "eventbrite.com") || hostIs(host, "eventbrite.co.uk")) mapped = `${mockBase}/discovery/eventbrite${parsed.pathname}${parsed.search}`;
+      else if (hostIs(host, "partiful.com")) mapped = `${mockBase}/discovery/partiful${parsed.pathname}${parsed.search}`;
+      else if (hostIs(host, "meetup.com")) mapped = `${mockBase}/discovery/meetup${parsed.search}`;
+      else if (hostIs(host, "youtube.com")) mapped = `${mockBase}/discovery/youtube${parsed.search}`;
       else if (host.startsWith("data.") || host.includes("socrata")) {
         const extra = parsed.search ? `&${parsed.search.slice(1)}` : "";
         mapped = `${mockBase}/discovery/city_open_data?host=${encodeURIComponent(host)}${extra}`;
