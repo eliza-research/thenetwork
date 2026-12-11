@@ -228,6 +228,8 @@ const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|spa
 const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
 const ITEM_OFFER_RE = /\b(?:couch|sofa|armchair|loveseat|dresser|bookshelf|bookcase|nightstand|desk|table|chair|shelf|mattress|bed\s*frame|headboard|lamp|crib|piano|tv|television|monitor|bike|bicycle|rug|mirror|stroller|air\s*conditioner)\b/i;
 const SUBLET_LOCATION_RE = /(?:\b(?:pickup|pick\s+up|collect|come\s+(?:get|grab|pick)|from|in|at|near|outside|during)\s+(?:(?:my|our|the|an?)\s+)?(?:[a-z]+\s+)?(?:sublet|sublease|short[- ]term\s+(?:stay|lease|apt|apartment))\b|\bfor\s+(?:my|our)\s+(?:[a-z]+\s+)?(?:sublet|sublease|short[- ]term\s+(?:stay|lease|apt|apartment)))\b/i;
+const SUBLET_TERM_RE = /\b(?:sublet(?:ting)?|sublease|short[- ]term\s+(?:stay|lease|apt|apartment))\b/i;
+const MONTHLY_RENT_RE = /\$\s*\d[\d,]*(?:\.\d{1,2})?\s*(?:\/\s*(?:mo|month)|per\s+month)\b|\brent\b[^$]{0,32}\$\s*\d|\$\s*\d[\d,]*(?:\.\d{1,2})?\s*rent\b/i;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
 const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|(?:free|wanted|swap(?:ping)?|offer|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
@@ -258,7 +260,7 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:shared\s+room|room\s+in\s+(?:my|our|a)\s+(?:apt|apartment|flat|house)|spare\s+bedroom|private\s+room\s+in)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_room_shared" };
   }
-  if (ITEM_OFFER_RE.test(lower) && SUBLET_LOCATION_RE.test(lower)) {
+  if (ITEM_OFFER_RE.test(lower) && SUBLET_LOCATION_RE.test(lower) && !(SUBLET_TERM_RE.test(lower) && MONTHLY_RENT_RE.test(lower))) {
     return isFree && !isSwap
       ? { category: "items", subCategory: "items_free" }
       : { category: "items", subCategory: "items_general" };

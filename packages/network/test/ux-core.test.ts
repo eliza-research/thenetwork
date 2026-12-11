@@ -123,6 +123,13 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       expect(shortStay.command.draft.category).toBe("housing");
       expect(shortStay.command.draft.subCategory).toBe("housing_sublet");
     }
+    // A furnished sublet stays housing even when it names the furniture inside.
+    const furnishedSublet = parseExchangeCommand("sublet my 1br $1200/mo — couch, desk, tv included in my sublet", ctx);
+    expect(furnishedSublet.kind).toBe("command");
+    if (furnishedSublet.kind === "command" && furnishedSublet.command.kind === "create") {
+      expect(furnishedSublet.command.draft.category).toBe("housing");
+      expect(furnishedSublet.command.draft.subCategory).toBe("housing_sublet");
+    }
   });
 
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
