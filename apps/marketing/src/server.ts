@@ -7685,13 +7685,24 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ deals });
         }
         if (method === "POST" && (path === "/api/bd" || path === "/api/bd-deals")) {
-          const body = parseCreateBdDeal(await readJsonBody(request));
+          const parsed = parseCreateBdDeal(await readJsonBody(request));
+          // Provenance fields are earned through their own endpoints
+          // (callback / contract / stage), exactly as parseBdUpdate
+          // refuses them on PATCH: a create must not be able to claim
+          // a live, verified, contracted state it never went through.
+          const body = {
+            ...parsed,
+            stage: "prospect" as const,
+            phoneCallbackVerified: false,
+            contractHash: null,
+            qrBatchId: null,
+          };
           const boundsCheck = bdEngine.validateDealBoundsForWrite({
             offeredCents: body.offeredCents ?? 0,
-            phoneCallbackVerified: body.phoneCallbackVerified ?? false,
-            contractHash: body.contractHash ?? null,
-            stage: body.stage ?? "prospect",
-            qrBatchId: body.qrBatchId ?? null,
+            phoneCallbackVerified: body.phoneCallbackVerified,
+            contractHash: body.contractHash,
+            stage: body.stage,
+            qrBatchId: body.qrBatchId,
           });
           if (!boundsCheck.allowed) {
             return jsonResponse(

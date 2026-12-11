@@ -1873,21 +1873,34 @@ describe("audit pass2 marketing regressions", () => {
       expect(overCap.status).toBe(403);
       expect(await overCap.json()).toMatchObject({ code: "BD_OFFER_CAP_EXCEEDED" });
 
-      const liveUnverified = await fetch(`${server.url}/api/bd`, {
+      // Fabricated provenance: claiming live + verified + contract + QR
+      // batch at create must not persist those facts; they are earned
+      // through the callback / contract / stage endpoints.
+      const fabricatedLive = await fetch(`${server.url}/api/bd`, {
         method: "POST",
         headers,
         body: JSON.stringify({
           campaignId: camp.id,
           city: "nyc",
-          venueName: "Live Unverified Venue",
+          venueName: "Fabricated Live Venue",
           vertical: "ntwrk",
           stage: "live",
+          phoneCallbackVerified: true,
+          contractHash: "a".repeat(64),
+          qrBatchId: "qr_fabricated",
           offeredCents: 5_000,
         }),
       });
-      expect(liveUnverified.status).toBe(403);
+      expect(fabricatedLive.status).toBe(201);
+      const fabricatedDeal = ((await fabricatedLive.json()) as { deal: Record<string, unknown> }).deal;
+      expect(fabricatedDeal.stage).toBe("prospect");
+      expect(fabricatedDeal.phoneCallbackVerified).toBe(false);
+      expect(fabricatedDeal.contractHash ?? null).toBeNull();
+      expect(fabricatedDeal.qrBatchId ?? null).toBeNull();
 
-      expect(await store.listBdDeals({ campaignId: camp.id })).toHaveLength(0);
+      const persisted = await store.listBdDeals({ campaignId: camp.id });
+      expect(persisted).toHaveLength(1);
+      expect(persisted[0]?.venueName).toBe("Fabricated Live Venue");
 
       const inBounds = await fetch(`${server.url}/api/bd`, {
         method: "POST",
