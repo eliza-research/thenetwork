@@ -54,3 +54,22 @@ describe("CapitalLedger staff read timestamps and JsonlCapitalStore.load", () =>
     }
   });
 });
+
+describe("vouch close circle window", () => {
+  it("excludes a provider tied to the voucher 51 days ago (90-day controlled window)", () => {
+    const DAY = 86_400_000;
+    const ledger = new CapitalLedger();
+    let seq = 0;
+    const id = () => `e${++seq}`;
+    for (const member of ["voucher", "provider"])
+      ledger.record({ id: id(), t: 0, type: "member_joined", member, age: 30 });
+    // provider helps voucher; voucher confirms: a member-controlled credit tying them.
+    ledger.record({ id: id(), t: DAY, type: "help_given", helpId: "h1", helper: "provider", recipient: "voucher" });
+    ledger.record({ id: id(), t: DAY + 1, type: "help_confirmed", helpId: "h1", recipient: "voucher", useful: true });
+    // invitee joins 50 days later, activates, and gets value only from that provider.
+    ledger.record({ id: id(), t: 50 * DAY, type: "member_joined", member: "invitee", age: 30, vouchedBy: "voucher" });
+    ledger.record({ id: id(), t: 51 * DAY, type: "member_activated", member: "invitee" });
+    ledger.record({ id: id(), t: 52 * DAY, type: "value_received", member: "invitee", with: ["provider"], confirmedBy: ["provider"] });
+    expect(ledger.balance("voucher")).toBe(0);
+  });
+});
