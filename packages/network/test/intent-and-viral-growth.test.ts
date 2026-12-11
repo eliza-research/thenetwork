@@ -241,6 +241,14 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
     expect(w.logs.some(l => l.kind === "learned" && l.detail.targetCity === "Austin")).toBe(true);
   });
 
+  test("an out-of-scope want is not learned as a standing desire on friends", async () => {
+    const w = new Mini([{ id: "rae", name: "Rae Kim", age: 29, area: "Williamsburg" }], { app: "friends" });
+    await w.say("rae", "hi");
+    await w.say("rae", "I want to meet someone to date");
+    const member = w.net.memberList().find(m => m.id === "rae")!;
+    expect(member.learned.desires.has("dating")).toBe(false);
+  });
+
   test("parseExchangeCommand parses publish/confirm draft lifecycle commands and blocks MCP/minors", () => {
     const byRef = parseExchangeCommand("publish EX-ABCDEFGHIJKL", { age: 28, source: "thread", defaultCity: "nyc" });
     expect(byRef).toEqual({ kind: "command", command: { kind: "publish", ref: "EX-ABCDEFGHIJKL" } });
