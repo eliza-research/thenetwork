@@ -750,6 +750,7 @@ export class OpenAILLM implements LLM {
   chat(messages: ChatMessage[], opts: ChatOptions = {}) {
     return chatCompletions([{ baseUrl: this.baseUrl, apiKey: this.apiKey }, ...this.fallbacks], this.model, messages, opts, o => ({
       ...(o.maxTokens ? { max_completion_tokens: o.maxTokens } : {}),
+      ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
       ...(o.json ? { response_format: { type: "json_object" } } : {}),
       ...(o.reasoningEffort ? { reasoning_effort: o.reasoningEffort } : {}),
       ...(o.promptCacheKey ? { prompt_cache_key: o.promptCacheKey } : {}),
