@@ -272,6 +272,426 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
       expect(executedSql.some((q) => q.includes(tbl))).toBe(true);
     }
   });
+
+  it("MemoryCorpRepository preserves append-only assembly votes, flywheel exports, and idempotency keys across duplicate ids and delimiter collisions", async () => {
+    const repo = createMemoryCorpRepository();
+
+    await repo.insertAssemblyVote({
+      id: "vote_1",
+      proposalId: "asm_1",
+      voterId: "alice",
+      choice: "for",
+      weightUnits: 10,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+
+    await expect(
+      repo.insertAssemblyVote({
+        id: "vote_1",
+        proposalId: "asm_1",
+        voterId: "bob",
+        choice: "against",
+        weightUnits: 50,
+        minorExcluded: true,
+        castAtMs: START_MS + MINUTE,
+      }),
+    ).rejects.toThrow(/duplicate vote id/i);
+
+    const votesAfterCollision = await repo.listAssemblyVotes("asm_1");
+    expect(votesAfterCollision).toHaveLength(1);
+    expect(votesAfterCollision[0]?.voterId).toBe("alice");
+    expect(votesAfterCollision[0]?.choice).toBe("for");
+    expect(votesAfterCollision[0]?.weightUnits).toBe(10);
+
+    await repo.insertAssemblyVote({
+      id: "vote_2",
+      proposalId: "asm_1",
+      voterId: "bob",
+      choice: "against",
+      weightUnits: 50,
+      minorExcluded: true,
+      castAtMs: START_MS + 2 * MINUTE,
+    });
+    expect(await repo.listAssemblyVotes("asm_1")).toHaveLength(2);
+
+    await expect(
+      repo.insertAssemblyVote({
+        id: "vote_3",
+        proposalId: "asm_1",
+        voterId: "alice",
+        choice: "abstain",
+        weightUnits: 1,
+        minorExcluded: true,
+        castAtMs: START_MS + 3 * MINUTE,
+      }),
+    ).rejects.toThrow(/duplicate vote/i);
+
+    await repo.insertAssemblyVote({
+      id: "vote_delim_1",
+      proposalId: "a::b",
+      voterId: "c",
+      choice: "for",
+      weightUnits: 5,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+    await repo.insertAssemblyVote({
+      id: "vote_delim_2",
+      proposalId: "a",
+      voterId: "b::c",
+      choice: "against",
+      weightUnits: 5,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+    expect(await repo.listAssemblyVotes("a::b")).toHaveLength(1);
+    expect(await repo.listAssemblyVotes("a")).toHaveLength(1);
+
+    await repo.insertFlywheelExport({
+      id: "fw_1",
+      city: "nyc",
+      appId: "ntwrk",
+      datasetKind: "dpo",
+      kSize: 30,
+      epsilonScaled: 50,
+      rowCount: 30,
+      piiScrubbed: true,
+      minorExcluded: true,
+      objectKey: "clean-room/fw_1.jsonl.enc",
+      createdAtMs: START_MS,
+    });
+    await repo.insertFlywheelExport({
+      id: "fw_1",
+      city: "sf",
+      appId: "slop",
+      datasetKind: "sft",
+      kSize: 99,
+      epsilonScaled: 199,
+      rowCount: 999,
+      piiScrubbed: true,
+      minorExcluded: true,
+      objectKey: "clean-room/tampered.jsonl.enc",
+      createdAtMs: START_MS + MINUTE,
+    });
+    const exports = await repo.listFlywheelExports();
+    expect(exports).toHaveLength(1);
+    expect(exports[0]?.objectKey).toBe("clean-room/fw_1.jsonl.enc");
+    expect(exports[0]?.rowCount).toBe(30);
+    expect(exports[0]?.kSize).toBe(30);
+
+    await repo.insertTreasuryLedger({
+      id: "led_empty_1",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 1_000,
+      balanceAfterCents: 1_000,
+      currency: "USD",
+      idempotencyKey: "",
+      referenceId: "ref_empty_1",
+      metadata: {},
+      createdAtMs: START_MS,
+    });
+    await repo.insertTreasuryLedger({
+      id: "led_empty_2",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 2_000,
+      balanceAfterCents: 3_000,
+      currency: "USD",
+      idempotencyKey: "",
+      referenceId: "ref_empty_2",
+      metadata: {},
+      createdAtMs: START_MS + MINUTE,
+    });
+    await repo.insertTreasuryLedger({
+      id: "led_null_1",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 500,
+      balanceAfterCents: 1_500,
+      currency: "USD",
+      idempotencyKey: null,
+      referenceId: "ref_null_1",
+      metadata: {},
+      createdAtMs: START_MS + 2 * MINUTE,
+    });
+    await repo.insertTreasuryLedger({
+      id: "led_null_2",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 500,
+      balanceAfterCents: 2_000,
+      currency: "USD",
+      referenceId: "ref_null_2",
+      metadata: {},
+      createdAtMs: START_MS + 3 * MINUTE,
+    });
+    const ledgerIds = (await repo.listTreasuryLedger()).map((r) => r.id).sort();
+    expect(ledgerIds).toEqual(["led_empty_1", "led_null_1", "led_null_2"]);
+  });
+
+  it("MemoryCorpRepository.restore rolls back atomically on invalid snapshots and enforces finite numeric constraints", async () => {
+    const repo = createMemoryCorpRepository();
+    await repo.insertTreasuryLedger({
+      id: "led_keep",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 50_000,
+      balanceAfterCents: 50_000,
+      currency: "USD",
+      idempotencyKey: "idem_keep",
+      referenceId: "ref_keep",
+      metadata: { kept: true },
+      createdAtMs: START_MS,
+    });
+    await repo.insertAssemblyVote({
+      id: "vote_keep",
+      proposalId: "asm_keep",
+      voterId: "voter_keep",
+      choice: "for",
+      weightUnits: 5,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+    await repo.insertFlywheelExport({
+      id: "fw_keep",
+      city: "nyc",
+      appId: "ntwrk",
+      datasetKind: "dpo",
+      kSize: 30,
+      epsilonScaled: 50,
+      rowCount: 30,
+      piiScrubbed: true,
+      minorExcluded: true,
+      objectKey: "clean-room/fw_keep.jsonl.enc",
+      createdAtMs: START_MS,
+    });
+
+    const before = await repo.snapshot();
+    const corruptSnap = {
+      ...before,
+      treasuryLedger: [
+        {
+          id: "led_partial",
+          city: "sf",
+          appId: "shared" as const,
+          entryType: "revenue" as const,
+          amountCents: 100,
+          balanceAfterCents: 100,
+          currency: "USD" as const,
+          idempotencyKey: "idem_partial",
+          referenceId: "ref_partial",
+          metadata: {},
+          createdAtMs: START_MS,
+        },
+      ],
+      flywheelExports: [
+        {
+          id: "fw_bad",
+          city: "nyc",
+          appId: "ntwrk" as const,
+          datasetKind: "dpo" as const,
+          kSize: 10,
+          epsilonScaled: 50,
+          rowCount: 10,
+          piiScrubbed: true as const,
+          minorExcluded: true as const,
+          objectKey: "clean-room/bad.jsonl.enc",
+          createdAtMs: START_MS,
+        },
+      ],
+    };
+
+    await expect(repo.restore(corruptSnap)).rejects.toThrow(/k_size/i);
+    expect(await repo.snapshot()).toEqual(before);
+
+    await repo.restore(before);
+    await repo.restore(before);
+    expect(await repo.snapshot()).toEqual(before);
+
+    await expect(
+      repo.upsertMission({
+        id: "msn_neg_cap",
+        title: "Negative Cap Mission",
+        city: "nyc",
+        status: "active",
+        tier1PayoutCents: 0,
+        d7VestPayoutCents: 500,
+        d14VestPayoutCents: 1_000,
+        dailyBoostCapCents: -1,
+        ftcDisclosureRequired: true,
+        minorExcluded: true,
+        createdAtMs: START_MS,
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/daily_boost_cap_cents/i);
+
+    await expect(
+      repo.insertTreasuryLedger({
+        id: "led_nan",
+        city: "nyc",
+        appId: "shared",
+        entryType: "revenue",
+        amountCents: Number.NaN,
+        balanceAfterCents: 100,
+        currency: "USD",
+        metadata: {},
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/amount_cents/i);
+
+    await expect(
+      repo.insertTreasuryLedger({
+        id: "led_inf",
+        city: "nyc",
+        appId: "shared",
+        entryType: "revenue",
+        amountCents: 100,
+        balanceAfterCents: Number.POSITIVE_INFINITY,
+        currency: "USD",
+        metadata: {},
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/balance_after_cents/i);
+
+    await expect(
+      repo.upsertOwnershipUnit({
+        id: "own_inf",
+        holderId: "h_1",
+        holderKind: "member",
+        units: Number.POSITIVE_INFINITY,
+        vestedUnits: 1,
+        minorExcluded: true,
+        reason: "inf",
+        grantedAtMs: START_MS,
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/units/i);
+
+    await expect(
+      repo.upsertDemandOffer({
+        id: "dm_frac_eps",
+        city: "nyc",
+        appId: "ntwrk",
+        desireLane: "coffee",
+        kSize: 30,
+        epsilonScaled: 0.5,
+        minorExcluded: true,
+        offerCents: 400,
+        status: "open",
+        topTags: ["coffee"],
+        createdAtMs: START_MS,
+        expiresAtMs: START_MS + DAY,
+      }),
+    ).rejects.toThrow(/epsilon_scaled/i);
+
+    await expect(
+      repo.upsertComputeBatch({
+        id: "cmp_inf",
+        contributorId: "c_1",
+        providerKind: "cloud_gpu",
+        modelName: "qwen",
+        tokenCount: Number.POSITIVE_INFINITY,
+        toplocDigest: "abc",
+        verified: true,
+        payoutCents: 100,
+        minorSafetyRoutingProhibited: true,
+        minorExcluded: true,
+        status: "paid",
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/token_count/i);
+
+    await expect(
+      repo.upsertCostPerMauDaily({
+        day: "2026-11-01",
+        appId: "shared",
+        city: "nyc",
+        costCategory: "total",
+        activeMau: Number.POSITIVE_INFINITY,
+        totalCostMicros: 100,
+        costPerMauMicros: 10,
+        throttleMode: "normal",
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/active_mau/i);
+
+    let pgQueries = 0;
+    const countingSql = Object.assign(
+      (() => {
+        pgQueries += 1;
+        return Promise.resolve([]);
+      }) as unknown as SQL,
+      { array: (values: readonly unknown[]) => values },
+    );
+    const pgRepo = createPgCorpRepository(countingSql);
+    await expect(
+      pgRepo.insertTreasuryLedger({
+        id: "led_pg_nan",
+        city: "nyc",
+        appId: "shared",
+        entryType: "revenue",
+        amountCents: Number.NaN,
+        balanceAfterCents: 100,
+        currency: "USD",
+        metadata: {},
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/amount_cents/i);
+    await expect(
+      pgRepo.upsertDemandOffer({
+        id: "dm_pg_inf",
+        city: "nyc",
+        appId: "ntwrk",
+        desireLane: "coffee",
+        kSize: Number.POSITIVE_INFINITY,
+        epsilonScaled: 100,
+        minorExcluded: true,
+        offerCents: 400,
+        status: "open",
+        topTags: [],
+        createdAtMs: START_MS,
+        expiresAtMs: START_MS + DAY,
+      }),
+    ).rejects.toThrow(/demand_offers/i);
+    await expect(
+      pgRepo.insertFlywheelExport({
+        id: "fw_pg_inf",
+        city: "nyc",
+        appId: "ntwrk",
+        datasetKind: "dpo",
+        kSize: Number.POSITIVE_INFINITY,
+        epsilonScaled: 100,
+        rowCount: 10,
+        piiScrubbed: true,
+        minorExcluded: true,
+        objectKey: "clean-room/fw_pg_inf.jsonl.enc",
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/flywheel_exports/i);
+    await expect(
+      pgRepo.upsertCostPerMauDaily({
+        day: "2026-11-01",
+        appId: "shared",
+        city: "nyc",
+        costCategory: "total",
+        activeMau: Number.POSITIVE_INFINITY,
+        totalCostMicros: 100,
+        costPerMauMicros: 10,
+        throttleMode: "normal",
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/cost_per_mau_daily/i);
+    expect(pgQueries).toBe(0);
+
+    expect(await repo.snapshot()).toEqual(before);
+  });
 });
 
 describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Engines (F65–F72)", () => {
