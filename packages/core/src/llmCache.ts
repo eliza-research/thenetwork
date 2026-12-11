@@ -79,8 +79,12 @@ export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: Chat
     messages.map(m => [m.role, m.content]),
     opts?.json === true,
     opts?.maxTokens ?? null,
+    opts?.temperature ?? null,
     opts?.reasoningEffort ?? null,
     opts?.promptCacheKey ?? null,
+    // fallback permission changes the answer, so it is part of the key
+    opts?.fallback ?? null,
+    opts?.singleRequest === true,
   ]);
   return sha256Hex(payload);
 }
