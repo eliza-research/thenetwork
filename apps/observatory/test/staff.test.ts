@@ -317,6 +317,9 @@ describe("SSO and the production switch", () => {
     expect(await v.verify(await k.sign(claims("rev@example.org", { email: undefined, common_name: "svc" })))).toEqual({ error: "no email in the token" });
     expect(await v.verify(await k.forge(claims("rev@example.org")))).toEqual({ error: "bad signature" });
     expect(await v.verify("x.y.z")).toEqual({ error: "malformed token" });
+    const seg = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    expect(await v.verify(`${seg(null)}.${seg({})}.sig`)).toEqual({ error: "malformed token" });
+    expect(await v.verify(`${seg({ alg: "RS256", kid: "k1" })}.${seg(null)}.sig`)).toEqual({ error: "malformed token" });
     expect(k.calls()).toBe(1);
     // An unknown key id fetches the keys again (rotation), at most every 30 s.
     expect(await v.verify(await k.sign(claims("rev@example.org"), "k2"))).toEqual({ error: "unknown signing key" });

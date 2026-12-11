@@ -272,6 +272,8 @@ export class AccessVerifier {
     if (parts.length !== 3) return { error: "malformed token" };
     let header: { alg?: string; kid?: string }, claims: Record<string, unknown>;
     try { header = JSON.parse(b64url(parts[0]!).toString("utf8")); claims = JSON.parse(b64url(parts[1]!).toString("utf8")); } catch { return { error: "malformed token" }; }
+    const record = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+    if (!record(header) || !record(claims)) return { error: "malformed token" };
     if (header.alg !== "RS256" || typeof header.kid !== "string") return { error: "not an RS256 token with a key id" };
     let key: CryptoKey | undefined;
     try { key = await this.key(header.kid); } catch (e) { return { error: `signing keys unavailable (${(e as Error).message})` }; }
