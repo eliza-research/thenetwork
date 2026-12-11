@@ -87,8 +87,8 @@ function dealbreakerHit(d: string, v: SlopProfile["values"]): boolean | undefine
     case "no_kids_ever": return v.wantsKids === undefined ? undefined : v.wantsKids === "no";
     case "wants_kids_soon":
       return kidsTimeline !== undefined
-        ? (kidsTimeline === "never" || kidsTimeline === "later_5y" || kidsTimeline === "no")
-        : (v.wantsKids === undefined ? undefined : v.wantsKids === "no");
+        ? kidsTimeline === "soon"
+        : (v.wantsKids === undefined ? undefined : v.wantsKids === "yes");
     case "religious": return v.religionImportance === undefined ? undefined : v.religionImportance >= 2;
     case "nonreligious": return v.religionImportance === undefined ? undefined : v.religionImportance === 0;
     case "right_politics": return v.politics === undefined ? undefined : v.politics === "right";
