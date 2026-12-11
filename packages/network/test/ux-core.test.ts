@@ -75,6 +75,45 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand reads looking for a room to rent as a shared-room listing, not a generic item", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const want = parseExchangeCommand("looking for a room to rent in Brooklyn $900/mo", ctx);
+    expect(want.kind).toBe("command");
+    if (want.kind === "command" && want.command.kind === "create") {
+      expect(want.command.draft.category).toBe("housing");
+      expect(want.command.draft.subCategory).toBe("housing_room_shared");
+      expect(want.command.draft.side).toBe("seeking");
+      expect(want.command.draft.priceCents).toBe(90000);
+    }
+    const bare = parseExchangeCommand("need a room to rent in Brooklyn", ctx);
+    expect(bare.kind).toBe("command");
+    if (bare.kind === "command" && bare.command.kind === "create") {
+      expect(bare.command.draft.category).toBe("housing");
+      expect(bare.command.draft.subCategory).toBe("housing_room_shared");
+    }
+    // A room seeker asking for gear still reads as a gear rental.
+    const gear = parseExchangeCommand("wanted to rent a camera lens in Manhattan", ctx);
+    expect(gear.kind).toBe("command");
+    if (gear.kind === "command" && gear.command.kind === "create") {
+      expect(gear.command.draft.category).toBe("rentals");
+      expect(gear.command.draft.subCategory).toBe("rentals_gear");
+    }
+    // A genuine gear rental still reads as rentals.
+    const lens = parseExchangeCommand("renting out camera lens and tripod in Manhattan $45", ctx);
+    expect(lens.kind).toBe("command");
+    if (lens.kind === "command" && lens.command.kind === "create") {
+      expect(lens.command.draft.category).toBe("rentals");
+      expect(lens.command.draft.subCategory).toBe("rentals_gear");
+    }
+    // A genuine room offer still reads as a shared room.
+    const offer = parseExchangeCommand("Offer private room in my apartment in Astoria $1350", ctx);
+    expect(offer.kind).toBe("command");
+    if (offer.kind === "command" && offer.command.kind === "create") {
+      expect(offer.command.draft.category).toBe("housing");
+      expect(offer.command.draft.subCategory).toBe("housing_room_shared");
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });

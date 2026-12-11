@@ -253,7 +253,7 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:roommate|housemate|co-?search|looking\s+for\s+a?\s*roommate)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_roommate_search" };
   }
-  if (/\b(?:shared\s+room|room\s+in\s+(?:my|our|a)\s+(?:apt|apartment|flat|house)|spare\s+bedroom|private\s+room\s+in)\b/.test(lower)) {
+  if (/\b(?:shared\s+room|room\s+in\s+(?:my|our|a)\s+(?:apt|apartment|flat|house)|spare\s+bedroom|private\s+room\s+in|rooms?\s+to\s+rent)\b/.test(lower)) {
     return { category: "housing", subCategory: "housing_room_shared" };
   }
   if (/\b(?:sublet|sublease|short[- ]term\s+(?:stay|lease|apt|apartment))\b/.test(lower)) {
