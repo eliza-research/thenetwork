@@ -268,8 +268,13 @@ export class DualResponseEngine {
       this.llmClient = config.llm;
       this.llmAvailable = true;
     } else {
-      const eps = endpointsFor("surplus", this.env);
-      if (eps.length > 0) {
+      let epsLength = 0;
+      try {
+        epsLength = endpointsFor(this.env.DEFAULT_LLM_PROVIDER?.trim() || "surplus", this.env).length;
+      } catch {
+        epsLength = 0;
+      }
+      if (epsLength > 0) {
         this.llmAvailable = true;
       } else {
         this.llmAvailable = false;
@@ -351,6 +356,7 @@ export class DualResponseEngine {
     if (!this.llmClient) {
       try {
         this.llmClient = defaultLLM({
+          env: this.env,
           budget: this.budget,
           clock: this.clock,
           rand: () => this.rng.next(),

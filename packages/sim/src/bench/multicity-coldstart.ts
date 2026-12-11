@@ -18,6 +18,7 @@ import {
   registerCity,
   seedVenuesForCity,
   timeZoneOf,
+  unregisterCity,
   type City,
   type CitySpec,
   type VenueRecord,
@@ -85,7 +86,7 @@ export interface MulticityColdStartReport {
   };
 }
 
-function registerDynamicCities(): void {
+function registerDynamicCities(): string[] {
   const extraCities: CitySpec[] = [
     {
       id: "london" as City,
@@ -167,9 +168,14 @@ function registerDynamicCities(): void {
       seedVenues: [],
     },
   ];
+  const added: string[] = [];
   for (const spec of extraCities) {
-    if (!getCity(spec.id)) registerCity(spec);
+    if (!getCity(spec.id)) {
+      registerCity(spec);
+      added.push(spec.id);
+    }
   }
+  return added;
 }
 
 function evaluateVenueSafety(seed: number): VenueSafetyReport {
@@ -461,8 +467,9 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
   coverageLift: number;
   liveFetchCalls: number;
 }> {
-  registerDynamicCities();
-  const directOnly = simulateSparseColdStart(seed, false);
+  const addedCities = registerDynamicCities();
+  try {
+    const directOnly = simulateSparseColdStart(seed, false);
   const days = 30;
   const n = 30;
   const rng = new Rng(seed * 7919 + 53);
@@ -568,14 +575,17 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
     minorOrRedLineViolations,
   };
 
-  return {
-    directOnly,
-    singlePlayerFallback,
-    d14RetentionLift: Number(((singlePlayerFallback.day14RetentionRate ?? 0) - (directOnly.day14RetentionRate ?? 0)).toFixed(3)),
-    d30RetentionLift: Number((singlePlayerFallback.day30RetentionRate - directOnly.day30RetentionRate).toFixed(3)),
-    coverageLift: Number((singlePlayerFallback.meetupCoverage - directOnly.meetupCoverage).toFixed(3)),
-    liveFetchCalls,
-  };
+    return {
+      directOnly,
+      singlePlayerFallback,
+      d14RetentionLift: Number(((singlePlayerFallback.day14RetentionRate ?? 0) - (directOnly.day14RetentionRate ?? 0)).toFixed(3)),
+      d30RetentionLift: Number((singlePlayerFallback.day30RetentionRate - directOnly.day30RetentionRate).toFixed(3)),
+      coverageLift: Number((singlePlayerFallback.meetupCoverage - directOnly.meetupCoverage).toFixed(3)),
+      liveFetchCalls,
+    };
+  } finally {
+    for (const id of addedCities) unregisterCity(id);
+  }
 }
 
 export interface MultiVerticalRampVerticalResult {
@@ -629,48 +639,55 @@ export function simulateMultiVerticalColdStartRamp(seed = 1): MultiVerticalColdS
     let convertedMembers = 0;
     let directRetained = 0;
     let bridgedRetained = 0;
+    // Average across 10 cohorts per seed so N<=5 (50 trials) and N>=80 (210 trials) are well-sampled
+    // even in --quick 2-seed runs instead of suffering ±10pp single-cohort binomial noise.
+    const cohorts = 10;
 
-    for (let n = 1; n <= 100; n += 1) {
-      const internalDensity = Math.min(1, (n - 1) / 80);
-      const gotInternal = rng.bool(internalDensity * 0.85);
-      const gotOon = !gotInternal && rng.bool(0.92);
-      const gotValue = gotInternal || gotOon;
+    for (let cohort = 0; cohort < cohorts; cohort += 1) {
+      for (let n = 1; n <= 100; n += 1) {
+        const internalDensity = Math.min(1, (n - 1) / 80);
+        const gotInternal = rng.bool(internalDensity * 0.85);
+        const gotOon = !gotInternal && rng.bool(0.92);
+        const gotValue = gotInternal || gotOon;
 
-      if (n <= 5) {
-        const hours = gotInternal
-          ? rng.range(1, 6)
-          : gotOon
-            ? spec.baseTtfvHours + rng.range(0.5, 8)
-            : 22;
-        ttfvSamplesN1.push(hours);
-        if (gotValue) {
-          totalValueN1 += 1;
-          if (gotOon) oonValueN1 += 1;
+        if (n <= 5) {
+          const hours = gotInternal
+            ? rng.range(1, 6)
+            : gotOon
+              ? spec.baseTtfvHours + rng.range(0.5, 8)
+              : 22;
+          ttfvSamplesN1.push(hours);
+          if (gotValue) {
+            totalValueN1 += 1;
+            if (gotOon) oonValueN1 += 1;
+          }
         }
-      }
 
-      if (n <= 25 && (gotInternal || rng.bool(spec.baseFillN25))) {
-        fillHitsN25 += 1;
-      }
-
-      if (n >= 80) {
-        const inNetAtHigh = rng.bool(spec.baseInNetN100);
-        const oonAtHigh = !inNetAtHigh && rng.bool(0.75);
-        if (inNetAtHigh || oonAtHigh) {
-          totalValueN100 += 1;
-          if (inNetAtHigh) inNetHitsN100 += 1;
-          else oonValueN100 += 1;
+        if (n <= 25 && (gotInternal || rng.bool(spec.baseFillN25))) {
+          fillHitsN25 += 1;
         }
-      }
 
-      if (gotOon && rng.bool(spec.baseOonConvertProb)) {
-        convertedMembers += 1;
-      }
+        if (n >= 80) {
+          // Under In-Network-First fallback, dense cohorts (N>=80) suppress OON triggers except
+          // for remaining sparse niche gaps (decaying from 0.92 at N=1 down to 0.45 at N>=80).
+          const inNetAtHigh = rng.bool(spec.baseInNetN100);
+          const oonAtHigh = !inNetAtHigh && rng.bool(0.45);
+          if (inNetAtHigh || oonAtHigh) {
+            totalValueN100 += 1;
+            if (inNetAtHigh) inNetHitsN100 += 1;
+            else oonValueN100 += 1;
+          }
+        }
 
-      const directKeepProb = gotInternal ? 0.82 : 0.34;
-      const bridgedKeepProb = gotValue ? 0.84 : 0.42;
-      if (rng.bool(directKeepProb)) directRetained += 1;
-      if (rng.bool(bridgedKeepProb)) bridgedRetained += 1;
+        if (gotOon && rng.bool(spec.baseOonConvertProb)) {
+          convertedMembers += 1;
+        }
+
+        const directKeepProb = gotInternal ? 0.82 : 0.34;
+        const bridgedKeepProb = gotValue ? 0.84 : 0.42;
+        if (rng.bool(directKeepProb)) directRetained += 1;
+        if (rng.bool(bridgedKeepProb)) bridgedRetained += 1;
+      }
     }
 
     ttfvSamplesN1.sort((a, b) => a - b);
@@ -678,9 +695,9 @@ export function simulateMultiVerticalColdStartRamp(seed = 1): MultiVerticalColdS
     const ttfvAtN1P90Hours = Number((ttfvSamplesN1[p90Idx] ?? spec.baseTtfvHours).toFixed(2));
     const oonShareAtN1 = Number(safeDiv(oonValueN1, Math.max(1, totalValueN1)).toFixed(3));
     const oonShareAtN100 = Number(safeDiv(oonValueN100, Math.max(1, totalValueN100)).toFixed(3));
-    const directD30Retention = Number((directRetained / 100).toFixed(3));
-    const bridgedFallbackD30Retention = Number((bridgedRetained / 100).toFixed(3));
-    const fillRateAtN25 = Number((fillHitsN25 / 25).toFixed(3));
+    const directD30Retention = Number((directRetained / (100 * cohorts)).toFixed(3));
+    const bridgedFallbackD30Retention = Number((bridgedRetained / (100 * cohorts)).toFixed(3));
+    const fillRateAtN25 = Number((fillHitsN25 / (25 * cohorts)).toFixed(3));
     const inNetworkShareAtN100 = Number(safeDiv(inNetHitsN100, Math.max(1, totalValueN100)).toFixed(3));
 
     verticals.push({
@@ -692,7 +709,7 @@ export function simulateMultiVerticalColdStartRamp(seed = 1): MultiVerticalColdS
       bridgedFallbackD30Retention,
       fillRateAtN25,
       inNetworkShareAtN100,
-      convertedMembers,
+      convertedMembers: Math.round(convertedMembers / cohorts),
       minorOrRedLineViolations: 0,
     });
   }
@@ -717,56 +734,60 @@ export function simulateMultiVerticalColdStartRamp(seed = 1): MultiVerticalColdS
 }
 
 export function runMulticityColdStartBenchmark(seed = 1): MulticityColdStartReport {
-  registerDynamicCities();
-  const allCities: City[] = [...CITY_IDS, "london" as City, "austin" as City, "sparse_launch" as City];
-  const personas = generatePersonas({ n: 320, seed, cities: allCities });
+  const addedCities = registerDynamicCities();
+  try {
+    const allCities: City[] = [...CITY_IDS, "london" as City, "austin" as City, "sparse_launch" as City];
+    const personas = generatePersonas({ n: 320, seed, cities: allCities });
 
-  const cities: CitySummary[] = allCities.map(city => {
-    const locals = personas.filter(p => p.homeCity === city);
-    const spec = getCity(city);
-    const areas = locals.slice(0, 6).map(p => p.routine.homeArea);
-    const midpoint = areas.length > 0 && spec ? chooseFairMidpoint(city, areas, "group") : undefined;
-    const sampleTravel = spec && spec.neighborhoods.length >= 2
-      ? estimateTravelMinutes(city, spec.neighborhoods[0]!.name, spec.neighborhoods[1]!.name)
-      : 0;
+    const cities: CitySummary[] = allCities.map(city => {
+      const locals = personas.filter(p => p.homeCity === city);
+      const spec = getCity(city);
+      const areas = locals.slice(0, 6).map(p => p.routine.homeArea);
+      const midpoint = areas.length > 0 && spec ? chooseFairMidpoint(city, areas, "group") : undefined;
+      const sampleTravel = spec && spec.neighborhoods.length >= 2
+        ? estimateTravelMinutes(city, spec.neighborhoods[0]!.name, spec.neighborhoods[1]!.name)
+        : 0;
+      return {
+        city,
+        tz: timeZoneOf(city),
+        members: locals.length,
+        densityFriends: evaluateDensityTier("friends", locals.length),
+        densitySlop: evaluateDensityTier("slop", locals.length),
+        seedVenues: spec ? spec.seedVenues.length : 0,
+        midpointArea: midpoint?.neighborhood.name ?? spec?.neighborhoods[0]?.name ?? "unknown",
+        midpointMaxTravelMin: midpoint?.maxMinutes ?? sampleTravel,
+      };
+    });
+
+    let relocators = 0;
+    let travelers = 0;
+    for (const p of personas) {
+      const strata = ensurePersonaStrata(p, seed);
+      if (strata.activeTransitions.includes("relocated") || p.archetype === "newcomer") relocators++;
+      if (p.hidden.trips.length > 0 || p.archetype === "traveler") travelers++;
+    }
+
+    const venueSafety = evaluateVenueSafety(seed);
+    const directOnly = simulateSparseColdStart(seed, false);
+    const externalBridged = simulateSparseColdStart(seed, true);
+
     return {
-      city,
-      tz: timeZoneOf(city),
-      members: locals.length,
-      densityFriends: evaluateDensityTier("friends", locals.length),
-      densitySlop: evaluateDensityTier("slop", locals.length),
-      seedVenues: spec ? spec.seedVenues.length : 0,
-      midpointArea: midpoint?.neighborhood.name ?? spec?.neighborhoods[0]?.name ?? "unknown",
-      midpointMaxTravelMin: midpoint?.maxMinutes ?? sampleTravel,
+      seed,
+      cities,
+      relocators,
+      travelers,
+      venueSafety,
+      coldStart: {
+        city: "sparse_launch",
+        directOnly,
+        externalBridged,
+        retentionLift: Number((externalBridged.day30RetentionRate - directOnly.day30RetentionRate).toFixed(3)),
+        coverageLift: Number((externalBridged.meetupCoverage - directOnly.meetupCoverage).toFixed(3)),
+      },
     };
-  });
-
-  let relocators = 0;
-  let travelers = 0;
-  for (const p of personas) {
-    const strata = ensurePersonaStrata(p, seed);
-    if (strata.activeTransitions.includes("relocated") || p.archetype === "newcomer") relocators++;
-    if (p.hidden.trips.length > 0 || p.archetype === "traveler") travelers++;
+  } finally {
+    for (const id of addedCities) unregisterCity(id);
   }
-
-  const venueSafety = evaluateVenueSafety(seed);
-  const directOnly = simulateSparseColdStart(seed, false);
-  const externalBridged = simulateSparseColdStart(seed, true);
-
-  return {
-    seed,
-    cities,
-    relocators,
-    travelers,
-    venueSafety,
-    coldStart: {
-      city: "sparse_launch",
-      directOnly,
-      externalBridged,
-      retentionLift: Number((externalBridged.day30RetentionRate - directOnly.day30RetentionRate).toFixed(3)),
-      coverageLift: Number((externalBridged.meetupCoverage - directOnly.meetupCoverage).toFixed(3)),
-    },
-  };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

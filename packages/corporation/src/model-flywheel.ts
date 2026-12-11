@@ -194,12 +194,9 @@ export class ModelFlywheelEngine {
     keyId?: string,
     ageEvidence?: AgeEvidence,
   ): Promise<ModelFlywheelResult<{ key: FlywheelKeyRecord }>> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: memberId,
-        statedAge: memberAge,
-        ...ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: memberId, statedAge: memberAge },
+      ageEvidence,
       "Model flywheel adult key enrollment",
     );
     if (!ageCheck.ok) {
@@ -271,12 +268,9 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.span.personId,
-        statedAge: input.memberAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.span.personId, statedAge: input.memberAge },
+      input.ageEvidence,
       "Model flywheel trajectory ingestion",
     );
     if (!ageCheck.ok) {

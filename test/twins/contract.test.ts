@@ -512,8 +512,16 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     const badLlm = new OpenAILLM("wrong-key", "gpt-6-luna", fleet.llm.surplusBaseUrl, { maxRetries: 0 });
     await expect(badLlm.chat([{ role: "user", content: "hi" }])).rejects.toMatchObject({ code: "http", detail: { status: 401 } });
 
+    // defaultLLM() and judgeLLM() read process.env, not `env`. Pin every variable the loopback
+    // policy reads, so an ambient deployed-looking value on the host (NODE_ENV=production, say)
+    // cannot make resolveLlmBaseUrl() discard the twin URLs and send the twin keys to the live APIs.
     await withProcessEnv(
       {
+        PLATFORM_ENV: env.PLATFORM_ENV,
+        NODE_ENV: "test",
+        MARKETING_ENV: undefined,
+        NETWORK_ENV: undefined,
+        LLM_SELF_HOSTED_ALLOWLIST: undefined,
         SURPLUS_BASE_URL: env.SURPLUS_BASE_URL,
         SURPLUS_API_KEY: env.SURPLUS_API_KEY,
         OPENAI_BASE_URL: env.OPENAI_BASE_URL,
@@ -524,6 +532,12 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
         JUDGE_MODEL: "gpt-6-luna",
       },
       async () => {
+        // Fail before the first request, not after a live 401, if the twins are not what gets called.
+        expect(endpointsFor("surplus").map((e) => e.baseUrl)).toEqual([fleet.llm.surplusBaseUrl, fleet.llm.openaiBaseUrl]);
+        // The same twin URLs under a deployed environment resolve to the live hosts: the override is dev/test only.
+        expect(
+          endpointsFor("surplus", { ...env, PLATFORM_ENV: "production", NODE_ENV: "production" }).map((e) => new URL(e.baseUrl).hostname),
+        ).toEqual(["api.surplusintelligence.ai", "api.openai.com"]);
         const fallbacks: FallbackInfo[] = [];
         const infos: ResponseInfo[] = [];
         const def = defaultLLM({

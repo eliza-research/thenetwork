@@ -954,12 +954,17 @@ export class OutboundQueue {
       if (next === from) return undefined;
       if (next.phase === "ProviderFailed") {
         const error = `${u.errorCode ?? ""} ${u.errorMessage ?? ""}`.trim() || "failed";
-        const rows = await this.sql`update platform.outbound set status = 'failed',
-          transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
-          ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
-          to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
-          where id = ${row.id} and status = ${row.status} returning id`;
-        if (!rows.length) continue;
+        const changed = await this.sql.begin(async tx => {
+          const rows = await tx`update platform.outbound set status = 'failed',
+            transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
+            ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
+            to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
+            where id = ${row.id} and status = ${row.status} returning id`;
+          if (!rows.length) return false;
+          await tx`delete from platform.outbound_recipient_window where outbound_id = ${row.id}`;
+          return true;
+        });
+        if (!changed) continue;
         if (row.personCap && returnsPersonSlot(next.phase)) await this.o.checks.capRelease?.(row).catch(() => {});
         return { id: row.id, app: row.app, memberId: row.memberId, status: "failed" };
       }
