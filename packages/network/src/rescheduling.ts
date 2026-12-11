@@ -96,12 +96,14 @@ function nextLocalOccurrence(
   anchorMs: number,
   tz: string,
   minMs: number,
+  sameWeekdayNextWeek = false,
 ): number | undefined {
   const target = resolveNaturalDayTarget(dayToken, anchorMs, tz);
   if (!target) return undefined;
   const lp = localParts(anchorMs, tz);
   const startOffset = target.dayOffset ?? ((target.weekday - lp.weekday + 7) % 7);
-  for (let step = startOffset; step <= 14; step += target.dayOffset !== undefined ? 15 : 7) {
+  const firstStep = sameWeekdayNextWeek && target.dayOffset === undefined && startOffset === 0 ? 7 : startOffset;
+  for (let step = firstStep; step <= 14; step += target.dayOffset !== undefined ? 15 : 7) {
     const day = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + step));
     const two = (n: number) => String(n).padStart(2, "0");
     const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(clock.hour)}:${two(clock.minute)}`;
@@ -173,7 +175,7 @@ export function parseNaturalRescheduleRequest(
     : { hour: origParts.hour, minute: origParts.minute };
   if (!propClock) return undefined;
 
-  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, dateAnchor, tz, dateAnchor);
+  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, dateAnchor, tz, dateAnchor, true);
   if (proposedAt === undefined || proposedAt <= now || proposedAt === originalAt) return undefined;
   // Keep natural proposals within a reasonable 14-day horizon from originalAt/now.
   if (proposedAt > Math.max(now, originalAt) + 14 * DAY) return undefined;
