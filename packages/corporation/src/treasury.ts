@@ -230,6 +230,7 @@ export class TreasuryEngine {
   private readonly payoutIds = new Set<string>();
   private readonly assemblyVotes: AssemblyVoteRecord[] = [];
   private readonly assemblyVoteIndex = new Set<string>();
+  private readonly assemblyVoteIds = new Set<string>();
   private readonly ledgerEntries: DoubleEntryLedgerItem[] = [];
   private readonly auditLog: TreasuryAuditEntry[] = [];
   private offeringClosedAtMs: number | null = null;
@@ -258,6 +259,10 @@ export class TreasuryEngine {
     let id = this.nextId(prefix);
     while (isOccupied(id)) id = this.nextId(prefix);
     return id;
+  }
+
+  private nextUniqueId(prefix: string, used: ReadonlySet<string>): string {
+    return this.nextFreeId(prefix, (id) => used.has(id));
   }
 
   getState(): TreasuryState {
@@ -474,10 +479,25 @@ export class TreasuryEngine {
       return { ok: false, code: ageCheck.code, reason: ageCheck.reason, state: this.getState() };
     }
 
-    // A caller-supplied payout id is the disbursement's identity: a replay must not pay twice.
-    if (input.payoutId !== undefined && this.payoutIds.has(input.payoutId)) {
-      const reason = `Payout '${input.payoutId}' was already disbursed.`;
-      this.recordAudit("disbursePayout", false, { recipientId: input.recipientId, payoutId: input.payoutId }, "DUPLICATE_PAYOUT_ID");
+    const explicitPayoutId = input.payoutId !== undefined ? input.payoutId.trim() : undefined;
+    if (explicitPayoutId !== undefined && explicitPayoutId.length === 0) {
+      const reason = "Payout id must be a non-empty string when provided.";
+      this.recordAudit(
+        "disbursePayout",
+        false,
+        { recipientId: input.recipientId, payoutId: input.payoutId, rail: input.rail },
+        "INVALID_PAYOUT_ID",
+      );
+      return { ok: false, code: "INVALID_PAYOUT_ID", reason, state: this.getState() };
+    }
+    if (explicitPayoutId !== undefined && this.payoutIds.has(explicitPayoutId)) {
+      const reason = `Payout '${explicitPayoutId}' has already been disbursed.`;
+      this.recordAudit(
+        "disbursePayout",
+        false,
+        { recipientId: input.recipientId, payoutId: explicitPayoutId, rail: input.rail },
+        "DUPLICATE_PAYOUT_ID",
+      );
       return { ok: false, code: "DUPLICATE_PAYOUT_ID", reason, state: this.getState() };
     }
 
@@ -522,7 +542,7 @@ export class TreasuryEngine {
     }
 
     // The payout id is final before the treasury is debited.
-    const payoutId = input.payoutId ?? this.nextFreeId("tr_pay", (id) => this.payoutIds.has(id));
+    const payoutId = explicitPayoutId ?? this.nextUniqueId("tr_pay", this.payoutIds);
     this.state = stepTreasury(this.state, ev);
     const currency: "USD" | "USDC" = input.rail === "IntlOssStablecoinOptIn" ? "USDC" : "USD";
     const payout: PayoutDisbursementRecord = {
@@ -537,8 +557,8 @@ export class TreasuryEngine {
       memo: input.memo ?? "",
       atMs: this.clock.now(),
     };
+    this.payoutIds.add(payoutId);
     this.payouts.push(payout);
-    this.payoutIds.add(payout.payoutId);
     this.recordLedger(
       `payout_${input.rail.toLowerCase()}`,
       "pbc_operating_cash",
@@ -570,6 +590,28 @@ export class TreasuryEngine {
       const reason = `Voter '${input.voterId}' has already voted on proposal '${input.proposalId}'.`;
       this.recordAudit("castAssemblyVote", false, { proposalId: input.proposalId, voterId: input.voterId }, "ALREADY_VOTED");
       return { ok: false, code: "ALREADY_VOTED", reason, state: this.getState() };
+    }
+
+    const explicitVoteId = input.voteId !== undefined ? input.voteId.trim() : undefined;
+    if (explicitVoteId !== undefined && explicitVoteId.length === 0) {
+      const reason = "Assembly vote id must be a non-empty string when provided.";
+      this.recordAudit(
+        "castAssemblyVote",
+        false,
+        { proposalId: input.proposalId, voterId: input.voterId, voteId: input.voteId },
+        "INVALID_VOTE_ID",
+      );
+      return { ok: false, code: "INVALID_VOTE_ID", reason, state: this.getState() };
+    }
+    if (explicitVoteId !== undefined && this.assemblyVoteIds.has(explicitVoteId)) {
+      const reason = `Assembly vote '${explicitVoteId}' has already been recorded.`;
+      this.recordAudit(
+        "castAssemblyVote",
+        false,
+        { proposalId: input.proposalId, voterId: input.voterId, voteId: explicitVoteId },
+        "DUPLICATE_VOTE_ID",
+      );
+      return { ok: false, code: "DUPLICATE_VOTE_ID", reason, state: this.getState() };
     }
 
     const tenureDays = Math.trunc(input.tenureDays);
@@ -607,8 +649,9 @@ export class TreasuryEngine {
     }
 
     this.state = stepTreasury(this.state, ev);
+    const voteId = explicitVoteId ?? this.nextUniqueId("asm_vote", this.assemblyVoteIds);
     const vote: AssemblyVoteRecord = {
-      voteId: input.voteId ?? this.nextId("asm_vote"),
+      voteId,
       proposalId: input.proposalId,
       voterId: input.voterId,
       choice: input.choice,
@@ -616,6 +659,7 @@ export class TreasuryEngine {
       tenureDays,
       atMs: this.clock.now(),
     };
+    this.assemblyVoteIds.add(voteId);
     this.assemblyVoteIndex.add(dedupKey);
     this.assemblyVotes.push(vote);
     this.recordAudit("castAssemblyVote", true, { vote });
