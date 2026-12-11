@@ -437,7 +437,7 @@ export class CapitalLedger {
     const catMult = 1 / (1 + nCat / ag.categorySoftN[cat]);
     const room = capitalPeriodRoom(ag.periodCap - inPeriod);
     const amount = round(Math.min(base * pairMult * catMult, room));
-    return this.write(member, cat, 1, amount, base, base > 0 ? amount / base : 0, ev, { counterparts, confirmedBy, outcome, ...extra }, out);
+    return this.write(member, cat, 1, amount, base, pairMult * catMult, ev, { counterparts, confirmedBy, outcome, ...extra }, out);
   }
 
   private penalize(member: MemberId, cat: LoseCategory, size: number, ev: CapitalEvent, counterparts: MemberId[], outcome: string, out: LedgerEntry[]) {
