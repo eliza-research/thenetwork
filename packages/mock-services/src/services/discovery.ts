@@ -1046,9 +1046,6 @@ export async function handleDiscoveryRequest(
     const locn = (url.searchParams.get("query.locn") ?? "").trim();
     const ctCity = locn || "New York";
     const today = new Date(nowMs).toISOString().slice(0, 10);
-    // The twin holds a fixed set of 10 studies. The page token carries the
-    // offset of the next page, so a client that follows it advances through
-    // the set and stops when no token comes back, as on ClinicalTrials.gov.
     const ctTotal = 10;
     const ctToken = url.searchParams.get("pageToken");
     const ctTokenMatch = ctToken === null ? null : /^next_page_token_(\d+)$/.exec(ctToken);
