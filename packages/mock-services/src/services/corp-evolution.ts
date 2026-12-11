@@ -43,6 +43,21 @@ import type {
 } from "../state.ts";
 
 const MIN_UNMET_WANT_K = 10;
+
+function safeDecode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+function invalidEncodingResult(label: string): ServiceResult {
+  return {
+    service: "corp_evolution",
+    response: jsonResponse({ ok: false, code: "INVALID_ENCODING", error: `Invalid ${label} encoding` }, 400),
+  };
+}
 const MAX_DP_EPSILON = 2.0;
 const CANARY_STAGES = [1, 10, 50, 100] as const;
 
@@ -302,7 +317,8 @@ export async function handleCorpEvolutionRequest(
 
   const gatesMatch = /^\/proposals\/([^/]+)\/gates$/.exec(sub);
   if (gatesMatch && method === "POST") {
-    const id = decodeURIComponent(gatesMatch[1]!);
+    const id = safeDecode(gatesMatch[1]!);
+    if (id === null) return invalidEncodingResult("proposal id");
     const proposal = st.proposals.get(id);
     if (!proposal) {
       return {
@@ -362,7 +378,8 @@ export async function handleCorpEvolutionRequest(
 
   const signoffMatch = /^\/proposals\/([^/]+)\/signoff$/.exec(sub);
   if (signoffMatch && method === "POST") {
-    const id = decodeURIComponent(signoffMatch[1]!);
+    const id = safeDecode(signoffMatch[1]!);
+    if (id === null) return invalidEncodingResult("proposal id");
     const proposal = st.proposals.get(id);
     if (!proposal) {
       return {
@@ -404,7 +421,8 @@ export async function handleCorpEvolutionRequest(
 
   const mergeMatch = /^\/proposals\/([^/]+)\/merge$/.exec(sub);
   if (mergeMatch && method === "POST") {
-    const id = decodeURIComponent(mergeMatch[1]!);
+    const id = safeDecode(mergeMatch[1]!);
+    if (id === null) return invalidEncodingResult("proposal id");
     const proposal = st.proposals.get(id);
     if (!proposal) {
       return {
@@ -513,7 +531,8 @@ export async function handleCorpEvolutionRequest(
 
   const canaryGet = /^\/canaries\/([^/]+)$/.exec(sub);
   if (canaryGet && method === "GET") {
-    const id = decodeURIComponent(canaryGet[1]!);
+    const id = safeDecode(canaryGet[1]!);
+    if (id === null) return invalidEncodingResult("canary id");
     const canary = st.canaries.get(id);
     if (!canary) {
       return {
@@ -529,7 +548,8 @@ export async function handleCorpEvolutionRequest(
 
   const canaryAdvance = /^\/canaries\/([^/]+)\/advance$/.exec(sub);
   if (canaryAdvance && method === "POST") {
-    const id = decodeURIComponent(canaryAdvance[1]!);
+    const id = safeDecode(canaryAdvance[1]!);
+    if (id === null) return invalidEncodingResult("canary id");
     const canary = st.canaries.get(id);
     if (!canary) {
       return {
@@ -600,7 +620,8 @@ export async function handleCorpEvolutionRequest(
 
   const canaryRollback = /^\/canaries\/([^/]+)\/rollback$/.exec(sub);
   if (canaryRollback && method === "POST") {
-    const id = decodeURIComponent(canaryRollback[1]!);
+    const id = safeDecode(canaryRollback[1]!);
+    if (id === null) return invalidEncodingResult("canary id");
     const canary = st.canaries.get(id);
     if (!canary) {
       return {
@@ -668,7 +689,8 @@ export async function handleCorpEvolutionRequest(
 
   const shredMatch = /^\/flywheel\/keys\/([^/]+)\/shred$/.exec(sub);
   if (shredMatch && method === "POST") {
-    const keyId = decodeURIComponent(shredMatch[1]!);
+    const keyId = safeDecode(shredMatch[1]!);
+    if (keyId === null) return invalidEncodingResult("key id");
     const key = st.flywheelKeys.get(keyId);
     if (!key) {
       return {
