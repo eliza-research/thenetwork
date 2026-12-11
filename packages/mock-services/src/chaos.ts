@@ -104,7 +104,8 @@ function matchesPath(pattern: string | undefined, path: string): boolean {
   if (pattern.endsWith("*")) {
     return path.startsWith(pattern.slice(0, -1));
   }
-  return path === pattern || path.startsWith(pattern);
+  const base = pattern.endsWith("/") ? pattern.slice(0, -1) : pattern;
+  return path === base || path.startsWith(`${base}/`);
 }
 
 export class ChaosEngine {
