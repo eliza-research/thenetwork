@@ -25,5 +25,11 @@ describe("calendarPreferenceCommand", () => {
     expect(calendarPreferenceCommand("calendar off?")).toBeUndefined();
     expect(calendarPreferenceCommand("yes, calendar on?")).toBeUndefined();
     expect(calendarPreferenceCommand("calendar on\uFF1F")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u061F")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar off\u061F")).toBeUndefined();
+    expect(calendarPreferenceCommand("\u00BFcalendar on")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u203D")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u2048")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u2049")).toBeUndefined();
   });
 });
