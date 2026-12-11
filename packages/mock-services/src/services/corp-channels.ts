@@ -233,7 +233,15 @@ export async function handleCorpChannelsRequest(
   // ---- Delivery receipt update ----
   const receiptMatch = /^\/messages\/([^/]+)\/receipt$/.exec(sub);
   if (receiptMatch && method === "POST") {
-    const id = decodeURIComponent(receiptMatch[1]!);
+    let id: string;
+    try {
+      id = decodeURIComponent(receiptMatch[1]!);
+    } catch {
+      return {
+        service: "corp_channels",
+        response: jsonResponse({ ok: false, code: "INVALID_ENCODING", error: "Invalid message id encoding" }, 400),
+      };
+    }
     const msg = st.messages.get(id);
     if (!msg) {
       return {
@@ -246,10 +254,15 @@ export async function handleCorpChannelsRequest(
     if (idem.hit) return idem.hit;
 
     const rawStatus = strField(body, "status", "delivered").trim().toLowerCase();
-    const status: CorpChannelMessageRecord["status"] =
-      rawStatus === "sent" || rawStatus === "delivered" || rawStatus === "read" || rawStatus === "failed"
-        ? rawStatus
-        : "delivered";
+    if (rawStatus !== "sent" && rawStatus !== "delivered" && rawStatus !== "read" && rawStatus !== "failed") {
+      const errBody = { ok: false, code: "INVALID_STATUS", error: `Unsupported receipt status '${rawStatus}'` };
+      idem.save(400, errBody);
+      return {
+        service: "corp_channels",
+        response: jsonResponse(errBody, 400),
+      };
+    }
+    const status: CorpChannelMessageRecord["status"] = rawStatus;
     msg.status = status;
     msg.updatedAtMs = nowMs;
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_channels", `channel.message.${status}`, {
