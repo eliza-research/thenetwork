@@ -29,6 +29,21 @@ const SECRET_HEADER_KEYS = new Set([
   "svix-signature",
 ]);
 
+function isSecretKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  if (SECRET_HEADER_KEYS.has(lower)) return true;
+  const squashed = lower.replace(/[-_]/g, "");
+  return (
+    squashed.includes("secret") ||
+    squashed.includes("token") ||
+    squashed.includes("password") ||
+    squashed.includes("apikey") ||
+    squashed.includes("privatekey") ||
+    squashed.includes("credential") ||
+    squashed.includes("cookie")
+  );
+}
+
 export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (depth > 4) return "[truncated]";
   if (typeof value === "string") {
@@ -43,15 +58,7 @@ export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 30)) {
-      const lower = k.toLowerCase();
-      if (
-        SECRET_HEADER_KEYS.has(lower) ||
-        lower.includes("secret") ||
-        lower.includes("token") ||
-        lower.includes("password") ||
-        lower.includes("apikey") ||
-        lower.includes("api_key")
-      ) {
+      if (isSecretKey(k)) {
         out[k] = "[redacted]";
       } else {
         out[k] = sanitizeValue(v, depth + 1);
@@ -66,7 +73,7 @@ export function sanitizeHeaders(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of headers.entries()) {
     const lower = k.toLowerCase();
-    out[lower] = SECRET_HEADER_KEYS.has(lower) ? "[redacted]" : maskPii(v).slice(0, 200);
+    out[lower] = isSecretKey(lower) ? "[redacted]" : maskPii(v).slice(0, 200);
   }
   return out;
 }
