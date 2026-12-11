@@ -33,6 +33,10 @@ export function requireSimulationCount(value: number, field: string, minimum: 0 
   }
 }
 
+export function requireFiniteSimulationValue(value: number, field: string): void {
+  if (!Number.isFinite(value)) throw new RangeError(`${field} must be a finite number.`);
+}
+
 export function requirePositiveSimulationValue(value: number, field: string): void {
   if (!Number.isFinite(value) || value <= 0) throw new RangeError(`${field} must be a positive finite number.`);
 }

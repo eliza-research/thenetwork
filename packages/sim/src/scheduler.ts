@@ -1,6 +1,6 @@
 // Discrete-event scheduler over a SimClock. Events are ordered by (time, insertion seq), so
 // simultaneous events run in the order they were scheduled: deterministic and replayable.
-import { requirePositiveSimulationValue } from "./input.ts";
+import { requireFiniteSimulationValue, requirePositiveSimulationValue } from "./input.ts";
 import type { SimClock } from "@thenetwork/core";
 
 export type RunMode = "discrete" | "accelerated" | "realtime";
@@ -13,6 +13,7 @@ export class EventQueue {
   private seq = 0;
   get size() { return this.heap.length; }
   push<T>(at: number, kind: string, data: T): ScheduledEvent<T> {
+    requireFiniteSimulationValue(at, "event time");
     const ev = { at, seq: this.seq++, kind, data };
     this.heap.push(ev);
     this.up(this.heap.length - 1);
@@ -73,6 +74,7 @@ export class Scheduler {
 
   /** Run events until the queue is empty or the next event is past `until`. */
   async runUntil(until: number): Promise<void> {
+    requireFiniteSimulationValue(until, "run horizon");
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
     const speed = this.opts.mode === "realtime" ? 1 : this.opts.speed ?? 1440;
     let waitedUntil = this.clock.now();
