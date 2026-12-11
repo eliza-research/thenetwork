@@ -310,17 +310,17 @@ function inferCityAndNeighborhood(text: string, defaultCity: City): { city: City
   const city = (resolved && getCity(resolved) ? resolved : defaultCity) as City;
   const spec = getCity(city);
   if (!spec) return { city };
+  const direct = findNeighborhood(city, text);
+  if (direct) return { city, neighborhood: direct.name };
   const lower = text.toLowerCase();
   for (const hood of spec.neighborhoods) {
-    if (lower.includes(hood.name.toLowerCase())) return { city, neighborhood: hood.name };
     for (const alias of hood.aliases) {
-      if (alias.length >= 3 && lower.includes(alias.toLowerCase())) {
+      if (alias.length === 3 && new RegExp(`\\b${alias.toLowerCase()}\\b`).test(lower)) {
         return { city, neighborhood: hood.name };
       }
     }
   }
-  const direct = findNeighborhood(city, text);
-  return { city, ...(direct ? { neighborhood: direct.name } : {}) };
+  return { city };
 }
 
 export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): ExchangeParseResult {
