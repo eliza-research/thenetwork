@@ -48,6 +48,10 @@ export const DEFAULT_AI_DISCLOSURE_TEXT =
 const AI_DISCLOSURE_REQUIREMENT_RE =
   /\b(?:ai|artificial intelligence|autonomous|automated)\b.*\b(?:representative|agent|assistant|avatar|system|bot)\b|\b(?:speaking|interacting|talking)\s+with\s+(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated)\b/i;
 
+/** A denial of the AI identity ("not speaking with an AI", "not an AI assistant") is not a disclosure. */
+const AI_DISCLOSURE_DENIAL_RE =
+  /\b(?:not|never|n['’]t)\s+(?:really\s+|actually\s+)?(?:speaking|interacting|talking)\s+with\b|\b(?:not|never|no|n['’]t)\s+(?:an?\s+|the\s+)?(?:ai|artificial intelligence|autonomous|automated)\b/i;
+
 /**
  * Validates that upfront disclosure text is non-empty and explicitly informs the participant
  * that they are interacting with an AI / autonomous representative (EU AI Act Art. 50 / CA SB 1001).
@@ -55,7 +59,7 @@ const AI_DISCLOSURE_REQUIREMENT_RE =
 export function isValidAiDisclosureNotice(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length < 16) return false;
-  return AI_DISCLOSURE_REQUIREMENT_RE.test(trimmed);
+  return AI_DISCLOSURE_REQUIREMENT_RE.test(trimmed) && !AI_DISCLOSURE_DENIAL_RE.test(trimmed);
 }
 
 function normalizeSuppressionKey(value: string): string {

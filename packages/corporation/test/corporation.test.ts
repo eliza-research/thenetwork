@@ -16,6 +16,7 @@ import {
   createMemoryCorpRepository,
   createPgCorpRepository,
   DEFAULT_AI_DISCLOSURE_TEXT,
+  isValidAiDisclosureNotice,
   DemandExchangeEngine,
   DemandExchangeHttpClient,
   GithubHttpClient,
@@ -748,7 +749,11 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
 
     // Invalid/empty disclosure rejected
     expect(engine.deliverDisclosure(ok506c.call.callId, "Hello there!").ok).toBe(false);
-    expect(engine.deliverDisclosure(ok506c.call.callId, DEFAULT_AI_DISCLOSURE_TEXT).ok).toBe(true);
+    // A negated disclosure denies the AI identity: it must not open the gate.
+    expect(engine.deliverDisclosure(ok506c.call.callId, "You are not speaking with an AI representative.").ok).toBe(false);
+    expect(isValidAiDisclosureNotice("This is not an AI assistant; a human is on the call.")).toBe(false);
+    expect(isValidAiDisclosureNotice(DEFAULT_AI_DISCLOSURE_TEXT)).toBe(true);
+    expect(engine.deliverDisclosure(ok506c.call.callId, "This is not a human; you are speaking with an AI representative.").ok).toBe(true);
     expect(engine.connectCall(ok506c.call.callId, 200).ok).toBe(true);
     expect(engine.getCall(ok506c.call.callId)?.state.recordingBufferActive).toBe(false);
 
