@@ -534,4 +534,40 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+
+test("completed interviews count as employer answers and candidate silence does not count as sent", () => {
+  const build = (interactions: EngineInput["interactions"]) => {
+    const input = emptyInput(NOW);
+    input.members.push(
+      baseMember("j1", { homeCity: "nyc", apps: ["peon"] }),
+      baseMember("c1", { homeCity: "nyc", apps: ["peon"] }),
+      baseMember("c2", { homeCity: "nyc", apps: ["peon"] }),
+    );
+    input.facets.push(
+      facet("j1", 0, "fact", "Job", [`${T.entity}job`, `${T.company}acme`, T.verified, `${T.family}eng`, `${T.seniority}3`, `${T.pay}120-160`, `${T.mode}remote`, `${T.openings}2`, `${T.must}python:3`]),
+      facet("c1", 0, "fact", "Cand", [`${T.entity}candidate`, `${T.family}eng`, `${T.seniority}3`, `${T.floor}155`, `${T.mode}remote`, `${T.auth}yes`, `${T.skill}python:4`]),
+      facet("c2", 0, "fact", "Cand2", [`${T.entity}candidate`, `${T.family}eng`, `${T.seniority}3`, `${T.floor}110`, `${T.mode}remote`, `${T.auth}yes`, `${T.skill}python:4`]),
+    );
+    input.intents.push(
+      { id: "ij1", memberId: "j1", app: "peon", category: "professional", objective: "Hire: Eng", details: JOB_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+      { id: "ic1", memberId: "c1", app: "peon", category: "professional", objective: "Find role", details: SEARCH_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+    );
+    input.interactions = interactions;
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, businessPack);
+    return businessVectors.packValue!(w, w.match.profileIn("c1", "Hire")!, w.match.profileIn("j1", "Hire")!);
+  };
+  const rec = (idx: number, outcome: "completed" | "expired", acceptedBy?: string[]) => ({
+    id: `int_${idx}`, kind: "intro" as const, category: "professional" as const,
+    participants: ["j1", "c2"], at: NOW - (idx + 2) * DAY, outcome, acceptedBy,
+  });
+  // Production feedback records: completed, no acceptedBy.
+  const completed = build([0, 1, 2, 3].map(i => rec(i, "completed")));
+  // Candidate never answered the probe: expired, nobody accepted.
+  const candidateSilence = build([0, 1, 2, 3].map(i => rec(i, "expired")));
+  // Candidate said yes, employer never answered.
+  const ghosted = build([0, 1, 2, 3].map(i => rec(i, "expired", ["c2"])));
+  expect(completed).toBeGreaterThan(ghosted);
+  expect(candidateSilence).toBeGreaterThan(ghosted);
+  expect(completed).toBeGreaterThan(candidateSilence);
+});
 });
