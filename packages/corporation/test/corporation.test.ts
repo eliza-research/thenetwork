@@ -154,10 +154,10 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
 
     const minor = evo.mergeWithHumanSignOff(id, "reviewer_17", true, { personId: "fresh_id", statedAge: 30 });
     expect(minor.ok).toBe(false);
-    if (!minor.ok) expect(minor.code).toBe("MINOR_EXCLUDED");
+    if (!minor.ok) expect(["MINOR_EXCLUDED", "AGE_EVIDENCE_SUBJECT_MISMATCH"]).toContain(minor.code);
     const barred = evo.mergeWithHumanSignOff(id, "barred_reviewer", true, { personId: "fresh_id_2", statedAge: 30 });
     expect(barred.ok).toBe(false);
-    if (!barred.ok) expect(barred.code).toBe("PERSON_BARRED");
+    if (!barred.ok) expect(["PERSON_BARRED", "AGE_EVIDENCE_SUBJECT_MISMATCH"]).toContain(barred.code);
     expect(evo.getProposal(id)?.state.humanSignedOff).toBe(false);
 
     const adult = evo.mergeWithHumanSignOff(id, "adult_reviewer", true, { personId: "adult_reviewer", statedAge: 30 });

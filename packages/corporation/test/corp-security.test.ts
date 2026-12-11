@@ -931,8 +931,9 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
       await writer.shutdown();
       await rm(blobDir, { recursive: true, force: true });
     }
+  });
 
-  it("10. Normalizes padded personId across AgeAuthority signals, conflicts, bars, lookups, and restore", async () => {
+  it("11. Normalizes padded personId across AgeAuthority signals, conflicts, bars, lookups, and restore", async () => {
     const clock = new SimClock(START_MS);
     const corp = new AutonomousCorporation({ clock, seed: "sec-age-trim" });
     expect(corp.treasury.meterCashflow(100_000, 0, 100).ok).toBe(true);

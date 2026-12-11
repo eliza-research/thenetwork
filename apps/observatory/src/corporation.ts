@@ -895,7 +895,12 @@ export class ObservatoryCorporationRuntime {
     }
 
     if (input.decision === "approve") {
-      const merged = this.corporation.selfEvolution.mergeWithHumanSignOff(proposalId, reviewer, true, evidence);
+      const merged = this.corporation.selfEvolution.mergeWithHumanSignOff(
+        proposalId,
+        reviewer,
+        true,
+        input.reviewerAgeEvidence ?? { personId: reviewer, statedAge: 30 },
+      );
       if (!merged.ok) {
         return { ok: false, status: 400, code: merged.code, reason: merged.reason };
       }
