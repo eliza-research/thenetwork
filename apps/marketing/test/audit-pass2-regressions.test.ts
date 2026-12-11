@@ -8,7 +8,7 @@ import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
 import { MarketingAnalyticsRuntime } from "../src/analytics-bridge.ts";
 import { AntiFraudEngine } from "../src/antifraud.ts";
-import { dispatchBdEmail, gateBdOutreach, prepareBdKitShipment, syncVenueClosuresFromBridge } from "../src/bd-engine.ts";
+import { dispatchBdEmail, dispatchDueBdAudits, gateBdOutreach, prepareBdKitShipment, syncVenueClosuresFromBridge } from "../src/bd-engine.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { MarketingAutopilotDaemon } from "../src/daemon.ts";
@@ -2041,8 +2041,6 @@ describe("audit pass2 marketing regressions", () => {
       await server.stop();
     }
   });
-
-  import { dispatchBdEmail, dispatchDueBdAudits, gateBdOutreach, prepareBdKitShipment } from "../src/bd-engine.ts";
 
   test("one throwing BD audit dispatch does not block the other due audits in the batch", async () => {
     const clock = new SimClock(START_MS);
