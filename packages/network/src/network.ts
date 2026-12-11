@@ -12899,6 +12899,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(parsed.rateUnit ? { rateUnit: parsed.rateUnit } : {}),
       ...(parsed.rateMinCents !== undefined ? { rateMinCents: parsed.rateMinCents } : {}),
       ...(parsed.rateMaxCents !== undefined ? { rateMaxCents: parsed.rateMaxCents } : {}),
+      ...(parsed.rateConflict ? { rateUnit: undefined, rateMinCents: undefined, rateMaxCents: undefined } : {}),
       ...(parsed.mode ? { mode: parsed.mode } : {}),
       ...(parsed.area ? { area: parsed.area } : {}),
       ...(parsed.city ? { city: parsed.city } : { city: waiting?.city ?? this.networkCity() }),

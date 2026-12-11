@@ -396,4 +396,25 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     const kOverflow = parseExchangeCommand("sell my boat $21474837k", { age: 29, source: "thread", defaultCity: "nyc" });
     expect(kOverflow.kind).toBe("refused");
   });
+
+  test("parseGigPosting reads a repeated-unit rate range and an an-hour rate", () => {
+    const repeated = parseGigPosting("need a mover in Brooklyn, $50/hr-$75/hr");
+    expect(repeated.rateUnit).toBe("hourly");
+    expect(repeated.rateMinCents).toBe(5000);
+    expect(repeated.rateMaxCents).toBe(7500);
+    const anHour = parseGigPosting("need a mover in Brooklyn, $50-$75 an hour");
+    expect(anHour.rateUnit).toBe("hourly");
+    expect(anHour.rateMinCents).toBe(5000);
+    expect(anHour.rateMaxCents).toBe(7500);
+    const plain = parseGigPosting("need a mover in Brooklyn, $50-$75/hr");
+    expect(plain.rateUnit).toBe("hourly");
+    expect(plain.rateMaxCents).toBe(7500);
+    const flat = parseGigPosting("need a mover in Brooklyn, $150 flat to $200 flat");
+    expect(flat.rateUnit).toBe("fixed");
+    expect(flat.rateMinCents).toBe(15000);
+    expect(flat.rateMaxCents).toBe(20000);
+    const conflict = parseGigPosting("need a mover in Brooklyn, $75 flat to $150/day");
+    expect(conflict.rateConflict).toBe(true);
+    expect(conflict.rateMinCents).toBeUndefined();
+  });
 });

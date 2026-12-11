@@ -48,6 +48,7 @@ export interface GigPostingDraft {
   rateUnit?: GigRateUnitSlug;
   rateMinCents?: number;
   rateMaxCents?: number;
+  rateConflict?: boolean;
   mode?: BusinessMode;
   area?: string;
   city?: City;
@@ -189,18 +190,20 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | undefined {
-  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|per\s+(hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
+  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
   if (!range) return undefined;
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * 100);
-  const hi = Math.round(Number((range[2] ?? range[1]!).replaceAll(",", "")) * 100);
+  const hi = Math.round(Number((range[5] ?? range[1]!).replaceAll(",", "")) * 100);
   if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
-  const unitToken = (range[3] ?? range[4] ?? range[5] ?? "").toLowerCase();
-  const unit: GigRateUnitSlug = unitToken === "hr" || unitToken === "hour" || unitToken === "hourly"
-    ? "hourly"
-    : unitToken === "day" || unitToken === "daily"
-      ? "daily"
-      : "fixed";
+  const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
+    const t = (token ?? "").toLowerCase();
+    return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
+  };
+  const firstUnit = toUnit(range[2] ?? range[3] ?? range[4]);
+  const secondUnit = toUnit(range[6] ?? range[7] ?? range[8]);
+  if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
+  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? "fixed";
   return { unit, minCents: lo, maxCents: hi };
 }
 
@@ -208,7 +211,9 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
-  if (rate) {
+  if (rate && "conflict" in rate) {
+    d.rateConflict = true;
+  } else if (rate) {
     d.rateUnit = rate.unit;
     d.rateMinCents = rate.minCents;
     d.rateMaxCents = rate.maxCents;

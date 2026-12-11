@@ -185,6 +185,15 @@ describe("gig close command", () => {
     expect(gigs.at(-1)).toMatchObject({ title: "mover", status: "closed" });
   });
 
+  test("a conflicting-unit rate edit asks for the rate instead of keeping the old one", async () => {
+    const { w, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn, $40/hr");
+    expect(last()).toContain("$40 hourly");
+    await w.say("mgr", "change the rate to $50/hr-$150/day");
+    expect(last()).toContain("What is the pay rate");
+  });
+
   test("a close text with no open gig says there is nothing to close", async () => {
     const { w, gigs, last } = world();
     await w.onboard("mgr");
