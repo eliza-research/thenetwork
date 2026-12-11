@@ -74,6 +74,9 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     { title: "Supper Club", tags: ["food", "21-years-and-over"] },
     { title: "Wine Tasting", tags: ["food", "No under-21s"] },
     { title: "Supper Club", tags: ["food", "Must be 21 to enter"] },
+    { title: "Trivia Night", tags: ["games", "Must be 21 with valid ID"] },
+    { title: "Late Lounge", tags: ["nightlife", "You must be 21 w/ ID"] },
+    { title: "Rooftop Jazz", tags: ["music", "Guests must be 21 years old with a valid photo ID"] },
     { title: "Rooftop Jazz — 21 plus", tags: ["music"] },
     { title: "Late Lounge (21-plus)", tags: ["nightlife"] },
   ]) {
@@ -149,6 +152,10 @@ test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
   expect(listedEventMinimumAge({ title: "Over 21 people expected", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Must be over 21 people", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Must be 21 characters", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Kids must be 5 with a parent", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Team must be 4 with ID", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Team size must be 21 with ID", tags: [] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Group size must be 18 with ID", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Must be over 50%", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Temperature must be above 60 degrees", tags: [] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Must be over 10 miles", tags: [] })).toBe(0);
