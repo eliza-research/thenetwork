@@ -241,7 +241,7 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     // A colon, bar, tilde, star or backslash can group the digits of a phone number the same way
     // a dash, comma or semicolon does ("212:555:0102", "212|555|0102"). Read those separators as
     // dashes between digit groups only, so a time ("7:30") stays too short to read as a number.
-    out.add(v.replace(/(?<=\d)[ \t]{0,2}[:|~*\\][ \t]{0,2}(?=\d)/g, "-"));
+    out.add(v.replace(/(?<=\d)\s{0,3}[:|~*\\]\s{0,3}(?=\d)/g, "-"));
   }
   return [...out];
 }

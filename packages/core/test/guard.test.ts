@@ -41,9 +41,16 @@ describe("LeakGuard phone numbers with punctuation group separators", () => {
     "call me 212*555*0102",
     "call me 212\\555\\0102",
     "call me 555:0102",
+    "call me 212:   555:   0102",
+    "call me 212:\n555:\n0102",
   ])("blocks a phone number grouped by punctuation: %s", text => {
     expect(findLeaks(text)).toContain("contact:phone");
     expect(maskPii(text)).not.toContain("555");
+    expect(maskPii(text)).not.toContain("0102");
+  });
+
+  test("masking a colon-grouped number leaves no digits behind", () => {
+    expect(maskPii("call me 212:555:0102")).toBe("call me [phone]");
   });
 
   test.each([
