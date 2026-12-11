@@ -680,8 +680,9 @@ export async function handleTwilioRequest(
 
   const msgGetMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Messages\/([^/]+)\.json$/.exec(path);
   if (req.method === "GET" && msgGetMatch) {
+    const accountSid = decodeURIComponent(msgGetMatch[1]!);
     const sid = decodeURIComponent(msgGetMatch[2]!);
-    const found = ctx.state.twilioMessages.find((m) => m.sid === sid);
+    const found = ctx.state.twilioMessages.find((m) => m.sid === sid && m.account_sid === accountSid);
     if (!found) {
       return { service: "twilio", response: jsonResponse({ code: 20404, message: `Message ${sid} not found` }, 404, headers), rateLimit: rateMeta };
     }
@@ -760,8 +761,9 @@ export async function handleTwilioRequest(
 
   const callGetMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Calls\/([^/]+)\.json$/.exec(path);
   if (req.method === "GET" && callGetMatch) {
+    const accountSid = decodeURIComponent(callGetMatch[1]!);
     const sid = decodeURIComponent(callGetMatch[2]!);
-    const found = ctx.state.twilioCalls.find((c) => c.sid === sid);
+    const found = ctx.state.twilioCalls.find((c) => c.sid === sid && c.account_sid === accountSid);
     if (!found) {
       return { service: "twilio", response: jsonResponse({ code: 20404, message: `Call ${sid} not found` }, 404, headers), rateLimit: rateMeta };
     }
