@@ -848,7 +848,7 @@ export function buildMeetupCreateEventRequest(
     question: combinedQuestion,
     howToFindUs: draft.arrivalLandmark,
     rsvpSettings: {
-      rsvpLimit: gate.plannedTotal,
+      rsvpLimit: gate.approvedExternalCap,
       guestLimit: 0,
     },
   };
