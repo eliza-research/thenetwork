@@ -152,7 +152,12 @@ export async function handleDevicesRequest(
 
   const adbActionMatch = /^\/adb\/([^/]+)\/action$/.exec(subPath);
   if (req.method === "POST" && adbActionMatch) {
-    const serial = decodeURIComponent(adbActionMatch[1]!);
+    let serial: string;
+    try {
+      serial = decodeURIComponent(adbActionMatch[1]!);
+    } catch {
+      return { service: "devices", response: jsonResponse({ error: `ADB device ${adbActionMatch[1]} not found` }, 404) };
+    }
     const dev = st.devices.get(serial);
     if (!dev) {
       return { service: "devices", response: jsonResponse({ error: `ADB device ${serial} not found` }, 404) };
