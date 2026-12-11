@@ -983,11 +983,14 @@ export async function syncVenueClosuresFromBridge(
     const signal = closureMap.get(key);
     if (!signal) continue;
     const tag = `[platform_venue_closure:${signal.status}:${signal.closureReports}]`;
-    if (deal.notes?.includes(tag) && signal.status !== "closed_permanent") continue;
     const baseNotes = (deal.notes ?? "")
       .replace(/\s*\[platform_venue_closure:[^\]]*\]/g, "")
       .trimEnd();
     const nextNotes = [baseNotes, tag].filter(Boolean).join(" ");
+    // Skip only when the notes already are exactly the normalised form, so
+    // notes that accumulated several tags under the old append-only
+    // behaviour still converge to the single current tag.
+    if (deal.notes === nextNotes && signal.status !== "closed_permanent") continue;
     await store.updateBdDeal(deal.id, {
       notes: nextNotes,
       ...(signal.status === "closed_permanent" ? { stage: "closed_lost" } : {}),

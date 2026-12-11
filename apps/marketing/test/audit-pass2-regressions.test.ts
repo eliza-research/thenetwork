@@ -1890,6 +1890,21 @@ describe("audit pass2 marketing regressions", () => {
     const afterThird = await store.getBdDeal(deal.id);
     expect(afterThird?.notes).toBe("Owner prefers mornings [platform_venue_closure:closed_temporary:3]");
 
+    // Migration: notes accumulated under the old append-only behaviour carry
+    // several tags; a repeat of the current signal must still normalise them
+    // to the single current tag instead of skipping forever.
+    await store.updateBdDeal(deal.id, {
+      notes: "Owner prefers mornings [platform_venue_closure:suspect_closed:2] [platform_venue_closure:closed_temporary:3]",
+    });
+    signal = { ...signal, status: "suspect_closed", closureReports: 2 };
+    const migration = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(migration.flaggedDealIds).toEqual([deal.id]);
+    const afterMigration = await store.getBdDeal(deal.id);
+    expect(afterMigration?.notes).toBe("Owner prefers mornings [platform_venue_closure:suspect_closed:2]");
+    const migrationRepeat = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(migrationRepeat.flaggedDealIds).toEqual([]);
+    expect((await store.getBdDeal(deal.id))?.notes).toBe(afterMigration?.notes);
+
     signal = { ...signal, status: "closed_permanent", closureReports: 4 };
     const fourth = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
     expect(fourth.flaggedDealIds).toEqual([deal.id]);
