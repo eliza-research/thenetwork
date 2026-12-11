@@ -93,7 +93,7 @@ export function beginCorpIdempotency(
       const entry: CorpIdempotencyEntry = {
         bodyHash,
         status,
-        body: responseBody,
+        body: structuredClone(responseBody),
       };
       ctx.state.corp.idempotency.set(compositeKey, entry);
     },

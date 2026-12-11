@@ -182,6 +182,17 @@ export class MissionsEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   private rollDailyBoostWindow(): string {
     const today = utcDayKey(this.clock.now());
     if (today !== this.boostDayKey) {
@@ -295,7 +306,15 @@ export class MissionsEngine {
       };
     }
 
-    const campaignId = input.campaignId ?? this.nextId("msn_cmp");
+    // Re-creating a campaign would zero its boostSpentCents and lift the Bandit micro-boost cap.
+    if (input.campaignId !== undefined && this.campaigns.has(input.campaignId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_CAMPAIGN_ID",
+        reason: `Mission campaign '${input.campaignId}' already exists.`,
+      };
+    }
+    const campaignId = input.campaignId ?? this.nextFreeId("msn_cmp", (id) => this.campaigns.has(id));
     const campaign: MissionCampaign = {
       campaignId,
       title: input.title,
@@ -331,12 +350,9 @@ export class MissionsEngine {
     missionRewardCents?: number;
     tier1PayoutCents?: number;
   }): MissionsResult<{ proof: MissionProofSubmission }> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.promoterId,
-        statedAge: input.promoterAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.promoterId, statedAge: input.promoterAge },
+      input.ageEvidence,
       "Paid growth mission promoter",
     );
     if (!ageCheck.ok) {
@@ -417,6 +433,16 @@ export class MissionsEngine {
     const derivedCampaignReward = campaign ? campaign.tier2D7Cents + campaign.tier3D14Cents + campaign.tier4D30Cents : 0;
     const reward = Math.trunc(input.missionRewardCents ?? derivedCampaignReward);
 
+    // Checked before any promoter state is stepped: re-using a proof id would replace a vested or
+    // paid proof record with a fresh submission.
+    if (input.proofId !== undefined && this.proofs.has(input.proofId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_PROOF_ID",
+        reason: `Mission proof '${input.proofId}' already exists.`,
+      };
+    }
+
     const ev: MissionEvent = {
       type: "submitMissionProof",
       promoterAge: ageCheck.age,
@@ -444,13 +470,14 @@ export class MissionsEngine {
       };
     }
 
+    // The proof id is final before any promoter state is stepped.
+    const proofId = input.proofId ?? this.nextFreeId("msn_prf", (id) => this.proofs.has(id));
     const next = stepMission(current, ev);
     this.promoterStates.set(input.promoterId, next);
     this.seenQrCodes.add(qrCode);
     this.seenNonces.add(nonce);
     this.seenMediaHashes.add(mediaHash);
 
-    const proofId = input.proofId ?? this.nextId("msn_prf");
     const proof: MissionProofSubmission = {
       proofId,
       campaignId: input.campaignId,

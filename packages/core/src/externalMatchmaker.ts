@@ -64,6 +64,37 @@ export type ExternalProspectPlatform =
   | "partiful"
   | "referral";
 
+export type ExternalRecruitingChannel =
+  | "hinge"
+  | "bumble"
+  | "tinder"
+  | "bumble-bff"
+  | "upwork"
+  | "ycombinator"
+  | "craigslist"
+  | "fb-marketplace"
+  | "linkedin";
+
+export function recruitingChannelToProspectPlatform(
+  channel: ExternalRecruitingChannel,
+): ExternalProspectPlatform {
+  switch (channel) {
+    case "hinge":
+      return "hinge";
+    case "bumble":
+    case "bumble-bff":
+      return "bumble";
+    case "tinder":
+      return "tinder";
+    case "upwork":
+    case "ycombinator":
+    case "craigslist":
+    case "fb-marketplace":
+    case "linkedin":
+      return "referral";
+  }
+}
+
 export type ExternalProspectConsentState =
   | "none"
   | "intro_single_only"
@@ -100,7 +131,8 @@ export interface MatchmakerPersona {
   tz: string;
   hubs: string[];
   verticals: ("slop" | "friends")[];
-  humanOperated: true;
+  humanOperated: boolean;
+  operatorMode?: "human_operated" | "autonomous_ai";
   bioDisclosure: string;
   status: PersonaHealthStatus;
   dailyOutboundCap: number;
@@ -1726,6 +1758,110 @@ export function buildQualityGatedNetworkInviteScript(
     }
   }
 
+  const text = clampSms(raw, fallback);
+  const violations = validateOutboundSms(text, { firstContact: true });
+  if (violations.length > 0) {
+    return { ok: false, reason: `style_violation:${violations.join(",")}` };
+  }
+  return { ok: true, text };
+}
+
+const AI_MATCHMAKER_IDENTITY_RE = /\b(?:ai\s+matchmaker|automated\s+matchmaker)\b/i;
+const AI_MATCHMAKER_ROLE_RE = /\b(?:representing|setting\s+up|connecting|on\s+behalf\s+of|not\s+dating|not\s+looking\s+for\s+myself|not\s+my\s+type)\b/i;
+
+/** Verify an autonomous outreach script explicitly discloses AI matchmaker identity & representative role. */
+export function hasExplicitAiMatchmakerDisclosure(text: string): boolean {
+  if (!text) return false;
+  return AI_MATCHMAKER_IDENTITY_RE.test(text) && AI_MATCHMAKER_ROLE_RE.test(text);
+}
+
+function sanitizeUntrustedOpenerDetail(raw: string | undefined, fallback: string): string {
+  const cleaned = cleanPhrase((raw ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 64));
+  if (!cleaned) return fallback;
+  if (
+    containsUrlOrBrandSpam(cleaned)
+    || detectExternalPromptInjection(cleaned) !== null
+    || findContactKinds(cleaned).length > 0
+  ) {
+    return fallback;
+  }
+  return cleaned;
+}
+
+/**
+ * Build a transparent, zero-link-spam first-contact script for the autonomous AI matchmaker
+ * across dating (`slop`), friendship (`friends`), work/gigs/cofounders (`peon`), and local exchange (`ntwrk`).
+ */
+export function buildAutonomousMatchmakerOpenerScript(params: {
+  appId: AppId;
+  prospectFirstName: string;
+  cityName: string;
+  detail?: string;
+}): string {
+  const rawFirst = params.prospectFirstName.trim().split(/\s+/)[0] || "there";
+  const name = sanitizeUntrustedOpenerDetail(rawFirst, "there");
+  const city = cleanPhrase(params.cityName) || "your city";
+
+  if (params.appId === "slop") {
+    const detail = sanitizeUntrustedOpenerDetail(params.detail, "your profile");
+    return clampSms(
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Loved your note about ${detail} — open to me setting up a real intro?`,
+      `Hi ${name} — full disclosure: you're not my type because I'm an AI matchmaker representing someone great in ${city} (not dating myself). Open to a real intro?`,
+    );
+  }
+  if (params.appId === "peon") {
+    const detail = sanitizeUntrustedOpenerDetail(params.detail, "your recent work");
+    return clampSms(
+      `Hi ${name} — full disclosure: I'm an AI matchmaker representing a vetted builder in ${city} interested in connecting around ${detail}. No pitch links — open to a quick intro?`,
+      `Hi ${name} — full disclosure: I'm an AI matchmaker representing a vetted builder in ${city}. No pitch links — open to a quick intro?`,
+    );
+  }
+  if (params.appId === "ntwrk") {
+    const detail = sanitizeUntrustedOpenerDetail(params.detail, "your local listing");
+    return clampSms(
+      `Hi ${name} — full disclosure: I'm an AI matchmaker representing a vetted neighbor in ${city} interested in ${detail}. Happy to coordinate a safe daytime public handoff — still available?`,
+      `Hi ${name} — full disclosure: I'm an AI matchmaker representing a vetted neighbor in ${city} about your listing. Still available?`,
+    );
+  }
+  const detail = sanitizeUntrustedOpenerDetail(params.detail, "local hobbies");
+  return clampSms(
+    `Hi ${name} — full disclosure: I'm an AI matchmaker representing someone great in ${city} looking for platonic small-group hangs around ${detail}. No links — open to a quick intro?`,
+    `Hi ${name} — full disclosure: I'm an AI matchmaker representing someone great in ${city} for platonic local hangs. Open to a quick intro?`,
+  );
+}
+
+/**
+ * Build a quality-gated warm Network invite after a positive attended meetup/intro.
+ * Delegates `slop`/`friends` to `buildQualityGatedNetworkInviteScript` and enforces the same
+ * Dafny `canInviteExternalProspectToNetwork` quality gate for `peon` and `ntwrk`.
+ */
+export function buildAutonomousWarmInviteScript(
+  gateInput: InviteExternalProspectInput,
+  params: {
+    appId: AppId;
+    memberFirstName: string;
+    cityName: string;
+    tone?: MatchmakerTone;
+  },
+): { ok: true; text: string } | { ok: false; reason: string } {
+  if (params.appId === "slop" || params.appId === "friends") {
+    return buildQualityGatedNetworkInviteScript(gateInput, {
+      variant: params.appId === "friends" ? "friends_hang" : "mutual_spark",
+      app: params.appId,
+      memberFirstName: params.memberFirstName,
+      cityName: params.cityName,
+      tone: params.tone,
+    });
+  }
+  if (!canInviteExternalProspectToNetwork(gateInput)) {
+    return { ok: false, reason: "quality_gate_failed" };
+  }
+  const memberName = sanitizeUntrustedOpenerDetail(params.memberFirstName.trim().split(/\s+/)[0], "your contact");
+  const city = cleanPhrase(params.cityName) || "your city";
+  const raw = params.appId === "peon"
+    ? `Glad you and ${memberName} had a great intro! I run a vetted work and founder circle in ${city} for real local collaborations. Reply YES and I'll send an invite link, or reply STOP anytime to opt out.`
+    : `Glad your local exchange with ${memberName} went smoothly! I run a small vetted neighbor circle in ${city} for trusted local intros and exchange. Reply YES and I'll send an invite link, or reply STOP anytime to opt out.`;
+  const fallback = `Glad your intro with ${memberName} went well! Reply YES for an invite link to our vetted ${city} circle, or reply STOP anytime to opt out.`;
   const text = clampSms(raw, fallback);
   const violations = validateOutboundSms(text, { firstContact: true });
   if (violations.length > 0) {
