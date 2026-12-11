@@ -17,7 +17,7 @@ import {
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { buildAnalyticsEngineFromState, computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import type { ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
@@ -132,6 +132,31 @@ describe("SQL analytics guard", () => {
     const keepsLiteral = scopeAnalyticsSqlToApp("SELECT 'analytics.funnel_daily' AS tbl, day FROM analytics.funnel_daily", "ntwrk");
     expect(keepsLiteral).toContain("'analytics.funnel_daily'");
     expect(keepsLiteral).toContain("FROM _obs_funnel_daily");
+  });
+});
+
+describe("outreach heatmap local time", () => {
+  it("buckets feed outreach by the member city's local day and hour, not UTC", () => {
+    // 2026-12-08T03:00Z is Monday 19:00 in San Francisco and Monday 22:00 in New York.
+    const t = Date.UTC(2026, 11, 8, 3, 0, 0);
+    const member = (id: string, city: string) => ({
+      id, city, joined: true, joinedAt: t - 40 * DAY, minor: false, state: "active",
+      counters: { msgsIn: 0, msgsOut: 0, proactive: 0, proposals: 0, accepted: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
+    });
+    const state = {
+      clock: { now: t, start: t - 40 * DAY },
+      members: [member("sf-1", "sf"), member("nyc-1", "nyc")],
+      opportunities: [],
+      feed: [
+        { t, kind: "message", members: ["sf-1"] },
+        { t, kind: "message", members: ["nyc-1"] },
+      ],
+      stats: {},
+      requests: [],
+    } as unknown as ObsState;
+    const { engine } = buildAnalyticsEngineFromState(state, "ntwrk", { nowMs: t });
+    const cells = engine.computeOutreachHeatmap({ appId: "ntwrk" }).cells.filter(c => c.sent > 0);
+    expect(cells.map(c => [c.dayOfWeek, c.hour, c.sent]).sort()).toEqual([[0, 19, 1], [0, 22, 1]]);
   });
 });
 
