@@ -2788,6 +2788,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     o.dayBeforeReminded = undefined;
     o.confirmed = [...draft.roster];
     o.explicit = [...draft.roster];
+    for (const id of draft.roster) {
+      this.emit({ type: "plan_accepted", member: id, planId: o.id, kind: this.planKind(o), startsAt: draft.proposedAt }, `${o.id}:${id}:r${o.scheduleRevision}`);
+      this.emit({ type: "plan_confirmed", member: id, planId: o.id }, `${o.id}:${id}:r${o.scheduleRevision}`);
+    }
     if (o.plan && o.planRun) {
       const duration = o.plan.window.end - o.plan.window.start;
       o.plan = { ...o.plan, window: { start: draft.proposedAt, end: draft.proposedAt + duration } };
