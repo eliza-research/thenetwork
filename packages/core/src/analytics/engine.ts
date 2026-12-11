@@ -649,7 +649,7 @@ export class AnalyticsEngine {
   computeAttribution(filter: AnalyticsFilter = {}, model: AttributionModel = "last_touch"): AttributionRow[] {
     const filtered = this.events.filter(e => matchesFilter(e, filter));
     const byActor = new Map<string, FunnelEvent[]>();
-    const spendByKey = new Map<string, number>();
+    const spendByKey = new Map<string, { channel: string; campaignId: string; desireLane: string; cents: number }>();
 
     const keyOf = (channel: string, campaignId: string, desireLane: string) => `${channel}|${campaignId}|${desireLane}`;
 
@@ -658,8 +658,12 @@ export class AnalyticsEngine {
       list.push(e);
       byActor.set(e.actorKey, list);
       if ((e.spendCents ?? 0) > 0) {
-        const k = keyOf(e.channel ?? "direct", e.campaignId ?? "organic", e.desireLane ?? "unknown");
-        spendByKey.set(k, (spendByKey.get(k) ?? 0) + (e.spendCents ?? 0));
+        const channel = e.channel ?? "direct";
+        const campaignId = e.campaignId ?? "organic";
+        const desireLane = e.desireLane ?? "unknown";
+        const k = keyOf(channel, campaignId, desireLane);
+        const prev = spendByKey.get(k);
+        spendByKey.set(k, { channel, campaignId, desireLane, cents: (prev?.cents ?? 0) + (e.spendCents ?? 0) });
       }
     }
 
@@ -733,14 +737,13 @@ export class AnalyticsEngine {
       }
     }
 
-    for (const k of spendByKey.keys()) {
-      const [channel, campaignId, desireLane] = k.split("|");
-      ensure(channel!, campaignId!, desireLane!);
+    for (const spend of spendByKey.values()) {
+      ensure(spend.channel, spend.campaignId, spend.desireLane);
     }
 
     return [...rows.entries()]
       .map(([k, acc]) => {
-        const spendCents = spendByKey.get(k) ?? 0;
+        const spendCents = spendByKey.get(k)?.cents ?? 0;
         const signups = round4(acc.verifiedAdultSignups);
         const meetings = round4(acc.firstMeetings);
         const retained = round4(acc.retainedD30);
