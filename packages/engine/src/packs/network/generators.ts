@@ -459,7 +459,7 @@ export function secondEncounter(ctx: GenCtx): Candidate[] {
     if (!ma || !mb || !pair || !w.canMeet([a, b])) continue;
     const matchesFormat = (category: Category, format: Format) =>
       ma.m.prefs.formats.includes(format) && mb.m.prefs.formats.includes(format)
-      && pairReason(w, a, b, category, pair.a.lane) === null
+      && pairReason(w, a, b, category, pair.a.lane, [pair.a.standing, pair.b.standing]) === null
       && memberReason(w, a, { category, role: "peer", format, timeSensitive: false }) === null
       && memberReason(w, b, { category, role: "peer", format, timeSensitive: false }) === null;
     // Next context: the upcoming event with the most shared interests (earliest first on a tie).
@@ -510,7 +510,7 @@ export function newcomerWelcome(ctx: GenCtx): Candidate[] {
     const others = searchFor(ctx, profile).kept.map(k => k.profile).filter(p => {
       const mi = w.get(p.memberId);
       return !!mi && !mi.newcomer && (mi.m.state === "open" || mi.m.state === "normal")
-        && welcomePairMayRank(pairReason(w, n, p.memberId, category, WELCOME_LANE) === null, w.canMeet([n, p.memberId]));
+        && welcomePairMayRank(pairReason(w, n, p.memberId, category, WELCOME_LANE, [profile.standing, p.standing]) === null, w.canMeet([n, p.memberId]));
     });
     const floor = laneLimits(WELCOME_LANE).circlePairFloor;
     const host = others.find(p => w.get(p.memberId)?.isHost && searchedValue(ctx, profile, p) >= floor
