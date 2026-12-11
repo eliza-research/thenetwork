@@ -604,7 +604,7 @@ function escapeCsvCell(value: unknown): string {
       : typeof value === "string" || typeof value === "number" || typeof value === "boolean" || typeof value === "bigint"
         ? String(value)
         : JSON.stringify(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^(?:\s*[=+\-@]|[\t\r])/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
