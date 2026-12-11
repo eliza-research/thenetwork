@@ -191,7 +191,7 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 }
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
-  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+  const range = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
   if (!range) return undefined;
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * 100);
   const hi = Math.round(Number((range[5] ?? range[1]!).replaceAll(",", "")) * 100);
