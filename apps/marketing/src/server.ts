@@ -58,8 +58,7 @@ import {
   AgentLifecycleManager,
   DEFAULT_DAILY_COST_CAP_MICROS,
   DEFAULT_DAILY_TOKEN_CAP,
-  type CliProcessRunner,
-  type OAuthOrApiRunner,
+  type ApiProviderRunner,
 } from "./agent-lifecycle.ts";
 import {
   MarketingAnalyticsRuntime,
@@ -383,8 +382,7 @@ export interface MarketingServerOptions {
   adAdapters?: AdAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
   discoveryFetch?: typeof fetch;
-  cliRunner?: CliProcessRunner;
-  oauthOrApiRunner?: OAuthOrApiRunner;
+  apiRunner?: ApiProviderRunner;
   openGmailDraft?: typeof openGmailDraft;
   gmailAdapter?: GmailLocalAdapter;
   gmailSetup?: {
@@ -1515,9 +1513,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     env,
     bridge,
     trajectoryWriter: analytics.trajectoryWriter,
-    cliRunner: opts.cliRunner,
-    oauthOrApiRunner: opts.oauthOrApiRunner,
-    dryRun: opts.cliRunner || opts.oauthOrApiRunner ? false : undefined,
+    apiRunner: opts.apiRunner,
+    dryRun: opts.apiRunner ? false : undefined,
     dailyTokenCap,
     dailyCostCapMicros,
     onSafetyEvent: (kind) => analytics.recordSafetyEvent(kind),
@@ -6270,7 +6267,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             dailyCapCents: parsedBody.dailyCapCents,
             maxTaskCents: parsedBody.maxTaskCents,
             env,
-            preserveCliDefaults: Boolean(opts.cliRunner),
           });
           if (parsedBody.riskDial !== undefined || parsedBody.billingArmed !== undefined) {
             seeded.campaign = await opts.store.setRiskDial(

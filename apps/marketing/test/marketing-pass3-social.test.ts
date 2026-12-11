@@ -564,7 +564,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
       status: "active",
     });
 
-    // A. Default roster uses surplus/api when SURPLUS_API_KEY is present (and no custom cliRunner)
+    // A. Default roster uses surplus/api when SURPLUS_API_KEY is present
     let capturedChatOpts: ChatOptions | undefined;
     const managerWithKey = new AgentLifecycleManager({
       store,
