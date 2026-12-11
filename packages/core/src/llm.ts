@@ -621,7 +621,164 @@ export type LlmBaseUrlEnv = DevLoopbackEnv & {
   LLM_SELF_HOSTED_ALLOWLIST?: string;
 };
 
-const BLOCKED_SELF_HOSTED_HOST_RE = /^(?:0\.0\.0\.0|169\.254\.\d{1,3}\.\d{1,3}|\[?::\]?|\[?fe80:)/i;
+const BLOCKED_METADATA_HOSTNAMES = new Set([
+  "metadata",
+  "metadata.google.internal",
+  "metadata.goog",
+  "instance-data",
+  "metadata.azure.internal",
+  "metadata.aws.internal",
+]);
+
+function isBlockedIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if (a === 0) return true; // 0.0.0.0/8 unspecified
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / IMDS
+  if (a === 100 && b === 100 && c === 100 && d === 200) return true; // Alibaba metadata
+  return false;
+}
+
+function expandIpv6Hextets(host: string): number[] | null {
+  if (host.includes(".")) return null;
+  const halves = host.split("::");
+  if (halves.length > 2) return null;
+  const parsePart = (part: string): number[] | null => {
+    if (!part) return [];
+    const groups = part.split(":");
+    const out: number[] = [];
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+      out.push(parseInt(g, 16));
+    }
+    return out;
+  };
+  const left = parsePart(halves[0] ?? "");
+  const right = halves.length === 2 ? parsePart(halves[1] ?? "") : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isBlockedCanonicalHost(canonical: string): boolean {
+  const host = canonical.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host) return true;
+  if (BLOCKED_METADATA_HOSTNAMES.has(host)) return true;
+
+  // Canonical dotted-quad IPv4
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    return isBlockedIpv4Octets(
+      Number(ipv4Match[1]),
+      Number(ipv4Match[2]),
+      Number(ipv4Match[3]),
+      Number(ipv4Match[4]),
+    );
+  }
+
+  // Canonical IPv6 checks (from URL parser)
+  if (host.includes(":")) {
+    if (host === "::" || host === "fd00:ec2::254") return true;
+    if (/^(?:fe[89ab][0-9a-f]:|ff[0-9a-f]{2}:)/i.test(host)) return true;
+
+    // IPv4-mapped (::ffff:hi:lo or ::ffff:a.b.c.d), SIIT (::ffff:0:hi:lo), or IPv4-compatible (::hi:lo)
+    const mappedHex = /^::(?:ffff:(?:0:)?)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(host);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1] ?? "0", 16);
+      const lo = parseInt(mappedHex[2] ?? "0", 16);
+      if (isBlockedIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff)) {
+        return true;
+      }
+    }
+    const mappedSingleHex = /^::(?:ffff:(?:0:)?)?([0-9a-f]{1,4})$/i.exec(host);
+    if (mappedSingleHex) {
+      const lo = parseInt(mappedSingleHex[1] ?? "0", 16);
+      if (lo !== 1) {
+        // ::1 is loopback (handled separately); ::0, ::2..::ffff map into 0.0.0.0/8
+        return true;
+      }
+    }
+    const mappedDotted = /^::(?:ffff:(?:0:)?)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i.exec(host);
+    if (mappedDotted) {
+      return isBlockedIpv4Octets(
+        Number(mappedDotted[1]),
+        Number(mappedDotted[2]),
+        Number(mappedDotted[3]),
+        Number(mappedDotted[4]),
+      );
+    }
+
+    // NAT64 well-known prefix 64:ff9b::/96 (RFC 6052) and local-use 64:ff9b:1::/48 (RFC 8215)
+    const hextets = expandIpv6Hextets(host);
+    if (hextets && hextets[0] === 0x0064 && hextets[1] === 0xff9b) {
+      const h2 = hextets[2] ?? 0;
+      const h3 = hextets[3] ?? 0;
+      const h4 = hextets[4] ?? 0;
+      const h5 = hextets[5] ?? 0;
+      const h6 = hextets[6] ?? 0;
+      const h7 = hextets[7] ?? 0;
+      if (h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) {
+        if (isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff)) {
+          return true;
+        }
+      } else if (h2 === 0x0001) {
+        if (h3 === 0 && h4 === 0 && h5 === 0) {
+          if (isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff)) {
+            return true;
+          }
+        } else {
+          if (
+            isBlockedIpv4Octets((h3 >> 8) & 0xff, h3 & 0xff, (h4 >> 8) & 0xff, (h5 >> 8) & 0xff) ||
+            ((h6 !== 0 || h7 !== 0) &&
+              isBlockedIpv4Octets((h6 >> 8) & 0xff, h6 & 0xff, (h7 >> 8) & 0xff, h7 & 0xff))
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function stripPortAndBrackets(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.startsWith("[")) {
+    const close = trimmed.indexOf("]");
+    if (close !== -1) {
+      return trimmed.slice(0, close + 1);
+    }
+  }
+  const colonCount = (trimmed.match(/:/g) ?? []).length;
+  if (colonCount === 1) {
+    return trimmed.slice(0, trimmed.indexOf(":"));
+  }
+  return trimmed;
+}
+
+/**
+ * Returns true if a hostname or host[:port] targets a cloud metadata endpoint,
+ * link-local address, unspecified address, AWS IPv6 IMDS (`fd00:ec2::254`),
+ * or IPv4-mapped/IPv4-compatible/SIIT IPv6 metadata/unspecified range (including
+ * decimal, hex, octal, and trailing-dot encodings).
+ */
+export function isBlockedLlmHost(rawHost: string): boolean {
+  const hostPart = stripPortAndBrackets(rawHost);
+  if (!hostPart) return true;
+  const candidate = hostPart.includes(":") && !hostPart.startsWith("[") ? `[${hostPart}]` : hostPart;
+  try {
+    const parsed = new URL(`https://${candidate}`);
+    if (isBlockedCanonicalHost(parsed.hostname)) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  return isBlockedCanonicalHost(hostPart);
+}
 
 /**
  * Parse comma- or whitespace-separated host entries from `LLM_SELF_HOSTED_ALLOWLIST`.
@@ -631,9 +788,9 @@ export function parseSelfHostedAllowlist(raw: string | undefined): Set<string> {
   const out = new Set<string>();
   if (!raw) return out;
   for (const part of raw.split(/[\s,]+/)) {
-    const entry = part.trim().toLowerCase();
+    const entry = part.trim().toLowerCase().replace(/\.+$/, "");
     if (!entry || entry.includes("*") || entry.includes("/") || entry.includes("@") || entry.includes("?") || entry.includes("#")) continue;
-    if (BLOCKED_SELF_HOSTED_HOST_RE.test(entry)) continue;
+    if (isBlockedLlmHost(entry)) continue;
     out.add(entry);
   }
   return out;
@@ -642,9 +799,10 @@ export function parseSelfHostedAllowlist(raw: string | undefined): Set<string> {
 function isSelfHostedAllowed(parsed: URL, env: LlmBaseUrlEnv): boolean {
   const allowlist = parseSelfHostedAllowlist(env.LLM_SELF_HOSTED_ALLOWLIST);
   if (allowlist.size === 0) return false;
-  const hostname = parsed.hostname.toLowerCase();
-  const host = parsed.host.toLowerCase();
-  if (BLOCKED_SELF_HOSTED_HOST_RE.test(hostname)) return false;
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  const host = parsed.port ? `${hostname}:${parsed.port}` : hostname;
+  if (isBlockedLlmHost(hostname)) return false;
+  if (isLoopbackHostname(hostname) && !llmLoopbackAllowed(env)) return false;
   if (parsed.protocol === "https:") {
     return allowlist.has(host) || (parsed.port === "" && allowlist.has(hostname));
   }
@@ -691,6 +849,9 @@ export function resolveLlmBaseUrl(
     return defaultUrl;
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return defaultUrl;
+  }
+  if (isBlockedLlmHost(parsed.hostname)) {
     return defaultUrl;
   }
   const normalized = parsed.href.replace(/\/+$/, "");
