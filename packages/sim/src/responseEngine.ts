@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -408,15 +409,20 @@ export class DualResponseEngine {
     return sampleDraw ? { use: true } : { use: false };
   }
 
-  private buildCacheKey(ctx: ResponseRoutingContext, promptFingerprint: string): string {
-    const hash = hash32(
-      ctx.surface,
-      ctx.archetype ?? "default",
-      ctx.intent,
-      ctx.city ?? "any",
-      promptFingerprint,
-    );
-    return `${ctx.surface}:${ctx.intent}:${hash.toString(16)}`;
+  private buildCacheKey(ctx: ResponseRoutingContext, systemPrompt: string, userPrompt: string, checkBrandLeak?: boolean): string {
+    const hash = createHash("sha256")
+      .update(JSON.stringify([
+        ctx.surface,
+        ctx.archetype ?? "default",
+        ctx.intent,
+        ctx.city ?? "any",
+        systemPrompt,
+        userPrompt,
+        ctx.ownCanary ?? "",
+        checkBrandLeak === true,
+      ]))
+      .digest("hex");
+    return `${ctx.surface}:${ctx.intent}:${hash}`;
   }
 
   private loadCassette(path: string): void {
@@ -470,7 +476,7 @@ export class DualResponseEngine {
     checkBrandLeak?: boolean;
   }): Promise<GeneratedTextResult> {
     const { routing, cannedText, systemPrompt, userPrompt, exactGuard, checkBrandLeak } = params;
-    const cacheKey = this.buildCacheKey(routing, `${systemPrompt.length}:${userPrompt}`);
+    const cacheKey = this.buildCacheKey(routing, systemPrompt, userPrompt, checkBrandLeak);
 
     if (exactGuard) {
       this.exactGuardCalls++;
