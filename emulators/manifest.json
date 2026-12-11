@@ -456,7 +456,7 @@
         "packages/mock-services/src/services/beacon.ts"
       ],
       "status": "unverified",
-      "contractHash": "3be83d267fa605701a6a07588f0c01ff9fc5137bddf0c4d0d7e72eb2e97a050b",
+      "contractHash": "97b772f98296049dad279166c765f432578961aec2385abc8ae3352087ebbb05",
       "notes": "Stateful Dub.co short link and attribution beacon twin."
     },
     {

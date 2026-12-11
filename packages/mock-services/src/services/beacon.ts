@@ -165,6 +165,9 @@ export async function handleBeaconAndDubRequest(
     }
     const domain = strField(body, "domain", "go.ntwrk.party");
     const slug = strField(body, "key") || ctx.registry.nextId(ctx.state, "slug");
+    if (ctx.state.dubBySlug.has(slug)) {
+      return { service: "dub", response: jsonResponse({ error: "key already exists" }, 409) };
+    }
     const id = ctx.registry.nextId(ctx.state, "dub");
     const shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(slug)}`;
     const link: DubLinkRecord = {
