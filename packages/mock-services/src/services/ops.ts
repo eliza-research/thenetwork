@@ -1175,11 +1175,12 @@ export async function handleOpsRequest(
       const cityArg = (strField(args, "city") || strField(args, "location")).trim().toLowerCase();
       const kwArg = (strField(args, "keywords") || strField(args, "query") || strField(args, "q")).trim().toLowerCase();
       const limit = Math.max(1, Math.min(100, numField(args, "limit", 50)));
-      const bounties = [...ctx.state.rentahumanBounties.values()]
+      const page = Math.max(1, Math.floor(numField(args, "page", 1) || 1));
+      const filtered = [...ctx.state.rentahumanBounties.values()]
         .filter((b) => !cityArg || b.city.toLowerCase() === cityArg || cityArg.includes(b.city.toLowerCase()))
-        .filter((b) => !kwArg || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(kwArg))
-        .slice(0, limit);
-      const payload = { bounties, total: bounties.length };
+        .filter((b) => !kwArg || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(kwArg));
+      const bounties = filtered.slice((page - 1) * limit, page * limit);
+      const payload = { bounties, total: filtered.length, page };
       return {
         service: "rentahuman",
         response: jsonResponse(
