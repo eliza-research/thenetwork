@@ -389,6 +389,8 @@ export async function handleWdaRequest(
     }
 
     if (req.method === "GET" && actionPath === "/screenshot") {
+      const blocked = wdaDeviceGate(ios, headers, rateMeta);
+      if (blocked) return blocked;
       recordAction(ctx, sessionId, "screenshot");
       return {
         service: "wda",
