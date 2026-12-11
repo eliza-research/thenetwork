@@ -13,11 +13,15 @@ import {
 
 function normalizeCity(raw: string): SeedCity | "" {
   const s = raw.trim().toLowerCase();
-  if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
-  if (s === "sf" || s.includes("san francisco") || s.includes("bay area")) return "sf";
-  if (s === "la" || s.includes("los angeles")) return "la";
-  if (s === "chicago" || s === "chi") return "chicago";
-  if (s === "miami" || s === "mia") return "miami";
+  // Accept the "City, ST" location spelling the seed jobs themselves carry
+  // (e.g. "Chicago, IL", "NYC, NY"), not only bare codes/names; an
+  // unrecognized city silently disables the filter and returns every city.
+  const code = /^(nyc|sf|la|chi|mia)(?:\s*,.*)?$/.exec(s)?.[1];
+  if (code === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
+  if (code === "sf" || s.includes("san francisco") || s.includes("bay area")) return "sf";
+  if (code === "la" || s.includes("los angeles")) return "la";
+  if (code === "chi" || s.includes("chicago")) return "chicago";
+  if (code === "mia" || s.includes("miami")) return "miami";
   return "";
 }
 
