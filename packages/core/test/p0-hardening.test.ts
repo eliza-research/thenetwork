@@ -379,6 +379,11 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       "SSN [REDACTED_SSN] and email [email]",
     );
     expect(maskPii("Unicode dash 123–45–6789")).toBe("Unicode dash [REDACTED_SSN]");
+    expect(maskPii("My SSN is 123 45 6789 and I live in 10001.")).toBe(
+      "My SSN is [REDACTED_SSN] and I live in 10001.",
+    );
+    expect(maskPii("SSN 987.65.4321")).toBe("SSN [REDACTED_SSN]");
+    expect(maskPii("SSN 123-45 6789")).toBe("SSN [REDACTED_SSN]");
   });
 
   it("8. ReviewJudgeWorker: non-collapsing city scaling, immutable minor frontier lock, and non-terminal budget_reached recovery", async () => {
