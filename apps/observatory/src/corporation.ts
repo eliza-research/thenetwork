@@ -928,7 +928,12 @@ export class ObservatoryCorporationRuntime {
       if (rb.ok) updatedProposal = rb.proposal;
     } else {
       // Confirm SelfEvolutionEngine refuses merge when humanApproved=false.
-      this.corporation.selfEvolution.mergeWithHumanSignOff(proposalId, reviewer, false, evidence);
+      this.corporation.selfEvolution.mergeWithHumanSignOff(
+        proposalId,
+        reviewer,
+        false,
+        input.reviewerAgeEvidence ?? { personId: reviewer, statedAge: 30 },
+      );
     }
 
     const record: CorporationEvolutionDecision = {
