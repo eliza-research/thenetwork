@@ -872,7 +872,7 @@ export async function handleVenuesRequest(
     const id = decodeURIComponent(toggleMatch[1]!);
     const body = await parseJsonBody(req);
     const knownStatuses = ["OPERATIONAL", "CLOSED_TEMPORARILY", "CLOSED_TEMPORARY", "CLOSED_PERMANENTLY", "CLOSED_PERMANENT"];
-    if (typeof body.status !== "string" || !knownStatuses.includes(body.status.trim().toUpperCase()))) {
+    if (typeof body.status !== "string" || !knownStatuses.includes(body.status.trim().toUpperCase())) {
       return { service: "venues", response: jsonResponse({ ok: false, error: `Unknown venue status: ${String(body.status)}` }, 400) };
     }
     const rawStatus = strField(body, "status", "").trim().toUpperCase();
