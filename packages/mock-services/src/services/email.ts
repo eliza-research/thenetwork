@@ -539,8 +539,9 @@ export async function handleEmailRequest(
   const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
   const bodyHash = sha256Hex(JSON.stringify(body));
 
+  const idempotencyScope = `${provider}:${subPath}:${idempotencyKey ?? ""}`;
   if (idempotencyKey) {
-    const prev = ctx.state.emailIdempotency.get(`${provider}:${idempotencyKey}`);
+    const prev = ctx.state.emailIdempotency.get(idempotencyScope);
     if (prev) {
       if (prev.bodyHash !== bodyHash) {
         return { service: provider, response: jsonResponse({ error: "idempotency_conflict" }, 409, headers), rateLimit: rateMeta };
@@ -723,7 +724,7 @@ export async function handleEmailRequest(
   }
 
   if (idempotencyKey) {
-    ctx.state.emailIdempotency.set(`${provider}:${idempotencyKey}`, { bodyHash, response: respBody });
+    ctx.state.emailIdempotency.set(idempotencyScope, { bodyHash, response: respBody });
   }
 
   const response =
