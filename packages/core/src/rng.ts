@@ -61,6 +61,16 @@ export class Rng {
       return s + w;
     }, 0);
     if (total <= 0) throw new Error("weighted pick weights must sum to more than zero");
+    if (!Number.isFinite(total)) {
+      // Finite weights can still overflow the sum (1e308 + 1e308), which
+      // would make r Infinity and always fall through to the last item.
+      // Draw in units of the largest weight instead; the proportions --
+      // and so the pick -- are the same, and the scaled total is finite.
+      const max = Math.max(...items.map(([, w]) => w));
+      let r = this.next() * items.reduce((s, [, w]) => s + w / max, 0);
+      for (const [item, w] of items) { if ((r -= w / max) < 0) return item; }
+      return items[items.length - 1]![0];
+    }
     let r = this.next() * total;
     for (const [item, w] of items) { if ((r -= w) < 0) return item; }
     return items[items.length - 1]![0];

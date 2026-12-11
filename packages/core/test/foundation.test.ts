@@ -104,6 +104,17 @@ describe("core foundation: Rng.weighted refuses weights it cannot draw from", ()
     expect(() => rng.weighted([["a", Number.POSITIVE_INFINITY], ["b", 1]])).toThrow(/finite/);
   });
 
+  it("draws huge-but-proportional weights instead of always returning the last item", () => {
+    // 1e308 + 1e308 overflows the total to Infinity; the draw must still
+    // land on either item, not fall through to the last one every time.
+    const picks = new Set<string>();
+    for (let seed = 0; seed < 20; seed++) {
+      picks.add(new Rng(seed).weighted([["a", 1e308], ["b", 1e308]]));
+    }
+    expect(picks).toEqual(new Set(["a", "b"]));
+    expect(new Rng(7).weighted([["a", 0], ["b", 1e308], ["c", 1e308]])).not.toBe("a");
+  });
+
   it("still never picks a zero-weight item beside a positive one", () => {
     expect(new Rng(7).weighted([["a", 0], ["b", 1]])).toBe("b");
   });
