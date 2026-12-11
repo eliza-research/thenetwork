@@ -31,6 +31,7 @@ import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { memberQualityBandOf, memberVampireTierOf, pairLeagueAndVampireReason, pairReason } from "../src/filters.ts";
 import type { EntityId, PackVectors } from "../src/match/mod.ts";
+import { humanVectorOf } from "../src/humanVector.ts";
 import { networkPack } from "../src/packs/network/index.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import { World } from "../src/world.ts";
@@ -307,4 +308,20 @@ describe("league gap uses the pair gate standings", () => {
     expect(pairReason(w, "a", "b", "professional", "Mentor")).toBe("league_gap_uncompensated");
     expect(pairReason(w, "a", "b", "professional", "Mentor", [90, admitted!.standing])).toBeNull();
   });
+});
+
+test("a partner's no-show does not lower the attendee's showUpRate", () => {
+  const input = emptyInput();
+  input.members = [baseMember("a"), baseMember("b")];
+  input.interactions = [1, 2, 3].map(i => ({
+    id: `i${i}`, kind: "intro" as const, category: "social" as const,
+    participants: ["a", "b"], at: input.now - i * DAY, outcome: "no_show" as const, noShowBy: ["b"],
+  }));
+  input.reliability = {
+    a: { noShows: 0, completedSinceLastNoShow: 3 },
+    b: { noShows: 3, completedSinceLastNoShow: 0 },
+  };
+  const w = new World(input, resolveConfig({}), localEmbed);
+  expect(humanVectorOf(w, "a")!.behavioral.showUpRate).toBeCloseTo(7.25 / 8, 5);
+  expect(humanVectorOf(w, "b")!.behavioral.showUpRate).toBeCloseTo(4.25 / 8, 5);
 });

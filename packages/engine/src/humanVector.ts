@@ -427,7 +427,10 @@ function buildWorldVectorCache(w: World): WorldVectorCache {
     if (r.at > now) continue;
     for (const id of r.participants) {
       if (r.outcome === "completed") bumpAtt(id, "completed");
-      else if (r.outcome === "no_show") bumpAtt(id, "noShow");
+      // A no-show is attributed to the member who did not come, not to
+      // everyone on the record. Records without attribution are covered
+      // by the reliability counts, which are already per-member.
+      else if (r.outcome === "no_show" && r.noShowBy?.includes(id)) bumpAtt(id, "noShow");
       if (r.outcome !== "pending") bumpAtt(id, "resolved");
     }
   }
