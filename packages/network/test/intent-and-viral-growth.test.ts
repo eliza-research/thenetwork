@@ -81,6 +81,46 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(minorEx).toMatchObject({ kind: "refused", reason: "adults_only" });
   });
 
+  test("2b. service offerings outside the photographer list route the same way", () => {
+    // Same shape as test 2: the offering-profession lexicon is shared by classify,
+    // parseNaturalGigIntent and parseExchangeCommand, so all three must know the role.
+    const cases: [phrase: string, gigCategory: string, exCategory: string, exSub: string][] = [
+      ["I'm a bartender offering bartending services", "event_staff", "items", "items_general"],
+      ["I'm a copywriter offering editing services", "writing_ops", "items", "items_general"],
+      ["I'm an editor offering editing services", "writing_ops", "items", "items_general"],
+      ["I'm a server offering serving services", "event_staff", "items", "items_general"],
+      ["I'm a musician offering music lessons", "creative", "services", "services_general"],
+      ["I'm an illustrator offering illustration services", "creative", "items", "items_general"],
+    ];
+    for (const [phrase, gigCategory, exCategory, exSub] of cases) {
+      const c = classify(phrase);
+      expect(c.kind).toBe("people_request");
+      expect(c.desireId).toBe("offer_local_service");
+      expect(c.category).toBe("help");
+      expect(c.abuse).toEqual([]);
+
+      const gig = parseNaturalGigIntent(phrase);
+      expect(gig).toMatchObject({ side: "offering", category: gigCategory });
+
+      const cmd = peonGigSearchCommand(phrase);
+      expect(cmd).toMatchObject({ kind: "draft", terms: { categories: [gigCategory] } });
+
+      const ex = parseExchangeCommand(phrase, { age: 27, source: "thread", defaultCity: "nyc" });
+      expect(ex.kind).toBe("command");
+      if (ex.kind === "command" && ex.command.kind === "create") {
+        expect(ex.command.draft.side).toBe("offering");
+        expect(ex.command.draft.category).toBe(exCategory);
+        expect(ex.command.draft.subCategory).toBe(exSub);
+      } else {
+        throw new Error("expected exchange create command");
+      }
+    }
+
+    // A bare job title with no offering verb is still not an offering.
+    expect(parseNaturalGigIntent("I'm an editor at a magazine")).toBeUndefined();
+    expect(peonGigSearchCommand("I'm an editor at a magazine")).toBeUndefined();
+  });
+
   test("3. 'I want to hire a React dev' routes to hiring job posting without misclassifying as job seeker", () => {
     const phrase = "I want to hire a React dev";
     const c = classify(phrase);
