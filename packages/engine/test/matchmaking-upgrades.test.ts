@@ -485,6 +485,39 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(transit).toBeLessThanOrEqual(1);
     });
 
+    it("applies the wants_kids_soon dealbreaker to the partner's kids timeline, not its opposite", () => {
+      const mkPair = (d2tags: string[]) => {
+        const input = emptyInput({
+          members: [
+            baseMember("d1", { apps: ["slop"] }),
+            baseMember("d2", { apps: ["slop"] }),
+          ],
+          facets: [
+            {
+              id: "df1", memberId: "d1", app: "slop", kind: "preference", value: "prefs",
+              tags: ["dating:dealbreaker:wants_kids_soon"], scope: "matchable", provenance: "said", confidence: 1,
+            },
+            {
+              id: "df2", memberId: "d2", app: "slop", kind: "fact", value: "vals",
+              tags: d2tags, scope: "matchable", provenance: "said", confidence: 1,
+            },
+          ],
+        });
+        const profiles = slopProfiles(input);
+        return statedDealbreaker(profiles.get("d1")!, profiles.get("d2")!);
+      };
+
+      // Timeline branch: a partner who wants kids soon IS the dealbreaker hit.
+      expect(mkPair(["slop:kids_timeline:soon"])).toBe("wants_kids_soon");
+      // ...and a partner who does not want kids soon is NOT.
+      expect(mkPair(["slop:kids_timeline:never"])).toBeUndefined();
+      expect(mkPair(["slop:kids_timeline:later_5y"])).toBeUndefined();
+      expect(mkPair(["slop:kids_timeline:no"])).toBeUndefined();
+      // Fallback branch (no timeline recorded): wantsKids is the proxy.
+      expect(mkPair(["slop:wants_kids:no"])).toBeUndefined();
+      expect(mkPair(["slop:wants_kids:yes"])).toBe("wants_kids_soon");
+    });
+
     it("returns exact 1.00 newcomer reliability multiplier and decays smoothly on late_arrival / ghost_after_yes", () => {
       const newcomer: ReliabilityEvidence = { noShows: 0, completedSinceLastNoShow: 0 };
       expect(networkReliabilityMultiplier(newcomer)).toBe(1);
