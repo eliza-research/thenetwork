@@ -22,19 +22,23 @@ function matchesQuery(haystack: string, q: string): boolean {
 function normalizeCityParam(raw: string): string {
   const s = raw.trim().toLowerCase();
   if (!s) return "";
-  if (s.includes("new york") || s === "ny" || s === "nyc" || s.includes("brooklyn") || s.includes("manhattan")) {
+  // Accept the "City, ST" spelling ("NYC, NY", "SF, CA") as well as bare
+  // codes/names, like the YC city filter; an unrecognized spelling otherwise
+  // matches no seed city and silently returns zero jobs.
+  const code = /^(nyc|sf|la|chi|mia)(?:\s*,.*)?$/.exec(s)?.[1];
+  if (s.includes("new york") || s === "ny" || code === "nyc" || s.includes("brooklyn") || s.includes("manhattan")) {
     return "nyc";
   }
-  if (s.includes("san francisco") || s === "sf" || s.includes("bay area")) {
+  if (s.includes("san francisco") || code === "sf" || s.includes("bay area")) {
     return "sf";
   }
-  if (s.includes("los angeles") || s === "la" || s.includes("santa monica")) {
+  if (s.includes("los angeles") || code === "la" || s.includes("santa monica")) {
     return "la";
   }
-  if (s.includes("chicago") || s === "chi") {
+  if (s.includes("chicago") || code === "chi") {
     return "chicago";
   }
-  if (s.includes("miami") || s === "mia") {
+  if (s.includes("miami") || code === "mia") {
     return "miami";
   }
   return s;
