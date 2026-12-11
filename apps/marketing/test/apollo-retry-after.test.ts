@@ -10,23 +10,26 @@ async function searchAfter429(retryAfter: string): Promise<{ ok: boolean; calls:
   const store = new MemoryMarketingStore({ clock });
   const sleeps: number[] = [];
   let calls = 0;
-  const fetchFn: typeof fetch = async () => {
+  const fetchFn: typeof fetch = () => {
     calls += 1;
     if (calls === 1) {
-      return new Response(JSON.stringify({ error: "rate_limited" }), {
-        status: 429,
-        headers: { "retry-after": retryAfter },
-      });
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: "rate_limited" }), {
+          status: 429,
+          headers: { "retry-after": retryAfter },
+        }),
+      );
     }
-    return new Response(JSON.stringify({ people: [] }), { status: 200 });
+    return Promise.resolve(new Response(JSON.stringify({ people: [] }), { status: 200 }));
   };
   const apollo = createApolloEnrichmentAdapter({
     store,
     clock,
     fetchFn,
     env: { APOLLO_API_KEY: "ap_k", MARKETING_LIVE_BILLING: "1" },
-    sleepFn: async (ms: number) => {
+    sleepFn: (ms: number) => {
       sleeps.push(ms);
+      return Promise.resolve();
     },
   });
   const result = await apollo.searchPeople({ city: "nyc" });
