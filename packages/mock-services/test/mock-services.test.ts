@@ -968,4 +968,32 @@ describe("packages/mock-services external HTTP contracts", () => {
     expect(injectRes.row.fromEmail).toBe("sender@alias.test");
     expect(injectRes.row.snippet).toBe("Hello from alias");
   });
+
+  it("reports the full matching YC total, not the limited page size", async () => {
+    const jobsPage = await (await fetch(`${mock.url}/jobs/yc/jobs?limit=1`)).json() as {
+      jobs: unknown[];
+      total: number;
+    };
+    const jobsAll = await (await fetch(`${mock.url}/jobs/yc/jobs?limit=50`)).json() as {
+      jobs: unknown[];
+      total: number;
+    };
+    expect(jobsPage.jobs).toHaveLength(1);
+    expect(jobsAll.jobs.length).toBeGreaterThan(1);
+    expect(jobsPage.total).toBe(jobsAll.jobs.length);
+    expect(jobsAll.total).toBe(jobsAll.jobs.length);
+
+    const cofoundersPage = await (await fetch(`${mock.url}/jobs/yc/cofounders?limit=1`)).json() as {
+      cofounders: unknown[];
+      total: number;
+    };
+    const cofoundersAll = await (await fetch(`${mock.url}/jobs/yc/cofounders?limit=50`)).json() as {
+      cofounders: unknown[];
+      total: number;
+    };
+    expect(cofoundersPage.cofounders).toHaveLength(1);
+    expect(cofoundersAll.cofounders.length).toBeGreaterThan(1);
+    expect(cofoundersPage.total).toBe(cofoundersAll.cofounders.length);
+    expect(cofoundersAll.total).toBe(cofoundersAll.cofounders.length);
+  });
 });

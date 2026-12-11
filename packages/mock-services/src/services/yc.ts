@@ -61,14 +61,14 @@ export async function handleYcRequest(
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("role") ?? "").trim();
     const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
 
-    const jobs = [...l2.ycJobs.values()]
+    const matchingJobs = [...l2.ycJobs.values()]
       .filter((j) => (!city || j.city === city || j.remote))
-      .filter((j) => matchesQuery(`${j.company} ${j.title} ${j.description} ${j.skills.join(" ")}`, q))
-      .slice(0, limit);
+      .filter((j) => matchesQuery(`${j.company} ${j.title} ${j.description} ${j.skills.join(" ")}`, q));
+    const jobs = matchingJobs.slice(0, limit);
 
     return {
       service: "yc",
-      response: jsonResponse({ platform: "ycombinator", jobs, total: jobs.length }),
+      response: jsonResponse({ platform: "ycombinator", jobs, total: matchingJobs.length }),
       requestSummary: { op: "list_jobs", city, q },
       responseSummary: { count: jobs.length },
     };
@@ -80,10 +80,11 @@ export async function handleYcRequest(
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").trim();
     const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
 
-    const cofounders = [...l2.ycCofounders.values()]
+    const matchingCofounders = [...l2.ycCofounders.values()]
       .filter((c) => (!city || c.city === city))
       .filter((c) => (!role || c.role === role || c.lookingFor === role))
-      .filter((c) => matchesQuery(`${c.name} ${c.domain} ${c.bio} ${c.skills.join(" ")}`, q))
+      .filter((c) => matchesQuery(`${c.name} ${c.domain} ${c.bio} ${c.skills.join(" ")}`, q));
+    const cofounders = matchingCofounders
       .slice(0, limit)
       .map((c) => ({
         ...c,
@@ -95,7 +96,7 @@ export async function handleYcRequest(
 
     return {
       service: "yc",
-      response: jsonResponse({ platform: "ycombinator", cofounders, total: cofounders.length }),
+      response: jsonResponse({ platform: "ycombinator", cofounders, total: matchingCofounders.length }),
       requestSummary: { op: "list_cofounders", city, role, q },
       responseSummary: { count: cofounders.length },
     };
