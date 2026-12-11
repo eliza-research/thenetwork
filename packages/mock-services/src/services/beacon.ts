@@ -1,6 +1,14 @@
 import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { BeaconEventRecord, DubLinkRecord } from "../state.ts";
 
+function safeDecode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 function sanitizeBeaconEvent(
   ctx: ServiceContext,
   raw: Record<string, unknown>,
@@ -212,7 +220,10 @@ export async function handleBeaconAndDubRequest(
 
   const dubLinkMatch = /^\/ops\/dub\/links\/([^/]+)$/.exec(path);
   if (dubLinkMatch && req.method === "GET") {
-    const rawId = decodeURIComponent(dubLinkMatch[1]!);
+    const rawId = safeDecode(dubLinkMatch[1]!);
+    if (rawId === null) {
+      return { service: "dub", response: jsonResponse({ error: "invalid link identifier encoding" }, 400) };
+    }
     const link = resolveDubLink(ctx, rawId);
     if (!link) {
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
@@ -225,17 +236,23 @@ export async function handleBeaconAndDubRequest(
   }
 
   if (dubLinkMatch && req.method === "PATCH") {
-    const rawId = decodeURIComponent(dubLinkMatch[1]!);
+    const rawId = safeDecode(dubLinkMatch[1]!);
+    if (rawId === null) {
+      return { service: "dub", response: jsonResponse({ error: "invalid link identifier encoding" }, 400) };
+    }
     const link = resolveDubLink(ctx, rawId);
     if (!link) {
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
     }
     const body = await parseJsonBody(req);
+    const nextKey = strField(body, "key");
+    if (nextKey && nextKey !== link.key && ctx.state.dubBySlug.has(nextKey)) {
+      return { service: "dub", response: jsonResponse({ error: `slug '${nextKey}' already exists` }, 409) };
+    }
     const nextUrl = strField(body, "url");
     if (nextUrl) link.destinationUrl = nextUrl;
     const nextDomain = strField(body, "domain");
     if (nextDomain) link.domain = nextDomain;
-    const nextKey = strField(body, "key");
     if (nextKey && nextKey !== link.key) {
       ctx.state.dubBySlug.delete(link.key);
       link.key = nextKey;
@@ -255,7 +272,10 @@ export async function handleBeaconAndDubRequest(
   }
 
   if (dubLinkMatch && req.method === "DELETE") {
-    const rawId = decodeURIComponent(dubLinkMatch[1]!);
+    const rawId = safeDecode(dubLinkMatch[1]!);
+    if (rawId === null) {
+      return { service: "dub", response: jsonResponse({ error: "invalid link identifier encoding" }, 400) };
+    }
     const link = resolveDubLink(ctx, rawId);
     if (!link) {
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
@@ -298,7 +318,10 @@ export async function handleBeaconAndDubRequest(
 
   const goMatch = /^\/go\/([^/]+)$/.exec(path);
   if (goMatch && req.method === "GET") {
-    const slug = decodeURIComponent(goMatch[1]!);
+    const slug = safeDecode(goMatch[1]!);
+    if (slug === null) {
+      return { service: "dub", response: jsonResponse({ error: "invalid shortlink encoding" }, 400) };
+    }
     const id = ctx.state.dubBySlug.get(slug);
     const link = id ? ctx.state.dubLinks.get(id) : undefined;
     if (!link) {
