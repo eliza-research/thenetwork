@@ -43,12 +43,12 @@ export function pgEnv(url: string): Record<string, string> {
   const u = new URL(url);
   const q = u.searchParams;
   const env: Record<string, string> = {
-    PGHOST: q.get("host") ?? u.hostname.replace(/^\[|\]$/g, ""),
-    PGPORT: q.get("port") ?? (u.port || "5432"),
-    PGDATABASE: q.get("dbname") ?? decodeURIComponent(u.pathname.slice(1)),
-    PGUSER: q.get("user") ?? decodeURIComponent(u.username),
+    PGHOST: q.get("host") || u.hostname.replace(/^\[|\]$/g, ""),
+    PGPORT: q.get("port") || (u.port || "5432"),
+    PGDATABASE: q.get("dbname") || decodeURIComponent(u.pathname.slice(1)),
+    PGUSER: q.get("user") || decodeURIComponent(u.username),
   };
-  const password = q.get("password") ?? (u.password ? decodeURIComponent(u.password) : null);
+  const password = q.get("password") || (u.password ? decodeURIComponent(u.password) : null);
   if (password) env.PGPASSWORD = password;
   const params: Record<string, string> = {
     sslmode: "PGSSLMODE", sslrootcert: "PGSSLROOTCERT", sslcert: "PGSSLCERT",
@@ -56,6 +56,7 @@ export function pgEnv(url: string): Record<string, string> {
     connect_timeout: "PGCONNECT_TIMEOUT", options: "PGOPTIONS",
     application_name: "PGAPPNAME", channel_binding: "PGCHANNELBINDING",
     target_session_attrs: "PGTARGETSESSIONATTRS", hostaddr: "PGHOSTADDR",
+    sslpassword: "PGSSLPASSWORD", passfile: "PGPASSFILE", service: "PGSERVICE",
   };
   for (const [param, name] of Object.entries(params)) {
     const value = q.get(param);
