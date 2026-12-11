@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
