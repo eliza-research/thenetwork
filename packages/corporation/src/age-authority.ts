@@ -146,9 +146,18 @@ export interface AgeResolution {
   minorSignalAt: number | null;
   ageConflict: boolean;
   barred: boolean;
-  blockCode?: "MINOR_EXCLUDED" | "AGE_CONFLICT_BLOCKED" | "MINOR_SIGNAL_BLOCKED" | "PERSON_BARRED" | "AGE_UNVERIFIED";
+  blockCode?:
+    | "MINOR_EXCLUDED"
+    | "AGE_CONFLICT_BLOCKED"
+    | "MINOR_SIGNAL_BLOCKED"
+    | "PERSON_BARRED"
+    | "AGE_UNVERIFIED"
+    | "AGE_EVIDENCE_SUBJECT_MISMATCH";
   blockReason?: string;
 }
+
+/** Block code returned when caller-supplied age evidence names someone other than the action's subject. */
+export const AGE_EVIDENCE_SUBJECT_MISMATCH = "AGE_EVIDENCE_SUBJECT_MISMATCH";
 
 export interface AgeAuthorityOptions {
   clock?: Clock;
@@ -375,8 +384,82 @@ export class AgeAuthority {
   }
 
   /**
+   * Adult gate for an action taken by a known subject (payout recipient, voter, unit holder,
+   * contributor, promoter, counterparty, member, reviewer).
+   *
+   * The subject id named by the action is authoritative. Caller-supplied `evidence` can add
+   * readings about that subject but can never choose whose stored history is consulted:
+   * - evidence naming a different person fails closed with `AGE_EVIDENCE_SUBJECT_MISMATCH`
+   *   and writes nothing (so a mismatched attempt cannot poison either record);
+   * - evidence with a missing or blank `personId` is bound to the subject;
+   * - the action's own declared age and `evidence.statedAge` are both kept as readings, so the
+   *   youngest reading wins and a minor/adult disagreement raises the conflict bar.
+   *
+   * When the action names no subject, the evidence's own `personId` (if any) is used.
+   */
+  assertAdultSubject(
+    subject: { personId?: string; statedAge?: number },
+    evidence: AgeEvidence | undefined,
+    domainLabel: string,
+    minAge = ADULT_AGE,
+  ):
+    | { ok: true; age: number; resolution: AgeResolution }
+    | { ok: false; code: string; reason: string; resolution: AgeResolution } {
+    const subjectId = subject.personId?.trim() || undefined;
+    const evidenceId = evidence?.personId?.trim() || undefined;
+    if (subjectId && evidenceId && evidenceId !== subjectId) {
+      const blockReason = "Age evidence names a different person than the subject of this action.";
+      return {
+        ok: false,
+        code: AGE_EVIDENCE_SUBJECT_MISMATCH,
+        reason: `${domainLabel}: ${blockReason}`,
+        resolution: {
+          personId: subjectId,
+          effectiveAge: null,
+          birthDateAge: null,
+          allReadings: [],
+          canJoin: false,
+          isMinor: true,
+          isAdultVerified: false,
+          minorSignalAt: null,
+          ageConflict: false,
+          barred: false,
+          blockCode: AGE_EVIDENCE_SUBJECT_MISMATCH,
+          blockReason,
+        },
+      };
+    }
+
+    const personId = subjectId ?? evidenceId;
+    const priorReadings = [...(evidence?.priorReadings ?? [])];
+    let statedAge = evidence?.statedAge;
+    if (subject.statedAge !== undefined) {
+      if (statedAge === undefined) statedAge = subject.statedAge;
+      else if (subject.statedAge !== statedAge) priorReadings.push(subject.statedAge);
+    }
+
+    const bound: AgeEvidence = { ...evidence };
+    delete bound.personId;
+    delete bound.statedAge;
+    delete bound.priorReadings;
+    return this.assertAdult(
+      {
+        ...bound,
+        ...(personId ? { personId } : {}),
+        ...(statedAge !== undefined ? { statedAge } : {}),
+        ...(priorReadings.length > 0 ? { priorReadings } : {}),
+      },
+      domainLabel,
+      minAge,
+    );
+  }
+
+  /**
    * Enforce strict adult-only eligibility for commercial, ownership, governance,
    * compute, mission, video, evolution, or flywheel domains.
+   *
+   * Callers that act on behalf of a known subject must use `assertAdultSubject` so that
+   * caller-supplied evidence cannot rebind the check to another person's history.
    */
   assertAdult(
     evidence: AgeEvidence,

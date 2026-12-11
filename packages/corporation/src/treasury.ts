@@ -227,6 +227,7 @@ export class TreasuryEngine {
   private readonly holders = new Map<string, HolderPosition>();
   private readonly cashflowHistory: CashflowMetrics[] = [];
   private readonly payouts: PayoutDisbursementRecord[] = [];
+  private readonly payoutIds = new Set<string>();
   private readonly assemblyVotes: AssemblyVoteRecord[] = [];
   private readonly assemblyVoteIndex = new Set<string>();
   private readonly ledgerEntries: DoubleEntryLedgerItem[] = [];
@@ -246,6 +247,17 @@ export class TreasuryEngine {
   private nextId(prefix: string): string {
     this.seq += 1;
     return `${prefix}_${this.seq}`;
+  }
+
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
   }
 
   getState(): TreasuryState {
@@ -323,6 +335,18 @@ export class TreasuryEngine {
     const rev = Math.trunc(revenueCents);
     const cost = Math.trunc(infraCostCents);
     const mau = Math.trunc(activeMau);
+    // The generated spec arithmetic throws RangeError past 2^53. Reject non-finite or overflowing
+    // inputs here so this result-returning API never throws into its caller.
+    if (
+      !Number.isSafeInteger(rev) ||
+      !Number.isSafeInteger(cost) ||
+      !Number.isSafeInteger(mau) ||
+      !Number.isSafeInteger(this.state.cashCents + rev)
+    ) {
+      const reason = "Revenue, infra cost, and active MAU must be finite whole numbers within exact integer range.";
+      this.recordAudit("meterCashflow", false, { revenueCents: String(revenueCents), infraCostCents: String(infraCostCents), activeMau: String(activeMau) }, "INVALID_CASHFLOW_INPUT");
+      return { ok: false, code: "INVALID_CASHFLOW_INPUT", reason, state: this.getState() };
+    }
     const ev: TreasuryEvent = {
       type: "meterCashflow",
       revenueCents: rev,
@@ -435,17 +459,21 @@ export class TreasuryEngine {
    * `IntlOssStablecoinOptIn` strictly gated to non-US open-source contractors with explicit opt-in.
    */
   disbursePayout(input: DisbursePayoutInput): TreasuryResult<{ payout: PayoutDisbursementRecord }> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.recipientId,
-        statedAge: input.recipientAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.recipientId, statedAge: input.recipientAge },
+      input.ageEvidence,
       "Treasury payout",
     );
     if (!ageCheck.ok) {
       this.recordAudit("disbursePayout", false, { recipientId: input.recipientId, rail: input.rail }, ageCheck.code);
       return { ok: false, code: ageCheck.code, reason: ageCheck.reason, state: this.getState() };
+    }
+
+    // A caller-supplied payout id is the disbursement's identity: a replay must not pay twice.
+    if (input.payoutId !== undefined && this.payoutIds.has(input.payoutId)) {
+      const reason = `Payout '${input.payoutId}' was already disbursed.`;
+      this.recordAudit("disbursePayout", false, { recipientId: input.recipientId, payoutId: input.payoutId }, "DUPLICATE_PAYOUT_ID");
+      return { ok: false, code: "DUPLICATE_PAYOUT_ID", reason, state: this.getState() };
     }
 
     const amount = Math.trunc(input.amountCents);
@@ -488,10 +516,12 @@ export class TreasuryEngine {
       return { ok: false, code, reason, state: this.getState() };
     }
 
+    // The payout id is final before the treasury is debited.
+    const payoutId = input.payoutId ?? this.nextFreeId("tr_pay", (id) => this.payoutIds.has(id));
     this.state = stepTreasury(this.state, ev);
     const currency: "USD" | "USDC" = input.rail === "IntlOssStablecoinOptIn" ? "USDC" : "USD";
     const payout: PayoutDisbursementRecord = {
-      payoutId: input.payoutId ?? this.nextId("tr_pay"),
+      payoutId,
       recipientId: input.recipientId,
       amountCents: amount,
       rail: input.rail,
@@ -503,6 +533,7 @@ export class TreasuryEngine {
       atMs: this.clock.now(),
     };
     this.payouts.push(payout);
+    this.payoutIds.add(payout.payoutId);
     this.recordLedger(
       `payout_${input.rail.toLowerCase()}`,
       "pbc_operating_cash",
@@ -519,12 +550,9 @@ export class TreasuryEngine {
    * Sybil anchor, and hard 50 bps (0.5%) delegated vote weight cap.
    */
   castAssemblyVote(input: CastAssemblyVoteInput): TreasuryResult<{ vote: AssemblyVoteRecord }> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.voterId,
-        statedAge: input.voterAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.voterId, statedAge: input.voterAge },
+      input.ageEvidence,
       "Digital Member Assembly vote",
     );
     if (!ageCheck.ok) {
@@ -591,12 +619,9 @@ export class TreasuryEngine {
 
   issueUnits(input: PoolUnitGrantInput): TreasuryResult<{ holder: HolderPosition }> {
     const grantBps = Math.trunc(input.grantBps);
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.holderId,
-        statedAge: input.holderAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.holderId, statedAge: input.holderAge },
+      input.ageEvidence,
       "Treasury ownership unit grant",
     );
     if (!ageCheck.ok) {
