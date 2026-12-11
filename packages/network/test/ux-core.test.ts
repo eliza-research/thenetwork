@@ -111,6 +111,20 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       expect(rehearsal.command.draft.category).toBe("rentals");
       expect(rehearsal.command.draft.subCategory).toBe("rentals_space");
     }
+    // A workspace rental that names furniture stays a rental: the item
+    // guard must not fire when the text carries a rental term for the space.
+    const deskRental = parseExchangeCommand("list desk available in my makerspace, $200/month", ctx);
+    expect(deskRental.kind).toBe("command");
+    if (deskRental.kind === "command" && deskRental.command.kind === "create") {
+      expect(deskRental.command.draft.category).toBe("rentals");
+      expect(deskRental.command.draft.subCategory).toBe("rentals_space");
+    }
+    const tableRental = parseExchangeCommand("list table in my event space for rent", ctx);
+    expect(tableRental.kind).toBe("command");
+    if (tableRental.kind === "command" && tableRental.command.kind === "create") {
+      expect(tableRental.command.draft.category).toBe("rentals");
+      expect(tableRental.command.draft.subCategory).toBe("rentals_space");
+    }
   });
 
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
