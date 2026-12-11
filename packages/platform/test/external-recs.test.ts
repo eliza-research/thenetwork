@@ -28,6 +28,7 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   TaskRabbitThumbtackGigProvider,
+  cleanExternalSnippet,
   createCareerExternalProviders,
   eventPassesRedLines,
   filterExcludedEmployers,
@@ -69,6 +70,16 @@ function textResponse(body: string, status = 200, headers: Record<string, string
     headers: { "content-type": "text/plain; charset=utf-8", ...headers },
   });
 }
+
+describe("external-recs: snippet entity decoding", () => {
+  test("cleanExternalSnippet decodes numeric entities once and keeps encoded markup as text", () => {
+    expect(cleanExternalSnippet("We don&#x27;t do crunch &#8212; ever", 260)).toBe("We don't do crunch \u2014 ever");
+    expect(cleanExternalSnippet("It&#8217;s a &#8220;great&#8221; role", 260)).toBe("It\u2019s a \u201cgreat\u201d role");
+    expect(cleanExternalSnippet("Fish &amp;lt; Chips &amp;amp; Salsa", 260)).toBe("Fish &lt; Chips &amp; Salsa");
+    expect(cleanExternalSnippet("&lt;p&gt;Build &amp; ship&lt;/p&gt;", 260)).toBe("Build & ship");
+    expect(cleanExternalSnippet("bad &#xD800; and &#0; and &#x110000; refs", 260)).toBe("bad \uFFFD and \uFFFD and \uFFFD refs");
+  });
+});
 
 describe("external-recs: minor safety, screening, and caching", () => {
   test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Exchange/Career/Dating recs", async () => {
