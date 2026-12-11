@@ -1848,6 +1848,7 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
 
     const shredded = await engine.shredKey("key_a");
     expect(shredded.ok).toBe(true);
+    if (!shredded.ok) return;
     expect(shredded.purgedRecords).toBe(0);
     expect(engine.listRecords()).toHaveLength(1);
     expect((await engine.decryptRecord(engine.listRecords()[0]!.recordId))?.traceId).toBe("t_own");
