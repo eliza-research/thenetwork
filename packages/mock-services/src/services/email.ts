@@ -16,6 +16,25 @@ function getAgentMailInboxes(state: MockSessionState): Map<string, { inbox_id: s
   return map;
 }
 
+/**
+ * One inbox, several spellings: creating an inbox returns the full address
+ * (`growth@agentmail.to`), existing consumers address it bare (`growth`), and
+ * citizen replies are recorded under the bare local part. Canonicalize before
+ * comparing so a message is listed under every spelling of its own inbox —
+ * and only its own: a same-local-part address on another domain differs.
+ */
+function canonicalAgentMailInboxId(inboxId: string): string {
+  const trimmed = inboxId.trim().toLowerCase();
+  return trimmed.includes("@") ? trimmed : `${trimmed}@agentmail.to`;
+}
+
+function agentMailMessageBelongsToInbox(msg: EmailMessageRecord, inboxId: string): boolean {
+  const canonical = canonicalAgentMailInboxId(inboxId);
+  if (msg.inboxId) return canonicalAgentMailInboxId(msg.inboxId) === canonical;
+  // Records with no inboxId (e.g. Craigslist relay mail) belong to their addressee only.
+  return msg.to.some((recipient) => canonicalAgentMailInboxId(recipient) === canonical);
+}
+
 function isInvalidAgentMailInboxId(inboxId: string): boolean {
   const trimmed = inboxId.trim();
   if (!trimmed) return true;
@@ -409,7 +428,7 @@ export async function handleEmailRequest(
           };
         }
         const msgs = [...ctx.state.emailMessages.values()].filter(
-          (m) => m.provider === "agentmail" && (!m.inboxId || m.inboxId === inboxId),
+          (m) => m.provider === "agentmail" && agentMailMessageBelongsToInbox(m, inboxId),
         );
         const byThread = new Map<string, EmailMessageRecord[]>();
         for (const m of msgs) {
@@ -442,7 +461,7 @@ export async function handleEmailRequest(
           };
         }
         const messages = [...ctx.state.emailMessages.values()]
-          .filter((m) => m.provider === "agentmail" && (!m.inboxId || m.inboxId === inboxId))
+          .filter((m) => m.provider === "agentmail" && agentMailMessageBelongsToInbox(m, inboxId))
           .map((m) => ({
             message_id: m.id,
             thread_id: m.inReplyTo ?? `thr_${m.id}`,
