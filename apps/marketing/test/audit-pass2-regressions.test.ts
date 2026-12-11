@@ -8,7 +8,7 @@ import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
 import { MarketingAnalyticsRuntime } from "../src/analytics-bridge.ts";
 import { AntiFraudEngine } from "../src/antifraud.ts";
-import { dispatchBdEmail, gateBdOutreach, prepareBdKitShipment } from "../src/bd-engine.ts";
+import { dispatchBdEmail, dispatchDueBdAudits, gateBdOutreach, prepareBdKitShipment } from "../src/bd-engine.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { MarketingAutopilotDaemon } from "../src/daemon.ts";
@@ -1841,5 +1841,60 @@ describe("audit pass2 marketing regressions", () => {
     } finally {
       await server.stop();
     }
+  });
+
+  test("one throwing BD audit dispatch does not block the other due audits in the batch", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "audit-poison-nyc",
+      name: "Audit Poison NYC",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 50_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const dueIso = new Date(START_MS - 86_400_000).toISOString();
+    const poison = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Poison Audit Bar",
+      vertical: "ntwrk",
+      stage: "kit_shipped",
+      notes: `kit shipped [audit_due:${dueIso}]`,
+    });
+    const good = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Good Audit Cafe",
+      vertical: "ntwrk",
+      stage: "kit_shipped",
+      notes: `kit shipped [audit_due:${dueIso}]`,
+    });
+    const adapter = {
+      execute: (_tool: "rentahuman", payload: Record<string, unknown>) => {
+        if (String(payload.title ?? "").includes("Poison Audit Bar")) {
+          return Promise.reject(new Error("rentahuman exploded"));
+        }
+        return Promise.resolve({ ok: true, data: { id: "b-good" } });
+      },
+    };
+
+    const batch = await dispatchDueBdAudits({
+      store,
+      paidAdapters: adapter,
+      clock,
+      campaignId: campaign.id,
+      dryRun: true,
+    });
+    expect(batch.checked).toBe(2);
+    expect(batch.dispatchedDealIds).toEqual([good.id]);
+    expect(batch.failedDealIds).toEqual([poison.id]);
+    expect((await store.getBdDeal(good.id))?.notes).toContain("[audit_dispatched:");
+    expect((await store.getBdDeal(poison.id))?.notes).not.toContain("[audit_dispatched:");
   });
 });
