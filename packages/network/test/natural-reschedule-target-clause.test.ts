@@ -73,3 +73,40 @@ test("preserves single-target natural reschedule phrasing and trailing purpose c
     }),
   ).toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: friday6pm });
 });
+
+test("rescheduling to today's weekday at a future time stays today, not next week", () => {
+  const fridayMorning = Date.UTC(2026, 9, 9, 14, 0); // Fri Oct 9, 10:00 EDT
+  const saturday6pm = Date.UTC(2026, 9, 10, 22, 0); // Sat Oct 10, 18:00 EDT
+  const friday8pm = Date.UTC(2026, 9, 10, 0, 0); // Fri Oct 9, 20:00 EDT
+  expect(
+    parseNaturalReschedule("move it to Friday at 8pm", {
+      nowMs: fridayMorning,
+      tz: TZ,
+      originalAt: saturday6pm,
+    }),
+  ).toEqual({ kind: "request", originalAt: saturday6pm, proposedAt: friday8pm });
+  expect(
+    parseNaturalReschedule("can we move it to this Friday at 8pm", {
+      nowMs: fridayMorning,
+      tz: TZ,
+      originalAt: saturday6pm,
+    }),
+  ).toEqual({ kind: "request", originalAt: saturday6pm, proposedAt: friday8pm });
+
+  const nextFriday8pm = Date.UTC(2026, 9, 17, 0, 0);
+  expect(
+    parseNaturalReschedule("move it to next Friday at 8pm", {
+      nowMs: fridayMorning,
+      tz: TZ,
+      originalAt: saturday6pm,
+    }),
+  ).toEqual({ kind: "request", originalAt: saturday6pm, proposedAt: nextFriday8pm });
+  const nextFriday9am = Date.UTC(2026, 9, 16, 13, 0);
+  expect(
+    parseNaturalReschedule("move it to Friday at 9am", {
+      nowMs: fridayMorning,
+      tz: TZ,
+      originalAt: saturday6pm,
+    }),
+  ).toEqual({ kind: "request", originalAt: saturday6pm, proposedAt: nextFriday9am });
+});

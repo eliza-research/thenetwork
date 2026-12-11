@@ -17,7 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { CITY_TZ, DAY, HOUR, isBusinessDomain, isCity, isDatingDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isBusinessDomain, isCity, isDatingDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../core/src/generated/calendarFreeBusy.ts";
@@ -1703,6 +1703,51 @@ export class NetworkRuntime {
     }
     if (changed) {
       await tx`update network.network_state set state=${state}::jsonb where id=${this.id}`;
+      this.invalidateSnapshotCache();
+    }
+  }
+
+  async clearMemberTagProjections(tx: SQL, memberId: MemberId, tagId: string) {
+    const app = this.app.id;
+    const matches = (tag: string) => canonicalizeLegacyTag(tag) === tagId;
+    const facets = await tx<{ id: string; kind: string; value: string; tags: string[]; source: string | null }[]>`
+      select id, kind, value, tags, source from network.facets
+      where app_id=${app} and member_id=${memberId} order by id`;
+    for (const facet of facets) {
+      const remaining = facet.tags.filter(tag => !matches(tag));
+      if (remaining.length === facet.tags.length) continue;
+      const valueTag = canonicalizeTagInput(facet.value)?.tagId ?? canonicalizeLegacyTag(facet.value);
+      if (remaining.length === 0 && valueTag === tagId && (facet.kind === "interest" || facet.kind === "skill" || facet.kind === "trait")) {
+        await tx`delete from network.facets where app_id=${app} and member_id=${memberId} and id=${facet.id}`;
+      } else {
+        await tx`update network.facets set tags=${tx.array(remaining, "TEXT")}, revision=revision+1
+          where app_id=${app} and member_id=${memberId} and id=${facet.id}`;
+      }
+    }
+    const [membership] = await tx<{ interests: unknown }[]>`select profile->'interests' as interests from platform.memberships
+      where app_id=${app} and member_id=${memberId} for update`;
+    if (Array.isArray(membership?.interests)) {
+      const interests = membership.interests.filter(interest => typeof interest !== "string"
+        || (canonicalizeTagInput(interest)?.tagId !== tagId && canonicalizeLegacyTag(interest) !== tagId));
+      if (interests.length !== membership.interests.length) {
+        await tx`update platform.memberships set profile=profile || ${{ interests: [...new Set(interests)] }}::jsonb
+          where app_id=${app} and member_id=${memberId}`;
+      }
+    }
+    const [row] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.id} for update`;
+    if (!row) return;
+    const member = row.state.members.find(candidate => candidate.id === memberId);
+    if (!member) return;
+    let changed = false;
+    for (const field of ["interests", "skills"] as const) {
+      const remaining = member.learned[field].filter(tag => !matches(tag));
+      if (remaining.length !== member.learned[field].length) {
+        member.learned[field] = remaining;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await tx`update network.network_state set state=${row.state}::jsonb where id=${this.id}`;
       this.invalidateSnapshotCache();
     }
   }

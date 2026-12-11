@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { HOUR, SimClock, type ExchangeItem, type MemberId } from "@thenetwork/core";
+import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { parseGigPosting } from "../src/gigs.ts";
 import {
@@ -39,6 +39,33 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseMemberTagCommand("stopped by the coffee shop on my way home")).toBeUndefined();
   });
 
+  test("a spoken-language correction reaches tag removal and drops the language from scoring", () => {
+    // Baseline: stating a language stores it, and introduction scoring counts it.
+    const learned = extractTagsDeterministic("I speak Spanish", { lane: "Friend", isMinor: false }).tags;
+    expect(learned.some(t => t.tagId === "language:spanish" && t.polarity === "has")).toBe(true);
+    const partner = extractTagsDeterministic("I speak Spanish", { lane: "Friend", isMinor: false }).tags;
+    expect(directedTagAffinityPm(learned, partner, undefined, "Friend").matchedTags).toContain("language:spanish");
+
+    // Correction (Story F61): both natural forms reach the removal path, and the
+    // learning path must not re-add the language or turn it into a hard block.
+    for (const text of ["I stopped speaking Spanish", "I don't speak Spanish anymore", "Stopped speaking Spanish", "Don't speak Spanish anymore"]) {
+      const cmd = parseMemberTagCommand(text);
+      expect(cmd?.kind).toBe("natural");
+      if (cmd?.kind === "natural") {
+        expect(cmd.remove.map(p => canonicalizeTagInput(p)?.tagId)).toContain("language:spanish");
+      }
+      const relearned = extractTagsDeterministic(text, { lane: "Friend", isMinor: false }).tags;
+      expect(relearned.some(t => t.tagId === "language:spanish")).toBe(false);
+    }
+
+    // Guards: ordinary prose and positive statements keep their meaning.
+    expect(parseMemberTagCommand("stopped by the coffee shop on my way home")).toBeUndefined();
+    expect(
+      extractTagsDeterministic("I speak Spanish", { lane: "Friend", isMinor: false }).tags
+        .some(t => t.tagId === "language:spanish" && t.polarity === "has"),
+    ).toBe(true);
+  });
+
   test("parseExchangeCommand & resolveMemberExchangeTarget support numbered & title commands while keeping thread/adult guards", () => {
     expect(parseExchangeCommand("pause 1", { age: 29, source: "thread", defaultCity: "nyc" })).toEqual({
       kind: "command",
@@ -73,6 +100,25 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       expect(ambig.reason).toBe("ambiguous");
       expect(ambig.matches?.length).toBe(2);
     }
+  });
+
+  test("parseExchangeCommand infers neighborhood only from whole words, not alias substrings", () => {
+    const hoodOf = (text: string, defaultCity: "nyc" | "sf") => {
+      const parsed = parseExchangeCommand(text, { age: 29, source: "thread", defaultCity });
+      expect(parsed.kind, text).toBe("command");
+      if (parsed.kind !== "command" || parsed.command.kind !== "create") throw new Error(text);
+      return parsed.command.draft.neighborhood;
+    };
+    expect(hoodOf("selling wireless headphones $40", "nyc")).toBeUndefined();
+    expect(hoodOf("selling a public transit card $20", "nyc")).toBeUndefined();
+    expect(hoodOf("selling a canoe $300", "sf")).toBeUndefined();
+    expect(hoodOf("selling a desk, no commission $80", "sf")).toBeUndefined();
+    expect(hoodOf("selling a bike in the LES $150", "nyc")).toBe("Lower East Side");
+    expect(hoodOf("selling a bike in the Lower East Side $150", "nyc")).toBe("Lower East Side");
+    expect(hoodOf("selling a bike in Long Island City $150", "nyc")).toBe("Astoria / LIC");
+    expect(hoodOf("selling a bike in the UES $150", "nyc")).toBe("Upper East Side");
+    expect(hoodOf("selling a bike in Noe Valley $150", "sf")).toBe("Castro / Noe Valley");
+    expect(hoodOf("selling a bike in the Mission $150", "sf")).toBe("Mission District");
   });
 
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {

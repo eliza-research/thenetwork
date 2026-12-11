@@ -16,23 +16,31 @@ function primaryIosDevice(ctx: ServiceContext): TwinDeviceRecord | undefined {
   return undefined;
 }
 
+function wdaOfflineGate(
+  ios: TwinDeviceRecord | undefined,
+  headers: Record<string, string>,
+  rateMeta: { limit: number; remaining: number; resetAtSec: number },
+): ServiceResult | null {
+  if (!ios || ios.online) return null;
+  return {
+    service: "wda",
+    response: jsonResponse(
+      { ok: false, error: "device_offline", value: { error: "device_offline", message: `iOS device ${ios.serial} is offline` } },
+      503,
+      headers,
+    ),
+    rateLimit: rateMeta,
+  };
+}
+
 function wdaDeviceGate(
   ios: TwinDeviceRecord | undefined,
   headers: Record<string, string>,
   rateMeta: { limit: number; remaining: number; resetAtSec: number },
 ): ServiceResult | null {
+  const offline = wdaOfflineGate(ios, headers, rateMeta);
+  if (offline) return offline;
   if (!ios) return null;
-  if (!ios.online) {
-    return {
-      service: "wda",
-      response: jsonResponse(
-        { ok: false, error: "device_offline", value: { error: "device_offline", message: `iOS device ${ios.serial} is offline` } },
-        503,
-        headers,
-      ),
-      rateLimit: rateMeta,
-    };
-  }
   if (ios.captchaActive) {
     return {
       service: "wda",
@@ -152,6 +160,8 @@ export async function handleWdaRequest(
   }
 
   if (req.method === "POST" && subPath === "/session") {
+    const blocked = wdaOfflineGate(ios, headers, rateMeta);
+    if (blocked) return blocked;
     const body = await parseJsonBody(req);
     const sessionId = ctx.registry.nextId(ctx.state, "wda_sess");
     const rawCaps =

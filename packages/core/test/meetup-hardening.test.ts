@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   ALL_SEED_VENUES,
+  CITY_IDS,
   CITY_TZ,
   CityMatchmakerRegistry,
   DAY,
@@ -32,6 +33,7 @@ import {
   type VenueRecord,
   isVenueAlcoholCentric,
   isVenueAllAges,
+  listCities,
   localParts,
   mapOntologyToOutcomePolicy,
   parseExternalProspectReply,
@@ -55,6 +57,7 @@ import {
   seedVenuesForCity,
   styleViolations,
   triggerPersonaKillSwitch,
+  unregisterCity,
   validateMatchmakerOutboundScript,
   validateOutboundSms,
   validateSmsCopyRules,
@@ -187,31 +190,41 @@ describe("Pass 2 Core Meetup Hardening", () => {
       city: "austin",
       neighborhood: "East Austin",
     };
-    registerCity({
-      id: "austin",
-      name: "Austin",
-      shortName: "ATX",
-      tz: "America/Chicago",
-      country: "US",
-      currency: "USD",
-      launchStatus: "planned",
-      primaryMode: "car",
-      anchorZip: "78702",
-      aliases: ["austin", "atx"],
-      center: { lat: 30.2672, lng: -97.7431 },
-      dateMaxMinutes: 30,
-      groupMaxMinutes: 40,
-      kmPerMinute: 0.45,
-      baseMinutes: 8,
-      zones: [{ id: "east", name: "East Austin" }],
-      neighborhoods: [{ name: "East Austin", zone: "east", lat: 30.262, lng: -97.72, aliases: ["east austin"], hubSupply: 8 }],
-      barriers: [],
-      seedVenues: [austinSpec],
-    });
-    expect(cityTimezone("austin")).toBe("America/Chicago");
-    expect(resolveTimeZone(undefined, "austin")).toBe("America/Chicago");
-    expect(getAllSeedVenues().some(v => v.id === "aus-test-coffee")).toBe(true);
-    expect(ALL_SEED_VENUES.some(v => v.id === "aus-test-coffee")).toBe(true);
+    try {
+      registerCity({
+        id: "austin",
+        name: "Austin",
+        shortName: "ATX",
+        tz: "America/Chicago",
+        country: "US",
+        currency: "USD",
+        launchStatus: "planned",
+        primaryMode: "car",
+        anchorZip: "78702",
+        aliases: ["austin", "atx"],
+        center: { lat: 30.2672, lng: -97.7431 },
+        dateMaxMinutes: 30,
+        groupMaxMinutes: 40,
+        kmPerMinute: 0.45,
+        baseMinutes: 8,
+        zones: [{ id: "east", name: "East Austin" }],
+        neighborhoods: [{ name: "East Austin", zone: "east", lat: 30.262, lng: -97.72, aliases: ["east austin"], hubSupply: 8 }],
+        barriers: [],
+        seedVenues: [austinSpec],
+      });
+      expect(cityTimezone("austin")).toBe("America/Chicago");
+      expect(resolveTimeZone(undefined, "austin")).toBe("America/Chicago");
+      expect(getAllSeedVenues().some(v => v.id === "aus-test-coffee")).toBe(true);
+      expect(ALL_SEED_VENUES.some(v => v.id === "aus-test-coffee")).toBe(true);
+    } finally {
+      unregisterCity("austin");
+    }
+    expect(cityTimezone("austin")).toBeUndefined();
+    expect(resolveTimeZone(undefined, "austin")).toBeNull();
+    expect(getAllSeedVenues().length).toBe(beforeCount);
+    expect(ALL_SEED_VENUES.length).toBe(beforeCount);
+    expect(ALL_SEED_VENUES.some(v => v.id === "aus-test-coffee")).toBe(false);
+    expect(listCities().map(c => c.id)).toEqual([...CITY_IDS]);
   });
 
   test("computeFollowupTimestamp handles DST spring-forward, minute precision, and [9,20) reminder clamping", () => {

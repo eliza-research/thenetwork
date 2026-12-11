@@ -495,3 +495,58 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(hnUrls[1]).not.toContain("Who+wants+to+be+hired");
   });
 });
+
+describe("career city filter matches whole words, not substrings", () => {
+  test("RentAHuman drops Mansfield for SF and Queensland for NYC, keeps real city and remote rows", async () => {
+    const provider = new RentAHumanBountiesProvider();
+    const rowsFor = (rows: Array<{ id: string; location: string }>): typeof fetch =>
+      async () =>
+        new Response(JSON.stringify({
+          jsonrpc: "2.0",
+          id: "bounties-1",
+          result: {
+            bounties: rows.map(row => ({
+              id: row.id,
+              title: `Task ${row.id}`,
+              description: "Help with a local task",
+              location: row.location,
+              budgetCents: 10_000,
+            })),
+          },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+
+    const sfRes = await provider.fetchCandidates(
+      makeQuery({ city: "sf", limit: 10, publicTags: ["photography"] }),
+      makeCtx(rowsFor([
+        { id: "mansfield", location: "Mansfield, TX" },
+        { id: "sf-full", location: "San Francisco, CA" },
+        { id: "sf-short", location: "SF, CA" },
+        { id: "sf-remote", location: "Remote" },
+        { id: "sf-hybrid", location: "Hybrid - Austin, TX" },
+      ])),
+    );
+    expect(sfRes.ok).toBe(true);
+    expect(sfRes.candidates.map(c => c.id)).toEqual([
+      "rentahuman:sf:sf-full",
+      "rentahuman:sf:sf-short",
+      "rentahuman:sf:sf-remote",
+      "rentahuman:sf:sf-hybrid",
+    ]);
+
+    const nycRes = await provider.fetchCandidates(
+      makeQuery({ city: "nyc", limit: 10, publicTags: ["photography"] }),
+      makeCtx(rowsFor([
+        { id: "queensland", location: "Brisbane, Queensland" },
+        { id: "nyc-full", location: "New York, NY" },
+        { id: "nyc-queens", location: "Queens, NY" },
+        { id: "nyc-remote", location: "Remote" },
+      ])),
+    );
+    expect(nycRes.ok).toBe(true);
+    expect(nycRes.candidates.map(c => c.id)).toEqual([
+      "rentahuman:nyc:nyc-full",
+      "rentahuman:nyc:nyc-queens",
+      "rentahuman:nyc:nyc-remote",
+    ]);
+  });
+});

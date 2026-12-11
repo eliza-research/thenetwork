@@ -286,13 +286,14 @@ export async function handleRentAHumanRequest(
     const cityFilter = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const qFilter = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("keywords") ?? "").trim().toLowerCase();
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? "50") || 50));
-    const bounties = [...ctx.state.rentahumanBounties.values()]
+    const page = Math.max(1, Math.floor(Number(url.searchParams.get("page") ?? "1") || 1));
+    const filtered = [...ctx.state.rentahumanBounties.values()]
       .filter((b) => !cityFilter || b.city.toLowerCase() === cityFilter)
-      .filter((b) => !qFilter || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(qFilter))
-      .slice(0, limit);
+      .filter((b) => !qFilter || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(qFilter));
+    const bounties = filtered.slice((page - 1) * limit, page * limit);
     return {
       service: "rentahuman",
-      response: jsonResponse({ bounties, total: bounties.length }, 200),
+      response: jsonResponse({ bounties, total: filtered.length, page }, 200),
       responseSummary: { count: bounties.length },
     };
   }
