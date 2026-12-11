@@ -55,7 +55,12 @@ export class Rng {
     return a;
   }
   weighted<T>(items: readonly (readonly [T, number])[]): T {
-    const total = items.reduce((s, [, w]) => s + w, 0);
+    if (!items.length) throw new Error("weighted pick from empty array");
+    const total = items.reduce((s, [, w]) => {
+      if (!Number.isFinite(w) || w < 0) throw new Error(`weighted pick weight must be finite and non-negative, got ${w}`);
+      return s + w;
+    }, 0);
+    if (total <= 0) throw new Error("weighted pick weights must sum to more than zero");
     let r = this.next() * total;
     for (const [item, w] of items) { if ((r -= w) < 0) return item; }
     return items[items.length - 1]![0];

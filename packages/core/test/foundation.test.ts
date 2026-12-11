@@ -5,6 +5,7 @@ import {
   extractMemberRedLines,
   LAUNCH_CITIES,
   registerCity,
+  Rng,
   timeZoneOf,
   VENUE_RED_LINE_TAGS,
 } from "../src/index.ts";
@@ -90,5 +91,20 @@ describe("core foundation: timeZoneOf and canonical red lines", () => {
     expect(qualifiedDrink.nonDrinker).toBe(true);
     expect(DRINKING_VALUE_NON_DRINKER_TOKENS.has("never")).toBe(true);
     expect(DRINKING_VALUE_NON_DRINKER_TOKENS.has("none")).toBe(true);
+  });
+});
+
+describe("core foundation: Rng.weighted refuses weights it cannot draw from", () => {
+  it("throws instead of silently returning the last item", () => {
+    const rng = new Rng(42);
+    expect(() => rng.weighted([])).toThrow(/empty/);
+    expect(() => rng.weighted([["a", 0], ["b", 0]])).toThrow(/more than zero/);
+    expect(() => rng.weighted([["a", -1], ["b", 2]])).toThrow(/non-negative/);
+    expect(() => rng.weighted([["a", Number.NaN], ["b", 1]])).toThrow(/finite/);
+    expect(() => rng.weighted([["a", Number.POSITIVE_INFINITY], ["b", 1]])).toThrow(/finite/);
+  });
+
+  it("still never picks a zero-weight item beside a positive one", () => {
+    expect(new Rng(7).weighted([["a", 0], ["b", 1]])).toBe("b");
   });
 });
