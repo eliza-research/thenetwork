@@ -92,10 +92,19 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       kind: "command",
       command: { kind: "create", draft: { side: "offering", mode: "paid_in_person", priceCents: 90_000 } },
     });
+    expect(parseExchangeCommand("looking for a spare bedroom in my home $900", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { side: "offering", mode: "paid_in_person", priceCents: 90_000 } },
+    });
     for (const text of [
       "looking for a roommate, budget $200",
       "looking for a roommate near my apartment, budget $200",
       "looking for a roommate in my neighborhood, budget $200",
+      "looking for a spare bedroom in my neighborhood, budget $200",
+      "looking for a spare bedroom in my building, budget $200",
+      "looking for a spare room in my neighborhood, budget $200",
+      "looking for a roommate, no spare room in my apartment, budget $200",
+      "looking for a roommate, I don't have a spare bedroom in my apartment, budget $200",
     ]) {
       expect(parseExchangeCommand(text, ctx)).toMatchObject({
         kind: "command",
