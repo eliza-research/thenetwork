@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { findLeaks } from "../src/guard.ts";
+import { maskPii } from "../src/pii.ts";
 
 describe("LeakGuard phone reference exemptions", () => {
   test.each([
@@ -27,6 +28,29 @@ describe("LeakGuard phone reference exemptions", () => {
     "Booking ref 555-0102",
     "Your order #555·0102 is confirmed.",
   ])("keeps non-phone reference numbers clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
+
+describe("LeakGuard phone numbers with punctuation group separators", () => {
+  test.each([
+    "call me 212:555:0102",
+    "call me +1:212:555:0102",
+    "call me 212|555|0102",
+    "call me 212~555~0102",
+    "call me 212*555*0102",
+    "call me 212\\555\\0102",
+    "call me 555:0102",
+  ])("blocks a phone number grouped by punctuation: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+    expect(maskPii(text)).not.toContain("555");
+  });
+
+  test.each([
+    "meet at 7:30 pm",
+    "the ratio is 3:2:1",
+    "we talked for 12:30:45 in total",
+  ])("keeps ordinary colon numbers clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
   });
 });
