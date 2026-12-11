@@ -385,4 +385,21 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
     expect(requests[0]).toMatchObject({ inviterId: "adult", firstName: "Maya", relationship: "friend" });
     expect(w.to("adult", adultMark).some(m => m.body.includes(link))).toBe(true);
   });
+  test("recent proposals carry their roles into the engine input", () => {
+    const w = new Mini([
+      { id: "host", name: "Host", age: 30 },
+      { id: "guest", name: "Guest", age: 31 },
+    ]);
+    const now = w.clock.now();
+    const opps = (w.net as unknown as { opps: Map<string, unknown> }).opps;
+    opps.set("opp-1", {
+      id: "opp-1", origin: "engine", kind: "group", category: "social", objective: "Pottery group",
+      participants: ["host", "guest"], alternates: [], roles: { host: "host", guest: "peer" },
+      createdAt: now - DAY, score: 0.6, exploration: false, explanations: {}, generator: "group",
+      stage: "closed", contacted: new Set(["host", "guest"]),
+    });
+    const recent = w.net.engineInput(now).recentProposals;
+    expect(recent.find(p => p.id === "opp-1")?.roles).toEqual({ host: "host", guest: "peer" });
+  });
+
 });
