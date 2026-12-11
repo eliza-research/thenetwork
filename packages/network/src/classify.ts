@@ -273,10 +273,12 @@ const COUNTERPART_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+(my\s+(?:dat
 const DETERMINER_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+((?:the|this|that)\s+(?:guy|girl|person|dude|man|woman))\b(?:\s+(?:please|pls|(?:thanks|thank\s+you|thx)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?|ty))?\s*(?:[.!?]*$|[,;:])/i;
 const SAFETY_REQUEST_CONDITION = /\b(?:if|unless|whenever|suppose|assuming|hypothetically|in case|in the event)\b/i;
 const SAFETY_REQUEST_DELAY = /(?:^[^,;:]*|[,;:]\s*)\b(?:when|after|later|tomorrow|maybe|possibly|perhaps)\b/i;
-// A direct no-match request names the same counterpart as a block ("Don't match me with them again"):
+// A direct no-match request names the same counterpart as a block ("Don't match me with them again",
+// "Don't set me up with them again", "Never introduce me to her again", "Stop matching me with them"):
 // it asks for the block outcome (copy.blocked: "You won't be matched with them"), so it resolves
 // through the same counterpart chooser. Generic targets name no person and stay out.
 const NO_MATCH_REQUEST = /^\s*(?:please\s+)?(?:don't|do not|never)\s+(?:match|pair)\s+me\s+with\s+(.+?)\s*[.!?]*$/i;
+const NO_MATCH_SETUP_REQUEST = /^\s*(?:please\s+)?(?:(?:don't|do not|never)\s+(?:set\s+me\s+up\s+with|introduce\s+me\s+to|put\s+me\s+with|ever\s+match\s+me\s+with)|stop\s+matching\s+me\s+with|I\s+don't\s+want\s+to\s+be\s+matched\s+with)\s+(.+?)\s*[.!?]*$/i;
 const NO_MATCH_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|somebody|people|strangers|others|any|all|anybody else|anyone else)$/i;
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
@@ -365,7 +367,7 @@ export function classify(body: string): Classified {
   if (useNewForm && determinerSafety) {
     return { ...out, kind: /^block$/i.test(determinerSafety[1]!) ? "block" : "report", target: determinerSafety[2]!.replace(/\s+/g, " ") };
   }
-  const noMatch = NO_MATCH_REQUEST.exec(t);
+  const noMatch = NO_MATCH_REQUEST.exec(t) ?? NO_MATCH_SETUP_REQUEST.exec(t);
   if (noMatch && !SAFETY_REQUEST_CONDITION.test(t) && !SAFETY_REQUEST_DELAY.test(t)) {
     const target = noMatch[1]!.replace(/\s*,\s*(?:please|pls|thanks|thank\s+you|thx|ty)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/\s+(?:again|anymore)$/i, "").replace(/\s+(?:please|pls)$/i, "").replace(/,+$/i, "").trim();
     if (target && !NO_MATCH_GENERIC_TARGET.test(target)) return { ...out, kind: "block", target };
