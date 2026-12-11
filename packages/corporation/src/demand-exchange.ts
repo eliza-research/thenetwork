@@ -621,6 +621,14 @@ export class DemandExchangeEngine {
     const offer = input.offerId
       ? this.offers.get(input.offerId)
       : this.findLatestMerchantOffer(merchant.merchantId, "delivered");
+    if (offer && offer.merchantId !== merchant.merchantId) {
+      return {
+        ok: false,
+        code: "OFFER_MERCHANT_MISMATCH",
+        reason: `Offer '${offer.offerId}' belongs to merchant '${offer.merchantId}', not '${merchant.merchantId}'.`,
+        state: { ...offer.state },
+      };
+    }
     const targetState = offer ? offer.state : merchant.state;
 
     const simPct = Math.trunc(input.simPct);
