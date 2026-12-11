@@ -48,6 +48,31 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(peonGigSearchCommand("I need to make $500 this weekend via wire transfer")).toBeUndefined();
   });
 
+  test("1b. 'I need a paid gig' routes to gig income + Peon gig search draft", () => {
+    // classify() already reads these as earn_gig_income, but the gig seeker
+    // pattern only accepted a bare or plural gig after the verb, so the
+    // natural gig intent — and with it the Peon gig search draft — was
+    // silently dropped for the singular "a gig" form members actually use.
+    for (const phrase of ["I need a paid gig", "looking for a freelance gig", "I need a side gig", "find me a gig"]) {
+      const gig = parseNaturalGigIntent(phrase);
+      expect(gig, phrase).toMatchObject({ side: "seeking" });
+      expect(peonGigSearchCommand(phrase), phrase).toMatchObject({
+        kind: "draft",
+        terms: { categories: ["general_task"], modes: ["remote"] },
+      });
+    }
+
+    // Bare "a gig" is the same seeking intent.
+    expect(parseNaturalGigIntent("I need a gig")).toMatchObject({ side: "seeking" });
+
+    // Still not a gig intent: posting or closing a gig, a non-work gig, or a scam cue.
+    expect(parseNaturalGigIntent("I want to post a new gig")).toBeUndefined();
+    expect(parseNaturalGigIntent("I want to close my mover gig")).toBeUndefined();
+    expect(parseNaturalGigIntent("Looking for a freelance tutor?")).toBeUndefined();
+    expect(parseNaturalGigIntent("I have a gig tonight")).toBeUndefined();
+    expect(parseNaturalGigIntent("I need a paid gig via wire transfer")).toBeUndefined();
+  });
+
   test("2. 'I'm a photographer selling portraits' routes to service offering, photography_pro skill, and exchange create", () => {
     const phrase = "I'm a photographer selling portraits";
     const c = classify(phrase);
