@@ -435,17 +435,31 @@ const STOPWORDS = new Set((
   "who will with you your yours since about after before just very really more most some any all not no out over"
 ).split(" "));
 
-/** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov". */
+/** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov", "carries"/"carried"/"carrying"/"carry" → "carri". */
 export function stem(w: string): string {
-  if (w.length <= 3 || /\d/.test(w)) return w;
+  if (w.length <= 2 || /\d/.test(w)) return w;
+  // "-ies"/"-ied" keep their "i": "carries"/"carried" → "carri", "movies" → "movi".
+  // The suffix loop below stripped "ies" to "carr" and then the double-letter rule
+  // to "car", which matches neither the base form ("carry") nor "-ing" ("carrying"),
+  // so the leak guard missed paraphrases of short private facts.
+  let base = w;
+  if (base.endsWith("ies") && base.length - 2 >= 3) base = `${base.slice(0, -3)}i`;
+  else if (base.endsWith("ied") && base.length - 2 >= 3) base = `${base.slice(0, -3)}i`;
+  let r = base;
   for (const suf of ["ingly", "edly", "ions", "ing", "ion", "ies", "ied", "ed", "es", "ly", "s", "e"]) {
-    if (w.endsWith(suf) && w.length - suf.length >= 3) {
-      let r = w.slice(0, -suf.length);
+    if (base.endsWith(suf) && base.length - suf.length >= 3) {
+      r = base.slice(0, -suf.length);
       if (r.length > 3 && r.at(-1) === r.at(-2) && !/[aeiou]/.test(r.at(-1)!)) r = r.slice(0, -1); // "stopp" → "stop"
-      return r;
+      break;
     }
   }
-  return w;
+  // A trailing "y" after a consonant is the same stem as "-i-": "carry"/"carrying"
+  // → "carri", matching "carries" above. "y" after a vowel ("day", "play") is kept.
+  // The length floor moved from 3 to 2 so three-letter bases ("try", "fly", "sky")
+  // join their "-ies"/"-ing" forms; the loop's own floor still blocks every strip
+  // that would leave fewer than three letters, so no other three-letter word changes.
+  if (r.endsWith("y") && r.length >= 3 && !/[aeiou]/.test(r.at(-2)!)) r = `${r.slice(0, -1)}i`;
+  return r;
 }
 for (const w of SENSITIVE_WORDS) if (w.length > 4) SENSITIVE_STEMS.set(stem(w), w);
 

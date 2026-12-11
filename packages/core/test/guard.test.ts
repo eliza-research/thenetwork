@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { findLeaks } from "../src/guard.ts";
+import { findLeaks, stem } from "../src/guard.ts";
 
 describe("LeakGuard phone reference exemptions", () => {
   test.each([
@@ -156,5 +156,25 @@ describe("LeakGuard hyphenated handles", () => {
     "search up-to-date on twitter",
   ])("keeps a hyphenated ordinary word before an app clean: %s", text => {
     expect(findLeaks(text)).toEqual([]);
+  });
+});
+
+describe("LeakGuard stem() -ies/-ied and -y unification", () => {
+  test.each([
+    ["allergy", ["allergies"]],
+    ["pregnancy", ["pregnancies"]],
+    ["disability", ["disabilities"]],
+    ["carry", ["carries", "carried", "carrying"]],
+    ["try", ["tries", "tried", "trying"]],
+    ["miscarry", ["miscarries", "miscarried", "miscarrying"]],
+  ])("maps %s and its inflections to the same stem", (base, forms) => {
+    for (const form of forms) {
+      expect(stem(form)).toBe(stem(base));
+    }
+  });
+
+  test("keeps trailing y after a vowel unchanged", () => {
+    expect(stem("day")).toBe("day");
+    expect(stem("play")).toBe("play");
   });
 });
