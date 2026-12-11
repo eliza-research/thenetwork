@@ -695,7 +695,7 @@ function getCtaKeywordRegex(keyword: string): RegExp {
 }
 
 const POSITIVE_FTC_TAG_RE =
-  /(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
+  /(?<!\b(?:not|no|never|isn['’]t|isnt|aren['’]t|wasn['’]t|weren['’]t|non[-\s]?|un)(?:\s+(?:an?|longer))?\s*)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
 
 export function lintVideoScript(
   script: VideoScriptManifest,
