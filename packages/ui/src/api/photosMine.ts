@@ -58,12 +58,24 @@ const shareOf = (value: unknown): HoldingShare | undefined => {
   return { firstName, access: grantAccessOf(wire), shareRef: value.shareRef };
 };
 
+/** A real calendar day in `YYYY-MM-DD` form: the shape alone lets 2026-02-30 through, and the page would show it rolled over to 2 Mar. */
+const isCalendarDay = (value: unknown): value is string => {
+  if (typeof value !== "string") return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
+
 const photoOf = (value: unknown): HoldingPhoto | undefined => {
   if (!isRecord(value)) return undefined;
   const { n, label, addedOn, access } = value;
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > photoMax) return undefined;
   if (label !== null && (typeof label !== "string" || label.length > 24)) return undefined;
-  if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
+  if (!isCalendarDay(addedOn)) return undefined;
   if (!Array.isArray(access)) return undefined;
   const shares = access.map(shareOf);
   if (shares.some((share) => share === undefined)) return undefined;

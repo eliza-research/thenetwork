@@ -41,12 +41,24 @@ const labelMax = 24;
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 
+/** A real calendar day in `YYYY-MM-DD` form: the shape alone lets 2026-02-30 through, and the page would show it rolled over to 2 Mar. */
+const isCalendarDay = (value: unknown): value is string => {
+  if (typeof value !== "string") return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
+
 const photoOf = (value: unknown): CheckPhoto | undefined => {
   if (!isRecord(value)) return undefined;
   const { n, label, addedOn, shared } = value;
   if (!isCount(n) || n > slotsMax) return undefined;
   if (label !== null && (typeof label !== "string" || label.length > labelMax)) return undefined;
-  if (typeof addedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(addedOn)) return undefined;
+  if (!isCalendarDay(addedOn)) return undefined;
   if (typeof shared !== "boolean") return undefined;
   return { n, label, addedOn, shared };
 };
