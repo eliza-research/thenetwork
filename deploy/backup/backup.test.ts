@@ -10,7 +10,7 @@ import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
-import { backup, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
+import { backup, pgEnv, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
@@ -56,6 +56,19 @@ afterAll(async () => {
 });
 
 describe("backup encryption and the bucket check", () => {
+  test("pgEnv carries the libpq parameters of the URL, not only sslmode", () => {
+    const env = pgEnv("postgres://u:p@db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem&sslcert=/etc/ssl/client.pem&sslkey=/etc/ssl/client.key&connect_timeout=5&application_name=network-backup");
+    expect(env.PGSSLMODE).toBe("verify-full");
+    expect(env.PGSSLROOTCERT).toBe("/etc/ssl/ca.pem");
+    expect(env.PGSSLCERT).toBe("/etc/ssl/client.pem");
+    expect(env.PGSSLKEY).toBe("/etc/ssl/client.key");
+    expect(env.PGCONNECT_TIMEOUT).toBe("5");
+    expect(env.PGAPPNAME).toBe("network-backup");
+    expect(pgEnv("postgres:///app?host=/var/run/postgresql").PGHOST).toBe("/var/run/postgresql");
+    expect(pgEnv("postgres://u:p@db.example.com/app")).toEqual({
+      PGHOST: "db.example.com", PGPORT: "5432", PGDATABASE: "app", PGUSER: "u", PGPASSWORD: "p",
+    });
+  });
   test("the key: at least 32 bytes; staging and production refuse to upload without one; dev may", () => {
     expect(() => backupKey("short")).toThrow(/at least 32 bytes/);
     expect(() => backupKeyFromEnv({ PLATFORM_ENV: "production" })).toThrow(/BACKUP_ENCRYPTION_KEY/);
