@@ -75,6 +75,44 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand keeps an item pickup from a photo studio an item listing, not a space rental", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const giveaway = parseExchangeCommand("free couch, pickup from my photo studio in Brooklyn", ctx);
+    expect(giveaway.kind).toBe("command");
+    if (giveaway.kind === "command" && giveaway.command.kind === "create") {
+      expect(giveaway.command.draft.category).toBe("items");
+      expect(giveaway.command.draft.subCategory).toBe("items_free");
+      expect(giveaway.command.draft.mode).toBe("free");
+      expect(giveaway.command.draft.priceCents).toBe(0);
+    }
+    const sale = parseExchangeCommand("selling my bookshelf $30, in my recording studio, pickup Saturday", ctx);
+    expect(sale.kind).toBe("command");
+    if (sale.kind === "command" && sale.command.kind === "create") {
+      expect(sale.command.draft.category).toBe("items");
+      expect(sale.command.draft.subCategory).toBe("items_general");
+      expect(sale.command.draft.priceCents).toBe(3000);
+    }
+    const want = parseExchangeCommand("looking for a couch for my photo studio", ctx);
+    expect(want.kind).toBe("command");
+    if (want.kind === "command" && want.command.kind === "create") {
+      expect(want.command.draft.category).toBe("items");
+      expect(want.command.draft.subCategory).toBe("items_general");
+    }
+    // Genuine space rentals still read as rentals.
+    const studio = parseExchangeCommand("list photo studio $80/hr in Brooklyn", ctx);
+    expect(studio.kind).toBe("command");
+    if (studio.kind === "command" && studio.command.kind === "create") {
+      expect(studio.command.draft.category).toBe("rentals");
+      expect(studio.command.draft.subCategory).toBe("rentals_space");
+    }
+    const rehearsal = parseExchangeCommand("list rehearsal space $40/hr in Bushwick", ctx);
+    expect(rehearsal.kind).toBe("command");
+    if (rehearsal.kind === "command" && rehearsal.command.kind === "create") {
+      expect(rehearsal.command.draft.category).toBe("rentals");
+      expect(rehearsal.command.draft.subCategory).toBe("rentals_space");
+    }
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
