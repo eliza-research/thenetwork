@@ -5,7 +5,7 @@ import { openHoldings } from "../src/api/photosMine.ts";
 const answer = (data: Readonly<Record<string, unknown>>) =>
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({ status: 200, headers: { get: () => null }, json: async () => data })),
+    vi.fn(() => Promise.resolve({ status: 200, headers: { get: () => null }, json: () => Promise.resolve(data) })),
   );
 
 afterEach(() => {
