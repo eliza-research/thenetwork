@@ -81,6 +81,44 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(minorEx).toMatchObject({ kind: "refused", reason: "adults_only" });
   });
 
+  test("2c. service-noun offerings route to services_general with the 30-day TTL, not items_general", () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["I'm offering bartending services in Brooklyn $50/hr", "services_general"],
+      ["I'm offering editing services $40/hr", "services_general"],
+      ["I'm offering serving services for weddings", "services_general"],
+      ["I'm offering illustration services $200", "services_general"],
+    ];
+    for (const [phrase, subCategory] of cases) {
+      const ex = parseExchangeCommand(phrase, { age: 27, source: "thread", defaultCity: "nyc" });
+      expect(ex.kind).toBe("command");
+      if (ex.kind === "command" && ex.command.kind === "create") {
+        expect(ex.command.draft.side).toBe("offering");
+        expect(ex.command.draft.category).toBe("services");
+        expect(ex.command.draft.subCategory).toBe(subCategory);
+        expect(ex.command.draft.mode).toBe("paid_in_person");
+        expect(ex.command.draft.ttlMs).toBe(30 * DAY);
+        expect(ex.command.draft.tags).toContain("exchange:services");
+        expect(ex.command.draft.tags).toContain("exchange:services_general");
+      } else {
+        throw new Error(`expected exchange create command for: ${phrase}`);
+      }
+    }
+
+    // Musician control: "lessons" already routes to services.
+    const musician = parseExchangeCommand("I'm offering music lessons in Queens $60/hr", {
+      age: 27,
+      source: "thread",
+      defaultCity: "nyc",
+    });
+    expect(musician.kind).toBe("command");
+    if (musician.kind === "command" && musician.command.kind === "create") {
+      expect(musician.command.draft.subCategory).toBe("services_general");
+      expect(musician.command.draft.ttlMs).toBe(30 * DAY);
+    } else {
+      throw new Error("expected exchange create command for musician lessons");
+    }
+  });
+
   test("3. 'I want to hire a React dev' routes to hiring job posting without misclassifying as job seeker", () => {
     const phrase = "I want to hire a React dev";
     const c = classify(phrase);
