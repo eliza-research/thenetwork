@@ -76,7 +76,7 @@ export const MISSIONS: MissionDef[] = [
   { id: "good_chemistry", title: "Good chemistry", description: "A meeting you arranged averages at least 70% enjoyment.",
     check: p => { const best = Math.max(0, ...p.filter(isHeld).map(meanEnjoyment)); return { done: best >= 0.7, progress: `best ${(best * 100).toFixed(0)}%` }; } },
   { id: "bridge_builder", title: "Bridge builder", description: "Bring together people from different communities, and they both enjoy it (60%+).",
-    check: (p, ctx) => { const ok = p.some(o => isHeld(o) && new Set(Object.keys(o.enjoyment).map(ctx.community)).size >= 2 && Object.values(o.enjoyment).every(e => e >= 0.6)); return { done: ok, progress: ok ? "1/1" : "0/1" }; } },
+    check: (p, ctx) => { const ok = p.some(o => isHeld(o) && new Set(Object.keys(o.enjoyment).map(ctx.community).filter(c => c !== undefined && c !== "")).size >= 2 && Object.values(o.enjoyment).every(e => e >= 0.6)); return { done: ok, progress: ok ? "1/1" : "0/1" }; } },
   { id: "welcome_wagon", title: "Welcome wagon", description: "A newcomer (joined in the last 30 days) has a meeting you arranged.",
     check: (p, ctx) => {
       const done = p.some(o => {
