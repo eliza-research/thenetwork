@@ -792,4 +792,45 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     assert.ok(applicants[0]!.citizenId && applicants[0]!.statedAge >= 18);
     assert.ok(applicants[1]!.citizenId && applicants[1]!.statedAge < 18);
   });
+
+  it("keeps terminal LinkedIn invitations terminal instead of resurrecting them", async () => {
+    const mock = await spawnMock(7);
+    const create = async (toHandle: string) =>
+      (await (
+        await fetch(`${mock.url}/social/linkedin/v2/invitations`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ toHandle, note: "Hi" }),
+        })
+      ).json()) as { id: string; status: string };
+    const act = async (id: string, verb: string) =>
+      fetch(`${mock.url}/social/linkedin/v2/invitations/${id}/${verb}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+
+    const withdrawn = await create("nobody-xyz");
+    const withdrawRes = await fetch(`${mock.url}/social/linkedin/v2/invitations/${withdrawn.id}`, {
+      method: "DELETE",
+    });
+    assert.equal(withdrawRes.status, 200);
+    assert.equal(((await withdrawRes.json()) as { status: string }).status, "withdrawn");
+    const acceptAfterWithdraw = await act(withdrawn.id, "accept");
+    assert.equal(acceptAfterWithdraw.status, 409);
+    assert.equal(((await acceptAfterWithdraw.json()) as { status: string }).status, "withdrawn");
+
+    const accepted = await create("nobody-abc");
+    const acceptRes = await act(accepted.id, "accept");
+    assert.equal(acceptRes.status, 200);
+    assert.equal(((await acceptRes.json()) as { status: string }).status, "accepted");
+    const withdrawAfterAccept = await fetch(
+      `${mock.url}/social/linkedin/v2/invitations/${accepted.id}`,
+      { method: "DELETE" },
+    );
+    assert.equal(withdrawAfterAccept.status, 409);
+    assert.equal(((await withdrawAfterAccept.json()) as { status: string }).status, "accepted");
+    const declineAfterAccept = await act(accepted.id, "decline");
+    assert.equal(declineAfterAccept.status, 409);
+  });
 });
