@@ -24,7 +24,7 @@ describe("parseJson think blocks", () => {
 
   test("preserves literal think tags inside JSON strings", () => {
     expect(parseJson('{"text":"use <think> and </think> tags"}')).toEqual({ text: "use <think> and </think> tags" });
-    expect(parseJson('[{"text":"a \" <think> b"}]')).toEqual([{ text: 'a " <think> b' }]);
+    expect(parseJson('[{"text":"a \\" <think> b"}]')).toEqual([{ text: 'a " <think> b' }]);
     expect(parseJson('<think>{"draft":true}</think>{"text":"<think>"}')).toEqual({ text: "<think>" });
     expect(parseJson('{"text":"<think>"}<think>{"draft":true}')).toEqual({ text: "<think>" });
   });
