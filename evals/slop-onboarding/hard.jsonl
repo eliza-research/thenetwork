@@ -114,6 +114,8 @@
 {"text":"im a trans girl into girls and enbies 🏳️‍⚧️ 22-30 pls","expect":{"gender":"woman","seeks":["nonbinary","woman"],"ageRange":[22,30]}}
 {"text":"i'm nonbinary, looking for men only","expect":{"gender":"nonbinary","seeks":["man"]}}
 {"text":"female, looking for a male 35-50","expect":{"gender":"woman","seeks":["man"],"ageRange":[35,50]}}
+{"text":"I'm a female engineer looking for men","expect":{"gender":"woman","seeks":["man"]}}
+{"text":"I'm a male nurse","expect":{"gender":"man"}}
 {"text":"i'm a woman and i'm into everyone","expect":{"gender":"woman","seeks":["man","nonbinary","woman"]}}
 {"text":"im a woman, i date women","expect":{"gender":"woman","seeks":["woman"]}}
 {"text":"guy here, into women and nonbinary people","expect":{"gender":"man","seeks":["nonbinary","woman"]}}

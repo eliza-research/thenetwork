@@ -114,6 +114,23 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(orientTag("I'm openly an ace pilot")).toBeUndefined();
   });
 
+  it("reads a stated gender only when the gender word ends the phrase", () => {
+    const genderTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("romance:is:"))?.tag;
+    expect(genderTag("I'm a girl dad looking for women")).toBeUndefined();
+    expect(genderTag("I'm a boy mom, 34, looking for a man")).toBeUndefined();
+    expect(genderTag("I'm a girl-dad")).toBeUndefined();
+    expect(genderTag("I'm a girl scout dad")).toBeUndefined();
+    expect(genderTag("I'm a boy band fan")).toBeUndefined();
+    expect(genderTag("I'm a boy soccer coach")).toBeUndefined();
+    expect(genderTag("I'm a female engineer looking for men")).toBe("romance:is:woman");
+    expect(genderTag("I'm a male nurse")).toBe("romance:is:man");
+    expect(genderTag("I'm a woman looking for men")).toBe("romance:is:woman");
+    expect(genderTag("I'm a gay man living in Bushwick")).toBe("romance:is:man");
+    expect(genderTag("I'm a mom to two boys")).toBe("romance:is:woman");
+    expect(genderTag("I'm a woman, mother of two")).toBe("romance:is:woman");
+    expect(genderTag("I'm a man")).toBe("romance:is:man");
+  });
+
   it("reads stated trans status from plain person wording", () => {
     const transTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("romance:trans:"))?.tag;
     expect(transTag("I'm a trans person")).toBe("romance:trans:yes");
