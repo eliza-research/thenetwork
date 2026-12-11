@@ -650,6 +650,17 @@ export async function handleCorpEvolutionRequest(
       };
     }
     const keyId = strField(body, "keyId").trim() || ctx.registry.nextId(ctx.state, "fw_key");
+    if (st.flywheelKeys.has(keyId)) {
+      const reason = `Flywheel key '${keyId}' already exists and cannot be registered again.`;
+      st.blockedAttempts.push({ code: "KEY_ALREADY_EXISTS", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "KEY_ALREADY_EXISTS", keyId, error: reason };
+      idem.save(409, errBody);
+      return {
+        service: "corp_evolution",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { code: "KEY_ALREADY_EXISTS", keyId },
+      };
+    }
     const key: CorpFlywheelKeyRecord = {
       keyId,
       memberId: strField(body, "memberId", "adult_member"),

@@ -246,7 +246,7 @@
         "packages/mock-services/src/services/corp-evolution.ts"
       ],
       "status": "unverified",
-      "contractHash": "d31c576e3668734c98b8a1f36e11a16c8cc10619971eea53a5f10d2ece1407bb",
+      "contractHash": "e137d905231366317e2fa51916725bb6ed4ce4214d82dd1058a2f6cd1c57924e",
       "notes": "Stateful Autonomous CI, Tier-2 safety gate, progressive canary, and clean-room DP flywheel twin."
     },
     {
