@@ -124,7 +124,7 @@
         "test/twins/services/blooio.ts"
       ],
       "status": "unverified",
-      "contractHash": "00f75295177e1a53cc0d45440902d379ff7b5e05cc37984d70564e2d30301bfd"
+      "contractHash": "40c94aac8496d8cd09e4f84920920d629d5c7b9f866f5d23c1fdc9e829bfc5cb"
     },
     {
       "service": "cf-access",
