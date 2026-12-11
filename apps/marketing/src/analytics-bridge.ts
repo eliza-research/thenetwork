@@ -245,12 +245,12 @@ export class MarketingAnalyticsRuntime {
     expiresAt: number;
     value: {
       engine: AnalyticsEngine;
-      commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+      commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
     };
   } | null = null;
   private engineInFlight: Promise<{
     engine: AnalyticsEngine;
-    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
   }> | null = null;
 
   constructor(opts: {
@@ -612,7 +612,7 @@ export class MarketingAnalyticsRuntime {
 
   private async buildEngine(): Promise<{
     engine: AnalyticsEngine;
-    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
   }> {
     const now = this.clock.now();
     if (this.engineCache && now < this.engineCache.expiresAt) {
@@ -638,7 +638,7 @@ export class MarketingAnalyticsRuntime {
 
   private async computeEngineSnapshot(): Promise<{
     engine: AnalyticsEngine;
-    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
   }> {
     const engine = new AnalyticsEngine({ clock: this.clock });
     const [attrEvents, outreachMsgs, budgetEntries, campaigns, agents] = await Promise.all([
@@ -726,12 +726,18 @@ export class MarketingAnalyticsRuntime {
 
     const commitEntries = budgetEntries
       .filter((b) => b.entryType === "commit" || b.entryType === "refund")
-      .map((b) => ({
-        campaignId: b.campaignId,
-        adapterId: b.adapterId,
-        amountCents: b.entryType === "refund" ? -b.amountCents : b.amountCents,
-        occurredAt: Date.parse(b.createdAt) || this.clock.now(),
-      }));
+      .map((b) => {
+        const campaign = campaignById.get(b.campaignId);
+        return {
+          campaignId: b.campaignId,
+          adapterId: b.adapterId,
+          amountCents: b.entryType === "refund" ? -b.amountCents : b.amountCents,
+          occurredAt: Date.parse(b.createdAt) || this.clock.now(),
+          city: campaign?.city,
+          appId: campaign?.appId,
+          desireLane: campaign?.desireLane ?? undefined,
+        };
+      });
 
     const attrOutreachIds = new Set<string>();
     for (const ev of attrEvents) {
@@ -877,6 +883,9 @@ export class MarketingAnalyticsRuntime {
     const spendByCampaign = new Map<string, number>();
     for (const entry of commitEntries) {
       if (filter.campaignId && entry.campaignId !== filter.campaignId) continue;
+      if (filter.city && entry.city !== filter.city) continue;
+      if (filter.appId && filter.appId !== "all" && entry.appId !== filter.appId && entry.appId !== "all") continue;
+      if (filter.desireLane && entry.desireLane !== filter.desireLane) continue;
       if (filter.fromMs !== undefined && entry.occurredAt < filter.fromMs) continue;
       if (filter.toMs !== undefined && entry.occurredAt > filter.toMs) continue;
       // Entries are newest-first, so a refund precedes its commit: sum signed, clamp once below.
@@ -1001,6 +1010,9 @@ export class MarketingAnalyticsRuntime {
     };
     for (const entry of commitEntries) {
       if (filter.campaignId && entry.campaignId !== filter.campaignId) continue;
+      if (filter.city && entry.city !== filter.city) continue;
+      if (filter.appId && filter.appId !== "all" && entry.appId !== filter.appId && entry.appId !== "all") continue;
+      if (filter.desireLane && entry.desireLane !== filter.desireLane) continue;
       if (filter.fromMs !== undefined && entry.occurredAt < filter.fromMs) continue;
       if (filter.toMs !== undefined && entry.occurredAt > filter.toMs) continue;
       const b = bucketFor(entry.occurredAt);
