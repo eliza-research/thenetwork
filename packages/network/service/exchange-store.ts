@@ -6,6 +6,7 @@ import {
   earliestDayKeyOf,
   exchangeAgeAllowed,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
   exchangeRenewalAllowed,
@@ -170,6 +171,11 @@ export async function createExchangeItem(
   const effectivePrice = draft.priceCents ?? 0;
   if (!exchangePriceAllowed(toSpecExchangeMode(draft.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
+  }
+  // The anti-scam housing floor binds at the store boundary too: drafts that bypass text
+  // parsing (MCP profile extras, ops) must not go active below it.
+  if ((input.status ?? "active") === "active" && !exchangeHousingPricePlausible(draft)) {
+    return { ok: false, reason: "price_outlier_scam" };
   }
 
   await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${input.memberId}`}))`;
@@ -551,6 +557,9 @@ export async function publishExchangeDraft(
   const effectivePrice = existing.priceCents ?? 0;
   if (!exchangePriceAllowed(toSpecExchangeMode(existing.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
+  }
+  if (!exchangeHousingPricePlausible(existing)) {
+    return { ok: false, reason: "price_outlier_scam" };
   }
   const activeCount = await countActiveExchangeItems(tx, memberId);
   if (
