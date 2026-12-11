@@ -983,9 +983,11 @@ export async function syncVenueClosuresFromBridge(
     const signal = closureMap.get(key);
     if (!signal) continue;
     const tag = `[platform_venue_closure:${signal.status}:${signal.closureReports}]`;
-    const nextNotes = deal.notes?.includes(tag)
-      ? deal.notes
-      : [deal.notes, tag].filter(Boolean).join(" ");
+    if (deal.notes?.includes(tag) && signal.status !== "closed_permanent") continue;
+    const baseNotes = (deal.notes ?? "")
+      .replace(/\s*\[platform_venue_closure:[^\]]*\]/g, "")
+      .trimEnd();
+    const nextNotes = [baseNotes, tag].filter(Boolean).join(" ");
     await store.updateBdDeal(deal.id, {
       notes: nextNotes,
       ...(signal.status === "closed_permanent" ? { stage: "closed_lost" } : {}),
