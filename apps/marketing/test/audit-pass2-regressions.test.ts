@@ -1842,4 +1842,67 @@ describe("audit pass2 marketing regressions", () => {
       await server.stop();
     }
   });
+
+  test("BD deal creation enforces the same offer bounds as PATCH", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const camp = await store.createCampaign({
+      slug: "bd-create-bounds",
+      name: "BD Create Bounds",
+      city: "nyc",
+      appId: "ntwrk",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 10_000,
+      status: "active",
+    });
+    const server = await createMarketingServer({ store, clock, port: 0, hostname: "127.0.0.1", token: TEST_TOKEN });
+    const headers = { authorization: `Bearer ${TEST_TOKEN}`, "content-type": "application/json" };
+    try {
+      const overCap = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "Over Cap Venue",
+          vertical: "ntwrk",
+          offeredCents: 100_000,
+        }),
+      });
+      expect(overCap.status).toBe(403);
+      expect(await overCap.json()).toMatchObject({ code: "BD_OFFER_CAP_EXCEEDED" });
+
+      const liveUnverified = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "Live Unverified Venue",
+          vertical: "ntwrk",
+          stage: "live",
+          offeredCents: 5_000,
+        }),
+      });
+      expect(liveUnverified.status).toBe(403);
+
+      expect(await store.listBdDeals({ campaignId: camp.id })).toHaveLength(0);
+
+      const inBounds = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "In Bounds Venue",
+          vertical: "ntwrk",
+          offeredCents: 12_000,
+        }),
+      });
+      expect(inBounds.status).toBe(201);
+    } finally {
+      await server.stop();
+    }
+  });
 });

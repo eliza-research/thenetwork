@@ -7686,6 +7686,24 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "POST" && (path === "/api/bd" || path === "/api/bd-deals")) {
           const body = parseCreateBdDeal(await readJsonBody(request));
+          const boundsCheck = bdEngine.validateDealBoundsForWrite({
+            offeredCents: body.offeredCents ?? 0,
+            phoneCallbackVerified: body.phoneCallbackVerified ?? false,
+            contractHash: body.contractHash ?? null,
+            stage: body.stage ?? "prospect",
+            qrBatchId: body.qrBatchId ?? null,
+          });
+          if (!boundsCheck.allowed) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: boundsCheck.reason ?? "BD deal exceeds max venue offer policy cap.",
+                code: "BD_OFFER_CAP_EXCEEDED",
+                bounds: boundsCheck,
+              },
+              403,
+            );
+          }
           const deal = await opts.store.createBdDeal(body);
           eventHub.publish("bd_deal", { action: "created", id: deal.id });
           return jsonResponse({ deal }, 201);
