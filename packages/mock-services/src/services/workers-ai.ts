@@ -145,7 +145,8 @@ export async function handleWorkersAiRequest(
   }
 
   const auth = req.headers.get("authorization") ?? "";
-  if (!auth.startsWith("Bearer ") || auth.slice(7).trim().length === 0) {
+  // RFC 9110: the auth-scheme name is case-insensitive ("bearer" is the same scheme as "Bearer").
+  if (!/^bearer\s+\S/i.test(auth)) {
     return {
       service: "workers_ai",
       response: jsonResponse(

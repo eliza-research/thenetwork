@@ -1607,7 +1607,7 @@
         "test/twins/services/workers-ai.ts"
       ],
       "status": "verified",
-      "contractHash": "00b04916e11fb62315f0b82c2b06b810eaf745878e43af64e15d41eb647700d7",
+      "contractHash": "15beaae0ce41494b43211f5bc8b502ae05a7a1da9c32bac540c68b198b187b0d",
       "verifiedAt": "2026-12-06T10:31:14.117Z",
       "verifiedEndpoints": [
         "POST /cf/client/v4/accounts/:accountId/ai/run/@cf/cloudflare/clef-flash"
