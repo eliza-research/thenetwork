@@ -1173,6 +1173,13 @@ describe("audit pass2 marketing regressions", () => {
     expect(emailStatus.providers.find((p) => p.id === "gmail_local")?.configured).toBe(false);
   });
 
+  test("email contact hash treats a domain root dot as the same contact", () => {
+    const env = { NODE_ENV: "test", PLATFORM_HASH_KEY };
+    expect(keyedContactHash("email", " Person@Example.COM. ", env)).toBe(
+      keyedContactHash("email", "person@example.com", env),
+    );
+  });
+
   test("Pass-7 #2: social STOP bare vs @handle parity, SocialAdapterRegistry LeakGuard/suppression/Reddit DM & json.errors", async () => {
     const clock = new SimClock(START_MS);
     const env = {
