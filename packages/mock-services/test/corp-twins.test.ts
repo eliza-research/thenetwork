@@ -696,7 +696,7 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     // Admitted Stage 1 slot (E[U]=84)
     const adm = await jsonPost(`${base}/admissions`, { slotKey: "coffee_soho", expectedUtility: 84 });
     expect(adm.status).toBe(201);
-    const admissionId = String((adm.json.admission as Record<string, unknown>).id);
+    let admissionId = String((adm.json.admission as Record<string, unknown>).id);
 
     // Stage 2 blocks minors
     expect((await jsonPost(`${base}/fills`, { admissionId, sponsorId: "sp_good", memberAge: ADULT_AGE - 1, bidCents: 200 })).json.code).toBe("MINOR_COMMERCIAL_PROHIBITED");
@@ -713,6 +713,10 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect((holdoutFill.json.fill as Record<string, unknown>).outcome).toBe("holdout_organic");
     expect((holdoutFill.json.fill as Record<string, unknown>).commercialBilledCents).toBe(0);
 
+    // Commercial fill uses a fresh admission; the holdout fill consumed the first.
+    const commAdm = await jsonPost(base + "/admissions", { slotKey: "coffee_soho_comm", expectedUtility: 84 });
+    expect(commAdm.status).toBe(201);
+    admissionId = String((commAdm.json.admission as Record<string, unknown>).id);
     // Commercial fill (bucket 42 >= 10)
     const commFill = await jsonPost(`${base}/fills`, {
       admissionId,
@@ -724,6 +728,17 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(commFill.status).toBe(201);
     const fillId = String((commFill.json.fill as Record<string, unknown>).id);
     expect((commFill.json.fill as Record<string, unknown>).commercialBilledCents).toBe(250);
+    // Repeat fill of the same admission (new Idempotency-Key) is refused, not billed again.
+    const repeatFill = await jsonPost(base + "/fills", { admissionId, sponsorId: "sp_bad", memberId: "m_adult_repeat", holdoutBucket: 42, bidCents: 250 }, { "Idempotency-Key": "demand-exchange-repeat-fill" });
+    expect(repeatFill.status).toBe(409);
+    expect(repeatFill.json.code).toBe("ADMISSION_ALREADY_FILLED");
+    // A fresh admission still fills and bills once.
+    const freshAdm = await jsonPost(base + "/admissions", { slotKey: "coffee_soho_fresh", expectedUtility: 84 });
+    expect(freshAdm.status).toBe(201);
+    const freshAdmissionId = String((freshAdm.json.admission as Record<string, unknown>).id);
+    const freshFill = await jsonPost(base + "/fills", { admissionId: freshAdmissionId, sponsorId: "sp_good", memberId: "m_adult_fresh", holdoutBucket: 42, bidCents: 250 });
+    expect(freshFill.status).toBe(201);
+    expect((freshFill.json.fill as Record<string, unknown>).commercialBilledCents).toBe(250);
 
     // Low satisfaction (<75%) & dispute (>8%) triggers auto-quarantine
     const badOutcome = await jsonPost(`${base}/outcomes`, {
@@ -735,7 +750,11 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(badOutcome.status).toBe(201);
     expect((badOutcome.json.sponsorHealth as Record<string, unknown>).quarantined).toBe(true);
 
-    // Subsequent fill for quarantined sponsor is hard-blocked
+    // Subsequent fill for quarantined sponsor is hard-blocked (fresh admission, so the
+    // already-filled guard does not mask the quarantine check).
+    const blockedAdm = await jsonPost(base + "/admissions", { slotKey: "coffee_soho_blocked", expectedUtility: 84 });
+    expect(blockedAdm.status).toBe(201);
+    admissionId = String((blockedAdm.json.admission as Record<string, unknown>).id);
     const blockedFill = await jsonPost(`${base}/fills`, {
       admissionId,
       sponsorId: "sp_bad",

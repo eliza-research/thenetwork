@@ -177,6 +177,15 @@ export async function handleCorpDemandExchangeRequest(
       return { service: "corp_demand_exchange", response: jsonResponse(errBody, 404) };
     }
 
+    if (admission.status !== "admitted") {
+      const errBody = {
+        ok: false,
+        code: "ADMISSION_ALREADY_FILLED",
+        error: "Stage 1 admission '" + admissionId + "' has already been filled.",
+      };
+      idem.save(409, errBody);
+      return { service: "corp_demand_exchange", response: jsonResponse(errBody, 409) };
+    }
     // Strict adult-only commercial fill check.
     const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
     if (body.isMinor === true || memberAge < ADULT_AGE) {
@@ -236,6 +245,7 @@ export async function handleCorpDemandExchangeRequest(
       createdAtMs: nowMs,
     };
     st.fills.set(id, fill);
+    admission.status = "filled";
 
     const eventType = inHoldout ? "demand.holdout" : "demand.filled";
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_demand_exchange", eventType, {
