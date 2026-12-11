@@ -318,6 +318,14 @@ export class ModelFlywheelEngine {
     const existingKey =
       (input.keyId ? this.keys.get(input.keyId) : undefined) ??
       (this.memberToKeyId.has(memberId) ? this.keys.get(this.memberToKeyId.get(memberId)!) : undefined);
+    if (existingKey && existingKey.memberId !== memberId) {
+      return {
+        ok: false,
+        code: "KEY_MEMBER_MISMATCH",
+        reason: `Trajectory key '${existingKey.keyId}' belongs to member '${existingKey.memberId}', not '${memberId}'.`,
+        state: this.getState(),
+      };
+    }
     if (existingKey?.status === "KeyErasureShredded") {
       return {
         ok: false,
