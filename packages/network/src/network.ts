@@ -1041,10 +1041,36 @@ export function bookedReplyKeepsMeeting(body: string): boolean {
   return KEEP_BOOKING.test(text) || QUALIFIED_ATTENDANCE.test(text);
 }
 
+const GUEST_ABSENCE_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:my|the|a|our)\s+(?:friends?|budd(?:y|ies)|pals?|coworkers?|colleagues?|roommates?|cousins?|sisters?|brothers?|siblings?|guests?|\+1|plus[- ]?one)(?:\s+(?!(?:and|but|i|me|we|us|either|too)\b)[a-z][a-z'-]*)*|he|she|they)\s+(?:can'?t|cannot|won'?t|will not|isn'?t|aren'?t)\s+(?:come|make it|attend|be there|join)(?:\s+anymore)?[.,!]*$/;
+const GUEST_BRING_NEGATED = /\b(?:don'?t|do not|not|can'?t|cannot|won'?t|will not)\s+(?:want to\s+)?(?:bring|add)(?:ing)?\s+(?:a\s+|my\s+|the\s+)?(?:\+1|plus[- ]?one|friends?|budd(?:y|ies)|pals?|coworkers?|colleagues?|roommates?|cousins?|sisters?|brothers?|siblings?|guests?)\b/;
+const ATTENDANCE_ALONGSIDE_GUEST_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:i\s+)?(?:can'?t|cannot|won'?t|will not)\s+(?:make it|come|attend|be there)(?:\s+(?:either|too))?|neither can i|me neither)[.,!]*$/;
+
+function bookedClauses(body: string): string[] {
+  const text = body.toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"');
+  const clauses: string[] = [];
+  let start = 0;
+  for (const end of text.matchAll(ATTENDANCE_JOIN)) {
+    if (!quoteStillOpen(text.slice(0, start))) clauses.push(text.slice(start, end.index).trim());
+    start = end.index + end[0].length;
+  }
+  if (!quoteStillOpen(text.slice(0, start))) clauses.push(text.slice(start).trim());
+  return clauses;
+}
+
+/** The member withdraws a guest or +1, not their own attendance. */
+function withdrawsGuest(body: string): boolean {
+  return bookedClauses(body).some(clause => GUEST_ABSENCE_CLAUSE.test(clause) || GUEST_BRING_NEGATED.test(clause));
+}
+
+function declinesAttendanceAlongsideGuest(body: string): boolean {
+  return bookedClauses(body).some(clause => ATTENDANCE_CLAUSE.test(clause) || ATTENDANCE_ALONGSIDE_GUEST_CLAUSE.test(clause));
+}
+
 export function bookedTextDeclines(body: string, ordinaryDecline: boolean): boolean {
   const swapWithdrawal = withdrawsSwap(body);
-  return bookedReplyDeclines(ordinaryDecline, swapWithdrawal,
-    swapWithdrawal && declinesAttendanceAlongsideSwap(body), bookedReplyKeepsMeeting(body));
+  const guestWithdrawal = withdrawsGuest(body);
+  return bookedReplyDeclines(ordinaryDecline, swapWithdrawal || guestWithdrawal,
+    (swapWithdrawal && declinesAttendanceAlongsideSwap(body)) || (guestWithdrawal && declinesAttendanceAlongsideGuest(body)), bookedReplyKeepsMeeting(body));
 }
 
 const PHASE_BY_STAGE = { review: "InReview", probing: "Probing", scheduled: "Scheduled", done: "Done", closed: "Closed" } as const;
