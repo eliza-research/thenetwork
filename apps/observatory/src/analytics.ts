@@ -543,6 +543,12 @@ export function computeTimeSeries(
       const band = m.ageUnknown ? "unknown" : m.minor ? "13-17" : "18+";
       if (band !== filter.ageBand) continue;
     }
+    if (filter.channel) {
+      if (!m) continue;
+      if ((m.invitedBy ? "referral" : "organic") !== filter.channel) continue;
+    }
+    if (filter.desireLane && resolveDesireLane({ appId: filter.appId && filter.appId !== "all" ? filter.appId : undefined }) !== filter.desireLane) continue;
+    if (filter.campaignId || filter.entrySurface) continue;
     const iso = new Date(item.t).toISOString();
     const bucket = granularity === "hour"
       ? `${iso.slice(0, 13)}:00Z`
