@@ -60,8 +60,11 @@ describe("corp demand-exchange outcomes", () => {
     const sponsor = (await sponsorRes.json()) as Record<string, unknown>;
     expect((sponsor.sponsorHealth as Record<string, unknown>).totalOutcomes).toBe(1);
 
+    const holdoutAdm = await post(`${base}/admissions`, { slotKey: "coffee_soho_holdout", expectedUtility: 84 });
+    expect(holdoutAdm.status).toBe(201);
+    const holdoutAdmissionId = String((holdoutAdm.json.admission as Record<string, unknown>).id);
     const holdoutFill = await post(`${base}/fills`, {
-      admissionId,
+      admissionId: holdoutAdmissionId,
       sponsorId: "sp_holdout",
       memberId: "m_hold",
       holdoutBucket: 4,
@@ -83,8 +86,11 @@ describe("corp demand-exchange outcomes", () => {
     const holdoutSponsor = await fetch(`${mock.url}${base}/sponsors/sp_holdout`);
     expect(holdoutSponsor.status).toBe(404);
 
+    const secondAdm = await post(`${base}/admissions`, { slotKey: "coffee_soho_2", expectedUtility: 84 });
+    expect(secondAdm.status).toBe(201);
+    const secondAdmissionId = String((secondAdm.json.admission as Record<string, unknown>).id);
     const secondFill = await post(`${base}/fills`, {
-      admissionId,
+      admissionId: secondAdmissionId,
       sponsorId: "sp_replay",
       memberId: "m_adult_2",
       holdoutBucket: 50,
