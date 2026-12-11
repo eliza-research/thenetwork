@@ -111,6 +111,12 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       expect(viewing.command.draft.category).toBe("housing");
       expect(viewing.command.draft.subCategory).toBe("housing_apt");
     }
+    const furnished = parseExchangeCommand("list 1br apartment $2400/mo, couch included, viewing at my apartment Saturday", ctx);
+    expect(furnished.kind).toBe("command");
+    if (furnished.kind === "command" && furnished.command.kind === "create") {
+      expect(furnished.command.draft.category).toBe("housing");
+      expect(furnished.command.draft.subCategory).toBe("housing_apt");
+    }
   });
 
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
