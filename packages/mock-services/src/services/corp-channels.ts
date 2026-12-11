@@ -253,6 +253,14 @@ export async function handleCorpChannelsRequest(
     const idem = beginCorpIdempotency(ctx, "corp_channels", req, path, body);
     if (idem.hit) return idem.hit;
 
+    if (body.status !== undefined && typeof body.status !== "string") {
+      const errBody = { ok: false, code: "INVALID_STATUS", error: `Unsupported receipt status '${String(body.status)}'` };
+      idem.save(400, errBody);
+      return {
+        service: "corp_channels",
+        response: jsonResponse(errBody, 400),
+      };
+    }
     const rawStatus = strField(body, "status", "delivered").trim().toLowerCase();
     if (rawStatus !== "sent" && rawStatus !== "delivered" && rawStatus !== "read" && rawStatus !== "failed") {
       const errBody = { ok: false, code: "INVALID_STATUS", error: `Unsupported receipt status '${rawStatus}'` };

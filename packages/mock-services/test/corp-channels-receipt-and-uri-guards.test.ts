@@ -40,6 +40,14 @@ describe("Corp channels twin receipt validation and safe URI decoding", () => {
     assert.equal(badStatus.status, 400);
     assert.equal(((await badStatus.json()) as { code: string }).code, "INVALID_STATUS");
 
+    const nonStringStatus = await fetch(`${mock.url}/mock/corp/channels/messages/${sent.message.id}/receipt`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: 42 }),
+    });
+    assert.equal(nonStringStatus.status, 400);
+    assert.equal(((await nonStringStatus.json()) as { code: string }).code, "INVALID_STATUS");
+
     const stored = mock.registry.session().corp.channels.messages.get(sent.message.id)!;
     assert.equal(stored.status, sent.message.status);
   });
