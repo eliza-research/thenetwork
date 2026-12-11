@@ -8,7 +8,7 @@ import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
 import { MarketingAnalyticsRuntime } from "../src/analytics-bridge.ts";
 import { AntiFraudEngine } from "../src/antifraud.ts";
-import { dispatchBdEmail, gateBdOutreach, prepareBdKitShipment } from "../src/bd-engine.ts";
+import { dispatchBdEmail, gateBdOutreach, prepareBdKitShipment, syncVenueClosuresFromBridge } from "../src/bd-engine.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { MarketingAutopilotDaemon } from "../src/daemon.ts";
@@ -1848,5 +1848,75 @@ describe("audit pass2 marketing regressions", () => {
     } finally {
       await server.stop();
     }
+  });
+
+  test("venue closure sync is idempotent and replaces the stale closure tag", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "closure-sync-nyc",
+      name: "Closure Sync NYC",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 50_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const deal = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Closing Cafe",
+      vertical: "ntwrk",
+      stage: "live",
+      notes: "Owner prefers mornings",
+    });
+    let signal = { venueId: "v1", city: "nyc", name: "Closing Cafe", status: "suspect_closed", closureReports: 2 };
+    const bridge: NetworkCoreBridge = {
+      ...makeStoppedBridge("unused"),
+      getVenueClosureSignals: () => Promise.resolve([signal]),
+    };
+
+    const first = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(first.flaggedDealIds).toEqual([deal.id]);
+    const afterFirst = await store.getBdDeal(deal.id);
+    expect(afterFirst?.notes).toBe("Owner prefers mornings [platform_venue_closure:suspect_closed:2]");
+
+    clock.advance(15 * 60_000);
+    const second = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(second.flaggedDealIds).toEqual([]);
+    const afterSecond = await store.getBdDeal(deal.id);
+    expect(afterSecond?.notes).toBe(afterFirst?.notes);
+    expect(afterSecond?.updatedAt).toBe(afterFirst?.updatedAt);
+
+    signal = { ...signal, status: "closed_temporary", closureReports: 3 };
+    const third = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(third.flaggedDealIds).toEqual([deal.id]);
+    const afterThird = await store.getBdDeal(deal.id);
+    expect(afterThird?.notes).toBe("Owner prefers mornings [platform_venue_closure:closed_temporary:3]");
+
+    // Migration: notes accumulated under the old append-only behaviour carry
+    // several tags; a repeat of the current signal must still normalise them
+    // to the single current tag instead of skipping forever.
+    await store.updateBdDeal(deal.id, {
+      notes: "Owner prefers mornings [platform_venue_closure:suspect_closed:2] [platform_venue_closure:closed_temporary:3]",
+    });
+    signal = { ...signal, status: "suspect_closed", closureReports: 2 };
+    const migration = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(migration.flaggedDealIds).toEqual([deal.id]);
+    const afterMigration = await store.getBdDeal(deal.id);
+    expect(afterMigration?.notes).toBe("Owner prefers mornings [platform_venue_closure:suspect_closed:2]");
+    const migrationRepeat = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(migrationRepeat.flaggedDealIds).toEqual([]);
+    expect((await store.getBdDeal(deal.id))?.notes).toBe(afterMigration?.notes);
+
+    signal = { ...signal, status: "closed_permanent", closureReports: 4 };
+    const fourth = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(fourth.flaggedDealIds).toEqual([deal.id]);
+    const afterFourth = await store.getBdDeal(deal.id);
+    expect(afterFourth?.stage).toBe("closed_lost");
+    expect(afterFourth?.notes).toBe("Owner prefers mornings [platform_venue_closure:closed_permanent:4]");
   });
 });
