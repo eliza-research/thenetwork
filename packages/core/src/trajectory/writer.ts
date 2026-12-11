@@ -431,6 +431,8 @@ export class BufferedTrajectoryWriter {
       spansWritten += appSpans.length;
 
       for (const [traceId, acc] of traceAccs) {
+        const shredded = acc.personId !== null && this.shreddedPeople.has(acc.personId);
+        if (shredded) acc.flags.add("shredded");
         const row: TrajectoryManifestRow = {
           traceId,
           appId,
@@ -438,7 +440,7 @@ export class BufferedTrajectoryWriter {
           kind: acc.first.kind,
           entityType: acc.first.entityType ?? null,
           entityId: acc.first.entityId ?? null,
-          personId: acc.personId,
+          personId: shredded ? null : acc.personId,
           status: acc.status,
           model: acc.model,
           spanCount: acc.spanCount,
@@ -490,8 +492,12 @@ export class BufferedTrajectoryWriter {
     const { payload, personId, isMinor, ...rest } = span;
     const base: StoredTrajectoryRecord = { ...rest };
     const effectiveMinor = Boolean(isMinor || (personId && this.minorPeople.has(personId)));
-    if (effectiveMinor) {
-      base.flags = [...new Set([...(base.flags ?? []), "minor_redacted"])].sort();
+    const shredded = Boolean(personId && this.shreddedPeople.has(personId));
+    if (effectiveMinor || shredded) {
+      const nextFlags = new Set<string>(base.flags ?? []);
+      if (effectiveMinor) nextFlags.add("minor_redacted");
+      if (shredded) nextFlags.add("shredded");
+      base.flags = [...nextFlags].sort();
       base.dekRef = "redacted";
       return base;
     }
@@ -507,10 +513,15 @@ export class BufferedTrajectoryWriter {
         base.dekRef = "redacted";
         return base;
       }
-      if (personId && this.minorPeople.has(personId)) {
+      const becameMinor = Boolean(personId && this.minorPeople.has(personId));
+      const becameShredded = Boolean(personId && this.shreddedPeople.has(personId));
+      if (becameMinor || becameShredded) {
         dek.key.fill(0);
-        await this.keyRing.shredPerson(personId);
-        base.flags = [...new Set([...(base.flags ?? []), "minor_redacted"])].sort();
+        if (personId) await this.keyRing.shredPerson(personId);
+        const nextFlags = new Set<string>(base.flags ?? []);
+        if (becameMinor) nextFlags.add("minor_redacted");
+        if (becameShredded) nextFlags.add("shredded");
+        base.flags = [...nextFlags].sort();
         base.dekRef = "redacted";
         return base;
       }
