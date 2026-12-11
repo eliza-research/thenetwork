@@ -119,6 +119,28 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     }
   });
 
+  test("2d. item nouns sharing a service keyword stay in items_general, not services_general", () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["I'm selling a serving tray $20", "items_general"],
+      ["I'm selling a serving bowl set $15", "items_general"],
+      ["I'm selling an illustration book $10", "items_general"],
+      ["I'm selling editing software $99", "items_general"],
+      ["I'm selling a bartending kit $45", "items_general"],
+    ];
+    for (const [phrase, subCategory] of cases) {
+      const ex = parseExchangeCommand(phrase, { age: 27, source: "thread", defaultCity: "nyc" });
+      expect(ex.kind).toBe("command");
+      if (ex.kind === "command" && ex.command.kind === "create") {
+        expect(ex.command.draft.side).toBe("offering");
+        expect(ex.command.draft.category).toBe("items");
+        expect(ex.command.draft.subCategory).toBe(subCategory);
+        expect(ex.command.draft.tags).toContain("exchange:items_general");
+      } else {
+        throw new Error(`expected exchange create command for: ${phrase}`);
+      }
+    }
+  });
+
   test("3. 'I want to hire a React dev' routes to hiring job posting without misclassifying as job seeker", () => {
     const phrase = "I want to hire a React dev";
     const c = classify(phrase);

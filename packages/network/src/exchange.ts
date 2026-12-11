@@ -274,7 +274,13 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:pet[- ]?sit(?:ting)?|house[- ]?sit(?:ting)?|cat[- ]?sit(?:ting)?|dog[- ]?sit(?:ting)?|water\s+(?:my|our)\s+plants)\b/.test(lower)) {
     return { category: "community_adult", subCategory: "community_adult" };
   }
-  if (/\b(?:handyman|moving\s+help|furniture\s+assembly|tutor(?:ing)?|lessons?|bike\s+repair|photo\s*shoot|portraits?|headshots?|photographer|photography|web\s+help|web\s+design|skill\s+swap|bartending|editing|serving|illustration)\b/.test(lower)) {
+  if (/\b(?:handyman|moving\s+help|furniture\s+assembly|tutor(?:ing)?|lessons?|bike\s+repair|photo\s*shoot|portraits?|headshots?|photographer|photography|web\s+help|web\s+design|skill\s+swap)\b/.test(lower)) {
+    return { category: "services", subCategory: "services_general" };
+  }
+  if (
+    /\b(?:bartending|editing|serving|illustration)\s+services?\b/.test(lower) ||
+    /\b(?:offering|providing|offer)\s+(?:bartending|editing|serving|illustration)\b/.test(lower)
+  ) {
     return { category: "services", subCategory: "services_general" };
   }
   if (isFree && !isSwap) {
