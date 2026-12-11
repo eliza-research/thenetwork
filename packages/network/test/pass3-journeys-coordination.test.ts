@@ -340,9 +340,10 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
           ]);
         expect(availabilityTags("Sunday mornings work, but not Sunday after work", START, CITY_TZ.sf))
       .toEqual(["morning:Sun"]);
+
     const evenings = availabilityTags("evenings work", START, CITY_TZ.sf);
     expect(evenings.filter(t => t.startsWith("evening:")).length).toBeGreaterThanOrEqual(5);
-    expect(availabilityTags("any morning except Tuesday", START, CITY_TZ.sf))      
+    expect(availabilityTags("any morning except Tuesday", START, CITY_TZ.sf))
       .toEqual(["morning:Mon", "morning:Wed", "morning:Thu", "morning:Fri"]);
     expect(availabilityTags("evenings work except Friday", START, CITY_TZ.sf))
       .toEqual(["evening:Mon", "evening:Tue", "evening:Wed", "evening:Thu"]);
