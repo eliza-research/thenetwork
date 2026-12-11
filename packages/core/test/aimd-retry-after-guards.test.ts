@@ -57,4 +57,24 @@ describe("AimdController and parseRetryAfterHeader guards", () => {
     clock.advance(MAX_RETRY_AFTER_MS);
     expect(aimd.canDispatch().allowed).toBe(true);
   });
+
+  test("AimdController ignores non-finite retryAfterMs without dropping retryAfterHeader or deadlocking", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 18, 0, 0));
+    const aimd = new AimdController({
+      clock,
+      config: { minConcurrency: 1, maxConcurrency: 8, initialConcurrency: 4 },
+      initial: { nextAllowedAtMs: Number.NaN },
+    });
+
+    aimd.record({ ok: false, status: 429, retryAfterMs: Number.NaN, retryAfterHeader: "30" });
+    expect(aimd.canDispatch().allowed).toBe(false);
+    expect(aimd.canDispatch().waitMs).toBe(30_000);
+
+    clock.advance(30_000);
+    expect(aimd.canDispatch().allowed).toBe(true);
+
+    aimd.record({ ok: false, status: 429, retryAfterMs: Number.POSITIVE_INFINITY });
+    expect(aimd.canDispatch().allowed).toBe(true);
+    expect(aimd.canDispatch().waitMs).toBe(0);
+  });
 });

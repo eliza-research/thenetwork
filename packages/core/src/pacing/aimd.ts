@@ -108,7 +108,8 @@ export class AimdController {
     this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)));
     this.paceMultiplier = Math.max(0.1, Math.min(1, opts.initial?.paceMultiplier ?? 1));
     this.healthyStreak = Math.max(0, Math.floor(opts.initial?.healthyStreak ?? 0));
-    this.nextAllowedAtMs = opts.initial?.nextAllowedAtMs ?? 0;
+    const initialNextAllowed = opts.initial?.nextAllowedAtMs;
+    this.nextAllowedAtMs = typeof initialNextAllowed === "number" && Number.isFinite(initialNextAllowed) ? initialNextAllowed : 0;
     this.lastUpdatedAtMs = opts.initial?.lastUpdatedAtMs ?? this.clock.now();
   }
 
@@ -128,7 +129,13 @@ export class AimdController {
     this.lastUpdatedAtMs = nowMs;
 
     const retryFromHeader = parseRetryAfterHeader(feedback.retryAfterHeader, nowMs);
-    const retryMs = Math.max(feedback.retryAfterMs ?? 0, retryFromHeader ?? 0);
+    const retryFromFeedback =
+      typeof feedback.retryAfterMs === "number" &&
+      Number.isFinite(feedback.retryAfterMs) &&
+      feedback.retryAfterMs > 0
+        ? feedback.retryAfterMs
+        : 0;
+    const retryMs = Math.max(retryFromFeedback, retryFromHeader ?? 0);
     if (retryMs > 0) {
       this.nextAllowedAtMs = Math.max(this.nextAllowedAtMs, nowMs + retryMs);
     }
