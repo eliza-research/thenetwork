@@ -281,6 +281,17 @@ describe("Deterministic Jitter & Pacing", () => {
     expect(fullJitterDelayMs("msg-1", 3, 30_000, Number.POSITIVE_INFINITY)).toBeLessThanOrEqual(30_000);
     expect(decorrelatedJitterDelayMs("msg-1", 30_000, Number.POSITIVE_INFINITY, 120_000)).toBeLessThanOrEqual(120_000);
   });
+
+  test("a huge-but-finite poisson mean does not overflow to an Infinity spacing", () => {
+    for (const spacing of [
+      poissonSpacingMs(new Rng(42), 1e308, 2, 2.5),
+      poissonSpacingMs(new Rng(42), 1e308),
+      poissonSpacingMs(new Rng(1), Number.MAX_VALUE),
+    ]) {
+      expect(Number.isFinite(spacing)).toBe(true);
+      expect(spacing).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {

@@ -64,9 +64,12 @@ export function poissonSpacingMs(
   minFactor = 0.4,
   maxFactor = 2.5,
 ): number {
-  const safeMean = Math.max(1, finiteOr(meanIntervalMs, 1));
   const lo = Math.max(0.05, finiteOr(minFactor, 0.4));
   const hi = Math.max(lo, finiteOr(maxFactor, 2.5));
+  // A finite-but-huge mean overflows the products below (1e308 * 2 is
+  // Infinity), so cap the mean where safeMean * hi stays finite; the
+  // spacing is then huge but never an Infinity delay.
+  const safeMean = Math.min(Math.max(1, finiteOr(meanIntervalMs, 1)), Number.MAX_VALUE / hi);
   const draw = rng.next();
   const u = Math.min(1 - 1e-12, Math.max(1e-12, Number.isFinite(draw) ? draw : 0.5));
   const raw = -Math.log(1 - u) * safeMean;
