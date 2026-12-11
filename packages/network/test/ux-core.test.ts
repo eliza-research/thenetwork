@@ -105,7 +105,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       expect(room.command.draft.category).toBe("housing");
       expect(room.command.draft.subCategory).toBe("housing_room_shared");
     }
-    const spare = parseExchangeCommand("list spare bedroom $600/mo in Bed-Stuy", ctx);
+    const spare = parseExchangeCommand("list spare bedroom $900/mo in Bed-Stuy", ctx);
     expect(spare.kind).toBe("command");
     if (spare.kind === "command" && spare.command.kind === "create") {
       expect(spare.command.draft.category).toBe("housing");
