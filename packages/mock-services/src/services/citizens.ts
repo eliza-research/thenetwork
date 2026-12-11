@@ -2116,7 +2116,12 @@ export async function handleCitizensControlRequest(
 
   const triggerMatch = /^\/([^/]+)\/trigger$/.exec(sub);
   if (triggerMatch && req.method === "POST") {
-    const cid = decodeURIComponent(triggerMatch[1]!);
+    let cid: string;
+    try {
+      cid = decodeURIComponent(triggerMatch[1]!);
+    } catch {
+      return jsonResponse({ ok: false, error: "invalid_encoding" }, 400);
+    }
     const body = await readBody();
     const action = strField(body, "action") as CitizenTriggerAction;
     if (!action) {
@@ -2143,7 +2148,12 @@ export async function handleCitizensControlRequest(
 
   const getMatch = /^\/([^/]+)$/.exec(sub);
   if (getMatch && req.method === "GET") {
-    const cid = decodeURIComponent(getMatch[1]!);
+    let cid: string;
+    try {
+      cid = decodeURIComponent(getMatch[1]!);
+    } catch {
+      return jsonResponse({ ok: false, error: "invalid_encoding" }, 400);
+    }
     const citizen =
       reg.citizens.get(cid) ??
       resolveCitizen(ctx.state, { linkedinHandle: cid, email: cid, apolloPersonId: cid });
