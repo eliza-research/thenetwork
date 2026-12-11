@@ -232,7 +232,7 @@ function hasCurrentFirstPersonArrival(text: string): boolean {
   return false;
 }
 
-const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s*-\s*(\d{1,3}))?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
+const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3}(?:\.\d+)?|half\s+an?|an?)(?:\s*-\s*(\d{1,3}))?\s*(min|mins|minutes?|hours?|hrs?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
 const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
 
 function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | undefined {
@@ -244,8 +244,12 @@ function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | 
     linked = durations.find(match =>
       match.index !== undefined && match.index <= joinedEnd && match.index + match[0].length > cue.index);
   }
-  const eta = linked ?? durations.find(([, minutes, rangeEnd]) => minutes.length <= 2 && (!rangeEnd || rangeEnd.length <= 2));
-  return eta ? Math.min(90, Math.max(1, Number(eta[1]))) : undefined;
+  const eta = linked ?? durations.find(([, amount, rangeEnd, unit]) => /^\d+$/.test(amount!) && amount!.length <= 2 && (!rangeEnd || rangeEnd.length <= 2) && !/^h/i.test(unit!));
+  if (!eta) return undefined;
+  const stated = eta[1]!.toLowerCase();
+  const amount = stated.startsWith("half") ? 0.5 : stated === "a" || stated === "an" ? 1 : Number(stated);
+  const minutes = /^h/i.test(eta[3]!) ? amount * 60 : amount;
+  return Math.min(90, Math.max(1, Math.round(minutes)));
 }
 
 const GROUP_LOCATE_AFTER_PARTIAL_MET_RX =
@@ -353,9 +357,9 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   ) {
     state = "arrived";
   } else {
-    const late = arrivalCueMatch(t, /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+)?late|late\s+by\s+\d+|\d+\s*(?:min|mins|minutes?|m)\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/);
-    etaCue = late ?? /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,3}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.exec(t) ??
-      arrivalCueMatch(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/);
+    const late = arrivalCueMatch(t, /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s+)?late|late\s+by\s+(?:\d+|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?))|(?:\d+\s*(?:min|mins|minutes?|m)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?))\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/);
+    etaCue = late ?? /^\s*(?:in\s+)?(?:about\s+|like\s+)?(?:\d{1,3}\s*(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?))(?:\s+(?:out|away))?[.!]*\s*$/.exec(t) ??
+      arrivalCueMatch(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|(?:\d+\s*(?:min|mins|minutes?|m)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?))\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?(?:\d{1,3}\s*(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?)\s*(?:hours?|hrs?))|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/);
     if (etaCue) state = late ? "late" : "en_route";
   }
 
