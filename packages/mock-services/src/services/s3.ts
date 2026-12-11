@@ -410,6 +410,10 @@ export async function handleS3Request(
   }
 
   if (req.method === "DELETE" && uploadId && key) {
+    const mpu = ctx.state.s3Multiparts.get(uploadId);
+    if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
+      return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
+    }
     ctx.state.s3Multiparts.delete(uploadId);
     return { service: "s3", response: new Response(null, { status: 204 }), requestSummary: { bucket, key, uploadId, action: "abort_multipart" } };
   }
