@@ -3060,7 +3060,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.participants.includes(id) || o.requester === id) {
         const toldOthers = o.participants.some(p => p !== id && o.bookedTold?.includes(p));
         const booked = o.stage === "scheduled" || (o.stage === "closed" && o.closedFrom === "scheduled");
-        if (!toldOthers || !booked || o.meetingAt === undefined || o.meetingAt <= now) { this.opps.delete(oid); continue; }
+        const asking = o.plan !== undefined && o.stage === "probing";
+        if (!asking && (!toldOthers || !booked || o.meetingAt === undefined || o.meetingAt <= now)) { this.opps.delete(oid); continue; }
         o.participants = o.participants.filter(x => x !== id);
         if (o.requester === id) o.requester = undefined;
         if (o.stage === "closed") o.forgetAfterMeeting = true;
