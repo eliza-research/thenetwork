@@ -216,7 +216,7 @@ export async function handleCorpVideoAvatarRequest(
         responseSummary: { code: "CALL_BUDGET_EXCEEDED" },
       };
     }
-    const maxCallCostCents = Math.min(MAX_CALL_COST_CENTS, Math.max(perMinuteCostCents, roundedCap));
+    const maxCallCostCents = roundedCap;
 
     const session: CorpVideoAvatarSessionRecord = {
       id,

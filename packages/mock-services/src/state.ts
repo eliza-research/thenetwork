@@ -691,6 +691,7 @@ export interface TwilioVerifyState {
   authToken?: string;
   serviceSid?: string;
   rejectCustomFriendlyName: boolean;
+  verifyTtlMs?: number;
   records: TwilioVerificationRecord[];
   bySid: Map<string, TwilioVerificationRecord>;
 }

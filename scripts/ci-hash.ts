@@ -54,25 +54,62 @@ const QUINT_SHARED_FILES = [
   ".github/actions/setup-quint/action.yml",
 ] as const;
 
-let cachedPackages: Map<string, { dir: string; main: string }> | undefined;
+interface WorkspacePackage {
+  dir: string;
+  main: string;
+  exports?: Record<string, unknown>;
+}
+
+let cachedPackages: Map<string, WorkspacePackage> | undefined;
 let cachedPackagesRoot: string | undefined;
 
-function workspacePackages(root: string): Map<string, { dir: string; main: string }> {
+function workspacePackages(root: string): Map<string, WorkspacePackage> {
   if (cachedPackages && cachedPackagesRoot === root) return cachedPackages;
-  const entries = new Map<string, { dir: string; main: string }>();
+  const entries = new Map<string, WorkspacePackage>();
   for (const top of ["packages", "apps", "plugins", "sites"]) {
     const topDir = join(root, top);
     if (!existsSync(topDir)) continue;
     for (const dir of readdirSync(topDir)) {
       const manifest = join(topDir, dir, "package.json");
       if (!existsSync(manifest)) continue;
-      const { name, main } = JSON.parse(readFileSync(manifest, "utf8")) as { name?: string; main?: string };
-      if (name) entries.set(name, { dir: join(topDir, dir), main: main ?? "src/index.ts" });
+      const { name, main, exports } = JSON.parse(readFileSync(manifest, "utf8")) as {
+        name?: string;
+        main?: string;
+        exports?: Record<string, unknown>;
+      };
+      if (name) entries.set(name, { dir: join(topDir, dir), main: main ?? "src/index.ts", exports });
     }
   }
   cachedPackages = entries;
   cachedPackagesRoot = root;
   return entries;
+}
+
+function exportTarget(exportsMap: Record<string, unknown> | undefined, key: string): string | undefined {
+  if (!exportsMap) return undefined;
+  const resolveValue = (value: unknown, star: string): string | undefined => {
+    if (typeof value === "string") return value.replace("*", star);
+    if (value && typeof value === "object") {
+      for (const condition of ["default", "import", "require", "types"]) {
+        const picked = resolveValue((value as Record<string, unknown>)[condition], star);
+        if (picked) return picked;
+      }
+    }
+    return undefined;
+  };
+  const direct = resolveValue(exportsMap[key], "");
+  if (direct) return direct;
+  for (const [pattern, value] of Object.entries(exportsMap)) {
+    const starAt = pattern.indexOf("*");
+    if (starAt < 0) continue;
+    const prefix = pattern.slice(0, starAt);
+    const suffix = pattern.slice(starAt + 1);
+    if (key.startsWith(prefix) && key.endsWith(suffix) && key.length >= prefix.length + suffix.length) {
+      const picked = resolveValue(value, key.slice(prefix.length, key.length - suffix.length));
+      if (picked) return picked;
+    }
+  }
+  return undefined;
 }
 
 const fileImportsCache = new Map<string, readonly string[]>();
@@ -100,7 +137,10 @@ export function importClosure(roots: readonly string[], root = process.cwd()): S
     const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
     const pkg = packages.get(name);
     if (!pkg) return undefined;
-    return sourceFile(join(pkg.dir, specifier.slice(name.length + 1) || pkg.main));
+    const subpath = specifier.slice(name.length + 1);
+    const exported = exportTarget(pkg.exports, subpath ? `./${subpath}` : ".");
+    if (exported) return sourceFile(join(pkg.dir, exported));
+    return sourceFile(join(pkg.dir, subpath || pkg.main));
   };
   const seen = new Set<string>();
   const pending = roots.map((r) => resolve(root, r)).filter((p) => existsSync(p));
