@@ -165,25 +165,28 @@ export class MemoryTrajectoryBlobStore implements TrajectoryBlobStore {
 export function trajectoryBlobStoreFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): TrajectoryBlobStore {
-  const mode = env.TRAJECTORY_STORAGE ?? (env.PLATFORM_ENV === "dev" || !env.PLATFORM_ENV ? "local" : "r2");
+  const rawMode = env.TRAJECTORY_STORAGE?.trim();
+  const platformEnv = env.PLATFORM_ENV?.trim();
+  const mode = rawMode || (platformEnv === "dev" || !platformEnv ? "local" : "r2");
   if (mode === "r2") {
+    const accountId = env.TRAJECTORY_R2_ACCOUNT_ID?.trim();
     const endpoint =
-      env.TRAJECTORY_R2_ENDPOINT ??
-      (env.TRAJECTORY_R2_ACCOUNT_ID
-        ? `https://${env.TRAJECTORY_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
-        : undefined);
-    const bucket = env.TRAJECTORY_R2_BUCKET;
-    const accessKeyId = env.TRAJECTORY_R2_ACCESS_KEY_ID;
-    const secretAccessKey = env.TRAJECTORY_R2_SECRET_ACCESS_KEY;
+      env.TRAJECTORY_R2_ENDPOINT?.trim() ||
+      (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
+    const bucket = env.TRAJECTORY_R2_BUCKET?.trim();
+    const accessKeyId = env.TRAJECTORY_R2_ACCESS_KEY_ID?.trim();
+    const secretAccessKey = env.TRAJECTORY_R2_SECRET_ACCESS_KEY?.trim();
     if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
       throw new Error(
         "TRAJECTORY_STORAGE=r2 requires TRAJECTORY_R2_ENDPOINT (or TRAJECTORY_R2_ACCOUNT_ID), TRAJECTORY_R2_BUCKET, TRAJECTORY_R2_ACCESS_KEY_ID, and TRAJECTORY_R2_SECRET_ACCESS_KEY",
       );
     }
-    if (env.R2_BUCKET && bucket === env.R2_BUCKET) {
+    const r2Bucket = env.R2_BUCKET?.trim();
+    if (r2Bucket && bucket === r2Bucket) {
       throw new Error("TRAJECTORY_R2_BUCKET must not reuse R2_BUCKET");
     }
-    if (env.BACKUP_R2_BUCKET && bucket === env.BACKUP_R2_BUCKET) {
+    const backupR2Bucket = env.BACKUP_R2_BUCKET?.trim();
+    if (backupR2Bucket && bucket === backupR2Bucket) {
       throw new Error("TRAJECTORY_R2_BUCKET must not reuse BACKUP_R2_BUCKET");
     }
     return new R2TrajectoryBlobStore({ endpoint, bucket, accessKeyId, secretAccessKey });
@@ -191,10 +194,13 @@ export function trajectoryBlobStoreFromEnv(
   if (mode === "memory") {
     return new MemoryTrajectoryBlobStore();
   }
-  if (env.PLATFORM_ENV && env.PLATFORM_ENV !== "dev") {
+  if (mode !== "local") {
+    throw new Error(`TRAJECTORY_STORAGE must be one of r2, local, memory (got ${JSON.stringify(rawMode)})`);
+  }
+  if (platformEnv && platformEnv !== "dev") {
     throw new Error("TRAJECTORY_STORAGE=local is allowed only when PLATFORM_ENV=dev");
   }
-  return new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR ?? "runs/trajectories");
+  return new LocalFsTrajectoryBlobStore(env.TRAJECTORY_DIR?.trim() || "runs/trajectories");
 }
 
 export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
@@ -233,8 +239,12 @@ export class MemoryTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async clearPerson(personId: string): Promise<void> {
+    const normalized = personId.trim().toLowerCase();
+    if (!normalized) return;
     for (const row of this.rows) {
-      if (row.personId === personId) row.personId = null;
+      if (row.personId && row.personId.trim().toLowerCase() === normalized) {
+        row.personId = null;
+      }
     }
   }
 }
@@ -307,15 +317,23 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
             ${row.storageDriver}, ${row.objectKey}, ${row.byteOffset}, ${row.byteLength}, ${new Date(row.startedAt)}
           )
           on conflict (app_id, trace_id, object_key) do update set
+            city = excluded.city,
+            kind = excluded.kind,
+            entity_type = excluded.entity_type,
+            entity_id = excluded.entity_id,
+            person_id = excluded.person_id,
             status = excluded.status,
+            model = excluded.model,
             span_count = excluded.span_count,
             input_tokens = excluded.input_tokens,
             output_tokens = excluded.output_tokens,
             cost_micros = excluded.cost_micros,
             duration_ms = excluded.duration_ms,
             flags = excluded.flags,
+            storage_driver = excluded.storage_driver,
             byte_offset = excluded.byte_offset,
-            byte_length = excluded.byte_length`;
+            byte_length = excluded.byte_length,
+            started_at = excluded.started_at`;
       }
     });
   }
@@ -358,6 +376,8 @@ export class PgTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 
   async clearPerson(personId: string): Promise<void> {
-    await this.sql`update analytics.trajectory_manifests set person_id = null where person_id = ${personId}::uuid`;
+    const normalized = personId.trim().toLowerCase();
+    if (!normalized) return;
+    await this.sql`update analytics.trajectory_manifests set person_id = null where person_id = ${normalized}::uuid`;
   }
 }

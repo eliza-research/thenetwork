@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { SQL } from "../src/runtime/postgres.ts";
 import {
   AnalyticsEngine,
   BufferedTrajectoryWriter,
@@ -24,6 +26,7 @@ import {
   MemoryTrajectoryKeyRing,
   MemoryTrajectoryManifestStore,
   MINUTE,
+  PgTrajectoryManifestStore,
   R2TrajectoryBlobStore,
   resolveDesireLane,
   SimClock,
@@ -32,9 +35,12 @@ import {
   type FunnelEvent,
   type MemberLifecycleRecord,
   type OutreachTelemetryRecord,
+  type TrajectoryManifestRow,
   type TrajectorySpan,
 } from "../src/index.ts";
-import { migrations } from "../../db/migrate.ts";
+import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { migrate, migrations } from "../../db/migrate.ts";
+import { pgAvailable } from "../../platform/test/pg.ts";
 
 const MASTER_KEY = "test-master-trajectory-key-at-least-32-bytes-long!!";
 
@@ -859,6 +865,237 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
       expect(span.flags).toContain("shredded");
     }
   });
+
+  it("trajectoryBlobStoreFromEnv rejects unknown TRAJECTORY_STORAGE and handles blank env defaults", () => {
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "s3",
+        PLATFORM_ENV: "dev",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE must be one of r2, local, memory/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "gcs",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE must be one of r2, local, memory/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "s3",
+        PLATFORM_ENV: "production",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE must be one of r2, local, memory/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "local",
+        PLATFORM_ENV: "production",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE=local is allowed only when PLATFORM_ENV=dev/);
+
+    const prodDefaultFromBlank = trajectoryBlobStoreFromEnv({
+      PLATFORM_ENV: "production",
+      TRAJECTORY_STORAGE: "   ",
+      TRAJECTORY_R2_ENDPOINT: "",
+      TRAJECTORY_R2_ACCOUNT_ID: "acct-123",
+      TRAJECTORY_R2_BUCKET: "traj-bucket",
+      TRAJECTORY_R2_ACCESS_KEY_ID: "k",
+      TRAJECTORY_R2_SECRET_ACCESS_KEY: "s",
+    });
+    expect(prodDefaultFromBlank.kind).toBe("r2");
+
+    const devDefaultFromBlank = trajectoryBlobStoreFromEnv({
+      PLATFORM_ENV: "dev",
+      TRAJECTORY_STORAGE: "",
+      TRAJECTORY_DIR: "   ",
+    });
+    expect(devDefaultFromBlank.kind).toBe("local");
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: " r2 ",
+        TRAJECTORY_R2_ACCOUNT_ID: "acct",
+        TRAJECTORY_R2_BUCKET: " photos-bucket ",
+        R2_BUCKET: "photos-bucket",
+        TRAJECTORY_R2_ACCESS_KEY_ID: "k",
+        TRAJECTORY_R2_SECRET_ACCESS_KEY: "s",
+      }),
+    ).toThrow(/R2_BUCKET/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "r2",
+        TRAJECTORY_R2_ACCOUNT_ID: "acct",
+        TRAJECTORY_R2_BUCKET: "backup-bucket ",
+        BACKUP_R2_BUCKET: " backup-bucket",
+        TRAJECTORY_R2_ACCESS_KEY_ID: "k",
+        TRAJECTORY_R2_SECRET_ACCESS_KEY: "s",
+      }),
+    ).toThrow(/BACKUP_R2_BUCKET/);
+  });
+
+  it("PgTrajectoryManifestStore.insertBatch updates person_id and metadata on conflict to match MemoryTrajectoryManifestStore", async () => {
+    const columns = [
+      "trace_id",
+      "app_id",
+      "city",
+      "kind",
+      "entity_type",
+      "entity_id",
+      "person_id",
+      "status",
+      "model",
+      "span_count",
+      "input_tokens",
+      "output_tokens",
+      "cost_micros",
+      "duration_ms",
+      "flags",
+      "storage_driver",
+      "object_key",
+      "byte_offset",
+      "byte_length",
+      "started_at",
+    ] as const;
+
+    const table = new Map<string, Record<string, unknown>>();
+
+    const execInsert = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const q = strings.join(" ").replace(/\s+/g, " ").trim().toLowerCase();
+      if (!q.startsWith("insert into analytics.trajectory_manifests")) return [];
+      const incoming: Record<string, unknown> = {};
+      columns.forEach((col, i) => {
+        incoming[col] = values[i];
+      });
+      const pk = `${String(incoming.app_id)}::${String(incoming.trace_id)}::${String(incoming.object_key)}`;
+      const existing = table.get(pk);
+      if (!existing) {
+        table.set(pk, { ...incoming });
+        return [];
+      }
+      const conflictIdx = q.indexOf("do update set");
+      if (conflictIdx >= 0) {
+        const setClause = q.slice(conflictIdx + "do update set".length);
+        for (const match of setClause.matchAll(/([a-z_]+)\s*=\s*excluded\.([a-z_]+)/g)) {
+          const targetCol = match[1]!;
+          const sourceCol = match[2]!;
+          existing[targetCol] = incoming[sourceCol];
+        }
+      }
+      return [];
+    };
+
+    const tx = Object.assign(execInsert, {
+      array: (vals: readonly string[]) => [...vals],
+    });
+
+    const fakeSql = Object.assign(
+      async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const q = strings.join(" ").toLowerCase();
+        if (q.includes("update analytics.trajectory_manifests set person_id = null")) {
+          const needle = String(values[0]).trim().toLowerCase();
+          for (const row of table.values()) {
+            if (typeof row.person_id === "string" && row.person_id.trim().toLowerCase() === needle) {
+              row.person_id = null;
+            }
+          }
+        }
+        return [];
+      },
+      {
+        begin: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx),
+        unsafe: async (_query: string, params: unknown[]) => {
+          const appId = params[0];
+          const traceId = params[1];
+          return [...table.values()]
+            .filter(r => r.app_id === appId && r.trace_id === traceId)
+            .map(r => ({ ...r }));
+        },
+      },
+    ) as unknown as import("../src/runtime/postgres.ts").SQL;
+
+    const pgStore = new PgTrajectoryManifestStore(fakeSql);
+    const memStore = new MemoryTrajectoryManifestStore();
+
+    const personA = "11111111-1111-4111-8111-1111111111AA";
+    const personB = "22222222-2222-4222-8222-222222222222";
+    const baseRow: TrajectoryManifestRow = {
+      traceId: "trace-upsert-1",
+      appId: "slop",
+      city: "nyc",
+      kind: "llm",
+      entityType: "member",
+      entityId: "mem_1",
+      personId: personA,
+      status: "ok",
+      model: "model-a",
+      spanCount: 1,
+      inputTokens: 100,
+      outputTokens: 25,
+      costMicros: 50,
+      durationMs: 120,
+      flags: [],
+      storageDriver: "r2",
+      objectKey: "trajectories/raw/app=slop/dt=2026-12-07/hr=15/w-1.ndjson.zst",
+      byteOffset: 0,
+      byteLength: 256,
+      startedAt: Date.UTC(2026, 11, 7, 15, 0, 0),
+    };
+
+    const redactedRow: TrajectoryManifestRow = {
+      ...baseRow,
+      city: "sf",
+      kind: "review_judge",
+      entityType: "human",
+      entityId: "mem_1_redacted",
+      personId: null,
+      status: "flagged",
+      model: "model-b",
+      spanCount: 2,
+      flags: ["minor_redacted"],
+      storageDriver: "local",
+      byteLength: 300,
+      startedAt: Date.UTC(2026, 11, 7, 15, 1, 0),
+    };
+
+    await pgStore.insertBatch([baseRow]);
+    await memStore.insertBatch([baseRow]);
+    await pgStore.insertBatch([redactedRow]);
+    await memStore.insertBatch([redactedRow]);
+
+    const pgAfterRedact = await pgStore.getByTraceId("slop", "trace-upsert-1");
+    const memAfterRedact = await memStore.getByTraceId("slop", "trace-upsert-1");
+    expect(pgAfterRedact).toEqual(memAfterRedact);
+    expect(pgAfterRedact?.personId).toBeNull();
+    expect(pgAfterRedact?.model).toBe("model-b");
+    expect(pgAfterRedact?.city).toBe("sf");
+
+    const attributedRow: TrajectoryManifestRow = {
+      ...redactedRow,
+      traceId: "trace-upsert-2",
+      personId: null,
+      flags: [],
+    };
+    const attributedUpdate: TrajectoryManifestRow = {
+      ...attributedRow,
+      personId: personB,
+    };
+
+    await pgStore.insertBatch([attributedRow]);
+    await memStore.insertBatch([attributedRow]);
+    await pgStore.insertBatch([attributedUpdate]);
+    await memStore.insertBatch([attributedUpdate]);
+
+    expect(await pgStore.getByTraceId("slop", "trace-upsert-2")).toEqual(
+      await memStore.getByTraceId("slop", "trace-upsert-2"),
+    );
+    expect((await pgStore.getByTraceId("slop", "trace-upsert-2"))?.personId).toBe(personB);
+
+    await memStore.insertBatch([{ ...baseRow, traceId: "trace-clear-case", personId: ` ${personA} ` }]);
+    await memStore.clearPerson(personA.toLowerCase());
+    expect((await memStore.getByTraceId("slop", "trace-clear-case"))?.personId).toBeNull();
+  });
 });
 
 describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
@@ -1128,5 +1365,111 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     const list = migrations();
     const m = list.find(entry => entry.id === "0104_trajectories_analytics_scale");
     expect(m).toBeDefined();
+  });
+});
+
+const pgEnabled = pgAvailable || process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1";
+
+describe.skipIf(!pgEnabled)("PgTrajectoryManifestStore real PostgreSQL upsert conflict and clearPerson", () => {
+  const user = process.env.USER?.trim() || "postgres";
+  const adminUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/postgres`;
+  const dbName = `traj_manifest_pg_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const dbUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/${dbName}`;
+  let sql: SQL | undefined;
+
+  async function execAdmin(query: string): Promise<void> {
+    const admin = new SQL({ url: adminUrl, max: 1, idleTimeout: 5 });
+    try {
+      await admin.unsafe("set lock_timeout = '10s'");
+      await admin.unsafe(query);
+    } finally {
+      await admin.close();
+    }
+  }
+
+  beforeAll(async () => {
+    if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") {
+      await devPgUp();
+    }
+    await execAdmin(`drop database if exists ${dbName} with (force)`);
+    await execAdmin(`create database ${dbName}`);
+    await migrate(dbUrl, { lockTimeout: "15s" });
+    sql = new SQL({ url: dbUrl, max: 4, idleTimeout: 10 });
+  }, 120_000);
+
+  afterAll(async () => {
+    await sql?.close();
+    await execAdmin(`drop database if exists ${dbName} with (force)`);
+  }, 60_000);
+
+  it("updates person_id, kind, model, and metadata on conflict and clears padded uppercase UUIDs", async () => {
+    const pgStore = new PgTrajectoryManifestStore(sql!);
+    const personA = "11111111-1111-4111-8111-1111111111aa";
+    const personB = "22222222-2222-4222-8222-2222222222bb";
+
+    const initialRow: TrajectoryManifestRow = {
+      traceId: "trace-pg-upsert-1",
+      appId: "slop",
+      city: "nyc",
+      kind: "llm",
+      entityType: "member",
+      entityId: "mem_pg_1",
+      personId: personA,
+      status: "ok",
+      model: "model-a",
+      spanCount: 1,
+      inputTokens: 100,
+      outputTokens: 25,
+      costMicros: 50,
+      durationMs: 120,
+      flags: [],
+      storageDriver: "r2",
+      objectKey: "trajectories/raw/app=slop/dt=2026-12-07/hr=15/pg-1.ndjson.zst",
+      byteOffset: 0,
+      byteLength: 256,
+      startedAt: Date.UTC(2026, 11, 7, 15, 0, 0),
+    };
+
+    const conflictedRow: TrajectoryManifestRow = {
+      ...initialRow,
+      city: "sf",
+      kind: "review_judge",
+      entityType: "human",
+      entityId: "mem_pg_1_updated",
+      personId: personB,
+      status: "flagged",
+      model: "model-b",
+      spanCount: 2,
+      flags: ["minor_redacted"],
+      storageDriver: "local",
+      byteLength: 300,
+      startedAt: Date.UTC(2026, 11, 7, 15, 1, 0),
+    };
+
+    await pgStore.insertBatch([initialRow]);
+    await pgStore.insertBatch([conflictedRow]);
+
+    const afterUpdate = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    expect(afterUpdate).toEqual(conflictedRow);
+
+    const redactedRow: TrajectoryManifestRow = {
+      ...conflictedRow,
+      personId: null,
+      kind: "safety",
+      model: "model-redacted",
+    };
+    await pgStore.insertBatch([redactedRow]);
+    const afterRedact = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    expect(afterRedact).toEqual(redactedRow);
+
+    await pgStore.insertBatch([{ ...conflictedRow, traceId: "trace-pg-clear-1" }]);
+    await pgStore.clearPerson("   ");
+    expect((await pgStore.getByTraceId("slop", "trace-pg-clear-1"))?.personId).toBe(personB);
+
+    await pgStore.clearPerson(`  ${personB.toUpperCase()}  `);
+    const afterClear = await pgStore.getByTraceId("slop", "trace-pg-clear-1");
+    expect(afterClear?.personId).toBeNull();
+    expect(afterClear?.model).toBe("model-b");
+    expect(afterClear?.kind).toBe("review_judge");
   });
 });
