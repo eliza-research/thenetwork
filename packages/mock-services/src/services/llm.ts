@@ -1637,13 +1637,13 @@ export async function handleLlmRequest(
             : reasoningEffort && reasoningEffort !== "minimal"
               ? 24
               : 0;
+    const uncappedCompletionTokens = estimateTokens(content) + reasoningTokens;
+    const capRaw = numField(body, "max_completion_tokens", uncappedCompletionTokens);
+    const completionCap = capRaw > 0 ? Math.floor(capRaw) : uncappedCompletionTokens;
     const completionTokens =
       scripted?.completionTokens !== undefined
         ? Math.max(scripted.completionTokens, reasoningTokens)
-        : Math.max(
-            estimateTokens(content) + reasoningTokens,
-            Math.min(numField(body, "max_completion_tokens", estimateTokens(content) + reasoningTokens), estimateTokens(content) + reasoningTokens),
-          );
+        : Math.min(uncappedCompletionTokens, completionCap);
     const prices = MODEL_PRICES_MICRO[normalizeModel(model)] ?? MODEL_PRICES_MICRO["gpt-6-luna"]!;
     const buyerCostMicro =
       scripted?.buyerCostMicro !== undefined
