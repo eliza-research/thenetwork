@@ -229,8 +229,15 @@ export async function assertBucketPrivate(o: { prefix: string; env?: Record<stri
   }
 }
 
-/** A host as a restore compares it: lower case, loopback names as one. */
+/** A host as a restore compares it: lower case, no root dot, loopback names and addresses as one. */
 export function sameServer(a: { host: string; port: string }, b: { host: string; port: string }): boolean {
-  const norm = (h: string) => { const x = h.toLowerCase().replace(/^\[|\]$/g, ""); return ["localhost", "127.0.0.1", "::1"].includes(x) ? "localhost" : x; };
-  return norm(a.host) === norm(b.host) && (a.port || "5432") === (b.port || "5432");
+  const norm = (h: string) => {
+    const x = h.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+    const octets = (x.startsWith("::ffff:") ? x.slice(7) : x).split(".");
+    const loopback = x === "localhost" || x === "::1" || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(x)
+      || (octets.length === 4 && octets[0] === "127" && octets.every(o => /^\d{1,3}$/.test(o) && Number(o) <= 255));
+    return loopback ? "localhost" : x;
+  };
+  const port = (p: string) => { const n = Number(p); return p.trim() && Number.isInteger(n) ? String(n) : p.trim() || "5432"; };
+  return norm(a.host) === norm(b.host) && port(a.port) === port(b.port);
 }

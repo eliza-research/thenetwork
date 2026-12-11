@@ -11,7 +11,7 @@ import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { migrations } from "../../packages/db/migrate.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { backup, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
-import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
+import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 import { fakeBucket } from "./test-fixture.ts";
 
@@ -56,6 +56,18 @@ afterAll(async () => {
 });
 
 describe("backup encryption and the bucket check", () => {
+  test("sameServer reads host spellings of one server as one server", () => {
+    // A root dot, another loopback address, or a padded port must not let a restore
+    // treat its source server as a different one (roles.sql runs server-wide).
+    expect(sameServer({ host: "db.example.com.", port: "5432" }, { host: "db.example.com", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "localhost.", port: "5432" }, { host: "127.0.0.1", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "127.0.0.2", port: "5432" }, { host: "localhost", port: "" })).toBe(true);
+    expect(sameServer({ host: "::ffff:7f00:1", port: "5432" }, { host: "[::1]", port: "05432" })).toBe(true);
+    expect(sameServer({ host: "db.example.com", port: "5433" }, { host: "db.example.com", port: "5432" })).toBe(false);
+    expect(sameServer({ host: "other.example.com.", port: "5432" }, { host: "db.example.com", port: "5432" })).toBe(false);
+    expect(sameServer({ host: "127.0.0.1", port: "5432" }, { host: "192.168.1.1", port: "5432" })).toBe(false);
+  });
+
   test("the key: at least 32 bytes; staging and production refuse to upload without one; dev may", () => {
     expect(() => backupKey("short")).toThrow(/at least 32 bytes/);
     expect(() => backupKeyFromEnv({ PLATFORM_ENV: "production" })).toThrow(/BACKUP_ENCRYPTION_KEY/);
