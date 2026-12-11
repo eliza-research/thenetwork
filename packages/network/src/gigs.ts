@@ -138,7 +138,7 @@ export interface NaturalGigIntent {
   readonly title?: string;
 }
 
-const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
+const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:me\s+)?(?:a\s+|an\s+|some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
 const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b|(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b|available\s+for\s+(?:freelance|paid\s+gigs?|local\s+gigs?|portraits?|headshots?|photography|moving\s+help|handyman|tutoring)\b)/i;
 
 /**
