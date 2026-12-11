@@ -216,18 +216,28 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     });
   }, T);
 
-  test("a ledger at the daily review budget makes no call and holds the item as budget reached", async () => {
+  test("a ledger at the daily review budget makes no call, defers without deciding, and recovers at UTC midnight", async () => {
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withItem(judge, async fx => {
+      const initialDay = dayOf(fx.clock.now());
       await fx.service.sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, quantity, cost_usd, estimated, detail)
-        values ('cost_review_judge_budget_fixture', 'friends', ${dayOf(fx.clock.now())}, ${new Date(fx.clock.now())}, 'llm', 'provider.invalid', 1, 5, true,
+        values ('cost_review_judge_budget_fixture', 'friends', ${initialDay}, ${new Date(fx.clock.now())}, 'llm', 'provider.invalid', 1, 5, true,
           ${{ purpose: "review_judge" }}::jsonb)`;
       await settle(fx);
       expect(calls).toHaveLength(0);
-      expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason: "budget_reached" })]);
-      expect(await audits(fx)).toBe(1);
-      expect(await heldItem(fx)).toMatchObject({ exception: { reason: "budget_reached" } });
+      expect(await rowsOf(fx)).toEqual([]);
+      expect(await audits(fx)).toBe(0);
+      expect(await heldItem(fx)).toBeUndefined();
       expect(await outbound(fx)).toBe(0);
+
+      const midnight = new Date(`${initialDay}T00:00:00.000Z`).getTime() + DAY;
+      expect(fx.item.deadline).toBeGreaterThan(midnight);
+      fx.clock.set(midnight);
+      await settle(fx);
+      expect(calls).toHaveLength(1);
+      expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "approve", reason: "none" })]);
+      expect(await audits(fx)).toBe(1);
+      expect(await outbound(fx)).toBeGreaterThan(0);
     });
   }, T);
 
@@ -265,20 +275,25 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         expect(dayOf(fx.clock.now())).toBe(initialDay);
         await settle(second);
         expect(attempts).toHaveLength(1);
-        expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason })]);
         expect(await requestsToday(second)).toBe(1);
-        expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason } });
         expect(await outbound(second)).toBe(0);
+        if (reason === "budget_reached") {
+          expect(await rowsOf(second)).toEqual([]);
+          expect(await heldItem(second)).toBeUndefined();
+        } else {
+          expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason })]);
+          expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason } });
+        }
 
-        const third = await fx.requestAnother();
+        const recovered = reason === "budget_reached" ? second : await fx.requestAnother();
         expect(dayOf(fx.clock.now())).toBe(initialDay);
         const midnight = new Date(`${initialDay}T00:00:00.000Z`).getTime() + DAY;
         fx.clock.set(midnight);
         const nextDay = dayOf(midnight);
-        expect(third.item.deadline).toBeGreaterThan(midnight);
-        await settle(third);
+        expect(recovered.item.deadline).toBeGreaterThan(midnight);
+        await settle(recovered);
         expect(attempts).toHaveLength(2);
-        expect(await rowsOf(third)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag", reason: "other_concern" })]);
+        expect(await rowsOf(recovered)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag", reason: "other_concern" })]);
         expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
           .toEqual([{ day: initialDay, n: 1 }, { day: nextDay, n: 1 }]);
         await expect.poll(ledger).toEqual([{ day: initialDay, requests: 1, micros: 10 }, { day: nextDay, requests: 1, micros: 10 }]);
@@ -346,8 +361,8 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
           expect(attempts).toBe(1);
           expect(await pending()).toEqual([{ micros: 10 }]);
           expect(await requestsToday(second)).toBe(1);
-          expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason: "budget_reached" })]);
-          expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason: "budget_reached" } });
+          expect(await rowsOf(second)).toEqual([]);
+          expect(await heldItem(second)).toBeUndefined();
           expect(await outbound(second)).toBe(0);
         });
         await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
@@ -423,7 +438,9 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
         const next = await fx.requestAnother();
         await settle(next);
         expect(attempts).toBe(2);
-        expect(await rowsOf(next)).toEqual([expect.objectContaining({ status: "decided", claims: 0, reason: "budget_reached" })]);
+        expect(await rowsOf(next)).toEqual([]);
+        expect(await heldItem(next)).toBeUndefined();
+        expect(await outbound(next)).toBe(0);
         expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
           .toEqual([{ day: firstDay, n: 1 }, { day: nextDay, n: 1 }]);
       }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00002" });

@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   assertNoSecrets,
@@ -16,6 +17,7 @@ import { SimClock, verifyLumaWebhookSignature } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ObjectStore } from "../../core/src/runtime/object-store.ts";
 import { signSvixPayload, startMockServices, type MockServicesServer } from "../src/index.ts";
+import { configureTwilioVerify, getLastTwilioOtp } from "../src/services/twilio.ts";
 
 describe("packages/mock-services external HTTP contracts", () => {
   let mock: MockServicesServer;
@@ -967,5 +969,225 @@ describe("packages/mock-services external HTTP contracts", () => {
     expect(injectRes.ok).toBe(true);
     expect(injectRes.row.fromEmail).toBe("sender@alias.test");
     expect(injectRes.row.snippet).toBe("Hello from alias");
+  });
+
+  it("auto-renders implicit .cf-turnstile widgets with hidden cf-turnstile-response, supports explicit render/reset/remove, and enforces single-use siteverify", async () => {
+    interface MockElement {
+      tagName: string;
+      type?: string;
+      name?: string;
+      value?: string;
+      attrs: Map<string, string>;
+      children: MockElement[];
+      parentNode: MockElement | null;
+      dataset: Record<string, string>;
+      setAttribute(k: string, v: string): void;
+      getAttribute(k: string): string | null;
+      removeAttribute(k: string): void;
+      appendChild(child: MockElement): MockElement;
+      removeChild(child: MockElement): MockElement;
+      querySelector(sel: string): MockElement | null;
+    }
+
+    const makeElement = (tagName: string, initialAttrs: Record<string, string> = {}): MockElement => {
+      const attrs = new Map<string, string>(Object.entries(initialAttrs));
+      const children: MockElement[] = [];
+      const el: MockElement = {
+        tagName,
+        attrs,
+        children,
+        parentNode: null,
+        dataset: {},
+        setAttribute(k, v) {
+          attrs.set(k, v);
+        },
+        getAttribute(k) {
+          return attrs.get(k) ?? null;
+        },
+        removeAttribute(k) {
+          attrs.delete(k);
+        },
+        appendChild(child) {
+          child.parentNode = el;
+          children.push(child);
+          return child;
+        },
+        removeChild(child) {
+          const idx = children.indexOf(child);
+          if (idx >= 0) children.splice(idx, 1);
+          child.parentNode = null;
+          return child;
+        },
+        querySelector(sel) {
+          if (sel.includes("data-turnstile-mock")) {
+            return children.find((c) => c.tagName === "input" && c.type === "hidden" && c.attrs.has("data-turnstile-mock")) ?? null;
+          }
+          return null;
+        },
+      };
+      return el;
+    };
+
+    const makeHarness = (readyState: "loading" | "interactive" | "complete", containers: MockElement[]) => {
+      const listeners = new Map<string, Array<() => void>>();
+      const win: Record<string, unknown> = {};
+      const doc = {
+        readyState,
+        createElement: (tag: string) => makeElement(tag),
+        querySelectorAll: (sel: string) => (sel === ".cf-turnstile" ? containers : []),
+        querySelector: (sel: string) => (sel === ".cf-turnstile" ? containers[0] ?? null : null),
+        addEventListener: (evt: string, fn: () => void) => {
+          const list = listeners.get(evt) ?? [];
+          list.push(fn);
+          listeners.set(evt, list);
+        },
+      };
+      const fire = (evt: string) => {
+        doc.readyState = "interactive";
+        for (const fn of listeners.get(evt) ?? []) fn();
+        listeners.delete(evt);
+      };
+      return { win, doc, fire };
+    };
+
+    const verifyToken = async (token: string) => {
+      const res = await fetch(`${mock.url}/turnstile/v0/siteverify`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ secret: "sim-turnstile-secret-key", response: token }).toString(),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as { success: boolean; "error-codes"?: string[] };
+    };
+
+    // 1. Implicit mode with readyState === "loading" -> waits for DOMContentLoaded, then injects hidden input
+    const scriptRes1 = await fetch(`${mock.url}/turnstile/v0/api.js`);
+    expect(scriptRes1.status).toBe(200);
+    const script1 = await scriptRes1.text();
+    const div1 = makeElement("div", { class: "cf-turnstile", "data-sitekey": "sim-turnstile-site-key" });
+    const h1 = makeHarness("loading", [div1]);
+    runInNewContext(script1, { window: h1.win, document: h1.doc, setTimeout });
+    expect(div1.children).toHaveLength(0);
+
+    h1.fire("DOMContentLoaded");
+    expect(div1.children).toHaveLength(1);
+    const input1 = div1.children[0]!;
+    expect(input1.type).toBe("hidden");
+    expect(input1.name).toBe("cf-turnstile-response");
+    expect(input1.value).toMatch(/^mock-turnstile-token-/);
+
+    // Token passes /siteverify once and rejects single-use replay
+    const firstVerify = await verifyToken(input1.value!);
+    expect(firstVerify.success).toBe(true);
+    const replayVerify = await verifyToken(input1.value!);
+    expect(replayVerify.success).toBe(false);
+    expect(replayVerify["error-codes"]).toContain("timeout-or-duplicate");
+
+    // 2. Second page load with readyState === "complete" -> immediately auto-renders with a fresh distinct token
+    const scriptRes2 = await fetch(`${mock.url}/turnstile/v0/api.js`);
+    const script2 = await scriptRes2.text();
+    const div2 = makeElement("div", { class: "cf-turnstile", "data-sitekey": "sim-turnstile-site-key" });
+    const h2 = makeHarness("complete", [div2]);
+    runInNewContext(script2, { window: h2.win, document: h2.doc, setTimeout });
+    expect(div2.children).toHaveLength(1);
+    const token2 = div2.children[0]!.value!;
+    expect(token2).toMatch(/^mock-turnstile-token-/);
+    expect(token2).not.toBe(input1.value);
+    expect((await verifyToken(token2)).success).toBe(true);
+
+    // 3. Explicit mode (?render=explicit) -> skips auto-render, injects input + calls callback on render(), updates on reset(), cleans up on remove()
+    const explicitScript = await (await fetch(`${mock.url}/turnstile/v0/api.js?render=explicit`)).text();
+    const div3 = makeElement("div", { class: "cf-turnstile" });
+    const h3 = makeHarness("complete", [div3]);
+    runInNewContext(explicitScript, { window: h3.win, document: h3.doc, setTimeout });
+    expect(div3.children).toHaveLength(0);
+
+    const api = h3.win.turnstile as {
+      render: (el: MockElement, o: Record<string, unknown>) => string;
+      getResponse: (id?: string) => string | undefined;
+      reset: (id?: string) => void;
+      remove: (id?: string) => void;
+    };
+    const callbackTokens: string[] = [];
+    const widgetId = api.render(div3, {
+      sitekey: "sim-turnstile-site-key",
+      callback: (tok: string) => callbackTokens.push(tok),
+    });
+    expect(div3.children).toHaveLength(1);
+    const explicitToken1 = div3.children[0]!.value!;
+    expect(api.getResponse(widgetId)).toBe(explicitToken1);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(callbackTokens).toEqual([explicitToken1]);
+    expect((await verifyToken(explicitToken1)).success).toBe(true);
+
+    api.reset(widgetId);
+    const explicitToken2 = div3.children[0]!.value!;
+    expect(explicitToken2).not.toBe(explicitToken1);
+    expect((await verifyToken(explicitToken2)).success).toBe(true);
+
+    api.remove(widgetId);
+    expect(div3.children).toHaveLength(0);
+    expect(api.getResponse(widgetId)).toBeUndefined();
+  });
+
+  it("keeps default 10m Twilio Verify OTP TTL and scales TTL via MOCK_TWILIO_VERIFY_TTL_MS / configureTwilioVerify", async () => {
+    const basicAuth = `Basic ${Buffer.from("ACsim000000000000000000000000000000:sim-twilio-auth-token").toString("base64")}`;
+    const startOtp = async (phone: string) => {
+      const res = await fetch(`${mock.url}/twilio/verify/v2/Services/VAsim000000000000000000000000000000/Verifications`, {
+        method: "POST",
+        headers: {
+          authorization: basicAuth,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
+      });
+      expect(res.status).toBe(201);
+      return getLastTwilioOtp(mock.registry.session("default"), phone)!;
+    };
+    const checkOtp = async (phone: string, code: string) => {
+      const res = await fetch(`${mock.url}/twilio/verify/v2/Services/VAsim000000000000000000000000000000/VerificationCheck`, {
+        method: "POST",
+        headers: {
+          authorization: basicAuth,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ To: phone, Code: code }).toString(),
+      });
+      return {
+        httpStatus: res.status,
+        body: (await res.json()) as { status?: string | number; valid?: boolean },
+      };
+    };
+
+    // 1. Default TTL = 10 * 60_000 ms (unchanged)
+    const savedEnv = process.env.MOCK_TWILIO_VERIFY_TTL_MS;
+    delete process.env.MOCK_TWILIO_VERIFY_TTL_MS;
+    try {
+      const recDefault = await startOtp("+14155550111");
+      expect(recDefault.expiresAtMs - recDefault.createdAtMs).toBe(10 * 60_000);
+
+      // 2. Env var MOCK_TWILIO_VERIFY_TTL_MS scales OTP TTL (e.g. 60x = 10 real minutes at timeScale=60)
+      process.env.MOCK_TWILIO_VERIFY_TTL_MS = String(10 * 60_000 * 60);
+      const recScaled = await startOtp("+14155550112");
+      expect(recScaled.expiresAtMs - recScaled.createdAtMs).toBe(36_000_000);
+      mock.registry.clock.advance(15 * 60_000); // > 10 simulated minutes, still well within 600 simulated minutes
+      const checkedScaled = await checkOtp("+14155550112", recScaled.code);
+      expect(checkedScaled.httpStatus).toBe(200);
+      expect(checkedScaled.body.status).toBe("approved");
+      expect(checkedScaled.body.valid).toBe(true);
+
+      // 3. Explicit per-session configureTwilioVerify overrides env and still expires after configured TTL
+      configureTwilioVerify(mock.registry.session("default"), { verifyTtlMs: 120_000 });
+      const recSession = await startOtp("+14155550113");
+      expect(recSession.expiresAtMs - recSession.createdAtMs).toBe(120_000);
+      mock.registry.clock.advance(121_000);
+      const checkedExpired = await checkOtp("+14155550113", recSession.code);
+      expect(checkedExpired.httpStatus).toBe(404);
+      expect(getLastTwilioOtp(mock.registry.session("default"), "+14155550113")?.status).toBe("expired");
+    } finally {
+      configureTwilioVerify(mock.registry.session("default"), { verifyTtlMs: undefined });
+      if (savedEnv === undefined) delete process.env.MOCK_TWILIO_VERIFY_TTL_MS;
+      else process.env.MOCK_TWILIO_VERIFY_TTL_MS = savedEnv;
+    }
   });
 });
