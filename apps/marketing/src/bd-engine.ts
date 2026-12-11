@@ -1696,6 +1696,17 @@ export async function dispatchBdEmail(
   });
 
   const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
+  const transportFailure = (
+    err: unknown,
+  ): {
+    ok: false;
+    mode?: string;
+    externalRef?: string | null;
+    threadId?: string | null;
+    data?: Record<string, unknown> | null;
+    reason: string;
+    error?: string;
+  } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) });
   let dispatchOk = false;
   let dispatchMode: string = mode;
   let externalRef: string | null = null;
@@ -1723,7 +1734,7 @@ export async function dispatchBdEmail(
       idempotencyKey: `bd:${input.deal.id}:${outreach.id}`,
       targetStopped: false,
       forceDryRun: input.forceDryRun,
-    });
+    }).catch(transportFailure);
     dispatchOk = res.ok;
     dispatchMode = res.mode ?? mode;
     externalRef = res.externalRef ?? res.threadId ?? null;
@@ -1797,7 +1808,7 @@ export async function dispatchBdEmail(
         ...(envelope ? { headers: envelope.headers } : {}),
       },
       paidCtx,
-    );
+    ).catch(transportFailure);
     dispatchOk = res.ok;
     dispatchMode = res.mode ?? mode;
     const maybeRef = res.externalRef ?? res.data?.id ?? res.data?.messageId ?? res.data?.draftId;

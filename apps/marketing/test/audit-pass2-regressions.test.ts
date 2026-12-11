@@ -1919,4 +1919,50 @@ describe("audit pass2 marketing regressions", () => {
     expect(afterFourth?.stage).toBe("closed_lost");
     expect(afterFourth?.notes).toBe("Owner prefers mornings [platform_venue_closure:closed_permanent:4]");
   });
+
+  test("BD email transport throw marks the outreach failed instead of leaving it queued", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const campaign = await store.createCampaign({
+      slug: "bd-throw-nyc",
+      name: "BD Throw NYC",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 50_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const deal = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Throwing Cafe",
+      vertical: "ntwrk",
+      contactEmail: "owner@throwing-cafe.example",
+      stage: "prospect",
+    });
+
+    const result = await dispatchBdEmail({
+      store,
+      deal,
+      agentId: "agent-bd-throw",
+      subject: "Throwing Cafe x The Network NYC",
+      body: "Quick partnership note for Throwing Cafe.",
+      clock,
+      env: { MARKETING_HASH_KEY },
+      gmailLocal: {
+        dispatch: () => Promise.reject(new Error("gmail driver exploded")),
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("gmail driver exploded");
+    expect(result.outreachMessageId).toBeTruthy();
+    const outreach = await store.getOutreachMessage(result.outreachMessageId!);
+    expect(outreach?.status).toBe("failed");
+    const after = await store.getBdDeal(deal.id);
+    expect(after?.stage).toBe("prospect");
+  });
 });
