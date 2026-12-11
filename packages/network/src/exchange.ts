@@ -268,6 +268,9 @@ function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: bool
   if (/\b(?:rehearsal\s+space|photo\s+studio|recording\s+studio|court\s+time|tennis\s+court|makerspace|event\s+space)\b/.test(lower)) {
     return { category: "rentals", subCategory: "rentals_space" };
   }
+  if (/\brent(?:ing)?\s+out\s+(?:my|a|the)\s+(?:spare\s+)?room\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_room_shared" };
+  }
   if (/\b(?:borrow|lend(?:ing)?|rent(?:ing)?\s+(?:a|my|out)|tool\s+library|camera\s+lens|projector|camping\s+gear|crash\s+pad|pa\s+system|drill|ladder)\b/.test(lower)) {
     return { category: "rentals", subCategory: "rentals_gear" };
   }
