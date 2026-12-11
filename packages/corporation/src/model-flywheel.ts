@@ -239,7 +239,19 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const id = keyId ?? this.nextId("fw_key");
+    let id = keyId;
+    if (id === undefined) {
+      do {
+        id = this.nextId("fw_key");
+      } while (this.keys.has(id));
+    } else if (this.keys.has(id)) {
+      return {
+        ok: false,
+        code: "KEY_ALREADY_EXISTS",
+        reason: `Flywheel key '${id}' already exists; re-registering it would erase its owner's key record.`,
+        state: this.getState(),
+      };
+    }
     const key: FlywheelKeyRecord = {
       keyId: id,
       memberId,
