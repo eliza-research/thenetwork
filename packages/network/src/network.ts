@@ -7890,8 +7890,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       return;
     }
     if (/^cancel invite\s*[.!]?$/i.test(body)) {
+      const hadDraft = !!m.pendingInviteDraft;
       m.pendingInviteDraft = undefined;
-      this.inviteVouchReply(m, this.copy.inviteCancelled);
+      this.inviteVouchReply(m, hadDraft ? this.copy.inviteCancelled : this.copy.inviteNothingPending);
       return;
     }
     const draft = m.pendingInviteDraft;
