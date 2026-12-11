@@ -225,6 +225,17 @@ const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+sw
 const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
 const QUESTION_TO_AGENT_RE = /^(?:can|could|would|will|do|does|did|is|are|where|how|what|why|when|should|may)\b(?!\s+(?:anyone|anybody|someone|somebody)\b)[^.!?\n]*\?[\s?!]*$/i;
 const QUESTION_COURTESY_TAIL_RE = /\s+(?:thanks|thank you)(?:\s+(?:so much|very much|a lot|in advance))?[.!]*$/i;
+const HOUSING_OFFERING_CUE_RE = /\b(?:(?:my|our)\s+(?:spare|extra)\s+(?:bedroom|room)|(?:spare|extra)\s+(?:bedroom|room)\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:shared\s+)?room\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|share\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:sublet|sublease)\s+(?:my|our)\b|(?:tenant|renter|subletter|roommate|housemate)\s+for\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home|spare|extra|shared\s+room|room|bedroom|lease))\b/gi;
+const NEGATED_CUE_PREFIX_RE = /\b(?:no|not|never|without|don'?t|do\s+not|doesn'?t|isn'?t|aren'?t)\s+(?:\w+\s+){0,4}$/i;
+
+function hasHousingOfferingCue(raw: string): boolean {
+  for (const match of raw.matchAll(HOUSING_OFFERING_CUE_RE)) {
+    const clause = raw.slice(0, match.index).split(/[,;:]/).pop() ?? "";
+    if (!NEGATED_CUE_PREFIX_RE.test(clause)) return true;
+  }
+  return false;
+}
+
 const FREE_RE = /\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b)|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
@@ -502,14 +513,15 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     };
   }
 
-  const side: ExchangeSide = isIso ? "seeking" : "offering";
+  const isHousingOffering = category === "housing" && hasHousingOfferingCue(raw);
+  const side: ExchangeSide = isIso && !isHousingOffering ? "seeking" : "offering";
   const mode: ExchangeMode = isSwap
     ? "swap"
     : isSplit
       ? "split_cost"
       : isFree
         ? "free"
-        : isIso
+        : isIso && !isHousingOffering
           ? "iso"
           : "paid_in_person";
 
