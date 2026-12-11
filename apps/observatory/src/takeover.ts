@@ -41,7 +41,15 @@ export class TakeoverAgent implements PersonaAgent {
     const p = this.pending.get(promptId);
     if (!p) throw new Error(`no pending prompt ${promptId}`);
     this.pending.delete(promptId);
-    const reply = opts.auto || !opts.text?.trim() ? await this.inner.respond(p.ctx, p.msg) : this.playerReply(p.ctx, p.msg, opts.text.trim());
+    let reply: AgentReply;
+    try {
+      reply = opts.auto || !opts.text?.trim() ? await this.inner.respond(p.ctx, p.msg) : this.playerReply(p.ctx, p.msg, opts.text.trim());
+    } catch (error) {
+      // The simulator is still awaiting this prompt's reply: put it back so the player can
+      // answer it again instead of leaving the world paused on a prompt nobody can see.
+      if (!this.pending.has(promptId)) this.pending.set(promptId, p);
+      throw error;
+    }
     p.resolve(reply);
     return reply;
   }
@@ -49,7 +57,19 @@ export class TakeoverAgent implements PersonaAgent {
   /** Release every controlled persona (pending prompts are auto-answered by the policy). */
   async releaseAll() {
     this.controlled.clear();
-    for (const id of [...this.pending.keys()]) await this.answer(id, { auto: true });
+    for (const id of [...this.pending.keys()]) {
+      try {
+        await this.answer(id, { auto: true });
+      } catch {
+        // Release is teardown: a policy that cannot answer one prompt must not strand the
+        // others (or the awaiting simulator). That prompt resolves as ignored instead.
+        const p = this.pending.get(id);
+        if (p) {
+          this.pending.delete(id);
+          p.resolve({ intent: "ignore", messageType: p.msg.meta?.type ?? "info", decision: "none", delayMs: 0, action: "ignore" });
+        }
+      }
+    }
   }
 
   /**
