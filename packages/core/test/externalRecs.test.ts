@@ -329,6 +329,9 @@ describe("Wave 1-B supporting core extensions", () => {
     expect(listedEventMinimumAge({ title: "Community Mixer", venue: "Brooklyn Brewery Taproom" })).toBe(21);
     expect(listedEventMinimumAge({ title: "Speed Dating Night", description: "Singles mixer for young professionals" })).toBe(18);
     expect(listedEventMinimumAge({ title: "Saturday Park Run", description: "All-ages 5k along the river" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Community Picnic", description: "100+ attendees expected" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Rooftop Social", description: "50+ guests, 30+ performers" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "All Ages Picnic", description: "100+ attendees, 21+ bar area" })).toBe(21);
   });
 
   test("validateExternalUrl blocks percent-encoded contact smuggling, path traversal, and malformed escapes", () => {
