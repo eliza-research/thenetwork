@@ -118,15 +118,16 @@ function circleLimits(lane: MatchLane, minimum: number, maximum: number): Circle
 export function poolCircles(graph: PoolGraph, forced: readonly MemberId[], minimum: number, maximum: number,
   rankCircle?: (circle: GroupCircle) => number | undefined): GroupCircle[] {
   if (!formsGroups(graph.lane)) return [];
+  const uniqueForced = [...new Set(forced)];
   const limits = circleLimits(graph.lane, minimum, maximum);
-  const forcedProfiles = forced.flatMap(id => { const p = graph.profiles.get(id); return p ? [p] : []; });
-  if (forcedProfiles.length !== forced.length) return [];
-  const open = [...graph.profiles].filter(([id]) => forced.includes(id) || forced.every(f => graph.value(f, id) !== undefined));
+  const forcedProfiles = uniqueForced.flatMap(id => { const p = graph.profiles.get(id); return p ? [p] : []; });
+  if (forcedProfiles.length !== uniqueForced.length) return [];
+  const open = [...graph.profiles].filter(([id]) => uniqueForced.includes(id) || uniqueForced.every(f => graph.value(f, id) !== undefined));
   const byEntity = new Map(open.map(([, p]) => [p.id, p] as const));
   const lane = laneLimits(graph.lane);
   const asGroup = (circle: Circle): GroupCircle => {
     const members = circle.members.map(id => byEntity.get(id)!.memberId);
-    return { members: [...forced, ...members.filter(id => !forced.includes(id))], evidence: circle.evidence, limits };
+    return { members: [...uniqueForced, ...members.filter(id => !uniqueForced.includes(id))], evidence: circle.evidence, limits };
   };
   const containsForced = (circle: Circle) => forcedProfiles.every(profile => circle.members.includes(profile.id));
   const buildLimits = { ...lane, circleMinimum: limits.minimum, circleMaximum: limits.maximum };
@@ -188,7 +189,7 @@ export const circleKey = (members: readonly MemberId[]): string => [...members].
 interface Ranked { circle: GroupCircle; min: number; nsw: number; mean: number; city: City; hours: number; hasHost: boolean }
 
 export function composeGroup(w: World, opts: ComposeOptions): ComposedGroup | null {
-  const forced = opts.forced ?? [];
+  const forced = [...new Set(opts.forced ?? [])];
   const lane = groupLane(opts.category);
   const searching = step(initial, { type: "startSearch", forcedEligible: forced.every(id => !isMinor(w, id)), hostRequired: opts.needHost });
   if (searching.phase !== "Forming" || !formsGroups(lane)) return null;
