@@ -65,9 +65,12 @@ export interface InboundClassification {
 
 const BOUNCE_SENDER_RE = /\b(mailer-daemon|postmaster|mail delivery subsystem)\b/i;
 const HARD_BOUNCE_TEXT_RE =
-  /\b(address not found|undeliverable|550\s+5\.1\.1|55[0-4]\b|5\.\d+\.\d+|user unknown|recipient rejected|message not delivered|mailbox unavailable|does not exist|no such user|permanent failure)\b/i;
+  /\b(address not found|undeliverable|550\s+5\.1\.1|5\.\d+\.\d+|user unknown|recipient rejected|message not delivered|mailbox unavailable|no such user|permanent failure)\b/i;
 const SOFT_BOUNCE_TEXT_RE =
-  /\b(delivery incomplete|mailbox full|over quota|temporarily deferred|temporary failure|try again later|greylisted|rate limit exceeded|45[0-2]\b|4\.\d+\.\d+|transient bounce|soft bounce)\b/i;
+  /\b(delivery incomplete|temporarily deferred|greylisted|4\.\d+\.\d+|transient bounce|soft bounce)\b/i;
+const GENERIC_HARD_BOUNCE_TEXT_RE = /\b(55[0-4]\b|does not exist)\b/i;
+const GENERIC_SOFT_BOUNCE_TEXT_RE =
+  /\b(mailbox full|over quota|temporary failure|try again later|rate limit exceeded|45[0-2]\b)\b/i;
 
 const OOO_SUBJECT_RE =
   /^\s*(?:auto(?:matic)?[\s-]*reply|out\s+of\s+(?:the\s+)?office|ooo\b|away\s+from\s+(?:the\s+)?office|vacation\s+(?:reply|auto[\s-]*responder)|on\s+(?:pto|vacation|leave))/i;
@@ -245,8 +248,18 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
   }
 
   const isBounceSender = BOUNCE_SENDER_RE.test(fromLower);
-  const hasHardBounceText = HARD_BOUNCE_TEXT_RE.test(combinedRaw);
-  const hasSoftBounceText = SOFT_BOUNCE_TEXT_RE.test(combinedRaw);
+  const hasBounceContext =
+    isBounceSender ||
+    Boolean(input.bouncedRecipient) ||
+    bounceType.length > 0 ||
+    dsnCode.length > 0 ||
+    /bounce|dropped|invalid_email|delivery_delayed|deferred|temp_fail/.test(eventType);
+  const hasHardBounceText =
+    HARD_BOUNCE_TEXT_RE.test(combinedRaw) ||
+    (hasBounceContext && GENERIC_HARD_BOUNCE_TEXT_RE.test(combinedRaw));
+  const hasSoftBounceText =
+    SOFT_BOUNCE_TEXT_RE.test(combinedRaw) ||
+    (hasBounceContext && GENERIC_SOFT_BOUNCE_TEXT_RE.test(combinedRaw));
 
   const isSoftBounceEvent =
     eventType.includes("soft_bounce") ||

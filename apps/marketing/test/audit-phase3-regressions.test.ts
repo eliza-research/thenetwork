@@ -52,6 +52,43 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
     expect(res.isHardBounce).toBe(false);
   });
 
+  test("Inbound classifier does not read a human reply with generic bounce phrases as a bounce", () => {
+    const soft = classifyInboundMessage({
+      channel: "gmail_local",
+      from: "person@example.com",
+      subject: "Re: intro",
+      text: "Busy today, try again later — sounds great though, send me the link!",
+    });
+    expect(soft.isSoftBounce).toBe(false);
+    expect(soft.kind).toBe("positive");
+
+    const hard = classifyInboundMessage({
+      channel: "email",
+      eventType: "email.replied",
+      from: "person@example.com",
+      subject: "Re: intro",
+      text: "That old venue does not exist anymore. Sounds great, count me in!",
+    });
+    expect(hard.isHardBounce).toBe(false);
+    expect(hard.kind).toBe("positive");
+
+    const realSoft = classifyInboundMessage({
+      channel: "gmail_local",
+      from: "mailer-daemon@example.com",
+      subject: "Delivery incomplete",
+      text: "Mailbox full, try again later.",
+    });
+    expect(realSoft.kind).toBe("soft_bounce");
+
+    const realHard = classifyInboundMessage({
+      channel: "email",
+      eventType: "email.bounced",
+      from: "mailer-daemon@example.com",
+      text: "550 address does not exist",
+    });
+    expect(realHard.kind).toBe("hard_bounce");
+  });
+
   test("BD Engine buildQrBatchPlan uses ext_ prefix when dubLinkId is absent or a URL", () => {
     const engine = new BdPipelineEngine();
     const planNoId = engine.buildQrBatchPlan({
