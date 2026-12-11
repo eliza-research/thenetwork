@@ -225,3 +225,7 @@
 {"text": "como borro mi cuenta?", "match": "none"}
 {"text": "cuando me den de baja", "match": "none"}
 {"text": "borre la cuenta", "match": "none"}
+{"text": "I no longer want these texts", "match": "likely"}
+{"text": "I no longer want to receive these messages", "match": "likely"}
+{"text": "I no longer want these texts at night", "match": "none"}
+{"text": "I no longer want these shoes", "match": "none"}
