@@ -662,7 +662,7 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     const zilRes = await fetch(`${mock.url}/exchange/zillow/v1/contact`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ listingId: "zil_1", name: "Alex", message: "Can we tour?" }),
+      body: JSON.stringify({ listingId: "ex_nyc_04", name: "Alex", message: "Can we tour?" }),
     });
     assert.equal(zilRes.status, 201);
     assert.ok(sink.events.some((e) => e.path === "/wh/exchange"));

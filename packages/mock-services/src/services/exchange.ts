@@ -57,6 +57,22 @@ function filterListings(
   return out;
 }
 
+function listingForSite(
+  l2: ReturnType<typeof getLayer2State>,
+  site: SeedExchangeListing["site"],
+  listingId: string,
+): SeedExchangeListing | undefined {
+  const listing = l2.exchangeListings.get(listingId);
+  return listing && listing.site === site ? listing : undefined;
+}
+
+function listingNotFound(listingId: string): ServiceResult {
+  return {
+    service: "exchange",
+    response: jsonResponse({ error: "listing_not_found", listingId }, 404),
+  };
+}
+
 export function recordCraigslistRelayEmail(
   ctx: ServiceContext,
   listing: SeedExchangeListing,
@@ -133,9 +149,11 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/streeteasy/v1/inquiries" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "listingId", "");
+    if (!listingForSite(l2, "streeteasy", listingId)) return listingNotFound(listingId);
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "se_inq"),
-      listingId: strField(body, "listingId", ""),
+      listingId,
       site: "streeteasy",
       kind: "inquiry",
       fromName: strField(body, "name", "Renter"),
@@ -172,6 +190,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/zillow/v1/contact" && method === "POST") {
     const body = await parseJsonBody(req);
     const listingId = strField(body, "listingId", "");
+    if (!listingForSite(l2, "zillow", listingId)) return listingNotFound(listingId);
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "zil_msg"),
       listingId,
@@ -213,6 +232,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/spareroom/v1/inquiries" && method === "POST") {
     const body = await parseJsonBody(req);
     const listingId = strField(body, "listingId", "");
+    if (!listingForSite(l2, "spareroom", listingId)) return listingNotFound(listingId);
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "sr_inq"),
       listingId,
@@ -254,6 +274,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/fb-marketplace/v1/messages" && method === "POST") {
     const body = await parseJsonBody(req);
     const listingId = strField(body, "listingId", "");
+    if (!listingForSite(l2, "fb-marketplace", listingId)) return listingNotFound(listingId);
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "fbm_msg"),
       listingId,
@@ -295,6 +316,7 @@ export async function handleExchangeRequest(
   if (path === "/exchange/offerup/v1/offers" && method === "POST") {
     const body = await parseJsonBody(req);
     const listingId = strField(body, "listingId", "");
+    if (!listingForSite(l2, "offerup", listingId)) return listingNotFound(listingId);
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "ou_offer"),
       listingId,
@@ -336,9 +358,11 @@ export async function handleExchangeRequest(
   }
   if (path === "/exchange/peerspace/v1/bookings" && method === "POST") {
     const body = await parseJsonBody(req);
+    const listingId = strField(body, "spaceId", "") || strField(body, "listingId", "");
+    if (!listingForSite(l2, "peerspace", listingId)) return listingNotFound(listingId);
     const action: SeedExchangeAction = {
       id: ctx.registry.nextId(ctx.state, "ps_book"),
-      listingId: strField(body, "spaceId", "") || strField(body, "listingId", ""),
+      listingId,
       site: "peerspace",
       kind: "booking",
       fromName: strField(body, "name", "Host"),
