@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { classify } from "../src/classify.ts";
 import { copy } from "../src/copy.ts";
 import { Mini } from "./mini.ts";
 
@@ -288,6 +289,55 @@ describe("first-person block requests", () => {
     await w.say("a", "report the meeting");
     await w.say("a", "report that guy tomorrow");
     expect(w.net.safetyReports()).toEqual([]);
+    expect(w.net.exportState().blocks).toEqual([]);
+    expect(opp()?.stage).toBe("scheduled");
+  });
+
+  test("'Don't match me with them again' blocks the booked counterpart and calls the meeting off", async () => {
+    const { w, opp } = await bookedPair();
+    const from = w.mark();
+    await w.say("a", "Don't match me with them again");
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(opp()?.stage).toBe("closed");
+    expect(w.to("a", from).map(s => s.body)).toEqual([copy.blocked]);
+    expect(w.to("b", from).map(s => s.body)).toEqual([copy.declinedQuiet]);
+  });
+
+  test.each([
+    "Do not match me with him again",
+    "Never match me with her again",
+    "Don't pair me with them again",
+    "Please don't match me with this person again",
+    "Don't match me with Ben again",
+    "Don't match me with them anymore",
+    "Don't match me with them, please",
+  ])("a direct no-match request blocks the booked counterpart: %s", async text => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
+    expect(w.net.exportState().blocks).toEqual(["a|b"]);
+    expect(opp()?.stage).toBe("closed");
+  });
+
+  test("a comma polite tail does not turn a generic no-match target into a block", () => {
+    for (const text of ["Don't match me with anyone, please", "Don't match me with anyone again, please", "Don't match me with anyone, thanks"]) {
+      expect(classify(text).kind).toBe("other");
+    }
+    expect(classify("Don't match me with them, please")).toMatchObject({ kind: "block", target: "them" });
+  });
+
+  test.each([
+    "Don't match me with anyone again",
+    "Don't match me with anyone, please",
+    "Don't match me with anyone again, please",
+    "Don't match me with anyone, thanks",
+    "Don't match me with everyone",
+    "If he texts again, don't match me with them again",
+    "Don't match me with them again tomorrow",
+    "He said don't match me with them again",
+    "Never match me with them again if he apologizes",
+  ])("a generic, conditional, delayed or quoted no-match form blocks nobody: %s", async text => {
+    const { w, opp } = await bookedPair();
+    await w.say("a", text);
     expect(w.net.exportState().blocks).toEqual([]);
     expect(opp()?.stage).toBe("scheduled");
   });
