@@ -31,6 +31,34 @@ describe("LeakGuard phone reference exemptions", () => {
   });
 });
 
+describe("LeakGuard year lists cut short by the greedy phone pattern", () => {
+  test.each([
+    "class of 2020 2021 2022 2023",
+    "classes of 2020 2021 2022 2023",
+    "2020 2021 2022 2023",
+    "born 2020 2021 2022 2023",
+    "my number is 2020 2021 2022 2023",
+    "class of 2020 2021 2022 2023 2024",
+    "CLASS YEARS 1997 1998 1999 2000 2001 2002 2003",
+    "class of 2020 2021 2022 2023 2024 2025 2026",
+    "2020 2021 2022 2023 2024 2025 2026 2027",
+    "2020-2021-2022-2023-2024-2025-2026",
+    "2020/2021/2022/2023/2024/2025/2026",
+  ])("keeps a list of years clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+
+  test.each([
+    "call 212-555-0102",
+    "text me at 2125550102",
+    "1234 5678 9012 345",
+    "2020 2021 2022 202",
+    "class of 2020 2021 2022 2023 2024 2025 2026 call 212-555-0102",
+  ])("still blocks a real phone or a non-year digit run: %s", text => {
+    expect(findLeaks(text)).toContain("contact:phone");
+  });
+});
+
 describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
   test.each([
     "check rb.gy/abc123",
