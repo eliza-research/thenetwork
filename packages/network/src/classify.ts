@@ -1090,6 +1090,52 @@ const ALLERGY_EXCEPTION = /\b(?:except|other than|besides|apart from|unless)\b/i
 const ALLERGY_CONDITIONAL = /\b(?:if|wish|hypothetically|suppose|pretend|imagine)\b/i;
 
 const ALLERGY_TAKE_BACK = /\b(?:just kidding|kidding|jk|lol|said no one ever|scratch that|that was a lie|wrong chat)\b|^\s*not[.!]*$/i;
+const RED_LINE_PAST = /\b(?:used to|formerly|in the past|as a kid|when i was)\b/i;
+const RED_LINE_FIRST_PERSON = /\b(?:i|i'm|i've|i am|my|me|mine)\b/i;
+const RED_LINE_COPULA = /\b(?:i'?m|i am|i'?ve become|i became)\b/i;
+const RED_LINE_OWN_VERB = /\b(?:eat|eats|eating|keep|keeps|keeping|have|got|avoid|avoids|went|go|going|became|become)\b/i;
+const RED_LINE_NEED_VERB = /\b(?:need|needs|use|uses|require|requires)\b/i;
+const RED_LINE_INTRINSIC = /^(?:i\s+)?(?:don'?t|do\s+not|doesn'?t|never|no\s|allergic|keep|keeps|eat|eats|avoid|can'?t|not\s+around|in\s+recovery|recovering|strictly|gluten\s+(?:allergy|intoleran)|no\s+animal)/i;
+const RED_LINE_VENUE_AFTER = /^\s+(?:place|places|restaurant|restaurants|spot|spots|venue|venues|cafe|cafes|diner|bar|bars)\b/i;
+const RED_LINE_DIETARY = new Set(["vegetarian", "vegan", "halal", "kosher", "gluten_free"]);
+
+function redLineSelfPredicated(tag: string, clause: string, matchText: string, index: number): boolean {
+  const before = clause.slice(0, index);
+  const after = clause.slice(index + matchText.length);
+  const firstPerson = RED_LINE_FIRST_PERSON.test(before) || /^\s*(?:i|i'?m)\b/i.test(matchText);
+  if (firstPerson && RED_LINE_NEED_VERB.test(before)) return true;
+  if (RED_LINE_DIETARY.has(tag) && RED_LINE_VENUE_AFTER.test(after)) return false;
+  if (RED_LINE_COPULA.test(before)) return true;
+  if (/\bmy\s+(?:diet|food|eating|meals?|lifestyle|allergy|allergies)\b/i.test(before)) return true;
+  if (/\bmy\s*$/i.test(before) && /^\s+(?:diet|food|lifestyle)\b/i.test(after)) return true;
+  if (/\bmy\s*$/i.test(before) && tag === "severe_allergen") return true;
+  if (!firstPerson) return false;
+  return RED_LINE_OWN_VERB.test(before) || RED_LINE_INTRINSIC.test(matchText);
+}
+
+/** A direct first-person statement of the sender's own red line, fit to store from a chat turn. */
+export function redLineAdditionStated(body: string): boolean {
+  const t = normText(body);
+  if (!t.trim() || t.includes('"')) return false;
+  if (ALLERGY_CONDITIONAL.test(t) || ALLERGY_EXCEPTION.test(t) || ALLERGY_TAKE_BACK.test(t) || RED_LINE_PAST.test(t)) return false;
+  let stated = false;
+  for (const s of sentencesOf(t)) {
+    if (!extractRedLineTags(s.text).length) continue;
+    if (/\?\s*$/.test(s.text.trim())) return false;
+    if (ALLERGY_THIRD_PERSON.test(s.text)) return false;
+    for (const clause of s.text.split(/[,;:]|\b(?:but|though|however)\b/)) {
+      const tags = extractRedLineTags(clause);
+      if (!tags.length) continue;
+      for (const tag of tags) {
+        const rule = RED_LINE_RULES.find(([name]) => name === tag);
+        const match = rule?.[1].exec(clause);
+        if (!match || !redLineSelfPredicated(tag, clause, match[0], match.index)) return false;
+      }
+      stated = true;
+    }
+  }
+  return stated;
+}
 const ALLERGY_NEUTRAL_AFTER = /^(?:yes|yeah|yep|thanks|thank you)[.!]*$/i;
 
 export function allergyRetracted(body: string): boolean {

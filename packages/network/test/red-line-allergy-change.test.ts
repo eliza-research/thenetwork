@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { fromLocal, MINUTE, seedVenuesForCity, SimClock, timeZoneOf, type VenueRecord } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
@@ -77,6 +77,50 @@ describe("allergy change and the profile red-line display", () => {
       await w.say("a1", text);
       if (kept) expect(w.net.memberRedLines("a1"), text).toContain("severe_allergen");
       else expect(w.net.memberRedLines("a1"), text).not.toContain("severe_allergen");
+    }
+  });
+});
+
+describe("dietary red-line addition by an active member", () => {
+  const sfDay = fromLocal(2026, 11, 18, 14, timeZoneOf("sf"));
+  const noVegetarianVenue: VenueRecord = {
+    ...seedVenuesForCity("sf")[0]!,
+    id: "test-no-vegetarian",
+    name: "Test No Vegetarian",
+    servesVegetarian: false,
+  };
+  const vegetarianVenue: VenueRecord = {
+    ...noVegetarianVenue,
+    id: "test-vegetarian",
+    name: "Test Vegetarian",
+    servesVegetarian: true,
+  };
+
+  test("a direct vegetarian statement after onboarding is stored and excludes venues without vegetarian options", async () => {
+    const w = world();
+    await w.onboard("a1");
+    expect(w.net.memberRedLines("a1")).not.toContain("vegetarian");
+    expect(w.net.venuePassesRedLines(noVegetarianVenue, ["a1"], sfDay)).toBe(true);
+
+    await w.say("a1", "I'm vegetarian now");
+    expect(w.net.memberRedLines("a1")).toContain("vegetarian");
+    expect(w.net.venuePassesRedLines(noVegetarianVenue, ["a1"], sfDay)).toBe(false);
+    expect(w.net.venuePassesRedLines(vegetarianVenue, ["a1"], sfDay)).toBe(true);
+  });
+
+  test("third-person, question, and negated vegetarian statements are not stored", async () => {
+    for (const text of [
+      "My brother is vegetarian",
+      "Is there a vegetarian place near me?",
+      "I'm not vegetarian",
+      "I love that vegetarian place",
+      "Alex is vegetarian, I love steak",
+    ]) {
+      const w = world();
+      await w.onboard("a1");
+      await w.say("a1", text);
+      expect(w.net.memberRedLines("a1"), text).not.toContain("vegetarian");
+      expect(w.net.venuePassesRedLines(noVegetarianVenue, ["a1"], sfDay), text).toBe(true);
     }
   });
 });
