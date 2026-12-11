@@ -76,6 +76,94 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     }
   });
 
+  it("keeps the engine's own person id and stated age when the caller adds age evidence", () => {
+    const clock = new SimClock(START_MS);
+    const treasury = new TreasuryEngine({ clock });
+    const vote = (voterId: string, voterAge: number, ageEvidence: { personId?: string; statedAge?: number }) =>
+      treasury.castAssemblyVote({
+        proposalId: "asm_age",
+        voterId,
+        voterAge,
+        ageEvidence,
+        tenureDays: 90,
+        hasVerifiedIrlOrWork: true,
+        delegatedVoteBps: 10,
+        choice: "for",
+      });
+
+    const olderClaim = vote("teen_16", 16, { statedAge: 30 });
+    expect(olderClaim.ok).toBe(false);
+    expect(treasury.getState().assemblyVotesRecorded).toBe(0);
+
+    expect(vote("teen_17", 17, {}).ok).toBe(false);
+    const otherId = vote("teen_17", 30, { personId: "fresh_id", statedAge: 30 });
+    expect(otherId.ok).toBe(false);
+    if (!otherId.ok) expect(["AGE_CONFLICT_BLOCKED", "AGE_EVIDENCE_SUBJECT_MISMATCH"]).toContain(otherId.code);
+    expect(vote("adult_says_16", 30, { statedAge: 16 }).ok).toBe(false);
+    expect(treasury.getState().assemblyVotesRecorded).toBe(0);
+
+    const missions = new MissionsEngine({ clock, rng: new Rng("age-evidence") });
+    const camp = missions.createCampaign({
+      title: "Park cleanup",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      tier2D7Cents: 400,
+      tier3D14Cents: 600,
+      tier4D30Cents: 1_000,
+      microBoostCapCents: 4_000,
+    });
+    expect(camp.ok).toBe(true);
+    if (!camp.ok) return;
+    const proof = missions.submitProof({
+      campaignId: camp.campaign.campaignId,
+      promoterId: "promo_16",
+      promoterAge: 16,
+      ageEvidence: { statedAge: 30 },
+      phoneNumber: "+12125550144",
+      ftcDisclosed: true,
+      sentimentConditioned: false,
+      qrCode: "QR-AGE",
+      nonce: "N-AGE",
+      mediaHash: "M-AGE",
+    });
+    expect(proof.ok).toBe(false);
+
+    const adult = vote("adult_30", 30, { personId: "adult_30", statedAge: 30 });
+    expect(adult.ok).toBe(true);
+  });
+
+  it("still checks the named reviewer's own age record when sign-off age evidence names another person", () => {
+    const clock = new SimClock(START_MS);
+    const ageAuthority = new AgeAuthority({ clock });
+    ageAuthority.registerRecord({ personId: "reviewer_17", statedAge: 17 });
+    ageAuthority.barPerson("barred_reviewer");
+    const evo = new SelfEvolutionEngine({ clock, ageAuthority });
+    const clustered = evo.clusterDemand({
+      topic: "protected_age_patch",
+      summary: "Update protected policy rule",
+      clusterSize: 20,
+      changedPaths: ["packages/core/src/policy.ts"],
+    });
+    expect(clustered.ok).toBe(true);
+    if (!clustered.ok) return;
+    const id = clustered.proposal.proposalId;
+    expect(evo.synthesizeSpecPatch(id, "diff").ok).toBe(true);
+    expect(evo.verifyGates(id, { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true }).ok).toBe(true);
+    expect(evo.deployCanary(id).ok).toBe(true);
+    for (let i = 0; i < 3; i += 1) evo.advanceCanary(id, { errorRate: 0, invariantViolations: 0 });
+
+    const minor = evo.mergeWithHumanSignOff(id, "reviewer_17", true, { personId: "fresh_id", statedAge: 30 });
+    expect(minor.ok).toBe(false);
+    if (!minor.ok) expect(minor.code).toBe("MINOR_EXCLUDED");
+    const barred = evo.mergeWithHumanSignOff(id, "barred_reviewer", true, { personId: "fresh_id_2", statedAge: 30 });
+    expect(barred.ok).toBe(false);
+    if (!barred.ok) expect(barred.code).toBe("PERSON_BARRED");
+    expect(evo.getProposal(id)?.state.humanSignedOff).toBe(false);
+
+    const adult = evo.mergeWithHumanSignOff(id, "adult_reviewer", true, { personId: "adult_reviewer", statedAge: 30 });
+    expect(adult.ok).toBe(true);
+  });
+
   it("persists and restores all 11 corp.* tables via MemoryCorpRepository and builds valid SQL via createPgCorpRepository", async () => {
     const repo = createMemoryCorpRepository();
     await repo.insertTreasuryLedger({

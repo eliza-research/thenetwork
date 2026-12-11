@@ -885,10 +885,11 @@ export class ObservatoryCorporationRuntime {
     }
 
     // Always verify reviewer through AgeAuthority (youngest-reading-wins).
-    const evidence: AgeEvidence = input.reviewerAgeEvidence
-      ? { personId: reviewer, ...input.reviewerAgeEvidence }
-      : { personId: reviewer, statedAge: 30 };
-    const ageCheck = this.corporation.ageAuthority.assertAdult(evidence, "Self-evolution Tier-2 admin sign-off");
+    const ageCheck = this.corporation.ageAuthority.assertAdultSubject(
+      { personId: reviewer, statedAge: input.reviewerAgeEvidence ? undefined : 30 },
+      input.reviewerAgeEvidence,
+      "Self-evolution Tier-2 admin sign-off",
+    );
     if (!ageCheck.ok) {
       return { ok: false, status: 400, code: ageCheck.code, reason: ageCheck.reason };
     }
@@ -954,12 +955,9 @@ export class ObservatoryCorporationRuntime {
     }
 
     if (input.memberAge !== undefined || input.ageEvidence !== undefined) {
-      const ageCheck = this.corporation.ageAuthority.assertAdult(
-        {
-          personId: rawMemberId || undefined,
-          statedAge: input.memberAge,
-          ...input.ageEvidence,
-        },
+      const ageCheck = this.corporation.ageAuthority.assertAdultSubject(
+        { personId: rawMemberId || undefined, statedAge: input.memberAge },
+        input.ageEvidence,
         "Model flywheel GDPR key-erasure shred",
       );
       if (!ageCheck.ok) {
