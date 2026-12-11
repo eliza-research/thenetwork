@@ -1255,6 +1255,8 @@ describe("packages/mock-services external HTTP contracts", () => {
       configureTwilioVerify(mock.registry.session("default"), { verifyTtlMs: undefined });
       if (savedEnv === undefined) delete process.env.MOCK_TWILIO_VERIFY_TTL_MS;
       else process.env.MOCK_TWILIO_VERIFY_TTL_MS = savedEnv;
+    }
+  });
 
   it("filters YC cofounders by the 'City, ST' location spelling, not only bare codes", async () => {
     for (const [city, want] of [

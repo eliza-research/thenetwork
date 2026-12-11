@@ -520,7 +520,7 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
                 gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
                 canaryErrorRate: 0.001,
                 canaryInvariantViolations: 0,
-                humanReviewer: "founder_alice",
+                humanReviewer: "adult_alice",
                 reviewerAgeEvidence: { personId: "adult_alice" },
               },
             ],
