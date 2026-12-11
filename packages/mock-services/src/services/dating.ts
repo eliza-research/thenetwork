@@ -296,7 +296,13 @@ export async function handleDatingRequest(
     const profileId = likeMatch[1]
       ? decodeURIComponent(likeMatch[1])
       : strField(body, "profileId", "") || strField(body, "id", "");
-    const direction = strField(body, "direction", "like").toLowerCase();
+    const direction = strField(body, "direction", "like").trim().toLowerCase() || "like";
+    if (!["like", "right", "pass", "left"].includes(direction)) {
+      return {
+        service: "dating",
+        response: jsonResponse({ error: "invalid_direction", app, profileId, direction }, 400),
+      };
+    }
     const promptId = strField(body, "promptId", "") || undefined;
     const comment = strField(body, "comment", "") || undefined;
 
