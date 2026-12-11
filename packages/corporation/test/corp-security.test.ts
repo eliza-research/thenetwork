@@ -1,13 +1,26 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DAY, SimClock } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
+import {
+  BufferedTrajectoryWriter,
+  LocalFsTrajectoryBlobStore,
+  MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore,
+} from "../../core/src/trajectory/index.ts";
 import type { TrajectorySpan } from "../../core/src/trajectory/types.ts";
+import { Accounts } from "../../platform/src/accounts.ts";
+import { APPS } from "../../platform/src/apps.ts";
+import { MemoryPeopleStore } from "../../platform/src/store.ts";
 import {
   AgeAuthority,
   AutonomousCorporation,
   classifyAffectedPaths,
   ComputePoolEngine,
+  createPlatformErasureBridge,
   DEFAULT_AI_DISCLOSURE_TEXT,
   DemandExchangeEngine,
   detectPromptInjection,
@@ -757,5 +770,166 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     });
     expect(conflictedCohort.ok).toBe(false);
     if (!conflictedCohort.ok) expect(conflictedCohort.code).toBe("AGE_CONFLICT_BLOCKED");
+  });
+
+  it("10. Propagates GDPR erasure through Platform Accounts.deleteAll() to zero-record flywheel keys, sibling keys, and shared TrajectoryKeyRing blobs", async () => {
+    const clock = new SimClock(START_MS);
+    const keyRing = new MemoryTrajectoryKeyRing("thenetwork-corp-security-gdpr-master-key-32bytes!");
+    const blobDir = await mkdtemp(join(tmpdir(), "tn-corp-gdpr-"));
+    const blobStore = new LocalFsTrajectoryBlobStore(blobDir);
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "corp-sec-worker",
+      flushIntervalMs: 0,
+      maxBatchSpans: 20,
+    });
+
+    try {
+      const corp = new AutonomousCorporation({ clock, seed: "sec-gdpr-erasure", keyRing });
+      const erasureBridge = createPlatformErasureBridge(corp);
+      const store = new MemoryPeopleStore();
+      const accounts = new Accounts(store, {
+        hashKey: "corp-security-erasure-hash-key",
+        now: () => clock.now(),
+        apps: (id) => APPS[id],
+        onPersonErased: erasureBridge.onPersonErased,
+      });
+
+      const alice = await accounts.createPerson("+12125550101", "otp_sms", 29);
+      const bob = await accounts.createPerson("+12125550102", "otp_sms", 31);
+      const carol = await accounts.createPerson("+12125550103", "otp_sms", 27);
+      const erin = await accounts.createPerson("+12125550104", "otp_sms", 28);
+      const dave = await accounts.createPerson("+12125550105", "otp_sms", 30);
+
+      const makeSpan = (traceId: string, spanId: string, personId: string, note: string): TrajectorySpan => ({
+        schemaVersion: 1,
+        traceId,
+        spanId,
+        app: "ntwrk",
+        city: "nyc",
+        kind: "match_run",
+        name: "coordination_outcome",
+        startedAt: clock.now(),
+        durationMs: 120,
+        status: "ok",
+        personId,
+        isMinor: false,
+        payload: { note },
+      });
+
+      const daveIng = await corp.modelFlywheel.ingestTrajectorySpan({
+        span: makeSpan("tr_dave_fw", "sp_dave_fw", dave.id, "dave coordination"),
+        memberAge: 30,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+        keyId: "key_dave_active",
+      });
+      expect(daveIng.ok).toBe(true);
+      if (!daveIng.ok) throw new Error(daveIng.reason);
+
+      const aliceReg = await corp.modelFlywheel.registerAdultKey(alice.id, 29);
+      expect(aliceReg.ok).toBe(true);
+      if (!aliceReg.ok) throw new Error(aliceReg.reason);
+
+      writer.record(makeSpan("tr_alice_disk", "sp_alice_disk", alice.id, "alice confidential plan"));
+      writer.record(makeSpan("tr_carol_disk", "sp_carol_disk", carol.id, "carol confidential plan"));
+      await writer.flush();
+
+      const aliceBefore = await writer.readTrace("ntwrk", "tr_alice_disk", { decrypt: true });
+      expect(aliceBefore[0]?.payloadState).toBe("decrypted");
+      expect(aliceBefore[0]?.payload?.note).toBe("alice confidential plan");
+
+      const carolBefore = await writer.readTrace("ntwrk", "tr_carol_disk", { decrypt: true });
+      expect(carolBefore[0]?.payloadState).toBe("decrypted");
+      expect(carolBefore[0]?.payload?.note).toBe("carol confidential plan");
+
+      expect(await accounts.deleteAll({ e164: "+12125550101", personId: alice.id })).toBe(true);
+      const aliceReceipt = erasureBridge.listReceipts().find((r) => r.personId === alice.id);
+      expect(aliceReceipt).toBeDefined();
+      expect(aliceReceipt?.shreddedKeyIds).toContain(aliceReg.key.keyId);
+      expect(aliceReceipt?.keyRingShredded).toBe(true);
+      expect(aliceReceipt?.ageAuthorityBarred).toBe(true);
+      expect(corp.modelFlywheel.getKey(aliceReg.key.keyId)?.status).toBe("KeyErasureShredded");
+      expect(keyRing.isShredded(alice.id)).toBe(true);
+      expect(await keyRing.resolveDek(aliceReg.key.dekRef)).toBeUndefined();
+
+      const aliceAfter = await writer.readTrace("ntwrk", "tr_alice_disk", { decrypt: true });
+      expect(aliceAfter[0]?.payloadState).toBe("shredded");
+      expect(aliceAfter[0]?.payload).toBeUndefined();
+
+      const aliceExport = corp.modelFlywheel.exportDpSynthetic({
+        epsilon: 0.25,
+        sourceKind: "SyntheticDpCleanRoom",
+        keyIds: [aliceReg.key.keyId],
+        failOnShredded: true,
+      });
+      expect(aliceExport.ok).toBe(false);
+      if (!aliceExport.ok) expect(aliceExport.code).toBe("KEY_ERASURE_SHREDDED");
+
+      expect((await corp.modelFlywheel.registerAdultKey(bob.id, 31, "key_bob_primary")).ok).toBe(true);
+      expect((await corp.modelFlywheel.registerAdultKey(bob.id, 31, "key_bob_backup")).ok).toBe(true);
+      const bobIng = await corp.modelFlywheel.ingestTrajectorySpan({
+        span: makeSpan("tr_bob_fw", "sp_bob_fw", bob.id, "bob coordination"),
+        memberAge: 31,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+        keyId: "key_bob_primary",
+      });
+      expect(bobIng.ok).toBe(true);
+      expect((await corp.modelFlywheel.shredKey("key_bob_primary")).ok).toBe(true);
+      expect(corp.modelFlywheel.getKey("key_bob_primary")?.status).toBe("KeyErasureShredded");
+      expect(corp.modelFlywheel.getKey("key_bob_backup")?.status).toBe("KeyErasureShredded");
+
+      const bobSiblingExport = corp.modelFlywheel.exportDpSynthetic({
+        epsilon: 0.25,
+        sourceKind: "SyntheticDpCleanRoom",
+        keyIds: ["key_bob_backup"],
+        failOnShredded: true,
+      });
+      expect(bobSiblingExport.ok).toBe(false);
+      if (!bobSiblingExport.ok) expect(bobSiblingExport.code).toBe("KEY_ERASURE_SHREDDED");
+
+      expect((await corp.modelFlywheel.registerAdultKey(erin.id, 28, "key_erin_1")).ok).toBe(true);
+      expect((await corp.modelFlywheel.registerAdultKey(erin.id, 28, "key_erin_2")).ok).toBe(true);
+      const erinIng = await corp.modelFlywheel.ingestTrajectorySpan({
+        span: makeSpan("tr_erin_fw", "sp_erin_fw", erin.id, "erin coordination"),
+        memberAge: 28,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+        keyId: "key_erin_1",
+      });
+      expect(erinIng.ok).toBe(true);
+      expect(await accounts.deleteAll({ e164: "+12125550104", personId: erin.id })).toBe(true);
+      const erinReceipt = erasureBridge.listReceipts().find((r) => r.personId === erin.id);
+      expect(erinReceipt?.purgedRecords).toBe(1);
+      expect(erinReceipt?.shreddedKeyIds).toEqual(expect.arrayContaining(["key_erin_1", "key_erin_2"]));
+      expect(corp.modelFlywheel.getKey("key_erin_1")?.status).toBe("KeyErasureShredded");
+      expect(corp.modelFlywheel.getKey("key_erin_2")?.status).toBe("KeyErasureShredded");
+
+      expect(await accounts.deleteAll({ e164: "+12125550103", personId: carol.id })).toBe(true);
+      const carolReceipt = erasureBridge.listReceipts().find((r) => r.personId === carol.id);
+      expect(carolReceipt?.keyRingShredded).toBe(true);
+      expect(carolReceipt?.ageAuthorityBarred).toBe(true);
+      expect(keyRing.isShredded(carol.id)).toBe(true);
+      expect(await keyRing.getOrCreateDek({ personId: carol.id, isMinor: false, dayKey: "2026-11-01" })).toBe("redacted");
+
+      const carolAfter = await writer.readTrace("ntwrk", "tr_carol_disk", { decrypt: true });
+      expect(carolAfter[0]?.payloadState).toBe("shredded");
+      expect(carolAfter[0]?.payload).toBeUndefined();
+
+      expect(corp.modelFlywheel.getKey("key_dave_active")?.status).toBe("KeyActive");
+      expect((await corp.modelFlywheel.decryptRecord(daveIng.record.recordId))?.traceId).toBe("tr_dave_fw");
+      expect(corp.verifyAllInvariants()).toBe(true);
+    } finally {
+      await writer.shutdown();
+      await rm(blobDir, { recursive: true, force: true });
+    }
   });
 });
