@@ -8,8 +8,8 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
 import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity,
+  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity, timeZoneOf,
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
 } from "@thenetwork/core";
@@ -495,9 +495,9 @@ export class GameSource implements DataSource {
             ...(ev.costCents !== undefined ? { spendCents: ev.costCents } : {}),
           });
         }
-        const dt = new Date(ev.ts);
-        const dow = (dt.getUTCDay() + 6) % 7;
-        const hour = dt.getUTCHours();
+        const local = localParts(ev.ts, timeZoneOf(ev.city));
+        const dow = local.weekday;
+        const hour = local.hour;
         if (ev.stage === "outreach_sent" || ev.stage === "prospect_reply" || ev.stage === "link_click" || ev.stage === "opt_out_stop" || ev.stage === "signup_verified_adult") {
           this.unifiedOutreach.push({
             occurredAt: ev.ts,
