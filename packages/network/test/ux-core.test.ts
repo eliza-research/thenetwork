@@ -309,4 +309,35 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parsed.rateMinCents).toBe(7500);
     expect(parsed.skills).toEqual(expect.arrayContaining(["react", "typescript", "figma"]));
   });
+  test("parseExchangeCommand reads a six-digit price in full instead of dropping it", () => {
+    const priceOf = (text: string) => {
+      const parsed = parseExchangeCommand(text, { age: 29, source: "thread", defaultCity: "nyc" });
+      if (parsed.kind !== "command" || parsed.command.kind !== "create") {
+        throw new Error(`expected exchange create command for: ${text}`);
+      }
+      return parsed.command.draft.priceCents;
+    };
+    // Same $100,000 amount in every spelling must land on the draft.
+    expect(priceOf("sell my car $100000")).toBe(10_000_000);
+    expect(priceOf("sell my car $100000.50")).toBe(10_000_050);
+    expect(priceOf("sell my car $100,000")).toBe(10_000_000);
+    expect(priceOf("sell my car $100k")).toBe(10_000_000);
+    // Controls: amounts that already parsed keep their values.
+    expect(priceOf("sell my bike $99999")).toBe(9_999_900);
+    expect(priceOf("sell my bike $50")).toBe(5_000);
+  });
+  test("parseExchangeCommand refuses a price above the storage bound and keeps the boundary price", () => {
+    const over = parseExchangeCommand("sell my boat $21474836.48", { age: 29, source: "thread", defaultCity: "nyc" });
+    expect(over.kind).toBe("refused");
+    if (over.kind === "refused") {
+      expect(over.reason).toBe("price_invalid");
+    }
+    const boundary = parseExchangeCommand("sell my boat $21474836.47", { age: 29, source: "thread", defaultCity: "nyc" });
+    if (boundary.kind !== "command" || boundary.command.kind !== "create") {
+      throw new Error("expected exchange create command for the boundary price");
+    }
+    expect(boundary.command.draft.priceCents).toBe(2_147_483_647);
+    const kOverflow = parseExchangeCommand("sell my boat $21474837k", { age: 29, source: "thread", defaultCity: "nyc" });
+    expect(kOverflow.kind).toBe("refused");
+  });
 });
