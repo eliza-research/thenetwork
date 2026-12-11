@@ -337,7 +337,7 @@
         "packages/mock-services/src/services/corp-treasury.ts"
       ],
       "status": "unverified",
-      "contractHash": "a355fcd08f87d7c4872973c902911aa7540b27a17db52afab48569c01d221a92",
+      "contractHash": "92bd41e82ba0d481dea2fa3f727a8c2ebf70703987f6957ccc6b23a9efa29e83",
       "notes": "Stateful fiat-first Treasury (Mercury/Stripe Connect/ACH), 50/50 ledger, Assembly votes, Rule 152, and W-9/1099-NEC twin."
     },
     {
