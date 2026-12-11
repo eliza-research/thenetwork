@@ -81,6 +81,7 @@ export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: Chat
     opts?.maxTokens ?? null,
     opts?.reasoningEffort ?? null,
     opts?.promptCacheKey ?? null,
+    opts?.temperature ?? null,
   ]);
   return sha256Hex(payload);
 }
