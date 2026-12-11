@@ -343,7 +343,9 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     if (SIMPLE_VOTE_NO.test(text)) return { kind: "vote", ref: opts.openRef, accepted: false };
   }
 
-  const hasCue = !!strict || NATURAL_RESCHEDULE_CUE.test(text);
+  const hasCue = !!strict || NATURAL_RESCHEDULE_CUE.test(text)
+    || (opts.originalAt !== undefined
+      && parseNaturalRescheduleRequest(text, { now: opts.nowMs, tz, bookings: [{ meetingAt: opts.originalAt }] }) !== undefined);
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
 
