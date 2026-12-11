@@ -435,8 +435,18 @@ export async function handleDatingRequest(
         response: jsonResponse({ error: "profile_not_found", app, profileId }, 404),
       };
     }
-    const created: SeedDatingMatch = {
-      id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
+    const existing = [...l2.datingMatches.values()].find(
+      (m) => m.app === app && m.profileId === profileId && !m.unmatched,
+    );
+        if (existing) {
+          return {
+            service: "dating",
+            response: jsonResponse({ ok: true, match: serializeMatch(ctx, existing, profile, nowMs) }, 201),
+            requestSummary: { app, op: "match", profileId },
+          };
+        }
+        const created: SeedDatingMatch = {
+          id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
       app,
       profileId,
       matchedAtMs: nowMs,
