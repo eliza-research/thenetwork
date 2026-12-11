@@ -696,3 +696,16 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     });
   });
 });
+
+describe("migration file names", () => {
+  test("a malformed .sql name is refused instead of silently skipped", () => {
+    expect(() => numberedMigrationIds(["0131_add-thing.sql"])).toThrow(/0131_add-thing\.sql/);
+    expect(() => numberedMigrationIds(["0132_AddThing.sql", "0133_ok.sql"])).toThrow(/0132_AddThing\.sql/);
+    expect(() => numberedMigrationIds(["add_thing.sql"])).toThrow(/add_thing\.sql/);
+  });
+
+  test("well-formed names return sorted ids and non-SQL files are ignored", () => {
+    expect(numberedMigrationIds(["0133_ok.sql", "README.md", "0131_first.sql"]))
+      .toEqual(["0131_first", "0133_ok"]);
+  });
+});
