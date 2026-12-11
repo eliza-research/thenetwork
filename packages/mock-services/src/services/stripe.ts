@@ -23,6 +23,14 @@ import {
   type ServiceContext,
   type ServiceResult,
 } from "../http-helpers.ts";
+
+function safeDecode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
 import type {
   MockSessionState,
   StripeTransferRecord as StateStripeTransferRecord,
@@ -355,7 +363,11 @@ export async function handleStripeRequest(
 
   const acctGet = /^\/accounts\/([^/]+)$/.exec(subPath);
   if (acctGet && req.method === "GET") {
-    const acct = st.accounts.get(decodeURIComponent(acctGet[1]!));
+    const acctId = safeDecode(acctGet[1]!);
+    if (acctId === null) {
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "invalid_request", message: "Invalid account identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+    }
+    const acct = st.accounts.get(acctId);
     if (!acct) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "No such account" } }, 404, headers), rateLimit: rateMeta };
     }
@@ -418,7 +430,11 @@ export async function handleStripeRequest(
 
   const piGetMatch = /^\/payment_intents\/([^/]+)$/.exec(subPath);
   if (piGetMatch && req.method === "GET") {
-    const pi = st.paymentIntents.get(decodeURIComponent(piGetMatch[1]!));
+    const piId = safeDecode(piGetMatch[1]!);
+    if (piId === null) {
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "invalid_request", message: "Invalid payment_intent identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+    }
+    const pi = st.paymentIntents.get(piId);
     if (!pi) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "No such payment_intent" } }, 404, headers), rateLimit: rateMeta };
     }
@@ -427,7 +443,10 @@ export async function handleStripeRequest(
 
   const piConfirmMatch = /^\/payment_intents\/([^/]+)\/confirm$/.exec(subPath);
   if (piConfirmMatch && req.method === "POST") {
-    const id = decodeURIComponent(piConfirmMatch[1]!);
+    const id = safeDecode(piConfirmMatch[1]!);
+    if (id === null) {
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "invalid_request", message: "Invalid payment_intent identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+    }
     const pi = st.paymentIntents.get(id);
     if (!pi) {
       return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: `No such payment_intent: ${id}` } }, 404, headers), rateLimit: rateMeta };
@@ -793,7 +812,10 @@ export async function handleStripeRequest(
 
   const transferGetMatch = /^\/transfers\/([^/]+)$/.exec(subPath);
   if (transferGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(transferGetMatch[1]!);
+    const id = safeDecode(transferGetMatch[1]!);
+    if (id === null) {
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "invalid_request", message: "Invalid transfer identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+    }
     const transfer = st.transfers.get(id) ?? ctx.state.stripeTransfers.get(id);
     if (!transfer) {
       return {
@@ -822,7 +844,10 @@ export async function handleStripeRequest(
 
   const transferRevMatch = /^\/transfers\/([^/]+)\/reversals$/.exec(subPath);
   if (transferRevMatch && req.method === "POST") {
-    const id = decodeURIComponent(transferRevMatch[1]!);
+    const id = safeDecode(transferRevMatch[1]!);
+    if (id === null) {
+      return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", code: "invalid_request", message: "Invalid transfer identifier encoding" } }, 400, headers), rateLimit: rateMeta };
+    }
     const transfer = st.transfers.get(id) ?? ctx.state.stripeTransfers.get(id);
     if (!transfer) {
       return {
@@ -836,8 +861,41 @@ export async function handleStripeRequest(
       };
     }
     const remaining = Math.max(0, transfer.amount - transfer.amount_reversed);
+    if (remaining <= 0) {
+      return {
+        service: "stripe",
+        response: jsonResponse(
+          { error: { type: "invalid_request_error", code: "transfer_already_reversed", message: `Transfer '${id}' is already fully reversed` } },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
     const requested = numField(body, "amount", remaining);
-    const revAmount = Math.max(0, Math.min(remaining, Math.round(requested)));
+    const revAmount = Math.round(requested);
+    if (!Number.isFinite(revAmount) || revAmount <= 0) {
+      return {
+        service: "stripe",
+        response: jsonResponse(
+          { error: { type: "invalid_request_error", code: "parameter_invalid_integer", message: "Reversal amount must be positive" } },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+    if (revAmount > remaining) {
+      return {
+        service: "stripe",
+        response: jsonResponse(
+          { error: { type: "invalid_request_error", code: "amount_too_large", message: `Reversal amount (${revAmount}) exceeds remaining reversible amount (${remaining})` } },
+          400,
+          headers,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
     const rev: StripeTransferReversalRecord = {
       id: ctx.registry.nextId(ctx.state, "trr"),
       object: "transfer_reversal",
