@@ -20,15 +20,18 @@ export type MemberReliabilityChange = {
   legacy?: ReliabilityEvidence;
 };
 
-function rawStrikes(evidence: ReliabilityEvidence) {
+function countedStrikes(evidence: ReliabilityEvidence) {
   const absent = evidence.noShows <= 0 ? 0
     : firstNoShowStrikes + Math.max(0, evidence.noShows - 1) * repeatNoShowStrikes;
-  const counted = absent + Math.max(0, Math.round(evidence.lateCancels4h ?? 0)) * lateCancel4hStrikes
+  return absent + Math.max(0, Math.round(evidence.lateCancels4h ?? 0)) * lateCancel4hStrikes
     + Math.max(0, Math.round(evidence.lateCancels24h ?? 0)) * lateCancel24hStrikes
     + Math.max(0, Math.round(evidence.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
     + Math.max(0, Math.round(evidence.lateArrivals ?? 0)) * rescheduleChurnStrikes
     + Math.max(0, Math.round(evidence.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
-  return Math.max(evidence.strikes !== undefined ? Math.max(0, Math.round(evidence.strikes)) : 0, counted);
+}
+
+function rawStrikes(evidence: ReliabilityEvidence) {
+  return Math.max(evidence.strikes !== undefined ? Math.max(0, Math.round(evidence.strikes)) : 0, countedStrikes(evidence));
 }
 
 export function reliabilityTierOf(evidence: ReliabilityEvidence) {
@@ -105,7 +108,10 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
       };
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
-      const reduced = strikes <= firstNoShowStrikes ? 0 : Math.max(0, strikes - repeatNoShowStrikes);
+      // Keep strikes that landed after the provisional: they are in the
+      // counted evidence, so floor the result there and only take the
+      // provisional's own charge off the total.
+      const reduced = Math.max(countedStrikes(before), strikes - repeatNoShowStrikes);
       return { ...before, strikes: reduced, provisionalNoShow: false };
     }
     case "clean_attendance": {
