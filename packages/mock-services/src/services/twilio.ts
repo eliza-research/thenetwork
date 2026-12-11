@@ -8,6 +8,17 @@ const TWILIO_RATE_LIMIT = { limit: 100, windowMs: 60_000 };
 const VERIFY_OTP_TTL_MS = 10 * 60_000;
 const VERIFY_DEFAULT_MAX_ATTEMPTS = 5;
 
+// A malformed percent-encoding in a path segment names no stored record,
+// so it decodes to the raw segment (which matches nothing) and the caller
+// falls through to its 404 instead of throwing a URIError.
+function safeDecodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 function parseBasicAuth(header: string | null): { accountSid: string; authToken: string } | null {
   if (!header) return null;
   const match = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(header.trim());
@@ -680,8 +691,8 @@ export async function handleTwilioRequest(
 
   const msgGetMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Messages\/([^/]+)\.json$/.exec(path);
   if (req.method === "GET" && msgGetMatch) {
-    const accountSid = decodeURIComponent(msgGetMatch[1]!);
-    const sid = decodeURIComponent(msgGetMatch[2]!);
+    const accountSid = safeDecodePathSegment(msgGetMatch[1]!);
+    const sid = safeDecodePathSegment(msgGetMatch[2]!);
     const found = ctx.state.twilioMessages.find((m) => m.sid === sid && m.account_sid === accountSid);
     if (!found) {
       return { service: "twilio", response: jsonResponse({ code: 20404, message: `Message ${sid} not found` }, 404, headers), rateLimit: rateMeta };
@@ -761,8 +772,8 @@ export async function handleTwilioRequest(
 
   const callGetMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Calls\/([^/]+)\.json$/.exec(path);
   if (req.method === "GET" && callGetMatch) {
-    const accountSid = decodeURIComponent(callGetMatch[1]!);
-    const sid = decodeURIComponent(callGetMatch[2]!);
+    const accountSid = safeDecodePathSegment(callGetMatch[1]!);
+    const sid = safeDecodePathSegment(callGetMatch[2]!);
     const found = ctx.state.twilioCalls.find((c) => c.sid === sid && c.account_sid === accountSid);
     if (!found) {
       return { service: "twilio", response: jsonResponse({ code: 20404, message: `Call ${sid} not found` }, 404, headers), rateLimit: rateMeta };

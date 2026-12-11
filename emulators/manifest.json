@@ -1495,7 +1495,7 @@
         "test/twins/services/twilio-verify.ts"
       ],
       "status": "unverified",
-      "contractHash": "c6a2eba07a35ab7b0c67986d3546103acf3705e9e155f46d8a749fa9dcc1431c"
+      "contractHash": "190dcbfe41fb269940ad944df8c13f7fd9629cb9e0e41ee8739e6bb95bf4fdd7"
     },
     {
       "service": "upwork",
