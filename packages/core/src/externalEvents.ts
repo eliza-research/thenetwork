@@ -833,10 +833,13 @@ export function buildMeetupCreateEventRequest(
   const fullDescription = [
     draft.description.trim(),
     "",
-    `Venue: ${draft.venueName} (${draft.venueAddress}).`,
-    `How to find us: ${draft.arrivalLandmark}. Order your own food/drink at the counter.`,
     `Hosted by ${draft.anchorFirstName} via Friends / The Network (18+ adults only).`,
+    "Everyone orders and pays their own tab.",
   ].join("\n");
+  const publicCopy = `${draft.title}\n${fullDescription}`;
+  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+    return { ok: false, reason: "private_location_in_public_copy" };
+  }
 
   const input: Record<string, unknown> = {
     groupUrlname,

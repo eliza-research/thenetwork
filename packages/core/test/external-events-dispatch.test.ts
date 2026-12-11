@@ -101,6 +101,25 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     }
   });
 
+  test("Meetup public description carries no exact address or arrival landmark", () => {
+    const built = buildMeetupCreateEventRequest(
+      { ...VALID_DRAFT, platform: "meetup" }, "nyc-games", "oauth_tok_1",
+    );
+    expect(built.ok).toBe(true);
+    if (built.ok) {
+      const { input } = built.request.body.variables as {
+        input: { description: string; howToFindUs: string };
+      };
+      expect(input.description).not.toContain(VALID_DRAFT.venueAddress);
+      expect(input.description).not.toContain(VALID_DRAFT.arrivalLandmark);
+      expect(input.howToFindUs).toBe(VALID_DRAFT.arrivalLandmark);
+    }
+    expect(buildMeetupCreateEventRequest(
+      { ...VALID_DRAFT, platform: "meetup", description: `Meet us at ${VALID_DRAFT.venueAddress}.` },
+      "nyc-games", "oauth_tok_1",
+    )).toEqual({ ok: false, reason: "private_location_in_public_copy" });
+  });
+
   test("executeExternalEventRequest fails closed when live network is not opted in and rejects non-https non-loopback URLs", async () => {
     const req = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
     const blocked = await executeExternalEventRequest(req);
