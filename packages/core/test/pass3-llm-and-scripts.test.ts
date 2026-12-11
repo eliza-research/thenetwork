@@ -8,6 +8,7 @@ import {
   LLMError,
   OpenAILLM,
   cloudflareAiToken,
+  defaultLLMCacheKey,
   endpointsFor,
   buildAnonymizedMemberPitchScript,
   buildBotScamSkepticismScript,
@@ -156,6 +157,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
       {
         json: true,
         maxTokens: 256,
+        temperature: 0.7,
         reasoningEffort: "low",
         promptCacheKey: "pass3_telemetry_v1",
       }
@@ -165,6 +167,7 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
     expect(sentBodies).toHaveLength(2);
     for (const call of sentBodies) {
       expect(call.body.reasoning_effort).toBe("low");
+      expect(call.body.temperature).toBe(0.7);
       expect(call.body.prompt_cache_key).toBe("pass3_telemetry_v1");
     }
     expect(fallbacks).toHaveLength(1);
@@ -192,6 +195,16 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
     const directUsage = usageOf(responses[1]!.data, "gpt-6-luna");
     expect(directUsage.costMicro).toBeCloseTo(149.5, 4);
     expect(responses[1]!.costMicro).toBeCloseTo(149.5, 4);
+  });
+
+  test("defaultLLMCacheKey separates temperatures", () => {
+    const messages = [{ role: "user", content: "hi" }] as const;
+    expect(defaultLLMCacheKey(messages, { temperature: 0.7 })).not.toBe(
+      defaultLLMCacheKey(messages, { temperature: 0.9 }),
+      );
+    expect(defaultLLMCacheKey(messages, { temperature: 0.7 })).toBe(
+      defaultLLMCacheKey(messages, { temperature: 0.7 }),
+      );
   });
 
   test("tryChatJson appends a compact schema-error repair turn while preserving the system and user prefix", async () => {
