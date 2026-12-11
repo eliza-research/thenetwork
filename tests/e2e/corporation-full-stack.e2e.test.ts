@@ -725,12 +725,13 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
           modelName: "qwen3-32b-open",
           tokensProcessed: 50_000,
           rewardCents: 150,
+          expectedToplocHash: "expected_e2e_hash",
         },
         { idempotencyKey: "e2e-cmp-batch-1" },
       );
       expect(batchRes.status).toBe(201);
       const batch = batchRes.data.batch as Record<string, unknown>;
-      const verifyBatch = await computePool.verifyBatch(String(batch.id), String(batch.expectedToplocHash), {
+      const verifyBatch = await computePool.verifyBatch(String(batch.id), "expected_e2e_hash", {
         idempotencyKey: "e2e-cmp-verify-1",
       });
       expect(verifyBatch.status).toBe(200);
