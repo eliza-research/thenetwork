@@ -114,6 +114,8 @@ export function cofounderFactTags(f: CofounderFacts): Pick<EntityTags, "offers" 
   if (rated(f.roleImportance)) {
     if (f.role === "TechnicalCofounder") seeks.push("cofounder_role:business");
     else if (f.role === "BusinessCofounder" || f.role === "GtmOpsCofounder" || f.role === "ProductDesignCofounder") seeks.push("cofounder_role:technical");
+    else if (f.role === "BothRoles") seeks.push("cofounder_role:technical", "cofounder_role:business");
+  
   }
   if (rated(f.commitmentImportance) && f.commitment !== "CommitmentUnstated") seeks.push(`cofounder_commitment:${COMMITMENT_TAG[f.commitment]}`);
   if (rated(f.ideaImportance) && f.idea === "HasIdea") seeks.push("cofounder_idea:open");
