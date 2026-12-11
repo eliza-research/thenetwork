@@ -416,6 +416,17 @@ const STOPWORDS = new Set((
 /** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov". */
 export function stem(w: string): string {
   if (w.length <= 3 || /\d/.test(w)) return w;
+    // Short-root regular inflections the length floor below cannot strip:
+    // "goes"/"going" and "does"/"doing" (2-letter roots), "tied"/"tying",
+    // "died"/"dying", "lied"/"lying" (the "ed"/"ing" strip would leave fewer
+  // than 3 letters). Without this the forms split from their bases and the
+  // leak guard misses natural paraphrases of short private facts.
+  const SHORT_ROOT_FORMS = new Map([
+      ["goes", "go"], ["going", "go"], ["does", "do"], ["doing", "do"],
+    ["tied", "tie"], ["tying", "tie"], ["died", "die"], ["dying", "die"], ["lied", "lie"], ["lying", "lie"],
+]);
+  const short = SHORT_ROOT_FORMS.get(w);
+  if (short) return short;
   for (const suf of ["ingly", "edly", "ions", "ing", "ion", "ies", "ied", "ed", "es", "ly", "s", "e"]) {
     if (w.endsWith(suf) && w.length - suf.length >= 3) {
       let r = w.slice(0, -suf.length);
