@@ -931,5 +931,149 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
       await writer.shutdown();
       await rm(blobDir, { recursive: true, force: true });
     }
+
+  it("10. Normalizes padded personId across AgeAuthority signals, conflicts, bars, lookups, and restore", async () => {
+    const clock = new SimClock(START_MS);
+    const corp = new AutonomousCorporation({ clock, seed: "sec-age-trim" });
+    expect(corp.treasury.meterCashflow(100_000, 0, 100).ok).toBe(true);
+
+    const minorSpan: TrajectorySpan = {
+      schemaVersion: 1,
+      traceId: "tr_pad_minor",
+      spanId: "sp_pad_minor",
+      app: "ntwrk",
+      city: "nyc",
+      kind: "turn",
+      name: "coordination",
+      startedAt: START_MS,
+      durationMs: 50,
+      personId: " minor_padded ",
+      isMinor: true,
+      status: "ok",
+    };
+    const minorIngest = await corp.modelFlywheel.ingestTrajectorySpan({
+      span: minorSpan,
+      memberAge: 16,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+    });
+    expect(minorIngest.ok).toBe(false);
+    if (!minorIngest.ok) expect(minorIngest.code).toBe("MINOR_REDACTED");
+
+    const minorPayout = corp.treasury.disbursePayout({
+      recipientId: "minor_padded",
+      recipientAge: 26,
+      amountCents: 1_000,
+      rail: "StripeConnect",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(minorPayout.ok).toBe(false);
+    if (!minorPayout.ok) expect(minorPayout.code).toBe("MINOR_SIGNAL_BLOCKED");
+
+    const minorVote = corp.treasury.castAssemblyVote({
+      proposalId: "asm_pad",
+      voterId: " minor_padded ",
+      voterAge: 26,
+      tenureDays: 120,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(minorVote.ok).toBe(false);
+    if (!minorVote.ok) expect(minorVote.code).toBe("MINOR_SIGNAL_BLOCKED");
+
+    const minorKey = await corp.modelFlywheel.registerAdultKey("minor_padded", 26);
+    expect(minorKey.ok).toBe(false);
+    if (!minorKey.ok) expect(minorKey.code).toBe("MINOR_SIGNAL_BLOCKED");
+
+    corp.ageAuthority.flagMinorSignal(" minor_padded ", START_MS - 1_000);
+    expect(corp.ageAuthority.getRecord("minor_padded")?.minorSignalAt).toBe(START_MS - 1_000);
+    expect(corp.ageAuthority.getRecord(" minor_padded ")?.minorSignalAt).toBe(START_MS - 1_000);
+
+    const registeredAdult = corp.ageAuthority.registerRecord({ personId: "adult_to_bar", statedAge: 30 });
+    expect(registeredAdult.isAdultVerified).toBe(true);
+    corp.ageAuthority.barPerson(" adult_to_bar ");
+    expect(corp.ageAuthority.getRecord("adult_to_bar")?.barred).toBe(true);
+    expect(corp.ageAuthority.getRecord(" adult_to_bar ")?.barred).toBe(true);
+    const barredPayout = corp.treasury.disbursePayout({
+      recipientId: "adult_to_bar",
+      recipientAge: 30,
+      amountCents: 1_000,
+      rail: "StripeConnect",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(barredPayout.ok).toBe(false);
+    if (!barredPayout.ok) expect(barredPayout.code).toBe("PERSON_BARRED");
+
+    corp.ageAuthority.flagAgeConflict(" conflicted_padded ");
+    const conflictedCheck = corp.ageAuthority.assertAdult(
+      { personId: "conflicted_padded", statedAge: 28 },
+      "Treasury payout",
+    );
+    expect(conflictedCheck.ok).toBe(false);
+    if (!conflictedCheck.ok) expect(conflictedCheck.code).toBe("AGE_CONFLICT_BLOCKED");
+
+    const beforeBlankCount = corp.ageAuthority.snapshot().length;
+    corp.ageAuthority.flagMinorSignal("   ");
+    corp.ageAuthority.flagAgeConflict("");
+    corp.ageAuthority.barPerson("\t\n");
+    expect(corp.ageAuthority.snapshot().length).toBe(beforeBlankCount);
+    expect(corp.ageAuthority.getRecord("   ")).toBeUndefined();
+
+    const restored = new AgeAuthority({ clock });
+    restored.restore([
+      {
+        personId: "   ",
+        priorReadings: [15],
+        minorSignalAt: START_MS,
+        ageConflict: false,
+        barred: true,
+        updatedAtMs: START_MS,
+      },
+      {
+        personId: " legacy_user ",
+        birthDate: " 2010-03-15 ",
+        priorReadings: [16],
+        minorSignalAt: START_MS - 5_000,
+        ageConflict: false,
+        barred: true,
+        updatedAtMs: START_MS - 5_000,
+      },
+      {
+        personId: "legacy_user",
+        birthDate: "1995-01-01",
+        priorReadings: [31],
+        minorSignalAt: null,
+        ageConflict: false,
+        barred: false,
+        updatedAtMs: START_MS,
+      },
+    ]);
+    expect(restored.snapshot().map((r) => r.personId)).toEqual(["legacy_user"]);
+    const mergedRec = restored.getRecord(" legacy_user ");
+    expect(mergedRec?.barred).toBe(true);
+    expect(mergedRec?.ageConflict).toBe(true);
+    expect(mergedRec?.minorSignalAt).toBe(START_MS - 5_000);
+    expect(mergedRec?.priorReadings).toEqual([16, 31]);
+    expect(mergedRec?.birthDate).toBe("2010-03-15");
+    const restoredCheck = restored.assertAdult({ personId: "legacy_user", statedAge: 31 }, "Treasury payout");
+    expect(restoredCheck.ok).toBe(false);
+    if (!restoredCheck.ok) expect(restoredCheck.code).toBe("PERSON_BARRED");
+
+    const cleanPayout = corp.treasury.disbursePayout({
+      recipientId: "clean_adult",
+      recipientAge: 30,
+      amountCents: 1_000,
+      rail: "StripeConnect",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(cleanPayout.ok).toBe(true);
+    expect(corp.ageAuthority.getRecord(" clean_adult ")?.personId).toBe("clean_adult");
   });
 });
