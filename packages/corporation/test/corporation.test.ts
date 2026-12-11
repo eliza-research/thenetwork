@@ -898,6 +898,62 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.routeInference("MinorSafetyReviewJudge")).toBe("FrontierApiRoute");
     expect(engine.verifyInvariants()).toBe(true);
   });
+
+  it("F72b ModelFlywheelEngine: an explicit approved domain cannot relabel a private-DM span into the flywheel", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-dm-relabel") });
+
+    for (const app of ["friends", "slop"] as const) {
+      const res = await engine.ingestTrajectorySpan({
+        span: {
+          schemaVersion: 1,
+          traceId: `dm_${app}`,
+          spanId: `dm_${app}_sp`,
+          app,
+          city: "nyc",
+          kind: "turn",
+          name: "private_dm",
+          startedAt: clock.now(),
+          durationMs: 120,
+          personId: "adult_dm",
+          isMinor: false,
+          status: "ok",
+        },
+        memberAge: 28,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.code).toBe("PRIVATE_DM_EXPORT_PROHIBITED");
+    }
+    expect(engine.listRecords()).toHaveLength(0);
+    expect(engine.getState().activeAdultRecords).toBe(0);
+
+    const approved = await engine.ingestTrajectorySpan({
+      span: {
+        schemaVersion: 1,
+        traceId: "coord_1",
+        spanId: "coord_1_sp",
+        app: "ntwrk",
+        city: "nyc",
+        kind: "turn",
+        name: "coordination_outcome",
+        startedAt: clock.now(),
+        durationMs: 120,
+        personId: "adult_dm",
+        isMinor: false,
+        status: "ok",
+      },
+      memberAge: 28,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      domainKind: "ApprovedAdultCoordinationOutcome",
+    });
+    expect(approved.ok).toBe(true);
+    expect(engine.listRecords()).toHaveLength(1);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
 });
 
 describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrator", () => {
