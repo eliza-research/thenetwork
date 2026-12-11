@@ -231,6 +231,7 @@ export type ExternalMatchmakerBlockReason =
   | "missing_ai_disclosure"
   | "unsolicited_link_spam_blocked"
   | "contact_policy_refused"
+  | "prospect_reply_not_accepted"
   | "rate_limit_exceeded"
   | "daily_cap_exceeded"
   | "persona_suspended"
@@ -2134,6 +2135,31 @@ export class ExternalMatchmakerRunner {
         };
         this.ticketStore.set(ticketId, declinedRec);
         processedTickets.push(declinedRec);
+        continue;
+      }
+
+      // Only an accepting reply (or a counter-proposal) is positive interest. Skepticism,
+      // a photo/social ask, a romantic redirect, or an unclear reply is not a yes: stay in
+      // `prospect_qualifying` awaiting a clearer reply, with no tombstone and no member probe.
+      if (reading.intent !== "accept" && reading.intent !== "counter") {
+        blocked.push({
+          reason: "prospect_reply_not_accepted",
+          channel: selectedCandidate.channel,
+          candidateId: selectedCandidate.platformCandidateId,
+          memberId: req.memberId,
+          ticketId,
+          detail: `intent=${reading.intent}`,
+          timestampMs: this.clock.now(),
+        });
+        const awaitingRec: RunnerSourcingTicketRecord = {
+          ...interimTicket,
+          state: coreTicket.state,
+          stateHistory: [...stateHistory],
+          replyText: qualDecision.replyText,
+          updatedAtMs: coreTicket.updatedAtMs,
+        };
+        this.ticketStore.set(ticketId, awaitingRec);
+        processedTickets.push(awaitingRec);
         continue;
       }
 
