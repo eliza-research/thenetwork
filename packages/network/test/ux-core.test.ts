@@ -102,6 +102,25 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand infers neighborhood only from whole words, not alias substrings", () => {
+    const hoodOf = (text: string, defaultCity: "nyc" | "sf") => {
+      const parsed = parseExchangeCommand(text, { age: 29, source: "thread", defaultCity });
+      expect(parsed.kind, text).toBe("command");
+      if (parsed.kind !== "command" || parsed.command.kind !== "create") throw new Error(text);
+      return parsed.command.draft.neighborhood;
+    };
+    expect(hoodOf("selling wireless headphones $40", "nyc")).toBeUndefined();
+    expect(hoodOf("selling a public transit card $20", "nyc")).toBeUndefined();
+    expect(hoodOf("selling a canoe $300", "sf")).toBeUndefined();
+    expect(hoodOf("selling a desk, no commission $80", "sf")).toBeUndefined();
+    expect(hoodOf("selling a bike in the LES $150", "nyc")).toBe("Lower East Side");
+    expect(hoodOf("selling a bike in the Lower East Side $150", "nyc")).toBe("Lower East Side");
+    expect(hoodOf("selling a bike in Long Island City $150", "nyc")).toBe("Astoria / LIC");
+    expect(hoodOf("selling a bike in the UES $150", "nyc")).toBe("Upper East Side");
+    expect(hoodOf("selling a bike in Noe Valley $150", "sf")).toBe("Castro / Noe Valley");
+    expect(hoodOf("selling a bike in the Mission $150", "sf")).toBe("Mission District");
+  });
+
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
