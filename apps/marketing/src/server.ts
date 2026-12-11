@@ -7688,7 +7688,36 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ deals });
         }
         if (method === "POST" && (path === "/api/bd" || path === "/api/bd-deals")) {
-          const body = parseCreateBdDeal(await readJsonBody(request));
+          const parsed = parseCreateBdDeal(await readJsonBody(request));
+          // Provenance fields are earned through their own endpoints
+          // (callback / contract / stage), exactly as parseBdUpdate
+          // refuses them on PATCH: a create must not be able to claim
+          // a live, verified, contracted state it never went through.
+          const body = {
+            ...parsed,
+            stage: "prospect" as const,
+            phoneCallbackVerified: false,
+            contractHash: null,
+            qrBatchId: null,
+          };
+          const boundsCheck = bdEngine.validateDealBoundsForWrite({
+            offeredCents: body.offeredCents ?? 0,
+            phoneCallbackVerified: body.phoneCallbackVerified,
+            contractHash: body.contractHash,
+            stage: body.stage,
+            qrBatchId: body.qrBatchId,
+          });
+          if (!boundsCheck.allowed) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: boundsCheck.reason ?? "BD deal exceeds max venue offer policy cap.",
+                code: "BD_OFFER_CAP_EXCEEDED",
+                bounds: boundsCheck,
+              },
+              403,
+            );
+          }
           const deal = await opts.store.createBdDeal(body);
           eventHub.publish("bd_deal", { action: "created", id: deal.id });
           return jsonResponse({ deal }, 201);

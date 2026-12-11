@@ -2946,11 +2946,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         select 'mkt-closure-cursor-' || n, 'nyc', 'East Village', 'Synthetic venue ' || n, 40.73, -73.98, 'cafe', 2
         from generate_series(1, 100) n`;
       const createDeal = async (venueName: string, notes: string) => {
-        const created = await api<{ deal: BdDeal }>("POST", "/api/bd", {
+        return store.createBdDeal({
           campaignId: campaign.id, city: "nyc", venueName, vertical: "ntwrk", stage: "live", notes,
         });
-        expect(created.status).toBe(201);
-        return created.data.deal;
       };
       const ambiguous = await createDeal("Twó Branch Tea", "East Village fixture");
       const unique = await createDeal("One Branch Tea", "Exact catalog identity");

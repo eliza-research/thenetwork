@@ -1965,4 +1965,80 @@ describe("audit pass2 marketing regressions", () => {
     const after = await store.getBdDeal(deal.id);
     expect(after?.stage).toBe("prospect");
   });
+
+  test("BD deal creation enforces the same offer bounds as PATCH", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const camp = await store.createCampaign({
+      slug: "bd-create-bounds",
+      name: "BD Create Bounds",
+      city: "nyc",
+      appId: "ntwrk",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 10_000,
+      status: "active",
+    });
+    const server = await createMarketingServer({ store, clock, port: 0, hostname: "127.0.0.1", token: TEST_TOKEN });
+    const headers = { authorization: `Bearer ${TEST_TOKEN}`, "content-type": "application/json" };
+    try {
+      const overCap = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "Over Cap Venue",
+          vertical: "ntwrk",
+          offeredCents: 100_000,
+        }),
+      });
+      expect(overCap.status).toBe(403);
+      expect(await overCap.json()).toMatchObject({ code: "BD_OFFER_CAP_EXCEEDED" });
+
+      // Fabricated provenance: claiming live + verified + contract + QR
+      // batch at create must not persist those facts; they are earned
+      // through the callback / contract / stage endpoints.
+      const fabricatedLive = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "Fabricated Live Venue",
+          vertical: "ntwrk",
+          stage: "live",
+          phoneCallbackVerified: true,
+          contractHash: "a".repeat(64),
+          qrBatchId: "qr_fabricated",
+          offeredCents: 5_000,
+        }),
+      });
+      expect(fabricatedLive.status).toBe(201);
+      const fabricatedDeal = ((await fabricatedLive.json()) as { deal: Record<string, unknown> }).deal;
+      expect(fabricatedDeal.stage).toBe("prospect");
+      expect(fabricatedDeal.phoneCallbackVerified).toBe(false);
+      expect(fabricatedDeal.contractHash ?? null).toBeNull();
+      expect(fabricatedDeal.qrBatchId ?? null).toBeNull();
+
+      const persisted = await store.listBdDeals({ campaignId: camp.id });
+      expect(persisted).toHaveLength(1);
+      expect(persisted[0]?.venueName).toBe("Fabricated Live Venue");
+
+      const inBounds = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "In Bounds Venue",
+          vertical: "ntwrk",
+          offeredCents: 12_000,
+        }),
+      });
+      expect(inBounds.status).toBe(201);
+    } finally {
+      await server.stop();
+    }
+  });
 });
