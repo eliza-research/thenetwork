@@ -71,6 +71,23 @@ describe("gig close command", () => {
     expect(last()).toMatch(/share the gig title\/task/);
   });
 
+  test("a first-person need/looking-for text is a gig post command", async () => {
+    for (const direct of ["I need a mover in Brooklyn $50/hr", "I need a bartender for Saturday $150", "We need a mover $100", "I'm looking for a mover in Brooklyn $50/hr", "I am looking for a photographer $200", "I'm seeking a tutor $40/hr", "I need a freelance designer $500", "I need 2 movers $100", "We're seeking a designer $500", "We are looking for a bartender $150"]) {
+      expect(isGigCommand(direct), direct).toBe(true);
+    }
+    for (const indirect of ["I need a mover?", "I'm looking for a mover?", "I need a roommate", "I need a paid gig", "I want to need a mover"]) {
+      expect(isGigCommand(indirect), indirect).toBe(false);
+    }
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "I need a mover in Brooklyn $50/hr");
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "yes");
+    expect(last()).toMatch(/^Posted gig: mover\./);
+    expect(gigs).toHaveLength(1);
+    expect(gigs[0]).toMatchObject({ title: "mover", status: "active" });
+  });
+
   test("a leading please still reads a gig post command and closes an open gig", async () => {
     for (const direct of ["please post a new gig", "please post a gig", "post a new gig", "could you please post a new gig", "can you please post a new gig", "could you post a new gig", "please, post a new gig", "would you please post a new gig", "would you post a new gig", "create a new gig", "could you please create a new gig", "please create a new gig"]) {
       expect(isGigCommand(direct), direct).toBe(true);
