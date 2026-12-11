@@ -232,6 +232,27 @@ describe("Pass 2 engine fixes", () => {
     expect(bornLater.age?.value).toBe(17);
   });
 
+  test("slop/extract records LLM selfAge for adults when the rules reader misses the age", async () => {
+    const noAge = extractSlopProfile([
+      "Looking for something long term, no smokers, love climbing, down for coffee on a first date",
+    ]);
+    expect(noAge.age).toBeUndefined();
+
+    let adultCalls = 0;
+    const adultReader: SlopReader = async (text, ctx) => {
+      adultCalls++;
+      expect(ctx.missing).toContain("selfAge");
+      return { selfAge: { value: 28, quote: text } };
+    };
+
+    const turned28 = await extractSlopProfileLLM(["actually I just turned 28"], noAge, {
+      llm: { enabled: true, reader: adultReader },
+    });
+    expect(adultCalls).toBe(1);
+    expect(turned28.minor).toBe(false);
+    expect(turned28.age?.value).toBe(28);
+  });
+
   test("clef.ts passes AbortSignal.timeout and parallelizes features() while preserving deterministic photo order", async () => {
     const signals: (AbortSignal | undefined)[] = [];
     const started: string[] = [];
