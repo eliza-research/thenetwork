@@ -281,10 +281,10 @@ export async function handleS3Request(
     const isTruncated = entries.length > maxKeys;
     const pageEntries = entries.slice(0, maxKeys);
     const pageKeys = pageEntries
-      .filter((e): e is { kind: "object"; key: string } => e.kind === "object")
+      .filter((e): e is Extract<ListEntry, { kind: "object" }> => e.kind === "object")
       .map((e) => e.key);
     const pageCommonPrefixes = pageEntries
-      .filter((e): e is { kind: "prefix"; prefix: string } => e.kind === "prefix")
+      .filter((e): e is Extract<ListEntry, { kind: "prefix" }> => e.kind === "prefix")
       .map((e) => e.prefix);
     const lastEntry = pageEntries[pageEntries.length - 1];
     const nextToken = isTruncated && lastEntry ? lastEntry.lastKey : "";
