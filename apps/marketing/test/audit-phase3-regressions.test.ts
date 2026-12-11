@@ -85,7 +85,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       const rawBody = bodyTextOf(init?.body);
       const body = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
       calls.push({ url, body });
-      return Promise.resolve(new Response(JSON.stringify({ order: { id: "trm_ord_sandbox_1" } }), {
+      return Promise.resolve(new Response(JSON.stringify({ order: { id: "trm_ord_sandbox_1", status: "EXECUTED" } }), {
         status: 201,
         headers: { "content-type": "application/json" },
       }));

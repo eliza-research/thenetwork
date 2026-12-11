@@ -105,12 +105,12 @@ describe("createLiveFiatPayoutTransport", () => {
       calls.push({ url, method, headers, body });
 
       if (method === "POST" && url === "https://api.tremendous.com/api/v2/orders") {
-        return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_LIVE_999" } }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_LIVE_999", status: "EXECUTED" } }), { status: 200 }));
       }
       if (method === "GET" && url.startsWith("https://api.tremendous.com/api/v2/orders?external_id=")) {
         return Promise.resolve(
           new Response(
-            JSON.stringify({ orders: [{ id: "ORD_LIVE_999", external_id: tremendousClaim.correlation }] }),
+            JSON.stringify({ orders: [{ id: "ORD_LIVE_999", external_id: tremendousClaim.correlation, status: "EXECUTED" }] }),
             { status: 200 },
           ),
         );
@@ -155,6 +155,26 @@ describe("createLiveFiatPayoutTransport", () => {
       expect(await Promise.all([stripeClaim, tremendousClaim].map((claim) => cold.lookup(claim)))).toEqual(dispatched);
     } finally {
       await twins.stop(true);
+    }
+  });
+
+  test("a FAILED or CANCELLED Tremendous order never settles on dispatch or lookup", async () => {
+    for (const status of ["FAILED", "CANCELLED"]) {
+      const transport = createLiveFiatPayoutTransport({
+        env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+        fetchFn: (input, init) => {
+          const method = init?.method ?? "GET";
+          if (method === "POST") {
+            return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_DEAD_1", status } }), { status: 200 }));
+          }
+          return Promise.resolve(new Response(
+            JSON.stringify({ orders: [{ id: "ORD_DEAD_1", external_id: tremendousClaim.correlation, status }] }),
+            { status: 200 },
+          ));
+        },
+      });
+      expect((await transport.dispatch(tremendousClaim)).kind).toBe("no_effect");
+      expect((await transport.lookup(tremendousClaim)).kind).toBe("unknown");
     }
   });
 
