@@ -631,6 +631,44 @@ describe("peon postings: bare hiring intake (Mini)", () => {
     expect(saved.at(-1)).toMatchObject({ title: "data analyst", openings: 2, payMin: 90, payMax: 120, mode: "remote", status: "active" });
   });
 
+  test("a need-a-role text with a title and pay range posts on yes while pay-less needs stay unhandled", async () => {
+    const saved: JobPosting[] = [];
+    const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30, area: "Greenpoint", interests: ["climbing"], skills: ["sql"] }], {
+      plans: false, hooks: { postings: true }, onPosting: p => { saved.push(p); },
+    });
+    await w.onboard("mgr");
+    const lastOut = () => w.to("mgr").at(-1)?.body ?? "";
+
+    for (const nonPost of [
+      "We need a data analyst",
+      "We need a drummer",
+      "We need a data analyst, $50/hr",
+      "We need a data analyst, $90k-$120k?",
+      "I need a data analyst, $90k-$120k?",
+      "My team needs a data analyst, $90k-$120k",
+      "We need a data analyst is expensive, $90k-$120k",
+    ]) {
+      expect(isPostingCommand(nonPost), nonPost).toBe(false);
+      expect(readPostingText(nonPost, { postings: [], newId: "job-new", storedPosting: () => undefined }), nonPost).toBeUndefined();
+    }
+
+    for (const valid of [
+      "We need a data analyst, $90k-$120k, hybrid in Brooklyn",
+      "I need a data analyst, $90k-$120k, hybrid in Brooklyn",
+      "We need a data analyst, 2 openings, $90k-$120k, remote",
+      "We need an engineer, $100k-$130k, remote",
+    ]) {
+      expect(isPostingCommand(valid), valid).toBe(true);
+      const step = readPostingText(valid, { postings: [], newId: "job-new", storedPosting: () => undefined });
+      expect(step?.ready, valid).toBe(true);
+    }
+
+    await w.say("mgr", "We need a data analyst, $90k-$120k, hybrid in Brooklyn");
+    expect(lastOut()).toMatch(/Reply yes to post it/);
+    await w.say("mgr", "yes");
+    expect(saved.at(-1)).toMatchObject({ title: "data analyst", payMin: 90, payMax: 120, mode: "hybrid", area: "brooklyn", status: "active" });
+  });
+
   test("a leading please still reads a job posting command", () => {
     for (const valid of [
       "please post a job for a barista",
