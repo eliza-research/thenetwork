@@ -233,10 +233,30 @@ export async function assertBucketPrivate(o: { prefix: string; env?: Record<stri
 export function sameServer(a: { host: string; port: string }, b: { host: string; port: string }): boolean {
   const norm = (h: string) => {
     const x = h.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-    const octets = (x.startsWith("::ffff:") ? x.slice(7) : x).split(".");
-    const loopback = x === "localhost" || x === "::1" || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(x)
-      || (octets.length === 4 && octets[0] === "127" && octets.every(o => /^\d{1,3}$/.test(o) && Number(o) <= 255));
-    return loopback ? "localhost" : x;
+    if (x === "localhost") return x;
+    const v4 = (s: string) => {
+      const o = s.split(".");
+      return o.length === 4 && o.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255) ? o.map(p => Number(p)) : null;
+    };
+    const dotted = v4(x);
+    if (dotted) return dotted[0] === 127 ? "localhost" : dotted.join(".");
+    if (!x.includes(":")) return x;
+    const halves = x.split("::");
+    if (halves.length > 2) return x;
+    const groups = (s: string) => s === "" ? [] : s.split(":").flatMap(g => {
+      const tail = v4(g);
+      return tail ? [(tail[0] << 8) | tail[1], (tail[2] << 8) | tail[3]] : [/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN];
+    });
+    const head = groups(halves[0]), tail = halves.length === 2 ? groups(halves[1]) : [];
+    if (halves.length === 2 && head.length + tail.length > 7) return x;
+    const all = halves.length === 2 ? [...head, ...Array(8 - head.length - tail.length).fill(0), ...tail] : head;
+    if (all.length !== 8 || all.some(g => Number.isNaN(g))) return x;
+    if (all.slice(0, 7).every(g => g === 0) && all[7] === 1) return "localhost";
+    if (all.slice(0, 5).every(g => g === 0) && all[5] === 0xffff) {
+      const mapped = [all[6] >> 8, all[6] & 0xff, all[7] >> 8, all[7] & 0xff];
+      return mapped[0] === 127 ? "localhost" : mapped.join(".");
+    }
+    return all.map(g => g.toString(16)).join(":");
   };
   const port = (p: string) => { const n = Number(p); return p.trim() && Number.isInteger(n) ? String(n) : p.trim() || "5432"; };
   return norm(a.host) === norm(b.host) && port(a.port) === port(b.port);

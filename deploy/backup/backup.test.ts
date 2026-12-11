@@ -63,6 +63,10 @@ describe("backup encryption and the bucket check", () => {
     expect(sameServer({ host: "localhost.", port: "5432" }, { host: "127.0.0.1", port: "5432" })).toBe(true);
     expect(sameServer({ host: "127.0.0.2", port: "5432" }, { host: "localhost", port: "" })).toBe(true);
     expect(sameServer({ host: "::ffff:7f00:1", port: "5432" }, { host: "[::1]", port: "05432" })).toBe(true);
+    expect(sameServer({ host: "0:0:0:0:0:ffff:7f00:0001", port: "5432" }, { host: "127.0.0.1", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "0:0:0:0:0:0:0:1", port: "5432" }, { host: "::1", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "2001:0db8:0000:0000:0000:0000:0000:0001", port: "5432" }, { host: "2001:db8::1", port: "5432" })).toBe(true);
+    expect(sameServer({ host: "0:0:0:0:0:0:0:2", port: "5432" }, { host: "::1", port: "5432" })).toBe(false);
     expect(sameServer({ host: "db.example.com", port: "5433" }, { host: "db.example.com", port: "5432" })).toBe(false);
     expect(sameServer({ host: "other.example.com.", port: "5432" }, { host: "db.example.com", port: "5432" })).toBe(false);
     expect(sameServer({ host: "127.0.0.1", port: "5432" }, { host: "192.168.1.1", port: "5432" })).toBe(false);
