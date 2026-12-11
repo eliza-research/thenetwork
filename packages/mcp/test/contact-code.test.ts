@@ -54,6 +54,37 @@ describe("contactOrCode 5-digit verification code guard", () => {
     }
   });
 
+  test("blocks codes split by punctuation separators the digit-run scan does not join", () => {
+    const blocked = [
+      "12,34,56",
+      "about me 12,34,56 and hiking",
+      "12;34;56",
+      "12|34|56",
+      "12*34*56",
+      "code 12:34:56",
+      "my code is 12:34:56",
+      "otp 12,34",
+      "12:34:56 is my code",
+    ];
+    for (const sample of blocked) {
+      expect(contactOrCode(sample), sample).toBe(true);
+    }
+  });
+
+  test("allows times, thousands groups, and spaced number lists", () => {
+    const allowed = [
+      "meet at 12:34:56",
+      "score 12:34 in the game",
+      "1,234,567 steps this year",
+      "12,345 steps today",
+      "ages 12, 34, 56 in the photo",
+      "I ran 12,34 km",
+    ];
+    for (const sample of allowed) {
+      expect(contactOrCode(sample), sample).toBe(false);
+    }
+  });
+
   test("allows standalone ZIP codes, postal/area codes, and normal mentions of coding with a ZIP", () => {
     const allowed = [
       "11211",

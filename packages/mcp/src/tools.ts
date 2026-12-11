@@ -458,6 +458,21 @@ export function contactOrCode(text: string): boolean {
       if (alone && digits >= 4) return true;
     }
     if (/(?<![\w])(?:\d[\s/_]*){5}\d(?![\w])/.test(s)) return true;
+    // Punctuation the digit-run scan does not join (comma, semicolon, pipe, star, colon) can
+    // still split a code into groups: "12,34,56" is the same code as "12 34 56". Unlabelled,
+    // three or more groups totalling 6+ digits block unless they read as a thousands-grouped
+    // number ("1,234,567"); a colon-only form reads as a time ("12:34:56"), so colon groups
+    // block only with a code label before or after, as does any shorter labelled grouping.
+    for (const m of s.matchAll(/(?<![\w.])\d+(?:[,;|*:]\d+)+(?![\w.])/g)) {
+      const groups = m[0].split(/[,;|*:]/);
+      const digits = groups.join("").length;
+      const thousands = groups[0]!.length <= 3 && groups.slice(1).every(g => g.length === 3);
+      const head = s.slice(0, m.index!);
+      const tail = s.slice(m.index! + m[0].length);
+      if (digits >= 4 && (VERIFICATION_CODE_LABEL.test(head) || VERIFICATION_CODE_SUFFIX.test(tail))) return true;
+      const separators = m[0].match(/[,;|*:]/g) ?? [];
+      if (separators.some(sep => sep !== ":") && groups.length >= 3 && digits >= 6 && !thousands) return true;
+    }
   }
   return false;
 }
