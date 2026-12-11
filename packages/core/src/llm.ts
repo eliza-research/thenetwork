@@ -551,8 +551,9 @@ const sleep = (ms: number, signal: AbortSignal | undefined, host: string) => new
 
 /**
  * Parse the JSON value out of a model reply. A ```json fenced block wins; otherwise <think> blocks
- * are dropped and the first balanced `{...}` that parses is returned (else the first balanced
- * `[...]` that parses). Prose around it, `{placeholders}` and later values are ignored. Errors carry
+ * outside JSON strings (an unclosed one runs to the end of the reply) are dropped and the first
+ * balanced `{...}` that parses is returned (else the first balanced `[...]` that parses). Prose
+ * around it, `{placeholders}` and later values are ignored. Errors carry
  * only the reply length, never its text (core-9, core-12).
  */
 export function parseJson<T = any>(text: string): T {
@@ -560,9 +561,40 @@ export function parseJson<T = any>(text: string): T {
     const v = firstJsonValue(m[1]!);
     if (v !== NO_JSON) return v as T;
   }
-  const v = firstJsonValue(text.replace(/<think>[\s\S]*?<\/think>/gi, " "));
+  const v = firstJsonValue(stripThinkBlocks(text));
   if (v === NO_JSON) throw new LLMError("no_json", `no JSON value in model output (${text.length} chars)`, { length: text.length });
   return v as T;
+}
+
+function stripThinkBlocks(s: string): string {
+  let out = "";
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < s.length;) {
+    const c = s[i]!;
+    if (inString) {
+      out += c;
+      i++;
+      if (c === "\\" && i < s.length) { out += s[i]; i++; }
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === "<" && /^<think>/i.test(s.slice(i, i + 7))) {
+      const close = /<\/think>/gi;
+      close.lastIndex = i + 7;
+      const m = close.exec(s);
+      out += " ";
+      if (m === null) break;
+      i = m.index + m[0].length;
+      continue;
+    }
+    if (c === '"' && depth > 0) inString = true;
+    else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth = Math.max(0, depth - 1);
+    out += c;
+    i++;
+  }
+  return out;
 }
 
 const NO_JSON = Symbol("no-json");
