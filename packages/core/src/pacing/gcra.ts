@@ -42,21 +42,22 @@ export function gcraStep(
   burst = 0,
   cost = 1,
 ): GcraStepResult {
+  const safeTatMs = Number.isFinite(tatMs) ? tatMs : nowMs;
   if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(windowMs) || windowMs <= 0) {
-    return { allowed: false, nextTatMs: tatMs, retryAfterMs: Math.max(1000, Number.isFinite(windowMs) && windowMs > 0 ? windowMs : 1000) };
+    return { allowed: false, nextTatMs: safeTatMs, retryAfterMs: Math.max(1000, Number.isFinite(windowMs) && windowMs > 0 ? windowMs : 1000) };
   }
   const safeCost = Number.isFinite(cost) && cost > 0 ? cost : 1;
   const safeBurst = Number.isFinite(burst) && burst >= 0 ? burst : 0;
   const emissionIntervalMs = windowMs / limit;
   const toleranceMs = safeBurst * emissionIntervalMs;
   const incrementMs = safeCost * emissionIntervalMs;
-  const baseMs = Math.max(tatMs, nowMs);
+  const baseMs = Math.max(safeTatMs, nowMs);
   const nextTatMs = baseMs + incrementMs;
   const allowAtMs = nextTatMs - (toleranceMs + emissionIntervalMs);
   if (nowMs < allowAtMs) {
     return {
       allowed: false,
-      nextTatMs: tatMs,
+      nextTatMs: safeTatMs,
       retryAfterMs: Math.max(1, Math.ceil(allowAtMs - nowMs)),
     };
   }
@@ -136,7 +137,8 @@ export class HierarchicalGcraLimiter {
     let blockedKey: string | undefined;
 
     for (const spec of specs) {
-      const currentTat = pending[spec.key] ?? this.tats.get(spec.key) ?? nowMs;
+      const hasPending = Object.prototype.hasOwnProperty.call(pending, spec.key);
+      const currentTat = hasPending ? pending[spec.key]! : (this.tats.get(spec.key) ?? nowMs);
       const step = gcraStep(currentTat, nowMs, spec.limit, spec.windowMs, spec.burst ?? 0, cost);
       if (!step.allowed) {
         if (step.retryAfterMs > maxRetryAfterMs) {
@@ -145,7 +147,12 @@ export class HierarchicalGcraLimiter {
           blockedKey = spec.key;
         }
       } else {
-        pending[spec.key] = step.nextTatMs;
+        Object.defineProperty(pending, spec.key, {
+          value: step.nextTatMs,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
       }
     }
 
@@ -176,7 +183,7 @@ export class HierarchicalGcraLimiter {
   }
 
   snapshot(): GcraSnapshot {
-    const out: Record<string, number> = {};
+    const out: Record<string, number> = Object.create(null);
     for (const [key, tat] of this.tats.entries()) {
       out[key] = tat;
     }
