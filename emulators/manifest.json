@@ -76,7 +76,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "verified",
-      "contractHash": "d505732321ae8d47fc782757ad467848eeb9146d96a1221653b3625b0cb388a1",
+      "contractHash": "797d70e4528651a5211a7eb764f811b953d306f95d7404c8fdcb8f631a9e94dd",
       "verifiedAt": "2026-12-06T10:31:14.923Z",
       "verifiedEndpoints": [
         "GET /discovery/arxiv"
@@ -162,7 +162,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "verified",
-      "contractHash": "d505732321ae8d47fc782757ad467848eeb9146d96a1221653b3625b0cb388a1",
+      "contractHash": "797d70e4528651a5211a7eb764f811b953d306f95d7404c8fdcb8f631a9e94dd",
       "verifiedAt": "2026-12-06T10:31:36.560Z",
       "verifiedEndpoints": [
         "GET /discovery/clinicaltrials"
@@ -558,7 +558,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "a2ba502b12b8dbf1d05cdc19424da862e0137a16df56463ede2693db1c46b236",
+      "contractHash": "0f8fe1e609b516dbc3d171e3b56f973120b447ca47ac3d4f638eab032da71b2a",
       "verifiedAt": "2026-12-06T10:31:14.899Z",
       "verifiedEndpoints": [
         "GET /web/eventbrite/d/ny--new-york/events/"
@@ -641,7 +641,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "a5c2620ced55b030a2ebccad9e4e2c6459db3e336a8348953cd895cd8e87c0c7",
+      "contractHash": "a458be38e4d2d3a18d0d9a329f04d2ab3d53f86357d9349e12daa2088094ff24",
       "verifiedAt": "2026-12-06T10:31:15.038Z",
       "verifiedEndpoints": [
         "GET /discovery/github/search/users"
@@ -779,7 +779,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "311f94d157a2261b74fb8cbb2fba2d9a7e3808077ba23df2f65311e8ef557bc2",
+      "contractHash": "1b34895ad71c96bd3a2def29e72b0fb5d9767ac4eef0d640e8ffc740d39f9e51",
       "verifiedAt": "2026-12-06T10:31:15.032Z",
       "verifiedEndpoints": [
         "GET /jobs/hn/api/v1/search"
@@ -928,7 +928,7 @@
         "test/twins/services/luma.ts"
       ],
       "status": "verified",
-      "contractHash": "147747b3f27d9fb85d3a371c175580da2eecf69fe4eae579c4b44ab0d8506ab5",
+      "contractHash": "a7090f4ef0687028b4264faf05c02fe099952a6646dcd3a4be25e7a71aac8f0a",
       "verifiedAt": "2026-12-06T10:31:14.749Z",
       "verifiedEndpoints": [
         "GET /web/luma/nyc"
@@ -956,7 +956,7 @@
         "test/twins/services/meetup.ts"
       ],
       "status": "unverified",
-      "contractHash": "81d33a726107bfc7160f78129c03e657ed29b0efc7c340c98ed6aa0ad561fe7f"
+      "contractHash": "590de3d3d6c9e538619df0eb1ddd4504bdf318a6cd998c36d8748d33dfcf5359"
     },
     {
       "service": "meta-ads",
@@ -1026,7 +1026,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "verified",
-      "contractHash": "d505732321ae8d47fc782757ad467848eeb9146d96a1221653b3625b0cb388a1",
+      "contractHash": "797d70e4528651a5211a7eb764f811b953d306f95d7404c8fdcb8f631a9e94dd",
       "verifiedAt": "2026-12-06T10:31:15.054Z",
       "verifiedEndpoints": [
         "GET /discovery/openalex"
@@ -1072,7 +1072,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "verified",
-      "contractHash": "a2ba502b12b8dbf1d05cdc19424da862e0137a16df56463ede2693db1c46b236",
+      "contractHash": "0f8fe1e609b516dbc3d171e3b56f973120b447ca47ac3d4f638eab032da71b2a",
       "verifiedAt": "2026-12-06T10:31:14.761Z",
       "verifiedEndpoints": [
         "GET /web/partiful/"
@@ -1110,7 +1110,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "verified",
-      "contractHash": "d505732321ae8d47fc782757ad467848eeb9146d96a1221653b3625b0cb388a1",
+      "contractHash": "797d70e4528651a5211a7eb764f811b953d306f95d7404c8fdcb8f631a9e94dd",
       "verifiedAt": "2026-12-06T10:31:15.044Z",
       "verifiedEndpoints": [
         "GET /discovery/propublica"
@@ -1146,7 +1146,7 @@
         "test/twins/services/public-events.ts"
       ],
       "status": "verified",
-      "contractHash": "4f4d2bfefbfdb9a46cfd6d095ae82d50cebb623737fbde800cfa6db7df3a8dd7",
+      "contractHash": "e4ee6aa2020cbfc8542e17b0235c7bd7fb648efa675981a9354fd76541dcd2a1",
       "verifiedAt": "2026-12-06T10:31:15.065Z",
       "verifiedEndpoints": [
         "GET /discovery/opendata/nyc"
@@ -1209,7 +1209,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "59cec647743872c1f1ba2d1d3b11c256ab98c275be14b701726f1f4f25e17759"
+      "contractHash": "479cb76d1daca660112302d890b4a2290e25c70277c99070dd28a8b8e4685de4"
     },
     {
       "service": "rentahuman",
@@ -1293,7 +1293,7 @@
         "packages/mock-services/src/services/discovery.ts"
       ],
       "status": "verified",
-      "contractHash": "d505732321ae8d47fc782757ad467848eeb9146d96a1221653b3625b0cb388a1",
+      "contractHash": "797d70e4528651a5211a7eb764f811b953d306f95d7404c8fdcb8f631a9e94dd",
       "verifiedAt": "2026-12-06T10:31:15.049Z",
       "verifiedEndpoints": [
         "GET /discovery/sec"
@@ -1708,7 +1708,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "verified",
-      "contractHash": "684b845e9068cd64cbde08578468dbc5853705079f563f122f106ab934caad84",
+      "contractHash": "e162d0852e376352a08c9ca6bd90eb1b41d6345ab777bc31116ed3b24d06ac04",
       "verifiedAt": "2026-12-06T10:31:14.930Z",
       "verifiedEndpoints": [
         "GET /discovery/youtube-rss"

@@ -465,14 +465,28 @@ export async function handleDiscoveryRequest(
     );
     const l2 = getLayer2State(ctx.state);
     const allUsers = [...l2.githubUsers.values()];
+    const followerBounds: Array<{ op: string; n: number }> = [];
     const cleaned = q
-      .replace(/location:|language:|is:|type:|in:/g, " ")
+      .replace(/([a-z][a-z0-9_-]*):("[^"]*"|\S+)/g, (_token, key: string, value: string) => {
+        if (key === "location" || key === "language") return ` ${value} `;
+        if (key === "followers") {
+          const bound = /^(>=|<=|>|<)?(\d+)$/.exec(value);
+          if (bound) followerBounds.push({ op: bound[1] ?? "=", n: Number(bound[2]) });
+        }
+        return " ";
+      })
       .split(/[\s,+"]+/)
       .filter((t) => t.length >= 2);
     const matched = allUsers.filter((u) => {
-      if (cleaned.length === 0) return true;
       const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login}`.toLowerCase();
-      return cleaned.every((t) => hay.includes(t));
+      if (!cleaned.every((t) => hay.includes(t))) return false;
+      return followerBounds.every(({ op, n }) =>
+        op === ">" ? u.followers > n
+        : op === ">=" ? u.followers >= n
+        : op === "<" ? u.followers < n
+        : op === "<=" ? u.followers <= n
+        : u.followers === n,
+      );
     });
     const chosen = matched.slice(0, ghPerPage);
     const items = chosen.map((u) => ({

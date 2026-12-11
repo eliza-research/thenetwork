@@ -30,4 +30,14 @@ describe("discovery GitHub user search matching", () => {
     expect(body.items).toEqual([]);
     expect(body.total_count).toBe(0);
   });
+
+  it("evaluates followers qualifiers and drops qualifiers the twin does not model", async () => {
+    const city = await search("location:NYC followers:>25 type:user is:hireable");
+    expect(city.items.map((u) => u.login)).toEqual(["maya_ts_nyc", "devon_rust_nyc"]);
+    expect(city.total_count).toBe(2);
+
+    const popular = await search("location:NYC followers:>400");
+    expect(popular.items.map((u) => u.login)).toEqual(["maya_ts_nyc"]);
+    expect(popular.total_count).toBe(1);
+  });
 });
