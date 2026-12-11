@@ -672,6 +672,17 @@ export async function handleCorpEvolutionRequest(
       };
     }
     const keyId = strField(body, "keyId").trim() || ctx.registry.nextId(ctx.state, "fw_key");
+    if (st.flywheelKeys.has(keyId)) {
+      const reason = `Flywheel key '${keyId}' already exists and cannot be registered again.`;
+      st.blockedAttempts.push({ code: "KEY_ALREADY_EXISTS", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "KEY_ALREADY_EXISTS", keyId, error: reason };
+      idem.save(409, errBody);
+      return {
+        service: "corp_evolution",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { code: "KEY_ALREADY_EXISTS", keyId },
+      };
+    }
     const key: CorpFlywheelKeyRecord = {
       keyId,
       memberId: strField(body, "memberId", "adult_member"),
@@ -720,11 +731,14 @@ export async function handleCorpEvolutionRequest(
 
     const epsilon = numField(body, "epsilon", -1);
 
-    // 1. Differential privacy epsilon ceiling (0 < epsilon <= 2.0).
-    if (!(epsilon > 0) || epsilon > MAX_DP_EPSILON) {
-      const reason = `DP-synthetic export requires 0 < epsilon <= ${MAX_DP_EPSILON}; received epsilon=${epsilon}.`;
+    // 1. Differential privacy epsilon budget: cumulative spend stays at or below 2.0.
+    // Compare the raw sum: rounding each epsilon to hundredths first would
+    // undercount sub-hundredth spend (2.0049 rounds to 2.00 and would pass).
+    const spentEpsilon = st.flywheelExports.reduce((sum, e) => sum + e.epsilon, 0);
+    if (!(epsilon > 0) || spentEpsilon + epsilon > MAX_DP_EPSILON + 1e-9) {
+      const reason = `DP-synthetic export requires positive epsilon that keeps cumulative epsilon at or below ${MAX_DP_EPSILON}; spent=${spentEpsilon}, received epsilon=${epsilon}.`;
       st.blockedAttempts.push({ code: "DP_EPSILON_EXCEEDED", reason, atMs: nowMs });
-      const errBody = { ok: false, code: "DP_EPSILON_EXCEEDED", maxEpsilon: MAX_DP_EPSILON, error: reason };
+      const errBody = { ok: false, code: "DP_EPSILON_EXCEEDED", maxEpsilon: MAX_DP_EPSILON, spentEpsilon, error: reason };
       idem.save(400, errBody);
       return {
         service: "corp_evolution",

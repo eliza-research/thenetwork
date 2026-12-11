@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
+import { allQuintShardHashes, importClosure, simBlockHash } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
 import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
 
@@ -46,6 +46,10 @@ describe("CI performance tooling", () => {
     ]);
     expect(needsIsolation("apps/observatory/test/level-check-reset.test.tsx")).toBe(true);
     expect(needsIsolation("scripts/ci-perf-tooling.test.ts")).toBe(false);
+    expect(needsIsolation("packages/corporation/test/corporation.test.ts")).toBe(true);
+    expect(needsIsolation("test/twins/contract.test.ts")).toBe(true);
+    expect(needsIsolation("scripts/live-test/live-test.test.ts")).toBe(true);
+    expect(needsIsolation("deploy/smoke.test.ts")).toBe(true);
   });
 
   test("ci-plan selects balanced node and browser shards across triggers", () => {
@@ -111,5 +115,14 @@ describe("CI performance tooling", () => {
       expect(hash).toMatch(/^[0-9a-f]{24}$/);
     }
     expect(new Set(Object.values(quint)).size).toBe(4);
+  });
+
+  test("ci-hash import closure follows package exports subpaths", () => {
+    const landing = importClosure(["packages/ui/src/brand/landing.ts"]);
+    expect(landing.has("packages/design-system/src/brands.ts")).toBe(true);
+    const journeys = importClosure(["scripts/sim/journeys.ts"]);
+    expect(journeys.has("packages/design-system/src/brands.ts")).toBe(true);
+    const map = importClosure(["apps/observatory/web/map.ts"]);
+    expect(map.has("packages/network/src/geo.ts")).toBe(true);
   });
 });

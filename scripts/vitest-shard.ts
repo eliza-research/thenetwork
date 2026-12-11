@@ -26,7 +26,7 @@ const HEAVY_FILE_WEIGHTS: Readonly<Record<string, number>> = {
   "packages/network/test/experiment-median.integration.test.ts": 40,
 };
 
-const ISOLATION_PATTERN = /(?:@vitest-environment|happy-dom|\binstallDom\b|\bglobalThis\.\w+\s*=|\bvi\.(?:mock|doMock|stubEnv|stubGlobal|useFakeTimers)\s*\(|delete\s+process\.env\.|process\.env\.[A-Z0-9_]+\s*=)/;
+const ISOLATION_PATTERN = /(?:@vitest-environment|happy-dom|\binstallDom\b|\bglobalThis\.\w+\s*=|\bglobalThis\[[^\]]+\]\s*=(?![=>])|\bvi\.(?:mock|doMock|stubEnv|stubGlobal|useFakeTimers)\s*\(|\bvi\.spyOn\(\s*globalThis\b|delete\s+process\.env(?:\.|\[)|process\.env\.[A-Z0-9_]+\s*=|process\.env\[[^\]]+\]\s*=(?![=>]))/;
 
 export type ShardKind = "node" | "browser" | "all";
 
