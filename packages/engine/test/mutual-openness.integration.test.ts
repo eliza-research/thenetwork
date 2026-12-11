@@ -130,6 +130,25 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(transTag("I'm a cis person's partner")).toBeUndefined();
     expect(transTag("I'm a trans human's partner")).toBeUndefined();
   });
+
+  it.each([
+    ["No preference", true],
+    ["It doesn't matter", true],
+    ["Honestly, it doesn't matter", true],
+    ["I have no preference", true],
+    ["I don't have a preference", true],
+    ["No pref", true],
+    ["I don't mind", true],
+    ["It does matter", false],
+    ["I don't mind, but only cis", false],
+  ] as const)("answers %j to the trans question: open to a trans woman %s", (answer, expected) => {
+    const p = extractSlopProfile([{ text: "I'm a guy looking for women" }, { text: answer, asked: "transOpenness" }]);
+    const input = emptyInput();
+    dater(input, "answerer", slopOnboardTags(p).tags.map(t => t.tag));
+    dater(input, "transWoman", DATERS.transWoman!);
+    const w = new World(input, SLOP_ENGINE_DEFAULTS, localEmbed, slopPack);
+    expect(pairReason(w, "answerer", "transWoman", "romance", "Date") !== "orientation_mismatch").toBe(expected);
+  });
 });
 
 describe("Friend openness", () => {
