@@ -453,6 +453,37 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     expect(secondPass.dispatchedDealIds).toEqual([]);
   });
 
+  test("5b. an unparseable audit due date is not treated as due now for the paid mystery audit", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const seeded = await seedCityLaunch(store, "nyc");
+    const deal = await store.createBdDeal({
+      campaignId: seeded.campaign.id,
+      city: "nyc",
+      desireLane: "soulmate_dating",
+      venueName: "Balthazar SoHo",
+      vertical: "slop",
+      stage: "kit_shipped",
+      offeredCents: 10_000,
+      notes: "kit shipped [audit_due:next-week]",
+    });
+    const calls: string[] = [];
+    const adapter = {
+      execute: (tool: "dub" | "rentahuman" | "email") => {
+        calls.push(tool);
+        return Promise.resolve({ ok: true, data: { id: "b-1" } });
+      },
+    };
+    const res = await dispatchDueMysteryAudit({ deal, store, paidAdapters: adapter, clock, dryRun: true });
+    expect(res.dispatched).toBe(false);
+    expect(res.reason).toBe("audit_due_date_invalid");
+    expect(calls).toEqual([]);
+
+    const batch = await dispatchDueBdAudits({ store, paidAdapters: adapter, clock, campaignId: seeded.campaign.id, dryRun: true });
+    expect(batch.dispatchedDealIds).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
   test("6. crowdsourcing closes W-9 bypass, parses shift hours without parens, preserves dispatch errors, and adds Reverse-Classifieds, self-dogfooding & ambassador packets", async () => {
     expect(parseShiftEstimatedHours("1:00 PM - 5:00 PM")).toBe(4);
     expect(parseShiftEstimatedHours("13:00 - 16:30")).toBe(3.5);

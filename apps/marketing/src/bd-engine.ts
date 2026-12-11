@@ -1177,7 +1177,10 @@ export async function dispatchDueMysteryAudit(
     return { dispatched: false, reason: "audit_already_dispatched", auditDueAtIso: dueAtIso };
   }
   const dueMs = Date.parse(dueAtIso);
-  if (!input.force && Number.isFinite(dueMs) && clock.now() < dueMs) {
+  if (!input.force && !Number.isFinite(dueMs)) {
+    return { dispatched: false, reason: "audit_due_date_invalid", auditDueAtIso: dueAtIso };
+  }
+  if (!input.force && clock.now() < dueMs) {
     return { dispatched: false, reason: "audit_not_due_yet", auditDueAtIso: dueAtIso };
   }
   const batches = await input.store.listQrBatches({
