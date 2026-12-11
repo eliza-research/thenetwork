@@ -1243,27 +1243,36 @@ export async function dispatchDueBdAudits(input: {
   readonly city?: string;
   readonly campaignId?: string;
   readonly dryRun?: boolean;
-}): Promise<{ readonly checked: number; readonly dispatchedDealIds: readonly string[] }> {
+}): Promise<{
+  readonly checked: number;
+  readonly dispatchedDealIds: readonly string[];
+  readonly failedDealIds: readonly string[];
+}> {
   const deals = await input.store.listBdDeals({
     campaignId: input.campaignId,
     city: input.city,
     limit: 500,
   });
   const dispatchedDealIds: string[] = [];
+  const failedDealIds: string[] = [];
   for (const deal of deals) {
     if (deal.stage === "closed_lost" || deal.stage === "audited") continue;
-    const res = await dispatchDueMysteryAudit({
-      deal,
-      store: input.store,
-      paidAdapters: input.paidAdapters,
-      clock: input.clock,
-      dryRun: input.dryRun,
-    });
-    if (res.dispatched) {
-      dispatchedDealIds.push(deal.id);
+    try {
+      const res = await dispatchDueMysteryAudit({
+        deal,
+        store: input.store,
+        paidAdapters: input.paidAdapters,
+        clock: input.clock,
+        dryRun: input.dryRun,
+      });
+      if (res.dispatched) {
+        dispatchedDealIds.push(deal.id);
+      }
+    } catch {
+      failedDealIds.push(deal.id);
     }
   }
-  return { checked: deals.length, dispatchedDealIds };
+  return { checked: deals.length, dispatchedDealIds, failedDealIds };
 }
 
 export interface BringAFriendQrBatchInput {
