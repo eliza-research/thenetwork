@@ -1029,6 +1029,15 @@ function areaMatchRejected(sentence: string, matchIndex: number, matchLength: nu
   const after = sentence.slice(matchIndex + matchLength).split(/[,;:]/)[0] ?? "";
   return /\b(?:anymore|no longer|no more)\b|\bnot\s+(?:for me|anymore|where)\b|\bisn'?t\s+for me\b/i.test(after);
 }
+/** A third person stated as living at the place that follows ("my sister lives in …"), with no first-person subject sharing it. */
+const THIRD_PERSON_HOME = /\b(?:he|she|they|brothers?|sisters?|friends?|partners?|husbands?|wives|sons?|daughters?|moms?|dads?|mothers?|fathers?|parents?|kids?|child|children|coworkers?|colleagues?|roommates?|boyfriends?|girlfriends?)\b[^,;:]*\b(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/;
+function thirdPersonHome(before: string): boolean {
+  // A first-person word earlier in the sentence ("I told my sister who lives
+  // in ...") does not share the living predicate; only a joint subject does
+  // ("my sister and I live in ...", "I and my sister live in ...").
+  return THIRD_PERSON_HOME.test(before)
+    && !/\b(?:(?:i|we)\s+and\s+[^,;:]*?|[^,;:]*?\band\s+(?:i|we)\s+)(?:are\s+|is\s+)?(?:lives?|living|is based|based|stays?|home is|moved to)\b[^,;:]*$/.test(before);
+}
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
@@ -1245,14 +1254,14 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
       let best: { at: number; name: string } | undefined;
       for (const [rx, name] of cityAliases) {
         const m = rx.exec(s.text);
-        if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length)) continue;
+        if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || thirdPersonHome(s.text.slice(0, m.index))) continue;
         if (!best || m.index < best.at) best = { at: m.index, name };
       }
       if (best) return { area: best.name };
       const found = findNeighborhood(normalizedCity as City, s.text);
       if (found) {
         const idx = s.text.indexOf(found.name.toLowerCase());
-        if (idx < 0 || (!NOT_HOME.test(s.text.slice(0, idx)) && !areaMatchRejected(s.text, idx, found.name.length))) return { area: found.name };
+        if (idx < 0 || (!NOT_HOME.test(s.text.slice(0, idx)) && !areaMatchRejected(s.text, idx, found.name.length) && !thirdPersonHome(s.text.slice(0, idx)))) return { area: found.name };
       }
     }
   }
@@ -1262,7 +1271,7 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
     let best: { at: number; name: string } | undefined;
     for (const [rx, name] of ALL_AREA_ALIASES) {
       const m = rx.exec(s.text);
-      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || !AREA_NAMES.has(name)) continue;
+      if (!m || NOT_HOME.test(s.text.slice(0, m.index)) || areaMatchRejected(s.text, m.index, m[0].length) || thirdPersonHome(s.text.slice(0, m.index)) || !AREA_NAMES.has(name)) continue;
       // "Chelsea" is also a first name: only as a place ("in Chelsea", "near Chelsea").
       if (name === "Chelsea" && !/\b(in|near|around|by|from|to|of|at)\s*$/.test(s.text.slice(0, m.index)) && !(/^\W*$/.test(s.text.slice(0, m.index)) && /^\s*(?:$|[,.!]|area\b|near\b|by\b|side\b)/.test(s.text.slice(m.index + m[0].length)))) continue;
       if (!best || m.index < best.at) best = { at: m.index, name };
