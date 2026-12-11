@@ -4,7 +4,7 @@
 import { fileAt } from "../../core/src/runtime/files.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { migrate, migrations, withDevMigrationLock } from "../../db/migrate.ts";
+import { migrate, migrations, numberedMigrationIds, withDevMigrationLock } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { dropDb, emptyDb, migratedDb, pgAvailable } from "./pg.ts";
 

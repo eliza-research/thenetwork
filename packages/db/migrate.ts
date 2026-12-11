@@ -43,11 +43,21 @@ export async function withDevMigrationLock<T>(url: string, action: () => Promise
 
 export interface Migration { id: string; file: string; repeatable: boolean }
 
+/**
+ * The numbered migration ids in a directory listing. A `.sql` file whose name does not match
+ * `NNNN_lower_snake_case.sql` (a hyphen, an uppercase letter, a missing number) is refused
+ * outright: filtering it out would silently never apply that migration.
+ */
+export function numberedMigrationIds(files: string[]): string[] {
+  const sql = files.filter(f => f.toLowerCase().endsWith(".sql"));
+  const bad = sql.filter(f => !/^\d{4}_[a-z0-9_]+\.sql$/.test(f));
+  if (bad.length) throw new Error(`migrations: malformed migration file name(s) in ${MIGRATIONS_DIR}: ${bad.join(", ")}. Name files NNNN_lower_snake_case.sql, or the runner would silently skip them.`);
+  return sql.sort().map(f => f.replace(/\.sql$/, ""));
+}
+
 export function migrations(): Migration[] {
-  const numbered = readdirSync(MIGRATIONS_DIR)
-    .filter(f => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
-    .sort()
-    .map(f => ({ id: f.replace(/\.sql$/, ""), file: join(MIGRATIONS_DIR, f), repeatable: false }));
+  const numbered = numberedMigrationIds(readdirSync(MIGRATIONS_DIR))
+    .map(id => ({ id, file: join(MIGRATIONS_DIR, `${id}.sql`), repeatable: false }));
   checkNumbers(numbered.map(m => m.id));
   return [
     { id: "0001_network_schema", file: join(import.meta.dirname, "schema.sql"), repeatable: true },
