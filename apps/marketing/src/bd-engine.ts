@@ -1094,6 +1094,15 @@ export interface DispatchDueMysteryAuditResult {
 
 const AUDIT_DUE_NOTE_RE = /\[audit_due:([^\]]+)\]/;
 const AUDIT_DISPATCHED_NOTE_RE = /\[audit_dispatched:([^\]]+)\]/;
+const MAX_DEAL_NOTES_CHARS = 2000;
+
+/** Append a machine marker to deal notes, truncating the free text so the marker itself always survives the notes cap. */
+function appendDealNoteMarker(notes: string | null | undefined, marker: string): string {
+  if (!notes) return marker;
+  const joined = `${notes} ${marker}`;
+  if (joined.length <= MAX_DEAL_NOTES_CHARS) return joined;
+  return `${notes.slice(0, MAX_DEAL_NOTES_CHARS - marker.length - 1)} ${marker}`;
+}
 
 export function extractDealAuditDueAt(
   deal: Pick<BdDeal, "notes"> & { readonly auditDueAt?: string | null },
@@ -1215,7 +1224,7 @@ export async function dispatchDueMysteryAudit(
   );
   if (auditDispatch.ok) {
     const marker = `[audit_dispatched:${new Date(clock.now()).toISOString()}]`;
-    const nextNotes = [input.deal.notes, marker].filter(Boolean).join(" ").slice(0, 2000);
+    const nextNotes = appendDealNoteMarker(input.deal.notes, marker);
     await input.store.updateBdDeal(input.deal.id, { notes: nextNotes });
   }
   return {
@@ -1431,7 +1440,7 @@ export async function prepareBdKitShipment(
   const auditMarker = `[audit_due:${auditPayload.auditDueAtIso}]`;
   const nextNotes = input.deal.notes?.includes("[audit_due:")
     ? input.deal.notes.replace(AUDIT_DUE_NOTE_RE, auditMarker)
-    : [input.deal.notes, auditMarker].filter(Boolean).join(" ").slice(0, 2000);
+    : appendDealNoteMarker(input.deal.notes, auditMarker);
   const dealPatch = {
     qrBatchId: qrBatch.id,
     notes: nextNotes,

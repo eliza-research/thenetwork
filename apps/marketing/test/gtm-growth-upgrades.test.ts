@@ -484,6 +484,42 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     expect(calls).toEqual([]);
   });
 
+  test("5c. a dispatched Day-14 audit is not re-dispatched when the deal notes fill the 2000-char cap", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const seeded = await seedCityLaunch(store, "nyc");
+    const deal = await store.createBdDeal({
+      campaignId: seeded.campaign.id,
+      city: "nyc",
+      desireLane: "soulmate_dating",
+      venueName: "Long Notes Bar",
+      vertical: "slop",
+      stage: "contracted",
+      offeredCents: 10_000,
+      notes: "x".repeat(2000),
+    });
+    const shipped = await prepareBdKitShipment({ deal, store, clock, dryRun: true });
+    const calls: string[] = [];
+    const adapter = {
+      execute: (tool: "dub" | "rentahuman" | "email") => {
+        calls.push(tool);
+        return Promise.resolve({ ok: true, data: { id: "b-1" } });
+      },
+    };
+    clock.advance(14 * 86_400_000 + 1_000);
+    const dueBatch = await dispatchDueBdAudits({ store, paidAdapters: adapter, clock, campaignId: seeded.campaign.id, dryRun: true });
+    expect(dueBatch.dispatchedDealIds).toEqual([deal.id]);
+    expect(calls).toEqual(["rentahuman"]);
+
+    const secondPass = await dispatchDueBdAudits({ store, paidAdapters: adapter, clock, campaignId: seeded.campaign.id, dryRun: true });
+    expect(secondPass.dispatchedDealIds).toEqual([]);
+    expect(calls).toEqual(["rentahuman"]);
+    const stored = await store.getBdDeal(deal.id);
+    expect(stored?.notes?.length).toBeLessThanOrEqual(2000);
+    expect(stored?.notes).toContain("[audit_dispatched:");
+    expect(shipped.deal.id).toBe(deal.id);
+  });
+
   test("6. crowdsourcing closes W-9 bypass, parses shift hours without parens, preserves dispatch errors, and adds Reverse-Classifieds, self-dogfooding & ambassador packets", async () => {
     expect(parseShiftEstimatedHours("1:00 PM - 5:00 PM")).toBe(4);
     expect(parseShiftEstimatedHours("13:00 - 16:30")).toBe(3.5);
