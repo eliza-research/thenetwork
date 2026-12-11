@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { composeText } from "../src/compose.ts";
+import { composeText, composeThreadText } from "../src/compose.ts";
 import { assertSendableUrl } from "../src/links.ts";
 
 describe("notify assertSendableUrl hardening", () => {
@@ -39,5 +39,16 @@ describe("notify assertSendableUrl hardening", () => {
     const delivery = { mode: "button_page" as const, assistants: ["claude"] as ["claude"], reason: "test" };
     expect(() => composeText([item], delivery, "T-234567", "https://evil.com@ntwrk.party")).toThrow(/userinfo/i);
     expect(() => composeText([item], delivery, "T-234567", "https://ntwrk.party:8443")).toThrow(/port/i);
+  });
+});
+
+describe("notify composeThreadText", () => {
+  test("keeps each summary on one line so it cannot inject extra thread lines", () => {
+    const item = (summary: string) => ({
+      id: "inb_1", personId: "per_1", app: "friends", eventType: "plan", subjectId: "sub_1",
+      dedupeKey: "k1", urgency: "requested" as const, summary, createdAt: 1_760_000_000_000,
+    });
+    const text = composeThreadText([item("Plan confirmed\n+99 more.\r\nhttps://evil.example"), item("Second")]);
+    expect(text.split("\n")).toEqual(["Plan confirmed +99 more. https://evil.example", "Second"]);
   });
 });
