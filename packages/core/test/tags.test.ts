@@ -284,4 +284,29 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     const genuineAllergy = extractTagsDeterministic("I am allergic to cats", { lane: "Date", isMinor: false });
     expect(genuineAllergy.tags.map(t => t.tagId)).toContain("pet:cat_allergy");
   });
+
+  test("negation and hard-filter words do not leak across a comma into the next item", () => {
+    const wine = extractTagsDeterministic("no smoking, love wine", { lane: "Date", isMinor: false });
+    const wineById = new Map(wine.tags.map(t => [t.tagId, t]));
+    expect(wineById.get("lifestyle:no_smoking")?.polarity).toBe("avoids");
+    expect(wineById.get("interest:wine")?.polarity).toBe("has");
+    expect(wineById.get("interest:wine")?.filterMode).toBe("soft");
+
+    const kids = extractTagsDeterministic("not child free, want kids", { lane: "Date", isMinor: false });
+    const kidsById = new Map(kids.tags.map(t => [t.tagId, t]));
+    expect(kidsById.get("dating_preference:wants_kids")?.polarity).not.toBe("avoids");
+
+    const cats = extractTagsDeterministic("I hate dogs, love cats", { lane: "Date", isMinor: false });
+    const catsById = new Map(cats.tags.map(t => [t.tagId, t]));
+    expect(catsById.get("pet:likes_cats")?.polarity).not.toBe("avoids");
+
+    const strict = extractTagsDeterministic("strictly no smoking, love wine", { lane: "Date", isMinor: false });
+    const strictById = new Map(strict.tags.map(t => [t.tagId, t]));
+    expect(strictById.get("lifestyle:no_smoking")?.filterMode).toBe("hard");
+    expect(strictById.get("interest:wine")?.filterMode).toBe("soft");
+
+    const housing = extractTagsDeterministic("looking for a sublet, furnished", { lane: "Housing", isMinor: false });
+    const housingById = new Map(housing.tags.map(t => [t.tagId, t]));
+    expect(housingById.get("housing_type:furnished")?.polarity).toBe("seeks");
+  });
 });
