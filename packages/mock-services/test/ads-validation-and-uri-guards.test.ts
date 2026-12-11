@@ -38,6 +38,13 @@ describe("Ads twin campaign validation and safe URI decoding", () => {
     });
     assert.equal(badStatus.status, 400);
 
+    const nonStringMeta = await fetch(`${mock.url}/ads/meta/v21.0/${meta.id}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: 123 }),
+    });
+    assert.equal(nonStringMeta.status, 400);
+
     const state = mock.registry.session().adCampaigns.get(meta.id)!;
     assert.equal(state.dailyBudgetCents, 2500);
     assert.equal(state.status, "ACTIVE");

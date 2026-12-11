@@ -250,10 +250,10 @@ export async function handleAdsRequest(
       if (!campaign || campaign.platform !== "meta_ads") {
         return { service, response: jsonResponse({ error: { code: 100, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
-      const nextStatus = strField(body, "status");
-      if (nextStatus && nextStatus !== "ACTIVE" && nextStatus !== "PAUSED") {
-        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid status '${nextStatus}'` } }, 400, headers), rateLimit: rateMeta };
+      if (body.status !== undefined && (typeof body.status !== "string" || (body.status.trim() !== "ACTIVE" && body.status.trim() !== "PAUSED"))) {
+        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid status '${String(body.status)}'` } }, 400, headers), rateLimit: rateMeta };
       }
+      const nextStatus = strField(body, "status");
       if (body.daily_budget !== undefined) {
         const parsedBudget = Number(body.daily_budget);
         if (!Number.isFinite(parsedBudget) || parsedBudget < 100) {
@@ -557,10 +557,10 @@ export async function handleAdsRequest(
         return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
       const dataObj = (body.data && typeof body.data === "object" ? body.data : body) as Record<string, unknown>;
-      const nextStatus = strField(dataObj, "configured_status", "");
-      if (nextStatus && nextStatus !== "ACTIVE" && nextStatus !== "PAUSED") {
-        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid configured_status '${nextStatus}'` } }, 400, headers), rateLimit: rateMeta };
+      if (dataObj.configured_status !== undefined && (typeof dataObj.configured_status !== "string" || (dataObj.configured_status.trim() !== "ACTIVE" && dataObj.configured_status.trim() !== "PAUSED"))) {
+        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid configured_status '${String(dataObj.configured_status)}'` } }, 400, headers), rateLimit: rateMeta };
       }
+      const nextStatus = strField(dataObj, "configured_status", "");
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
       }
@@ -649,10 +649,10 @@ export async function handleAdsRequest(
       if (!campaign || campaign.platform !== "x_ads" || campaign.accountId !== accountId) {
         return { service, response: jsonResponse({ error: { code: 404, message: `Campaign ${campaignId} not found` } }, 404, headers), rateLimit: rateMeta };
       }
-      const nextStatus = strField(body, "entity_status", "");
-      if (nextStatus && nextStatus !== "ACTIVE" && nextStatus !== "PAUSED") {
-        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid entity_status '${nextStatus}'` } }, 400, headers), rateLimit: rateMeta };
+      if (body.entity_status !== undefined && (typeof body.entity_status !== "string" || (body.entity_status.trim() !== "ACTIVE" && body.entity_status.trim() !== "PAUSED"))) {
+        return { service, response: jsonResponse({ error: { code: 400, message: `Invalid entity_status '${String(body.entity_status)}'` } }, 400, headers), rateLimit: rateMeta };
       }
+      const nextStatus = strField(body, "entity_status", "");
       if (nextStatus === "ACTIVE" || nextStatus === "PAUSED") {
         campaign.status = nextStatus;
       }
