@@ -282,7 +282,7 @@ function readGender(t: string, asked?: OnboardField): GenderReading {
       if (o) out.orientation = cand(ORIENT_WORDS[o]!, s, m, 0.95, { at: m.index + lead, len: m[0].length - lead });
       if (/^(?:mom|mother|mum|dad|father)$/.test(w) && /\bsingle\b/.test(adj)) out.hasKids = cand("yes" as const, s, m, 0.9);
     }
-        for (const m of all(/(?:^|[\s,(\/]\d{2}\s*\/?\s*(f|m|nb|enby)(?![a-z0-9'])/, s.text)) {
+        for (const m of all(/(?:^|[\s,(\/])\d{2}\s*\/?\s*(f|m|nb|enby)(?![a-z0-9'])/, s.text)) {
           if (!selfLetterAge(s.text, m)) continue;
           out.gender = cand(m[1] === "f" ? "woman" : m[1] === "m" ? "man" : "nonbinary", s, m, 0.9);
         }
