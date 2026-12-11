@@ -1046,7 +1046,22 @@ export async function handleDiscoveryRequest(
     const locn = (url.searchParams.get("query.locn") ?? "").trim();
     const ctCity = locn || "New York";
     const today = new Date(nowMs).toISOString().slice(0, 10);
-    const studies = Array.from({ length: Math.min(ctPageSize, 10) }, (_, i) => ({
+    // The twin holds a fixed set of 10 studies. The page token carries the
+    // offset of the next page, so a client that follows it advances through
+    // the set and stops when no token comes back, as on ClinicalTrials.gov.
+    const ctTotal = 10;
+    const ctToken = url.searchParams.get("pageToken");
+    const ctTokenMatch = ctToken === null ? null : /^next_page_token_(\d+)$/.exec(ctToken);
+    if (ctToken !== null && !ctTokenMatch) {
+      return {
+        service: "discovery",
+        response: jsonResponse({ error: "invalid_page_token" }, 400, rateHeaders),
+        rateLimit: rateMeta,
+      };
+    }
+    const ctOffset = ctTokenMatch ? Number(ctTokenMatch[1]) : 0;
+    const ctCount = Math.max(0, Math.min(ctPageSize, ctTotal - ctOffset));
+    const studies = Array.from({ length: ctCount }, (_, idx) => idx + ctOffset).map((i) => ({
       protocolSection: {
         identificationModule: {
           nctId: `NCT090000${String(i + 1).padStart(2, "0")}`,
@@ -1147,7 +1162,16 @@ export async function handleDiscoveryRequest(
     }));
     return {
       service: "discovery",
-      response: jsonResponse({ studies, nextPageToken: "next_page_token_1" }, 200, rateHeaders),
+      response: jsonResponse(
+        {
+          studies,
+          ...(ctOffset + studies.length < ctTotal
+            ? { nextPageToken: `next_page_token_${ctOffset + studies.length}` }
+            : {}),
+        },
+        200,
+        rateHeaders,
+      ),
       rateLimit: rateMeta,
     };
   }
