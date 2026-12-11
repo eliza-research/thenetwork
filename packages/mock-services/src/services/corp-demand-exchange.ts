@@ -268,6 +268,30 @@ export async function handleCorpDemandExchangeRequest(
       return { service: "corp_demand_exchange", response: jsonResponse(errBody, 404) };
     }
 
+    if (fill.outcome !== "commercial_filled") {
+      const reason = `Fill '${fillId}' was not delivered commercially (outcome '${fill.outcome}'); only a delivered commercial fill can record an outcome.`;
+      st.rejectedAttempts.push({ code: "FILL_NOT_DELIVERED", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "FILL_NOT_DELIVERED", fillId, error: reason };
+      idem.save(409, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { code: "FILL_NOT_DELIVERED", fillId },
+      };
+    }
+
+    if (st.outcomes.some((o) => o.fillId === fillId)) {
+      const reason = `Fill '${fillId}' already has a recorded outcome; each delivered fill records at most one outcome.`;
+      st.rejectedAttempts.push({ code: "OUTCOME_ALREADY_RECORDED", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "OUTCOME_ALREADY_RECORDED", fillId, error: reason };
+      idem.save(409, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { code: "OUTCOME_ALREADY_RECORDED", fillId },
+      };
+    }
+
     const actualUtility = numField(body, "actualUtility", fill.simulatedUtility);
     const rawSatisfaction = numField(body, "satisfactionRate", numField(body, "satisfaction", 0.9));
     // Normalize percentage inputs (0..100) to 0..1.

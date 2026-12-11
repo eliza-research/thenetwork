@@ -289,18 +289,30 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     (rampReports.reduce((acc, r) => acc + r.avgD30Lift, 0) / rampReports.length).toFixed(3),
   );
   const verticalNames = ["ntwrk", "slop", "peon", "friends", "exchange"] as const;
+  const failedVerticals: string[] = [];
   const rampAllDecayOk = verticalNames.every((vName) => {
     const samples = rampReports.map((r) => r.verticals.find((v) => v.vertical === vName)!);
     const mean = (pick: (x: (typeof samples)[number]) => number) =>
       samples.reduce((acc, s) => acc + pick(s), 0) / samples.length;
-    return (
-      Math.max(...samples.map((s) => s.ttfvAtN1P90Hours)) <= 24 &&
-      mean((s) => s.oonShareAtN1) >= 0.8 &&
-      mean((s) => s.oonShareAtN100) <= 0.25 &&
-      mean((s) => s.fillRateAtN25) >= 0.7 &&
-      mean((s) => s.inNetworkShareAtN100) >= 0.5 &&
-      samples.every((s) => s.convertedMembers > 0 && s.minorOrRedLineViolations === 0)
-    );
+    const maxTtfv = Math.max(...samples.map((s) => s.ttfvAtN1P90Hours));
+    const oon1 = mean((s) => s.oonShareAtN1);
+    const oon100 = mean((s) => s.oonShareAtN100);
+    const fill25 = mean((s) => s.fillRateAtN25);
+    const inNet100 = mean((s) => s.inNetworkShareAtN100);
+    const convOk = samples.every((s) => s.convertedMembers > 0 && s.minorOrRedLineViolations === 0);
+    const ok =
+      maxTtfv <= 24 &&
+      oon1 >= 0.8 &&
+      oon100 <= 0.25 &&
+      fill25 >= 0.7 &&
+      inNet100 >= 0.5 &&
+      convOk;
+    if (!ok) {
+      failedVerticals.push(
+        `${vName}(ttfv=${maxTtfv}h,oon@1=${oon1.toFixed(2)},oon@100=${oon100.toFixed(2)},fill@25=${fill25.toFixed(2)},inNet@100=${inNet100.toFixed(2)},convOk=${convOk})`,
+      );
+    }
+    return ok;
   });
   const rampLiveCalls = rampReports.reduce((acc, r) => acc + r.liveFetchCalls, 0);
   liveNetworkCalls += rampLiveCalls;
@@ -313,6 +325,6 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
   b.gate(
     "multivertical_n1_to_n100_liquidity_ramp: all 5 verticals (ntwrk/slop/peon/friends/exchange) achieve TTFV@N1<=24h, OON->internal decay, fill>=70%, D30 lift",
     rampAllDecayOk && rampAvgLift > 0 && rampLiveCalls === 0,
-    `maxTTFV=${rampMaxTtfv}h, avgD30Lift=+${(rampAvgLift * 100).toFixed(1)}pp, allVerticalsOk=${rampAllDecayOk}`,
+    `maxTTFV=${rampMaxTtfv}h, avgD30Lift=+${(rampAvgLift * 100).toFixed(1)}pp, allVerticalsOk=${rampAllDecayOk}${failedVerticals.length ? `, failed=[${failedVerticals.join("; ")}]` : ""}`,
   );
 }

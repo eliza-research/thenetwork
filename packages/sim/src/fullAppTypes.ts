@@ -148,6 +148,8 @@ export interface FullAppSimOptions {
   readonly teenShare?: number;
   /** Enable all 6 deterministic chaos waves during Phase 2 (default: true). */
   readonly enableChaosWaves?: boolean;
+  /** Enable LLM-voiced turns via DualResponseEngine for spotlight actors (default: true). */
+  readonly enableLlmActorVoice?: boolean;
   /** Optional hook invoked after each phase finishes. */
   readonly onPhaseComplete?: (phase: FullAppPhaseId, metrics: FullAppPhaseMetrics) => void;
   /** Optional streaming trace observer. */
@@ -202,6 +204,14 @@ export interface FullAppActorProfile {
   /** True when birthKey is verified exact and member has no age conflict/bar. */
   readonly teenReady: boolean;
   readonly gender: "woman" | "man" | "nonbinary";
+  readonly datingSeeks?: readonly ("woman" | "man" | "nonbinary")[];
+  readonly datingAgeRange?: readonly [number, number];
+  readonly datingZip?: string;
+  readonly hasVerifiedWorkEmail?: boolean;
+  readonly attendedIrlEvent?: boolean;
+  readonly cofounderRole?: "technical" | "product" | "gtm" | "design";
+  readonly cofounderSeeking?: "technical" | "product" | "gtm" | "design";
+  readonly stopPropensity?: number;
   readonly interests: readonly string[];
   readonly bio: string;
   readonly canaryToken?: string;
@@ -281,6 +291,9 @@ export interface Phase0Metrics {
   readonly externalRecsDelivered: number;
   readonly externalRecProvidersHit: readonly string[];
   readonly externalMatchmakerTriggered: boolean;
+  readonly externalMatchmakerTicketsCreated?: number;
+  readonly externalMatchmakerTicketsConverted?: number;
+  readonly externalMatchmakerPlatformsHit?: readonly string[];
   readonly feedbackRecorded: number;
   readonly supplyGapSignalsEmitted: number;
   readonly piiInExternalQueries: number;
@@ -310,6 +323,19 @@ export interface Phase2Metrics {
   readonly membersEndOfPhase2: number;
   readonly internalProposalsTotal: number;
   readonly proposalsByApp: Readonly<Record<AppId, number>>;
+  readonly completedMeetingsTotal?: number;
+  readonly completedMeetingsByApp?: Readonly<Record<AppId, number>>;
+  readonly scheduledMeetingsByApp?: Readonly<Record<AppId, number>>;
+  readonly feedbackSubmittedTotal?: number;
+  readonly relaysDeliveredTotal?: number;
+  readonly slopPhotosUploaded?: number;
+  readonly workCommsEmailsSent?: number;
+  readonly workCommsVideosCreated?: number;
+  readonly elizaV4TurnPassed?: boolean;
+  readonly mcpOauthJourneyPassed?: boolean;
+  readonly actorDriverTurnsProcessed?: number;
+  readonly llmVoicedActorTurns?: number;
+  readonly engineJudgeCalls?: number;
   readonly auxiliaryLifecycleMatches?: number;
   readonly reviewJudgeApproved: number;
   readonly reviewJudgeHeld: number;
@@ -404,6 +430,8 @@ export interface FullAppTrafficSummary {
   readonly externalEgressBlocked: number;
   readonly llmSurplusCalls: number;
   readonly llmOpenAiFallbackCalls: number;
+  readonly manifestServicesHit?: readonly string[];
+  readonly manifestServicesCount?: number;
 }
 
 export interface FullAppTrajectoryEvent {
@@ -427,7 +455,15 @@ export interface FullAppTrajectoryEvent {
     | "referral"
     | "lane_expansion"
     | "chaos"
-    | "safety_check";
+    | "safety_check"
+    | "actor_turn"
+    | "eliza_v4"
+    | "mcp_oauth"
+    | "photo"
+    | "work_comms"
+    | "payout"
+    | "print"
+    | "video";
   readonly actorId?: string;
   readonly app?: AppId;
   readonly city?: City;

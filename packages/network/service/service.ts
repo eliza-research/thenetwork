@@ -49,7 +49,24 @@ import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { applyPeonGigSearchCommand, namesPeonGigSearch, peonGigSearchCommand, peonGigSearchReplyCurrent, purgePeonGigDrafts } from "./peon-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, enqueueIsoWakeupRechecks, exchangeMemberSafetyProblem, findIsoWakeupCandidates, getExchangeItemByRef, handleExchangeStaff, listActiveExchangeItemsForCity, listMemberExchangeItems, publishExchangeDraft, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
-import { ExternalFallbackOrchestrator, parseFallbackSmsCommand, purgeExpiredExternalRecCache, recordSupplyGapSignalToMarketing, type SupplyGapPocketSignal } from "./fallback.ts";
+import {
+  ExternalFallbackOrchestrator,
+  isSimulatedExternalProviderAllowed,
+  parseFallbackSmsCommand,
+  purgeExpiredExternalRecCache,
+  recordSupplyGapSignalToMarketing,
+  SimulatedExternalProviderForbiddenError,
+  type SupplyGapPocketSignal,
+} from "./fallback.ts";
+import {
+  ExternalMatchmakerRunner,
+  isAutonomousExternalMatchmakerEnabled,
+  isSyntheticProspectSimulationAllowed,
+  SyntheticProspectSimulationForbiddenError,
+  type ExternalMatchmakerTickOptions,
+  type ExternalMatchmakerTickResult,
+  type SparseMemberSourcingRequest,
+} from "./external-matchmaker-runner.ts";
 import {
   parseWorkEmailWebhookEvent,
   videoMeetingTransportFromEnv,
@@ -225,6 +242,7 @@ const TAG_LIST_RE = /^(?:my|show|list)\s+(?:my\s+)?tags[.!?]*$/i;
 const TAG_CLI_RE = /^(add|remove)\s+tag\s+(.+?)[.!?]*$/i;
 const TAG_NATURAL_REMOVE_RE = /^(?:(?:i(?:'ve|\s+have)?\s+)?(?:stopped|quit|dropped)|(?:i(?:'m|\s+am)?\s+)?(?:no\s+longer\s+into|not\s+into)|drop|remove)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:anymore|now|lately|from\s+my\s+(?:tags|interests|profile)))?$/i;
 const TAG_NATURAL_ADD_RE = /^(?:(?:i(?:'m|\s+am)?\s+)?(?:really\s+|super\s+|mostly\s+|now\s+)?(?:into|loving)|(?:i\s+)?(?:got\s+into|started)|add)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+(?:now|lately|to\s+my\s+(?:tags|interests|profile)))?$/i;
+const TAG_NATURAL_SPEAK_REMOVE_RE = /^(?:i\s+)?(?:don'?t|do\s+not|no\s+longer|never)\s+(?:speak|speaks)\s+([a-z0-9][a-z0-9 '&/+.-]{1,36}?)(?:\s+anymore)?$/i;
 
 export function parseMemberTagCommand(text: string): MemberTagCommand | undefined {
   const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
@@ -244,9 +262,16 @@ export function parseMemberTagCommand(text: string): MemberTagCommand | undefine
   const add: string[] = [];
   const remove: string[] = [];
   for (const clause of clauses) {
+    const speakRem = TAG_NATURAL_SPEAK_REMOVE_RE.exec(clause);
+    if (speakRem) {
+      const phrase = speakRem[1]!.trim();
+      if (!canonicalizeTagInput(phrase)) return undefined;
+      remove.push(phrase);
+      continue;
+    }
     const rem = TAG_NATURAL_REMOVE_RE.exec(clause);
     if (rem) {
-      const phrase = rem[1]!.trim();
+      const phrase = rem[1]!.trim().replace(/^(?:speaking|speak)\s+/i, "");
       if (!canonicalizeTagInput(phrase)) return undefined;
       remove.push(phrase);
       continue;
@@ -420,7 +445,19 @@ export interface ServiceOptions {
   externalEventFetch?: typeof fetch;
   onSupplyGap?: (signal: SupplyGapPocketSignal) => Promise<void> | void;
   fallback?: ExternalFallbackOrchestrator;
+  externalMatchmakerRunner?: ExternalMatchmakerRunner;
+  externalMatchmakerFetch?: typeof fetch;
   log?: (line: string) => void;
+}
+
+export interface RunNetworkExternalMatchmakerTickOptions
+  extends Omit<ExternalMatchmakerTickOptions, "requests"> {
+  /** Optional explicit sparse member sourcing requests; if omitted, auto-discovers open `member_sparse` tickets & sparse adult members across active runtimes. */
+  readonly requests?: readonly SparseMemberSourcingRequest[];
+  /** Optional filter by app IDs during auto-discovery. */
+  readonly appIds?: readonly AppId[];
+  /** Optional filter by cities during auto-discovery. */
+  readonly cities?: readonly City[];
 }
 
 /** Member-facing Network sends that become inbox items (meta.type of ConsentNetwork.send). */
@@ -670,6 +707,7 @@ export class NetworkService implements RuntimeHost {
   private readonly calendarScheduling?: CalendarSchedulingBridge;
   readonly trajectoryWriter?: BufferedTrajectoryWriter;
   readonly fallback: ExternalFallbackOrchestrator;
+  readonly externalMatchmaker: ExternalMatchmakerRunner;
   private readonly recentSupplyGapSignals: SupplyGapPocketSignal[] = [];
   private signupAttributionTableExists?: boolean;
 
@@ -729,14 +767,50 @@ export class NetworkService implements RuntimeHost {
       : videoMeetingTransportFromEnv(this.env, this.clock, o.workCommsFetch);
     this.externalEventFetch = o.externalEventFetch ?? o.lumaGuestFetch;
     if (o.onSupplyGap) this.supplyGapListeners.push(o.onSupplyGap);
-    this.fallback = o.fallback ?? new ExternalFallbackOrchestrator({
+    const allowLiveFallback = this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1";
+    const simulatedFallbackAllowed = isSimulatedExternalProviderAllowed(this.env);
+    const onSupplyGapHandler = async (signal: SupplyGapPocketSignal) => {
+      await this.emitSupplyGap(signal);
+    };
+    if (o.fallback) {
+      if (!simulatedFallbackAllowed && o.fallback.hasSimulatedProvider()) {
+        throw new SimulatedExternalProviderForbiddenError(
+          `Refusing SimulatedExternalProvider outside dev/simulation mode (PLATFORM_ENV=${this.env.PLATFORM_ENV ?? "undeclared"}). Set NETWORK_EXTERNAL_FALLBACK_LIVE=1 to use real external providers.`,
+        );
+      }
+      this.fallback = o.fallback;
+    } else if (allowLiveFallback || simulatedFallbackAllowed) {
+      this.fallback = new ExternalFallbackOrchestrator({
+        clock: this.clock,
+        sql: this.sql,
+        env: this.env,
+        allowLiveNetwork: allowLiveFallback,
+        onSupplyGap: onSupplyGapHandler,
+      });
+    } else if (this.externalFallbackEnabled()) {
+      throw new SimulatedExternalProviderForbiddenError(
+        `NETWORK_EXTERNAL_FALLBACK is enabled outside dev/simulation mode (PLATFORM_ENV=${this.env.PLATFORM_ENV ?? "undeclared"}) without NETWORK_EXTERNAL_FALLBACK_LIVE=1; refusing SimulatedExternalProvider.`,
+      );
+    } else {
+      this.fallback = new ExternalFallbackOrchestrator({
+        clock: this.clock,
+        sql: this.sql,
+        env: this.env,
+        allowLiveNetwork: false,
+        providers: [],
+        onSupplyGap: onSupplyGapHandler,
+      });
+    }
+    const runnerHmacKey = this.hashKey.length >= 16
+      ? this.hashKey
+      : createHash("sha256").update(this.hashKey).digest("hex");
+    this.externalMatchmaker = o.externalMatchmakerRunner ?? new ExternalMatchmakerRunner({
       clock: this.clock,
-      sql: this.sql,
       env: this.env,
-      allowLiveNetwork: this.env.NETWORK_EXTERNAL_FALLBACK_LIVE === "1",
-      onSupplyGap: async (signal: SupplyGapPocketSignal) => {
-        await this.emitSupplyGap(signal);
-      },
+      fetchImpl: o.externalMatchmakerFetch,
+      meetup: this.meetup,
+      hmacSecret: runnerHmacKey,
+      log: this.log,
     });
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
     this.suggestionIdentity = o.profileSuggestionIdentity ?? profileReview.profileSuggestionIdentity;
@@ -1302,6 +1376,12 @@ export class NetworkService implements RuntimeHost {
       await this.proactiveColdStartFallbackTick(rt).catch(e => this.log(`[fallback] proactive cold-start pass waits (${rt.id}): ${(e as Error).message}`));
       await this.proposeWarmSharedExternalEventPeers(rt).catch(e => this.log(`[fallback] warm shared event peers pass waits (${rt.id}): ${(e as Error).message}`));
     }
+    if (this.externalMatchmakerAutonomousEnabled() && this.runtimeFor(rt.app.id) === rt) {
+      await this.runExternalMatchmakerTick({
+        appIds: [rt.app.id],
+        ...(isCity(rt.city) ? { cities: [rt.city as City] } : {}),
+      }).catch(e => this.log(`[external-matchmaker] autonomous pass waits (${rt.id}): ${(e as Error).message}`));
+    }
     if (this.env.MEETUP_OAUTH_ACCESS_TOKEN?.trim() && this.runtimeFor(rt.app.id) === rt) {
       await this.pollMeetupExternalEvents(rt.app.id).catch(e => this.log(`[external-events] meetup poll waits (${rt.id}): ${(e as Error).message}`));
     }
@@ -1314,6 +1394,10 @@ export class NetworkService implements RuntimeHost {
   private externalFallbackEnabled(): boolean {
     const raw = this.env.NETWORK_EXTERNAL_FALLBACK?.trim().toLowerCase();
     return raw === "1" || raw === "true";
+  }
+
+  private externalMatchmakerAutonomousEnabled(): boolean {
+    return isAutonomousExternalMatchmakerEnabled(this.env);
   }
 
   private fallbackDomainAndKind(appId: AppId, minor: boolean): { domain: ExternalRecDomain; kind: ExternalRecKind } {
@@ -1465,7 +1549,13 @@ export class NetworkService implements RuntimeHost {
       if (!isAgeSafeForFallback(member)) continue;
       const age = member.age ?? 0;
       if (!canJoin(age)) continue;
-      const hoursWaited = Math.floor((now - member.joined_at.getTime()) / HOUR);
+      const joinedAtMs = member.joined_at instanceof Date
+        ? member.joined_at.getTime()
+        : member.joined_at
+          ? Date.parse(String(member.joined_at))
+          : NaN;
+      if (!Number.isFinite(joinedAtMs)) continue;
+      const hoursWaited = Math.floor((now - joinedAtMs) / HOUR);
       if (hoursWaited < 24) continue;
       if (activeOppMembers.has(memberId)) continue;
       const minor = isMinor(age);
@@ -1830,6 +1920,109 @@ export class NetworkService implements RuntimeHost {
       });
     }
     return delivered;
+  }
+
+  /**
+   * Execute one autonomous external-matchmaker recruiting tick via `ExternalMatchmakerRunner`.
+   * Safe default OFF unless `NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS="1"` or `opts.force === true`.
+   */
+  async runExternalMatchmakerTick(
+    opts: RunNetworkExternalMatchmakerTickOptions = {},
+  ): Promise<ExternalMatchmakerTickResult> {
+    if (opts.allowSyntheticProspectSimulation === true && !isSyntheticProspectSimulationAllowed(this.env)) {
+      throw new SyntheticProspectSimulationForbiddenError(
+        `Refusing allowSyntheticProspectSimulation outside SIMULATION_MODE="1" (SIMULATION_MODE=${this.env.SIMULATION_MODE ?? "unset"}, PLATFORM_ENV=${this.env.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${this.env.NODE_ENV ?? "undeclared"}).`,
+      );
+    }
+    if (!this.externalMatchmaker.isEnabled() && opts.force !== true) {
+      return this.externalMatchmaker.runTick({ ...opts, requests: opts.requests ?? [] });
+    }
+    const requests: SparseMemberSourcingRequest[] = opts.requests ? [...opts.requests] : [];
+    if (!opts.requests) {
+      const appFilter = opts.appIds ? new Set(opts.appIds) : null;
+      const cityFilter = opts.cities ? new Set(opts.cities) : null;
+      const seenKeys = new Set<string>();
+
+      for (const appId of ["slop", "friends", "ntwrk"] as const) {
+        if (appFilter && !appFilter.has(appId)) continue;
+        const openTickets = await this.meetup.listSourcingTickets(appId, { state: "member_sparse", limit: 25 }).catch(() => []);
+        for (const t of openTickets) {
+          if (!isCity(t.city)) continue;
+          const city = t.city as City;
+          if (cityFilter && !cityFilter.has(city)) continue;
+          const rt = this.runtimeFor(appId, city);
+          if (!rt) continue;
+          const [memberRow] = await rt.scoped(tx => tx<{ name: string | null; age: number | null; home_area: string | null }[]>`
+            select m.name, coalesce(a.age, m.age) as age, m.home_area
+            from network.members m
+            left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+            where m.app_id = ${appId} and m.id = ${t.memberId} and m.account_status = 'active' and not m.opted_out
+            limit 1
+          `).catch(() => []);
+          if (!memberRow) continue;
+          const age = Number(memberRow.age ?? 0);
+          const facetRows = await rt.scoped(tx => tx<{ tags: string[] | null }[]>`
+            select tags from network.facets
+            where app_id = ${appId} and member_id = ${t.memberId} and status = 'confirmed'
+              and privacy_scope in ('matchable', 'shareable')
+          `).catch(() => []);
+          const tags = [...new Set(facetRows.flatMap(f => f.tags ?? []).filter(Boolean))].slice(0, 8);
+          seenKeys.add(`${appId}:${t.memberId}`);
+          requests.push({
+            ticketId: t.id,
+            appId,
+            city,
+            memberId: t.memberId as MemberId,
+            memberFirstName: memberRow.name ?? undefined,
+            memberAge: age,
+            neighborhood: memberRow.home_area ?? undefined,
+            interests: tags,
+            initialState: t.state,
+            assignedPersonaId: t.assignedPersonaId,
+          });
+        }
+      }
+
+      for (const rt of this.runtimes.values()) {
+        if (appFilter && !appFilter.has(rt.app.id)) continue;
+        if (!isCity(rt.city)) continue;
+        const city = rt.city as City;
+        if (cityFilter && !cityFilter.has(city)) continue;
+        const rows = await rt.scoped(tx => tx<{ id: string; name: string | null; age: number | null; home_area: string | null }[]>`
+          select m.id, m.name, coalesce(a.age, m.age) as age, m.home_area
+          from network.members m
+          left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+          where m.app_id = ${rt.app.id}
+            and m.home_city = ${city}
+            and m.account_status = 'active'
+            and not m.opted_out
+          order by m.joined_at asc, m.id asc
+        `).catch(() => []);
+        const adultRows = rows.filter(r => canBeMatched(Number(r.age ?? 0)) && !isMinor(Number(r.age ?? 0)));
+        if (adultRows.length === 0 || adultRows.length >= externalDefaultMinInNetwork) continue;
+        for (const r of adultRows) {
+          const key = `${rt.app.id}:${r.id}`;
+          if (seenKeys.has(key)) continue;
+          seenKeys.add(key);
+          const facetRows = await rt.scoped(tx => tx<{ tags: string[] | null }[]>`
+            select tags from network.facets
+            where app_id = ${rt.app.id} and member_id = ${r.id} and status = 'confirmed'
+              and privacy_scope in ('matchable', 'shareable')
+          `).catch(() => []);
+          const tags = [...new Set(facetRows.flatMap(f => f.tags ?? []).filter(Boolean))].slice(0, 8);
+          requests.push({
+            appId: rt.app.id,
+            city,
+            memberId: r.id as MemberId,
+            memberFirstName: r.name ?? undefined,
+            memberAge: Number(r.age ?? 0),
+            neighborhood: r.home_area ?? undefined,
+            interests: tags,
+          });
+        }
+      }
+    }
+    return this.externalMatchmaker.runTick({ ...opts, requests });
   }
 
   private async proposeWarmSharedExternalEventPeers(rt: NetworkRuntime): Promise<number> {
@@ -4571,6 +4764,7 @@ export class NetworkService implements RuntimeHost {
             } else if (tagCmd.action === "remove") {
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
+              await rt.clearMemberTagProjections(tx, memberId, node.id);
               body = `Removed tag: ${node.label}.`;
             } else if (!isTagAllowedInContext(node.id, lane, "soft", "explicit_user", minor, false)) {
               body = minor
@@ -4594,6 +4788,7 @@ export class NetworkService implements RuntimeHost {
               if (!node) continue;
               await tx`delete from network.entity_tags
                 where app_id = ${rt.app.id} and member_id = ${memberId} and entity_type = 'member' and tag_id = ${node.id}`;
+              await rt.clearMemberTagProjections(tx, memberId, node.id);
               removedLabels.push(node.label);
             }
             for (const phrase of tagCmd.add) {

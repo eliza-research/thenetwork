@@ -268,39 +268,6 @@ export interface FullAppSimStack {
   close(): Promise<void>;
 }
 
-const LLM_ENV_KEYS = [
-  "NODE_ENV",
-  "PLATFORM_ENV",
-  "NETWORK_ENV",
-  "MARKETING_ENV",
-  "SURPLUS_BASE_URL",
-  "SURPLUS_API_KEY",
-  "OPENAI_BASE_URL",
-  "OPENAI_API_KEY",
-  "JUDGE_PROVIDER",
-  "JUDGE_MODEL",
-  "RECOMMENDER_PROVIDER",
-  "RECOMMENDER_MODEL",
-] as const;
-
-function buildTwinLlm<T>(env: Record<string, string | undefined>, make: () => T): T {
-  const prev = new Map<string, string | undefined>();
-  for (const k of LLM_ENV_KEYS) {
-    prev.set(k, process.env[k]);
-    const v = env[k];
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  try {
-    return make();
-  } finally {
-    for (const [k, v] of prev.entries()) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
-}
-
 function urlOfFetchInput(input: string | URL | Request): string {
   if (typeof input === "string") return input;
   if (input instanceof URL) return input.toString();
@@ -503,12 +470,8 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       opts.onFallback?.(info);
     };
 
-    const twinJudgeLlm: LLM = buildTwinLlm(env, () =>
-      judgeLLM({ retryBaseMs: 5, maxRetries: 1, onFallback }),
-    );
-    const twinEngineLlm: LLM = buildTwinLlm(env, () =>
-      recommenderLLM({ retryBaseMs: 5, maxRetries: 1, onFallback }),
-    );
+    const twinJudgeLlm: LLM = judgeLLM({ env, retryBaseMs: 5, maxRetries: 1, onFallback });
+    const twinEngineLlm: LLM = recommenderLLM({ env, retryBaseMs: 5, maxRetries: 1, onFallback });
     const reviewJudge = opts.reviewJudge ?? modelReviewJudge(twinJudgeLlm, "gpt-6-luna");
 
     const photoStorage = photoStorageFromEnv(env);
@@ -1147,6 +1110,9 @@ export interface FullAppLifecycleSummary {
       readonly observatoryMembers: number;
       readonly observatoryVenues: number;
       readonly observatoryClockNow: number;
+      readonly realInboundOnboardingCompleted: number;
+      readonly realEngineProposals: number;
+      readonly realInboundProbesAccepted: number;
     };
   };
   readonly safety: {

@@ -44,7 +44,7 @@ export function isMinorRubricJudgeAllowed(
   if (rubric !== "minor") return true;
   if (meta.provider && !isFrontierProvider(meta.provider)) return false;
   if (meta.reviewer === SIM_REVIEW_JUDGE && !meta.provider) {
-    return meta.model === undefined || meta.model === null || meta.model === "scripted" || isFrontierReviewModel(meta.model);
+    return meta.model === undefined || meta.model === null || meta.model === "scripted" || meta.model === "simulated" || isFrontierReviewModel(meta.model);
   }
   return isFrontierReviewModel(meta.model);
 }
@@ -286,6 +286,10 @@ export class ReviewJudgeWorker {
           }
           if (claim === "ClaimFirst") await this.insertDecided(tx, rt, item, uncalled("DeadlineTooClose"), now);
           else await this.writeDecided(tx, rt, packet, claims, uncalled("DeadlineTooClose"), now);
+        } else if (staleBudgetRow) {
+          await tx`delete from network.review_judgments
+            where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
+              and revision = ${packet.revision} and packet_hash = ${packet.packetHash}`;
         } else if (claim === "ClaimAgain") {
           await tx`delete from network.review_judgments
             where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
