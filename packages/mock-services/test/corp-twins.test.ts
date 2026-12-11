@@ -507,6 +507,28 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(protProposal.touchesProtectedPaths).toEqual(protectedSamples);
     const protId = String(protProposal.id);
 
+    const obfuscatedProtected = [
+      "./.github/workflows/ci.yml",
+      "docs/../.github/workflows/deploy.yml",
+      "./AGENTS.md",
+      "docs/../CLAUDE.md",
+      "spec//corpMissions.md",
+      "./emulators/manifest.json",
+      "../outside.ts",
+    ];
+    const obfRes = await jsonPost(`${base}/proposals`, {
+      title: "Obfuscated protected paths",
+      changedPaths: obfuscatedProtected,
+    });
+    expect(obfRes.status).toBe(201);
+    const obfProposal = obfRes.json.proposal as Record<string, unknown>;
+    expect(obfProposal.touchesProtectedPaths).toEqual(obfuscatedProtected);
+    const obfId = String(obfProposal.id);
+    await jsonPost(`${base}/proposals/${obfId}/gates`, { quint: true, dafny: true, sim: true, security: true });
+    const obfAutoMerge = await jsonPost(`${base}/proposals/${obfId}/merge`, { autoMerge: true });
+    expect(obfAutoMerge.status).toBe(403);
+    expect(obfAutoMerge.json.code).toBe("HUMAN_SIGNOFF_REQUIRED");
+
     await jsonPost(`${base}/proposals/${protId}/gates`, { quint: true, dafny: true, sim: true, security: true });
     // Auto-merge blocked
     expect((await jsonPost(`${base}/proposals/${protId}/merge`, { autoMerge: true })).json.code).toBe("HUMAN_SIGNOFF_REQUIRED");

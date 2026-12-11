@@ -18,6 +18,7 @@
  * - POST /mock/corp/evolution/flywheel/export           Clean-room DP-synthetic export (epsilon <= 2.0, zero minor records, honors crypto-shredding)
  */
 
+import { posix } from "node:path";
 import { ADULT_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
@@ -81,7 +82,7 @@ export const TIER2_PROTECTED_PATH_PATTERNS: readonly RegExp[] = [
   /^packages\/core\/src\/generated\/corp[^/]*\.ts$/i,
   /(?:^|\/)[^/]*(?:corpselfevolution|self-evolution|corp-evolution)[^/]*(?:\/|$)/i,
   // 5. CiOrLockfile
-  /^\.github\//i,
+  /^\.github(?:\/|$)/i,
   /(?:^|\/)(?:package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/i,
   /^spec\/lock\.json$/i,
   /^eliza\.lock\.json$/i,
@@ -105,10 +106,31 @@ function detectPromptInjection(texts: readonly string[]): string | null {
   return null;
 }
 
+function normalizeRepoPath(rawPath: string): { canonical: string; invalid: boolean } {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    return { canonical: trimmed, invalid: true };
+  }
+  const slashed = trimmed.replace(/\\/g, "/");
+  if (/^[a-zA-Z]:/.test(slashed)) {
+    return { canonical: slashed, invalid: true };
+  }
+  const noLead = slashed.replace(/^\/+/, "");
+  if (!noLead) {
+    return { canonical: slashed, invalid: true };
+  }
+  const canonical = posix.normalize(noLead).replace(/\/+$/, "");
+  if (!canonical || canonical === "." || canonical === ".." || canonical.startsWith("../")) {
+    return { canonical, invalid: true };
+  }
+  return { canonical, invalid: false };
+}
+
 export function findTier2ProtectedPaths(changedPaths: readonly string[]): string[] {
   return changedPaths.filter((p) => {
-    const normalized = p.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-    return TIER2_PROTECTED_PATH_PATTERNS.some((re) => re.test(normalized));
+    const { canonical, invalid } = normalizeRepoPath(p);
+    if (invalid) return true;
+    return TIER2_PROTECTED_PATH_PATTERNS.some((re) => re.test(canonical));
   });
 }
 
