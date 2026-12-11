@@ -442,6 +442,9 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       const gigId = created.body.gig.id as string;
       const gigSeat = `gig:${gigId}`;
 
+      const raised = await call("POST", "/gigs", { id: gigId, ownerId: rowan, rateMinCents: 60000 });
+      expect(raised).toMatchObject({ status: 200, body: { ok: true, gig: { rateMinCents: 60000, rateMaxCents: 75000 } } });
+
       let snap = await loadSnapshot(sql, clock.now(), { app: "peon", city: "nyc" });
       expect(snap.members.some(m => m.id === gigSeat)).toBe(true);
       expect(snap.facets.find(f => f.id === `${gigSeat}:openings`)?.tags).toEqual(["peon:openings:1"]);
