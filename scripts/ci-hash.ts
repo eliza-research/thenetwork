@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-const IMPORT_SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+// The clause between `import`/`export` and `from` may carry line or block comments
+// (a commented name in a multi-line import list); without them the specifier is
+// missed and the closure — hence every cache hash built on it — goes stale.
+const IMPORT_SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:(?:[\w*{}\s,$]|\/\/[^\n]*|\/\*[\s\S]*?\*\/)+?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
 const HASH_VERSION = "v1";
 
 const GLOBAL_RUNTIME_FILES = [

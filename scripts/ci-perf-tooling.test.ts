@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { allQuintShardHashes, simBlockHash } from "./ci-hash.ts";
+import { allQuintShardHashes, importClosure, simBlockHash } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
 import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
 
@@ -111,5 +114,19 @@ describe("CI performance tooling", () => {
       expect(hash).toMatch(/^[0-9a-f]{24}$/);
     }
     expect(new Set(Object.values(quint)).size).toBe(4);
+  });
+
+  test("ci-hash import closure follows imports whose clause carries comments", () => {
+    const root = mkdtempSync(join(tmpdir(), "ci-hash-"));
+    try {
+      writeFileSync(join(root, "entry.ts"),
+        'import {\n  a, // the a thing\n} from "./a.ts";\n' +
+        'import { b /* the b thing */ } from "./b.ts";\n');
+      writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+      writeFileSync(join(root, "b.ts"), "export const b = 2;\n");
+      expect([...importClosure(["entry.ts"], root)].sort()).toEqual(["a.ts", "b.ts", "entry.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
