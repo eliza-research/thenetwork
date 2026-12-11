@@ -758,7 +758,13 @@ export async function handleOpsRequest(
   const body = req.method === "GET" || req.method === "HEAD"
     ? {}
     : parseBodyText(rawText, req.headers.get("content-type") ?? "");
-  const bodyHash = sha256Hex(rawText);
+  // The query carries parameters too (Printful ?confirm=1), so a key first
+  // used without it must not replay the unconfirmed response. Sort pairs so
+  // parameter order alone is not a conflict.
+  const query = new URLSearchParams(
+    [...url.searchParams].sort(([ak, av], [bk, bv]) => ak.localeCompare(bk) || av.localeCompare(bv)),
+  ).toString();
+  const bodyHash = sha256Hex(`${query}\n${rawText}`);
 
   const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
   const idemStoreKey = idempotencyKey ? `${path}:${idempotencyKey}` : undefined;
