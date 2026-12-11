@@ -299,6 +299,10 @@ export interface AuditSink {
   close(force?: boolean): Promise<void>;
 }
 
+/** A usable audit page size: a negative limit must not become slice(0, -1) (almost the whole file) or a SQL LIMIT error. */
+const auditLimit = (limit: number | undefined): number =>
+  limit === undefined || !Number.isFinite(limit) ? 200 : Math.min(1000, Math.max(1, Math.floor(limit)));
+
 export class FileAudit implements AuditSink {
   readonly kind = "file" as const;
   readonly file: string;
@@ -333,7 +337,7 @@ export class FileAudit implements AuditSink {
       if (e && typeof e === "object" && typeof e.action === "string") rows.push({ ...e, id: i + 1 });
       else this.warnLine(i + 1, "not an audit row");
     });
-    return rows.filter(e => match(e, q)).reverse().slice(0, q.limit ?? 200);
+    return rows.filter(e => match(e, q)).reverse().slice(0, auditLimit(q.limit));
   }
   async close() { await this.chain; }
 }
@@ -373,7 +377,7 @@ export class PgAudit implements AuditSink {
         and (${q.targetType ?? null}::text is null or target_type = ${q.targetType ?? null})
         and (${q.targetId ?? null}::text is null or target_id = ${q.targetId ?? null})
         and (${q.actions ? `{${q.actions.join(",")}}` : null}::text[] is null or action = any(${q.actions ? `{${q.actions.join(",")}}` : null}::text[]))
-      order by id desc limit ${q.limit ?? 200}`;
+      order by id desc limit ${auditLimit(q.limit)}`;
     return (rows as any[]).map(r => ({
       id: Number(r.id), at: new Date(r.at).getTime(), actor: r.actor, roles: r.roles ?? [], action: r.action,
       ...(r.target_type ? { targetType: r.target_type } : {}), ...(r.target_id ? { targetId: r.target_id } : {}), ...(r.reason ? { reason: r.reason } : {}),
