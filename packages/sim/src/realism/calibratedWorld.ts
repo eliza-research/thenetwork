@@ -38,7 +38,7 @@ export function computeTemporalActivityFactor(
   const tz = CITY_TZ[city] ?? "America/New_York";
   const parts = localParts(nowMs, tz);
   const hour = parts.hour;
-  const weekday = parts.weekday;
+  const weekday = (parts.weekday + 1) % 7;
   const isWeekend = weekday === 0 || weekday === 6;
   const isQuietHours = isQuietAt(nowMs, tz, DEFAULT_QUIET);
 
