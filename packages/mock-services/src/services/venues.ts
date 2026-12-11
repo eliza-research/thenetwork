@@ -694,6 +694,11 @@ function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number)
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function parsePageToken(value: unknown): number {
+  const match = /^page_(\d+)$/.exec(typeof value === "string" ? value.trim() : "");
+  return match ? Number(match[1]) : 0;
+}
+
 function parseFieldMask(header: string | null, stripPrefix = ""): Set<string> | null {
   if (!header || !header.trim() || header.trim() === "*") return null;
   const fields = new Set<string>();
@@ -958,6 +963,7 @@ export async function handleVenuesRequest(
         : null;
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
 
+      const offset = parsePageToken(body.pageToken);
       const matched = [...vs.venuesByPlaceId.values()]
         .filter((v) => {
           if (typeof lat === "number" && typeof lng === "number") {
@@ -971,15 +977,15 @@ export async function handleVenuesRequest(
             if (v.types.some((t) => excludedTypes.has(t.toLowerCase()))) return false;
           }
           return true;
-        })
-        .slice(0, maxResults)
-        .map((v) => formatGooglePlacePayload(v, mask));
+        });
+      const page = matched.slice(offset, offset + maxResults).map((v) => formatGooglePlacePayload(v, mask));
+      const nextPageToken = offset + page.length < matched.length ? `page_${offset + page.length}` : undefined;
 
       return {
         service: "venues",
-        response: jsonResponse({ places: matched }, 200, headers),
+        response: jsonResponse({ places: page, ...(nextPageToken ? { nextPageToken } : {}) }, 200, headers),
         requestSummary: { lat, lng, radius, maxResults },
-        responseSummary: { count: matched.length },
+        responseSummary: { count: page.length },
         rateLimit: rateMeta,
       };
     }
@@ -998,6 +1004,7 @@ export async function handleVenuesRequest(
       const includedType = strField(body, "includedType").trim().toLowerCase();
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
 
+      const offset = parsePageToken(body.pageToken);
       const matched = [...vs.venuesByPlaceId.values()]
         .filter((v) => {
           if (typeof lat === "number" && typeof lng === "number") {
@@ -1011,15 +1018,15 @@ export async function handleVenuesRequest(
             if (!query.split(/\s+/).some((tok) => tok && hay.includes(tok))) return false;
           }
           return true;
-        })
-        .slice(0, maxResults)
-        .map((v) => formatGooglePlacePayload(v, mask));
+        });
+      const page = matched.slice(offset, offset + maxResults).map((v) => formatGooglePlacePayload(v, mask));
+      const nextPageToken = offset + page.length < matched.length ? `page_${offset + page.length}` : undefined;
 
       return {
         service: "venues",
-        response: jsonResponse({ places: matched }, 200, headers),
+        response: jsonResponse({ places: page, ...(nextPageToken ? { nextPageToken } : {}) }, 200, headers),
         requestSummary: { textQuery: query, maxResults },
-        responseSummary: { count: matched.length },
+        responseSummary: { count: page.length },
         rateLimit: rateMeta,
       };
     }
