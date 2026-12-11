@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { businessSeats } from "@thenetwork/engine";
-import { gigFacts, isGigCommand, pickGigToClose, type GigPosting } from "../src/gigs.ts";
+import { gigFacts, gigFilledTarget, isGigCommand, pickGigToClose, type GigPosting } from "../src/gigs.ts";
 import { Mini } from "./mini.ts";
 
 const person = (id: string, name: string) => ({
@@ -183,6 +183,44 @@ describe("gig close command", () => {
     await w.say("mgr", "yes");
     expect(last()).toMatch(/^Closed gig: mover\./);
     expect(gigs.at(-1)).toMatchObject({ title: "mover", status: "closed" });
+  });
+
+  test("a filled text reads back the close with the filled reason", async () => {
+    for (const direct of ["I filled my mover gig", "we filled the bartender gig", "we filled it", "I filled it", "Filled the mover gig", "I hired someone for my mover gig", "we hired for the mover gig"]) {
+      expect(isGigCommand(direct), direct).toBe(true);
+    }
+    for (const indirect of ["I filled the mover gig?", "we haven't filled the mover gig", "I didn't fill the mover gig", "did we fill the mover gig?", "have we filled it?", "I filled the mover gig, but keep it open", "I filled the mover gig last year"]) {
+      expect(isGigCommand(indirect), indirect).toBe(false);
+      expect(gigFilledTarget(indirect), indirect).toBeUndefined();
+    }
+    expect(gigFilledTarget("I filled my mover gig")).toBe("mover gig");
+    expect(gigFilledTarget("we filled it")).toBe("");
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr");
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+    expect(gigs[0]).toMatchObject({ title: "mover", status: "active" });
+
+    await w.say("mgr", "I filled my mover gig");
+    expect(last()).toMatch(/Close your mover gig\?/);
+    await w.say("mgr", "yes");
+    expect(last()).toMatch(/^Closed gig: mover\./);
+    expect(gigs.at(-1)).toMatchObject({ title: "mover", status: "closed", closedReason: "filled" });
+  });
+
+  test("an ordinary filled text that names no open gig does not close it", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr");
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+
+    for (const text of ["filled my calendar this week", "filled the form", "I filled the other gig", "I filled the mover gig?"]) {
+      await w.say("mgr", text);
+      expect(last(), text).not.toMatch(/Close your mover gig\?/);
+      expect(gigs.at(-1), text).toMatchObject({ title: "mover", status: "active" });
+    }
   });
 
   test("a close text with no open gig says there is nothing to close", async () => {

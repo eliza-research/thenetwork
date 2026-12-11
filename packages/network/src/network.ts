@@ -201,7 +201,7 @@ import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
-import { detectGigScam, gigCloseTarget, gigFromFacts, GIG_COPY, gigProblem, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
 import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { gigSeatIdOf, isAnyBusinessSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./peon-hire-dispatch.ts";
@@ -12751,7 +12751,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!waiting && !isGigCommand(body)) return false;
 
     const closeTarget = gigCloseTarget(body);
-    if (closeTarget !== undefined || (waiting?.close && !waiting.ready)) {
+    const filledTarget = closeTarget === undefined ? gigFilledTarget(body) : undefined;
+    if (closeTarget !== undefined || filledTarget !== undefined || (waiting?.close && !waiting.ready)) {
+      if (filledTarget !== undefined && !waiting?.close) {
+        // A filled text only closes when it names an open gig (jobs.ts filledPosting
+        // precedent: "filled my calendar this week" is not a close at all).
+        const open = this.storedGigs(m.id).filter(g => g.status === "active");
+        if (pickGigToClose(filledTarget, open) === undefined) return false;
+      }
       if (closeTarget === undefined && this.yesNoOf(body) === "no") {
         clear();
         return reply(POSTING_COPY.dropped);
@@ -12761,18 +12768,19 @@ export class ConsentNetwork implements NetworkUnderTest {
         clear();
         return reply(GIG_COPY.nothingToClose);
       }
-      const pick = pickGigToClose(closeTarget ?? body, open);
+      const reason = closeTarget !== undefined ? "closed" : filledTarget !== undefined ? "filled" : waiting?.closeReason ?? "closed";
+      const pick = pickGigToClose(closeTarget ?? filledTarget ?? body, open);
       if (!pick) {
         const asks = (waiting?.asks ?? 0) + 1;
         if (asks > 3) {
           clear();
           return reply(POSTING_COPY.dropped);
         }
-        m.gigPosting = { close: true, closeReason: "closed", asks, ready: false };
+        m.gigPosting = { close: true, closeReason: reason, asks, ready: false };
         m.awaiting = { kind: "gig_posting", at: this.now() };
         return reply((waiting?.asks ?? 0) >= 1 ? GIG_COPY.whichToCloseRetry(open.map(g => g.title), body) : GIG_COPY.whichToClose(open.map(g => g.title)));
       }
-      m.gigPosting = { close: true, closeReason: "closed", id: pick.id, title: pick.title, asks: waiting?.asks ?? 0, ready: true };
+      m.gigPosting = { close: true, closeReason: reason, id: pick.id, title: pick.title, asks: waiting?.asks ?? 0, ready: true };
       m.awaiting = { kind: "gig_posting", at: this.now() };
       return reply(GIG_COPY.readBackClose(pick.title));
     }
@@ -12783,7 +12791,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         clear();
         const gig = this.storedGigs(m.id).find(g => g.id === waiting.id && g.status === "active");
         if (!gig) return reply(GIG_COPY.nothingToClose);
-        const r = this.applyGigPosting({ ...gig, status: "closed", closedReason: "closed", updatedAt: this.now() }, m.id);
+        const r = this.applyGigPosting({ ...gig, status: "closed", closedReason: waiting.closeReason ?? "closed", updatedAt: this.now() }, m.id);
         if (!r.ok) return reply(POSTING_COPY.notReady);
         return reply(GIG_COPY.closed(gig.title));
       }
