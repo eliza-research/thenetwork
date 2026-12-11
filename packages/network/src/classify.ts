@@ -1054,10 +1054,23 @@ function allergyClauseBefore(sentence: string, index: number): string {
   return sentence.slice(0, index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
 }
 
+/** The nearest subject before the match is someone else (or quoted speech), not the member. */
+function thirdPersonClause(before: string): boolean {
+  if (before.includes('"')) return true;
+  const lastIndex = (rx: RegExp): number => {
+    let last = -1;
+    for (const m of before.matchAll(new RegExp(rx.source, "gi"))) last = m.index;
+    return last;
+  };
+  const third = lastIndex(ALLERGY_THIRD_PERSON);
+  return third >= 0 && third > lastIndex(/\b(?:i|i'm|im|we|we're)\b/i);
+}
+
 function severeAllergenStated(sentence: string): boolean {
   const rx = new RegExp(SEVERE_ALLERGEN_RX.source, "gi");
   for (const m of sentence.matchAll(rx)) {
-    if (!ALLERGY_NEG_BEFORE.test(allergyClauseBefore(sentence, m.index))) return true;
+    const before = allergyClauseBefore(sentence, m.index);
+    if (!ALLERGY_NEG_BEFORE.test(before) && !thirdPersonClause(before)) return true;
   }
   return false;
 }
@@ -1075,12 +1088,14 @@ export function extractRedLineTags(body: string): string[] {
         if (severeAllergenStated(s.text)) tags.add(tag);
         continue;
       }
-      const m = rx.exec(s.text);
-      if (!m) continue;
-      const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
-      if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
-      if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
-      tags.add(tag);
+      for (const m of s.text.matchAll(new RegExp(rx.source, "gi"))) {
+        const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
+        if (thirdPersonClause(before)) continue;
+        if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
+        if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
+        tags.add(tag);
+        break;
+      }
     }
   }
   return [...tags];

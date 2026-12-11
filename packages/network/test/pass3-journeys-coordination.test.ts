@@ -517,6 +517,19 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
 });
 
 describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, and SMS commands", () => {
+  test("a third person's red lines are not learned as the member's own", () => {
+    expect(extractRedLineTags("My brother has a peanut allergy")).toEqual([]);
+    expect(extractRedLineTags("My sister is vegan and keeps halal")).toEqual([]);
+    expect(extractRedLineTags("He is strictly sober and uses a wheelchair")).toEqual([]);
+    expect(extractRedLineTags('My friend said "I have a peanut allergy"')).toEqual([]);
+    expect(extractRedLineTags("I have a peanut allergy")).toEqual(["severe_allergen"]);
+    expect(extractRedLineTags("My friend and I are vegan")).toEqual(["vegan"]);
+    expect(extractRedLineTags("I am vegan and my sister keeps halal")).toEqual(["vegan"]);
+    expect(extractRedLineTags("I am vegan and my brother has a peanut allergy")).toEqual(["vegan"]);
+    expect(extractRedLineTags("no bars please, wheelchair access needed")).toEqual(
+      expect.arrayContaining(["strict_sober", "wheelchair"]));
+  });
+
   test("MCP submit_profile persists red-line facets with zero unsolicited SMS double-ping and outputLeaks catches Pass 3 IDs", async () => {
     const redLines = extractRedLineTags("I keep halal, I'm strictly sober, severe peanut allergy, and I need wheelchair access.");
     expect(redLines).toEqual(expect.arrayContaining(["halal", "strict_sober", "severe_allergen", "wheelchair"]));
