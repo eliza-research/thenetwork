@@ -17,6 +17,13 @@ describe("notify assertSendableUrl hardening", () => {
     expect(() => assertSendableUrl("https://ntwrk.party:8443/t/AbCdEfGhIjKl")).toThrow(/port/i);
   });
 
+  test("rejects whitespace and control characters the URL parser would strip or encode", () => {
+    expect(() => assertSendableUrl("https://ntwrk.party/t/Ab Cd")).toThrow(/whitespace/i);
+    expect(() => assertSendableUrl("https://ntwrk.party/t/Ab\nCd")).toThrow(/whitespace/i);
+    expect(() => assertSendableUrl("https://ntwrk.party/t/Ab\tCd")).toThrow(/whitespace/i);
+    expect(assertSendableUrl("https://ntwrk.party/t/Ab%20Cd")).toBe("https://ntwrk.party/t/Ab%20Cd");
+  });
+
   test("composeText refuses button-page base URLs carrying userinfo or non-default ports", () => {
     const item = {
       id: "inb_1",
