@@ -65,6 +65,19 @@ describe("backup encryption and the bucket check", () => {
     expect(env.PGCONNECT_TIMEOUT).toBe("5");
     expect(env.PGAPPNAME).toBe("network-backup");
     expect(pgEnv("postgres:///app?host=/var/run/postgresql").PGHOST).toBe("/var/run/postgresql");
+    for (const [param, name] of [
+      ["sslmode", "PGSSLMODE"], ["sslrootcert", "PGSSLROOTCERT"], ["sslcert", "PGSSLCERT"], ["sslkey", "PGSSLKEY"],
+      ["sslcrl", "PGSSLCRL"], ["sslsni", "PGSSLSNI"], ["connect_timeout", "PGCONNECT_TIMEOUT"], ["options", "PGOPTIONS"],
+      ["application_name", "PGAPPNAME"], ["channel_binding", "PGCHANNELBINDING"],
+      ["target_session_attrs", "PGTARGETSESSIONATTRS"], ["hostaddr", "PGHOSTADDR"],
+      ["sslpassword", "PGSSLPASSWORD"], ["passfile", "PGPASSFILE"], ["service", "PGSERVICE"],
+    ] as const) expect(pgEnv("postgres://u:p@db.example.com/app?" + param + "=value")[name]).toBe("value");
+    expect(pgEnv("postgres://u:p@db.example.com:5432/app?port=6432&user=other&dbname=otherdb")).toMatchObject({
+      PGPORT: "6432", PGUSER: "other", PGDATABASE: "otherdb",
+    });
+    expect(pgEnv("postgres://u:p@db.example.com:5432/app?host=&port=&dbname=&user=&password=")).toEqual({
+      PGHOST: "db.example.com", PGPORT: "5432", PGDATABASE: "app", PGUSER: "u", PGPASSWORD: "p",
+    });
     expect(pgEnv("postgres://u:p@db.example.com/app")).toEqual({
       PGHOST: "db.example.com", PGPORT: "5432", PGDATABASE: "app", PGUSER: "u", PGPASSWORD: "p",
     });
