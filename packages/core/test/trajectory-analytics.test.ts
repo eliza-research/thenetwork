@@ -429,6 +429,390 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await ringProcessB.shredPerson(personId);
     expect(await ringProcessA.resolveDek(created.dekRef)).toBeUndefined();
   });
+
+  it("attributes multi-span adult traces to the resolved personId and purges earlier buffered spans when a minor is flagged", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 15, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const keyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "w-multi",
+      flushIntervalMs: 0,
+    });
+
+    const adultPerson = "66666666-6666-4666-8666-666666666666";
+    const minorPerson = "77777777-7777-4777-8777-777777777777";
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-adult-multi",
+      spanId: "sp-adult-turn",
+      app: "slop",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now(),
+      durationMs: 10,
+      status: "ok",
+      payload: { step: "intake" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-adult-multi",
+      spanId: "sp-adult-llm",
+      app: "slop",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat",
+      startedAt: clock.now() + 10,
+      durationMs: 45,
+      entityType: "member",
+      entityId: "mem_adult",
+      personId: adultPerson,
+      status: "ok",
+      metrics: { model: "gpt-6-luna", inputTokens: 120, outputTokens: 30, costMicros: 40 },
+      payload: { note: "resolved adult turn" },
+    });
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-minor-multi",
+      spanId: "sp-minor-pre-gate",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 20,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      status: "ok",
+      payload: { rawText: "pre-gate minor text that must never persist" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-minor-multi",
+      spanId: "sp-minor-judge",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 30,
+      durationMs: 25,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      isMinor: true,
+      status: "flagged",
+      flags: ["teen_strict"],
+      payload: { rawText: "flagged minor text" },
+    });
+
+    const hotMinorSpans = writer.tailHot({ app: "friends", traceId: "trace-minor-multi" });
+    expect(hotMinorSpans).toHaveLength(2);
+    for (const hotSpan of hotMinorSpans) {
+      expect(hotSpan.personId).toBeUndefined();
+      expect(hotSpan.payload).toBeUndefined();
+      expect(hotSpan.flags).toContain("minor_redacted");
+    }
+
+    await writer.shutdown();
+
+    expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
+    const minorManifest = await manifestStore.getByTraceId("friends", "trace-minor-multi");
+    expect(minorManifest?.personId).toBeNull();
+    expect(minorManifest?.flags).toContain("minor_redacted");
+
+    const minorRead = await writer.readTrace("friends", "trace-minor-multi", { decrypt: true });
+    expect(minorRead).toHaveLength(2);
+    expect(minorRead.every(s => s.payloadState === "redacted" && s.payload === undefined)).toBe(true);
+
+    const adultManifest = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    expect(adultManifest?.personId).toBe(adultPerson);
+    expect(adultManifest?.model).toBe("gpt-6-luna");
+
+    await writer.shredPerson(adultPerson);
+    const adultManifestAfterShred = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    expect(adultManifestAfterShred?.personId).toBeNull();
+  });
+
+  it("redacts pre-gate minor spans already detached in an in-flight flush batch before persisting DEKs, payloads, or manifests", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tn-traj-inflight-"));
+    tempDirs.push(dir);
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 16, 0, 0));
+    const blobStore = new LocalFsTrajectoryBlobStore(dir);
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const baseKeyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+
+    const adultPerson = "88888888-8888-4888-8888-888888888888";
+    const minorAfterPause = "99999999-9999-4999-8999-999999999999";
+    const minorBeforePause = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    let enteredAdultDek!: () => void;
+    const adultDekEntered = new Promise<void>(resolve => {
+      enteredAdultDek = resolve;
+    });
+    let releaseAdultDek!: () => void;
+    const adultDekRelease = new Promise<void>(resolve => {
+      releaseAdultDek = resolve;
+    });
+    const dekRequests: string[] = [];
+
+    const gatedKeyRing = {
+      async getOrCreateDek(subject: { personId?: string; isMinor?: boolean; dayKey: string }) {
+        if (subject.personId) dekRequests.push(subject.personId);
+        if (subject.personId === adultPerson) {
+          enteredAdultDek();
+          await adultDekRelease;
+        }
+        return baseKeyRing.getOrCreateDek(subject);
+      },
+      resolveDek: baseKeyRing.resolveDek.bind(baseKeyRing),
+      shredPerson: baseKeyRing.shredPerson.bind(baseKeyRing),
+    };
+
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing: gatedKeyRing,
+      clock,
+      workerId: "w-inflight",
+      flushIntervalMs: 0,
+    });
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-a-minor-before",
+      spanId: "sp-minor-before-1",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now(),
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_teen_before",
+      personId: minorBeforePause,
+      status: "ok",
+      payload: { rawText: "pre-gate minor already encoded before pause" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-m-adult-pause",
+      spanId: "sp-adult-pause",
+      app: "friends",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat",
+      startedAt: clock.now() + 5,
+      durationMs: 20,
+      entityType: "member",
+      entityId: "mem_adult_pause",
+      personId: adultPerson,
+      status: "ok",
+      payload: { note: "adult span pausing batch" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-z-minor-after",
+      spanId: "sp-minor-after-1",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 10,
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_teen_after",
+      personId: minorAfterPause,
+      status: "ok",
+      payload: { rawText: "pre-gate minor waiting in detached batch" },
+    });
+
+    const flushPromise = writer.flush();
+    await adultDekEntered;
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-z-minor-after",
+      spanId: "sp-minor-after-2",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 20,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen_after",
+      personId: minorAfterPause,
+      isMinor: true,
+      status: "flagged",
+      payload: { rawText: "judge flagged minor after pause" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-a-minor-before",
+      spanId: "sp-minor-before-2",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 25,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen_before",
+      personId: minorBeforePause,
+      isMinor: true,
+      status: "flagged",
+      payload: { rawText: "judge flagged minor before pause" },
+    });
+
+    releaseAdultDek();
+    await flushPromise;
+
+    expect(dekRequests).not.toContain(minorAfterPause);
+    expect(baseKeyRing.hasPersonDek(minorAfterPause)).toBe(false);
+    expect(baseKeyRing.hasPersonDek(minorBeforePause)).toBe(false);
+
+    const manifestAfter = await manifestStore.getByTraceId("friends", "trace-z-minor-after");
+    expect(manifestAfter?.personId).toBeNull();
+    expect(manifestAfter?.flags).toContain("minor_redacted");
+    const readAfter = await writer.readTrace("friends", "trace-z-minor-after", { decrypt: true });
+    expect(readAfter).toHaveLength(1);
+    expect(readAfter[0]?.payloadState).toBe("redacted");
+    expect(readAfter[0]?.payload).toBeUndefined();
+
+    const manifestBefore = await manifestStore.getByTraceId("friends", "trace-a-minor-before");
+    expect(manifestBefore?.personId).toBeNull();
+    expect(manifestBefore?.flags).toContain("minor_redacted");
+    const readBefore = await writer.readTrace("friends", "trace-a-minor-before", { decrypt: true });
+    expect(readBefore).toHaveLength(1);
+    expect(readBefore[0]?.payloadState).toBe("redacted");
+    expect(readBefore[0]?.payload).toBeUndefined();
+
+    await writer.shutdown();
+  });
+
+  it("shreds minor DEKs and clears mixed-trace manifest attribution when isMinor arrives during blobStore.put", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tn-traj-postput-"));
+    tempDirs.push(dir);
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 17, 0, 0));
+    const baseBlobStore = new LocalFsTrajectoryBlobStore(dir);
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const keyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+
+    const adultPerson = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const minorPerson = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+    let enteredPut!: () => void;
+    const putEntered = new Promise<void>(resolve => {
+      enteredPut = resolve;
+    });
+    let releasePut!: () => void;
+    const putRelease = new Promise<void>(resolve => {
+      releasePut = resolve;
+    });
+    let gatedOnce = false;
+
+    const gatedBlobStore = {
+      kind: baseBlobStore.kind,
+      async put(key: string, bytes: Uint8Array, contentType: string) {
+        if (!gatedOnce) {
+          gatedOnce = true;
+          enteredPut();
+          await putRelease;
+        }
+        return baseBlobStore.put(key, bytes, contentType);
+      },
+      get: baseBlobStore.get.bind(baseBlobStore),
+      list: baseBlobStore.list.bind(baseBlobStore),
+      delete: baseBlobStore.delete.bind(baseBlobStore),
+    };
+
+    const writer = new BufferedTrajectoryWriter({
+      blobStore: gatedBlobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "w-postput",
+      flushIntervalMs: 0,
+    });
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-mixed-postput",
+      spanId: "sp-mixed-adult",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now(),
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_adult",
+      personId: adultPerson,
+      status: "ok",
+      payload: { note: "adult turn" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-mixed-postput",
+      spanId: "sp-mixed-minor",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 10,
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      status: "ok",
+      payload: { rawText: "teen secret" },
+    });
+
+    const flushPromise = writer.flush();
+    await putEntered;
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-other-minor-flag",
+      spanId: "sp-other-flag",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 20,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      isMinor: true,
+      status: "flagged",
+      payload: { rawText: "minor flag on another trace" },
+    });
+
+    releasePut();
+    await flushPromise;
+
+    expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
+    const mixedManifest = await manifestStore.getByTraceId("friends", "trace-mixed-postput");
+    expect(mixedManifest?.personId).toBeNull();
+    expect(mixedManifest?.flags).toContain("minor_redacted");
+
+    const mixedRead = await writer.readTrace("friends", "trace-mixed-postput", { decrypt: true });
+    expect(mixedRead).toHaveLength(2);
+    const minorSpanRead = mixedRead.find(s => s.spanId === "sp-mixed-minor");
+    expect(minorSpanRead?.payload).toBeUndefined();
+    expect(minorSpanRead?.payloadState).toBe("shredded");
+
+    await writer.shutdown();
+  });
 });
 
 describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
