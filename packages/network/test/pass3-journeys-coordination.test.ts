@@ -332,6 +332,14 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(weekendExcept).toContain("afternoon:Sun");
     expect(weekendExcept).toContain("evening:Sun");
     expect(weekendExcept).not.toContain("morning:Sun");
+    // "after work" is an evening daypart: excepting it removes only that
+    // evening, exactly like "except sun morning" removes only that morning.
+    const weekendExceptAfterWork = availabilityTags("free on weekends except Sunday after work", START, CITY_TZ.sf);
+        expect(weekendExceptAfterWork).toEqual([
+            "morning:Sun", "afternoon:Sun", "morning:Sat", "afternoon:Sat", "evening:Sat",
+          ]);
+        expect(availabilityTags("Sunday mornings work, but not Sunday after work", START, CITY_TZ.sf))
+      .toEqual(["morning:Sun"]);
 
     const evenings = availabilityTags("evenings work", START, CITY_TZ.sf);
     expect(evenings.filter(t => t.startsWith("evening:")).length).toBeGreaterThanOrEqual(5);
