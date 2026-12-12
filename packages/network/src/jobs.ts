@@ -243,7 +243,7 @@ export function parsePosting(body: string): PostingDraft {
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
   if (!d.title) {
-    const seeking = /\b(?:seeking|looking\s+for|need)\s+(?:an?\s+|the\s+)?(?!(?:to|work|employment|a\s+job)\b)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|to|who|asap|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText.replace(REFUSED_MODE, ","));
+    const seeking = /\b(?:seeking|looking\s+for|need)\s+(?:an?\s+|the\s+)?(?!(?:to|work|employment|a\s+job)\b)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|to|who|asap|starting|beginning|immediately|now|today|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText.replace(REFUSED_MODE, ","));
     const raw = seeking?.[1]?.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (raw && raw.length >= 2 && !/^(?:a|an|the|job|work|employment|cofounder|candidates?|applicants?|help)$/i.test(raw) && !/\bcofounder$/i.test(raw)) d.title = raw.toLowerCase();
   }
