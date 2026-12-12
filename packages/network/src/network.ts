@@ -7799,7 +7799,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
-    if (directInviteVouch(body) || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
+    if (directInviteVouch(body, "privacy") || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
     const bring = parseBringAFriendCommand(body);
     if (bring?.friendName) return true;
     const m = this.members.get(msg.memberId);
@@ -12999,7 +12999,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     const editsHome = parsed.privateHome !== undefined && parsed.privateHome !== !!waiting?.privateHome;
     if (waiting && !isGigCommand(body)) {
       const yn = this.yesNoOf(body);
-      if (waiting.ready && yn === "yes" && !editsHome) {
+      const editsWorkplace = (parsed.mode !== undefined && parsed.mode !== (waiting.mode ?? "onsite"))
+        || (parsed.area !== undefined && parsed.area !== waiting.area)
+        || (parsed.city !== undefined && parsed.city !== waiting.city);
+      if (waiting.ready && yn === "yes" && !editsHome && !editsWorkplace && !postingReplyQualified(body, { mode: waiting.mode })) {
         clear();
         const now = this.now();
         const gig: GigPosting = {
@@ -13027,7 +13030,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!r.ok) return reply(r.reason === "adults_only" ? GIG_COPY.adultsOnly : r.reason === "gig_scam_blocked" ? GIG_COPY.scamBlocked : POSTING_COPY.notReady);
         return reply(GIG_COPY.saved(gig.title));
       }
-      if (yn === "no") {
+      if (yn === "no" && !editsWorkplace) {
         clear();
         return reply(POSTING_COPY.dropped);
       }
@@ -13088,7 +13091,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const rateLabel = merged.rateMinCents === merged.rateMaxCents || !merged.rateMaxCents
       ? `$${Math.round(merged.rateMinCents! / 100)} ${merged.rateUnit ?? "fixed"}`
       : `$${Math.round(merged.rateMinCents! / 100)}-$${Math.round(merged.rateMaxCents / 100)} ${merged.rateUnit ?? "fixed"}`;
-    const whereLabel = (merged.mode ?? "onsite") === "remote" ? "remote" : (merged.area ?? "local").replace(/_/g, " ");
+    const whereLabel = merged.mode === "remote" ? "remote" : `${merged.mode ?? "onsite"} in ${(merged.area ?? "local").replace(/_/g, " ")}`;
     m.gigPosting = { ...merged, asks, ready: true };
     m.awaiting = { kind: "gig_posting", at: this.now() };
     return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}). Reply yes to post, edit a detail, or no to cancel.`);

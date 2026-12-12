@@ -222,9 +222,12 @@ export class PgPeopleStore implements PeopleStore {
     const [r] = await this.sql`select * from platform.age_floor where phone_hash = ${phoneHash}`;
     return r ? ageFloorOf(r) : undefined;
   }
-  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number) {
-    const run = (tx: SQL) => writeAgeReading(tx, personId, phoneHash, stated, at);
-    return effectiveAgeAt(await (typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql)), at);
+  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string) {
+    const run = async (tx: SQL) => {
+      if (enrollmentPhone !== undefined && (!personId || !await this.enrollmentOwnerAllowed(tx, personId, enrollmentPhone, phoneHash, at))) return;
+      return effectiveAgeAt(await writeAgeReading(tx, personId, phoneHash, stated, at), at);
+    };
+    return typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql);
   }
   async saveSignupAge(member: Membership, e164: string, phoneHash: string, age: SignupAge, at: number, transaction?: SQL): Promise<boolean> {
     const save = async (tx: SQL) => {

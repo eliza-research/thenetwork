@@ -89,8 +89,7 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
           // Whatever age was typed, the member gets the lowest age the phone ever stated.
           expect(c.joined.at(-1)!.age).toBe(Math.min(lowest, age));
         }
-        // Only an age the join read counts (an invite-only refusal never reads it).
-        if (res.status === 200 || res.body?.error === "under_age") lowest = Math.min(lowest, age);
+        if (res.status === 200 || res.body?.error === "under_age" || res.body?.error === "invite_only") lowest = Math.min(lowest, age);
         if (res.body?.error === "under_age") expect(lowest).toBeLessThan(13);
         if (res.status === 200) expect(lowest).toBeGreaterThanOrEqual(13);
         await c.api.accounts.leave(APPS[app], { e164: phone, personId: (await c.api.accounts.personFor(phone))?.id ?? null });
