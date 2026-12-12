@@ -132,42 +132,34 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Zip Line — No one under 5 feet allowed", tags: ["park"] })).toBe(0);
 });
 
-test("advertised attendance and inventory counts do not impose an age limit", () => {
-  expect(listedEventMinimumAge({ title: "Street Fair with 50+ attendees", tags: ["market"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Concert with 100+ participants", tags: ["music"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Meetup with 500+ members", tags: ["social"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Trail Run with 30+ runners", tags: ["running"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Expo with 50+ exhibitors", tags: ["market"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Showcase with 20+ performers", tags: ["music"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Cleanup with 60+ volunteers", tags: ["social"] })).toBe(0);
+test("explicit attendance estimates and inventory counts do not impose an age limit", () => {
+  expect(listedEventMinimumAge({ title: "Street Fair with 50+ attendees expected", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Concert expecting 100+ participants", tags: ["music"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Market with 15+ stalls", tags: ["market"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Gala with 25+ sponsors", tags: ["social"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Festival with 40+ food trucks", tags: ["food"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Fair with 100+ tickets", tags: ["music"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Dinner with 50+ seats", tags: ["food"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Workshop day with 20+ workshops", tags: ["art"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Conference with 5+ stages", tags: ["music"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Walk with 100+ photos", tags: ["art"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Bazaar with 50+ items", tags: ["market"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Market with 30+ products", tags: ["market"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Food fest with 25+ dishes", tags: ["food"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Oktoberfest with 40+ beers", tags: ["food"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Raffle with 100+ raffle prizes", tags: ["social"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Zine fest with 50+ pages", tags: ["books"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Seniors lunch with 65+ seniors expected", tags: ["food"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Singles meetup with 25+ singles", tags: ["social"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Fair with 30+ attendees", tags: ["market"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Fair with 12+ bands", tags: ["music"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Party with 8+ DJs", tags: ["music"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Meetup with 18+attendees", tags: ["social"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Fair with 21+members", tags: ["social"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Bar night with 18+mocktails", tags: ["food"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Lounge with 21+cocktails", tags: ["food"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Street Fair with 21 plus attendees", tags: ["market"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Meetup with 18 plus members", tags: ["social"] })).toBe(0);
-  expect(listedEventMinimumAge({ title: "Concert with 21 plus participants", tags: ["music"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Night market featuring 30+ food trucks." })).toBe(0);
   expect(listedEventMinimumAge({ title: "Rally expecting 80+ participants" })).toBe(0);
+});
+
+test("an ambiguous count cannot make a restricted event available to a minor", () => {
+  for (const [title, age] of [
+    ["Singles meetup with 25+ singles", 25],
+    ["Walk with 21+ guests", 21],
+    ["Lounge with 18+ tickets", 18],
+    ["Workshop with 18+ attendees", 18],
+    ["Fair with 21+members", 21],
+    ["Concert with 21 plus participants", 21],
+    ["Festival with 21+ stages", 21],
+    ["Outdoor event with 18+ seats", 18],
+    ["Seniors lunch with 65+ seniors expected", 65],
+    ["Ages 21+ with 40+ food trucks", 21],
+  ] as const) {
+    const minimum = listedEventMinimumAge({ title, tags: ["All ages"] });
+    expect(minimum, title).toBe(age);
+    expect(soloEventAgeAllowed(16, minimum, true)).toBe(false);
+  }
 });
 
 test("an attendance or inventory noun cannot cancel a stated age limit", () => {
@@ -193,7 +185,7 @@ test("an attendance or inventory noun cannot cancel a stated age limit", () => {
   expect(listedEventMinimumAge({ title: "Seniors lunch 65+ seniors", tags: ["food"] })).toBe(65);
   expect(listedEventMinimumAge({ title: "Open to 65+ seniors" })).toBe(65);
   expect(listedEventMinimumAge({ title: "Workshop 18+", description: "Participants welcome." })).toBe(18);
-  expect(listedEventMinimumAge({ title: "Jazz 21+", description: "Concert with 100+ participants" })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Jazz 21+", description: "Concert expecting 100+ participants" })).toBe(21);
   expect(listedEventMinimumAge({ title: "Rooftop Jazz — 21+ only", tags: ["music"] })).toBe(21);
   expect(listedEventMinimumAge({ title: "Late Lounge — 21+ nightclub", tags: ["nightlife"] })).toBe(21);
 });
