@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, extractProfile } from "../src/classify.ts";
+import { areaOf, extractProfile, extractTargetCity } from "../src/classify.ts";
 
 describe("areaOf city scoping", () => {
   it("does not learn another city's neighborhood as home", () => {
@@ -39,5 +39,19 @@ describe("areaOf city scoping", () => {
     expect(areaOf("no doubt I'm in Williamsburg", "nyc").area).toBe("Williamsburg");
     expect(areaOf("no worries I'm in Williamsburg", "nyc").area).toBe("Williamsburg");
     expect(areaOf("no problem I'm in Williamsburg", "nyc").area).toBe("Williamsburg");
+  });
+});
+
+describe("extractTargetCity", () => {
+  it("reads a later non-launch city after an earlier launch city or neighborhood", () => {
+    expect(extractTargetCity("I moved to Chicago and then moved to Austin")).toBe("Austin");
+    expect(extractTargetCity("I moved to Williamsburg and then moved to Austin")).toBe("Austin");
+    expect(extractTargetCity("visiting Brooklyn this week and visiting Austin next week")).toBe("Austin");
+    expect(extractProfile("I moved to Chicago and then moved to Austin").targetCity).toBe("Austin");
+  });
+  it("keeps the launch-city and single-city readings", () => {
+    expect(extractTargetCity("I moved to Austin")).toBe("Austin");
+    expect(extractTargetCity("I moved to Chicago")).toBeUndefined();
+    expect(extractTargetCity("any events in Austin")).toBe("Austin");
   });
 });
