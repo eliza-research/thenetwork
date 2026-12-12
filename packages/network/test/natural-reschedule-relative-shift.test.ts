@@ -167,6 +167,24 @@ describe("parseNaturalReschedule relative duration shifts", () => {
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 15 * MINUTE });
     expect(parseNaturalReschedule("push it back forty-five minutes", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 45 * MINUTE });
+    expect(parseNaturalReschedule("move it thirteen minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 13 * MINUTE });
+    expect(parseNaturalReschedule("move it nineteen minutes earlier", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 19 * MINUTE });
+    expect(parseNaturalReschedule("move it twenty-one minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 21 * MINUTE });
+    expect(parseNaturalReschedule("move it twenty one minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 21 * MINUTE });
+    expect(parseNaturalReschedule("move it forty-two minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 42 * MINUTE });
+    expect(parseNaturalReschedule("move it sixty minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 60 * MINUTE });
+    expect(parseNaturalReschedule("push it back twenty-one minutes", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 21 * MINUTE });
+    expect(parseNaturalReschedule("move it an hour and forty-two minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 102 * MINUTE });
+    expect(parseNaturalReschedule("move it one hundred and five minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toBeUndefined();
     expect(parseNaturalReschedule("move it two hours and thirty minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 150 * MINUTE });
     expect(parseNaturalReschedule("move it an hour and thirty minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
@@ -182,6 +200,22 @@ describe("parseNaturalReschedule relative duration shifts", () => {
       .toBeUndefined();
     expect(parseNaturalReschedule("move it two days later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toBeUndefined();
+  });
+
+  it.each([
+    "move it one hundred twenty five minutes later",
+    "move it one hundred and twenty-one minutes earlier",
+    "move it a hundred and 35 minutes later",
+    "move it one hundred and twenty hours and thirteen minutes later",
+    "move it 120 hours and thirteen minutes later",
+    "push it back an hour and one hundred twenty-five minutes",
+  ])("does not propose a partial duration for %s", text => {
+    expect(parseNaturalReschedule(text, { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT })).toBeUndefined();
+  });
+
+  it("keeps an unrelated hundred separate from the requested duration", () => {
+    expect(parseNaturalReschedule("I have a hundred emails, move it twenty five minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 25 * MINUTE });
   });
 
   it("reads delay/postpone by-amount shifts as later shifts", () => {

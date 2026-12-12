@@ -210,17 +210,18 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 }
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
-  const range = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+  const range = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
   if (!range) return undefined;
-  const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * 100);
-  const hi = Math.round(Number((range[5] ?? range[1]!).replaceAll(",", "")) * 100);
+  const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
+  const hi = range[6] === undefined ? lo
+    : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
   if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
   const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
     const t = (token ?? "").toLowerCase();
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
   };
-  const firstUnit = toUnit(range[2] ?? range[3] ?? range[4]);
-  const secondUnit = toUnit(range[6] ?? range[7] ?? range[8]);
+  const firstUnit = toUnit(range[3] ?? range[4] ?? range[5]);
+  const secondUnit = toUnit(range[8] ?? range[9] ?? range[10]);
   if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
   const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? "fixed";
   return { unit, minCents: lo, maxCents: hi };

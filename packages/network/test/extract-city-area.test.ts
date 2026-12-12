@@ -28,3 +28,22 @@ describe("validateUnderstood targetCity", () => {
     expect(validateUnderstood({ targetCity: "Winston-Salem" }).targetCity).toBe("Winston-Salem");
   });
 });
+
+describe("validateUnderstood typographic apostrophes", () => {
+  it("resolves an area written with a curly apostrophe or extra whitespace", () => {
+    expect(validateUnderstood({ area: "Hell\u2019s Kitchen" }).area).toBe("Hell's Kitchen");
+    expect(validateUnderstood({ area: "Hell's  Kitchen" }).area).toBe("Hell's Kitchen");
+    expect(validateUnderstood({ area: "Hell's\u00a0Kitchen" }).area).toBe("Hell's Kitchen");
+    expect(validateUnderstood({ area: "  williamsburg " }).area).toBe("Williamsburg");
+    expect(() => validateUnderstood({ area: "Hell\u2019s Kitchenn" })).toThrow("bad_area");
+  });
+
+  it("accepts target cities with curly or leading apostrophes", () => {
+    for (const city of ["L\u2019Aquila", "Coeur d\u2019Alene", "\u2019s-Hertogenbosch", "'s-Hertogenbosch"]) {
+      expect(validateUnderstood({ targetCity: city }).targetCity).toBe(city);
+    }
+    for (const city of ["-Austin", "'-Austin", "A"]) {
+      expect(() => validateUnderstood({ targetCity: city })).toThrow("bad_target_city");
+    }
+  });
+});

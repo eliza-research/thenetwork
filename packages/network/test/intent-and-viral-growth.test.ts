@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY, isVenueAllAges, LeakGuard } from "@thenetwork/core";
 import { extractSlopProfile } from "@thenetwork/engine/src/packs/dating/extract.ts";
-import { classify, extractProfile } from "../src/classify.ts";
+import { classify, extractProfile, extractTargetCity } from "../src/classify.ts";
 import { buildBringAFriendInviteCopy } from "../src/copy.ts";
 import { parseExchangeCommand } from "../src/exchange.ts";
 import { understandPrompt, validateUnderstood } from "../src/extract.ts";
@@ -156,6 +156,15 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     const sfFallbacks = soloVenueFallbacks("sf");
     expect(sfFallbacks.length).toBeGreaterThan(0);
     expect(sfFallbacks.some(v => isVenueAllAges(v))).toBe(true);
+  });
+
+  test("extractTargetCity keeps non-ASCII city names whole", () => {
+    expect(extractTargetCity("I just moved to São Paulo and want cool events")).toBe("São Paulo");
+    expect(extractTargetCity("I just moved to Sa\u0303o Paulo")).toBe("Sa\u0303o Paulo");
+    expect(extractTargetCity("new to München, looking for events")).toBe("München");
+    expect(extractTargetCity("visiting Łódź this week")).toBe("Łódź");
+    expect(extractTargetCity("events in Montréal please")).toBe("Montréal");
+    expect(extractTargetCity("I just moved to Austin123")).toBeUndefined();
   });
 });
 
