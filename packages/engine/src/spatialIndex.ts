@@ -82,7 +82,7 @@ export function latLonToHex(lat: number, lon: number, res: HexResolution = 6): H
 }
 
 export function hexGridDisk(center: HexCell, k: number): string[] {
-  const ring = Math.max(0, Math.floor(k));
+  const ring = Number.isFinite(k) ? Math.max(0, Math.floor(k)) : 0;
   const out: string[] = [];
   for (let dq = -ring; dq <= ring; dq++) {
     const rLo = Math.max(-ring, -dq - ring);
@@ -635,10 +635,12 @@ export class SpatialIndex {
     if (opts.pool !== undefined) {
       if (shouldUseExactScan(opts.pool.length, EXACT_SCAN_THRESHOLD)) {
         const exactIds: MemberId[] = [];
+        const seenSlots = new Set<number>();
         for (let i = 0; i < opts.pool.length; i++) {
           const id = opts.pool[i]!;
           const slot = this.idToSlot.get(id);
-          if (slot === undefined) continue;
+          if (slot === undefined || seenSlots.has(slot)) continue;
+          seenSlots.add(slot);
           if (passesHardGates(slot)) exactIds.push(id);
         }
         return { ids: exactIds, exact: true };
@@ -646,7 +648,7 @@ export class SpatialIndex {
       poolMask = new Uint8Array(M);
       for (let i = 0; i < opts.pool.length; i++) {
         const slot = this.idToSlot.get(opts.pool[i]!);
-        if (slot !== undefined) {
+        if (slot !== undefined && !poolMask[slot]) {
           poolMask[slot] = 1;
           shardSlots.push(slot);
         }
