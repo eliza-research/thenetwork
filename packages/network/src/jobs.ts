@@ -62,12 +62,20 @@ export interface PostingRef { id: string; seat: MemberId; title: string; active:
 
 export const MAX_OPENINGS = maxOpenings;
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
-const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, a: 1, an: 1 };
+const WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, a: 1, an: 1,
+};
+// Spelled counts read whole past ten ("twenty one openings" is 21, never the unit 1), and a stated
+// count over the fifty-opening cap is recorded so the intake asks for a correction instead of
+// silently defaulting to one (spec/postingPolicy.md, "A posting has between one and fifty openings").
+const SPELLED_COUNT = "(?:(?:one|a)\\s+hundred(?:\\s+and)?(?:\\s+(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine))?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|ten)";
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
-const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|one|two|three|four|five|six|seven|eight|nine|ten)`;
+const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
-const TITLE_OPENING_COUNT = /\bhiring\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\b)(?=[a-z][a-z /&+.-]*?(?:\s*(?:[,.;(]|$|\$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d)))/i;
+const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(\\d+|${SPELLED_COUNT})\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
@@ -168,7 +176,10 @@ const SITE_CLAUSE_END = /\b(?:but|where|paying|must have|nice to have|and (?:i|w
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
 function readOpeningCount(text: string): number {
-  const count = WORDS[text.toLowerCase()] ?? Number(text);
+  const words = text.toLowerCase().split(/[- ]+/).filter(word => word !== "and");
+  const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
+    ? words.reduce((sum, word) => sum + (word === "hundred" ? 100 : WORDS[word]!), 0) - (words.includes("hundred") && words[0] !== "hundred" ? 1 : 0)
+    : Number(text);
   return Number.isSafeInteger(count) ? count : 0;
 }
 
