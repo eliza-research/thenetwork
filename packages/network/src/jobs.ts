@@ -291,12 +291,14 @@ export function parsePosting(body: string): PostingDraft {
   }
   for (const label of t.matchAll(/\b(?:key\s+|core\s+)?skills\s*:\s*/gi)) {
     const start = label.index + label[0].length;
-    const section = t.slice(start).split(/[.;]/, 1)[0]!;
+    const rest = t.slice(start);
+    const next = /\b(?:preferred(?:\s+qualifications?)?|requirements?|qualifications?|required(?:\s+(?:skills?|experience))?|bonus\s+(?:points?|skills?)|must(?:[- ]haves?|\s+have|\s+know)?|nice[- ]to[- ]haves?|(?:key\s+|core\s+)?skills)\s*:/i.exec(rest);
+    const section = rest.slice(0, next?.index).split(/[.;]/, 1)[0]!.replace(/,\s*$/, "");
     const skills = list(section);
     if (!skills.length) continue;
     const known = new Set((d.must ?? []).map(x => x.skill));
     d.must = [...(d.must ?? []), ...skills.map(x => {
-      const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
+      const level = /^(.*?)(?:\s+\(?|\s*\(\s*)(?:level\s*)?([0-5])\)?$/i.exec(x);
       return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
     }).filter(x => x.skill && !known.has(x.skill))];
     const end = start + section.length;
