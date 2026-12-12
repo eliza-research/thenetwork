@@ -112,11 +112,16 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   const rejectedMinor = new Set<string>();
 
   let cursor = 0;
-  for (const rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
+  for (let rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
     const clauseStart = trimmed.indexOf(rawClause, cursor);
     cursor = clauseStart + rawClause.length;
     if (clauseStart >= 0 && quoteOpen[clauseStart]) continue;
-    if (THIRD_PARTY_RE.test(rawClause)) continue;
+    const thirdParty = THIRD_PARTY_RE.exec(rawClause);
+    if (thirdParty) {
+      const beforeThirdParty = rawClause.slice(0, thirdParty.index);
+      if (!/(?:,|\bwith|\band)\s*$/i.test(beforeThirdParty)) continue;
+      rawClause = beforeThirdParty;
+    }
 
     const norm = normalizeTagPhrase(rawClause);
     if (!norm) continue;
