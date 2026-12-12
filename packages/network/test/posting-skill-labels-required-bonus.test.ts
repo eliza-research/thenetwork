@@ -9,6 +9,10 @@ test("required labels read as must skills", () => {
     { skill: "python", level: 2 },
   ]);
   expect(parsePosting(base + "Required skills: SQL").must).toEqual([{ skill: "sql", level: 2 }]);
+  expect(parsePosting(base + "Required experience: SQL, Python").must).toEqual([
+    { skill: "sql", level: 2 },
+    { skill: "python", level: 2 },
+  ]);
 });
 
 test("bonus labels read as nice skills", () => {
