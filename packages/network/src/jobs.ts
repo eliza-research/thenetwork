@@ -153,10 +153,23 @@ function updatePosting(t: string): RegExpExecArray | undefined {
   return hasJobField ? update : undefined;
 }
 
+// A trailing "please don't" is a refusal, not a close.
+// CLOSE_POSTING's punctuation lookahead would otherwise match
+// "close my post, please don't" before the refusal and read back a
+// close the member just declined.
+const TRAILING_NEGATION =
+  /(?:^|[\s,;:.!?])(?:please\s+)?(?:don't|do not|never(?:\s+mind)?)(?:\s+(?:do|close|take\s+down|remove|cancel|delete)(?:\s+(?:it|that|this))?)?\s*[.!?]*$/i;
+
+function closePosting(t: string): RegExpExecArray | undefined {
+  const close = CLOSE_POSTING.exec(t);
+  if (!close || TRAILING_NEGATION.test(t)) return undefined;
+  return close;
+}
+
 function filledPosting(t: string): RegExpExecArray | undefined {
   const filled = FILLED_POSTING.exec(t);
   if (!filled) return undefined;
-  if (/\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
+  if (TRAILING_NEGATION.test(t) || /\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
     || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
   return filled;
 }
@@ -175,7 +188,7 @@ function isBareHiringPost(t: string): boolean {
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
+  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || closePosting(t) !== undefined || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -439,7 +452,7 @@ export function readPostingText(body: string, ctx: {
 }): IntakeStep | undefined {
   const t = commandText(body);
   const update = updatePosting(t);
-  const close = CLOSE_POSTING.exec(t);
+  const close = closePosting(t);
   let filled = filledPosting(t);
   if (filled && !close && !/^\s*we\s+/i.test(t)) {
     const open = ctx.postings.filter(p => p.active);
