@@ -15,3 +15,15 @@ test("existing skill labels are unchanged", () => {
   expect(parsePosting(base + "Preferred: dbt").nice).toEqual(["dbt"]);
   expect(parsePosting(base + "must have SQL").must).toEqual([{ skill: "sql", level: 2 }]);
 });
+
+test("a following label bounds the Skills section and versioned skills keep their digit", () => {
+  expect(parsePosting(base + "Skills: SQL, Preferred: dbt")).toMatchObject({
+    must: [{ skill: "sql", level: 2 }],
+    nice: ["dbt"],
+  });
+  expect(parsePosting(base + "Skills: HTML5, CSS3, SQL (3)").must).toEqual([
+    { skill: "html5", level: 2 },
+    { skill: "css3", level: 2 },
+    { skill: "sql", level: 3 },
+  ]);
+});
