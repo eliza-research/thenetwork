@@ -432,7 +432,7 @@ export const SIM_HOME_ZIPS: readonly string[] = [
 const BY_ZIP = new Map(ZIPS.map(z => [z.zip, z]));
 /** The 5-digit zip in a member's text ("10025", "10025-1234", "zip 10025"); undefined if none. */
 export function normalizeZip(text: string | undefined): string | undefined {
-  return text?.match(/(?<!\d)(\d{5})(?:-\d{4})?(?!\d|-\d)/)?.[1];
+  return text?.match(/(?<!\d|\d-)(\d{5})(?:-\d{4})?(?!\d|-\d)/)?.[1];
 }
 /** The centroid of a known zip (ZIP+4 and surrounding text are accepted); undefined for an unknown zip. */
 export const zipCentroid = (zip: string): ZipCentroid | undefined => BY_ZIP.get(normalizeZip(zip) ?? zip);
