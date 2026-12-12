@@ -240,9 +240,20 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
     rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
   }
+  let spelled: RegExpExecArray | null = null;
+  if (!dollars && !/\$\s*\d/.test(text)) {
+    spelled = new RegExp(String.raw`(?<![\w$./+-])(?:(${SPELLED_COUNT})\s+(?:dollars?\s+)?(?:-|–|—|to)\s+)?(${SPELLED_COUNT})\s+dollars?\s+(?:(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))\b`, "i").exec(text);
+    if (spelled && /^\s*(?:-|–|—|to)\s+(?:\w+[-\s]+){0,4}dollars?\b/i.test(text.slice(spelled.index + spelled[0].length))) return { conflict: true };
+    if (spelled) {
+      const hi = readOpeningCount(spelled[2]!);
+      const lo = spelled[1] ? readOpeningCount(spelled[1]) : hi;
+      if (lo > 0 && hi > 0) rateText = "$" + lo + (spelled[1] ? "-$" + hi : "") + " " + (spelled[3] ? "per " + spelled[3] : spelled[4]);
+      else spelled = null;
+    }
+  }
   const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
   if (!range) return undefined;
-  const matched = dollars ?? range;
+  const matched = dollars ?? spelled ?? range;
   const prefix = text.slice(0, matched.index);
   const lead = GIG_RATE_LEAD.exec(prefix);
   const tail = text.slice(matched.index + matched[0].length).trimStart();
@@ -255,7 +266,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
   const hi = range[6] === undefined || duration ? lo
     : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
-  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || lead ? { conflict: true } : undefined;
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || spelled || lead ? { conflict: true } : undefined;
   const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
     const t = (token ?? "").toLowerCase();
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
