@@ -133,16 +133,16 @@ export class DefaultPhoneCarrierChecker implements PhoneCarrierChecker {
   private readonly blockedCarriers: Set<string>;
 
   constructor(blockedCarriers: readonly string[] = ["google_voice", "textnow", "bandwidth_voip", "burner"]) {
-    this.blockedCarriers = new Set(blockedCarriers.map((c) => c.trim().toLowerCase()));
+    this.blockedCarriers = new Set(blockedCarriers.map((c) => c.trim().toLowerCase().replace(/[\s-]+/g, "_")));
   }
 
   checkLine(phoneNumber?: string, hintedLineType?: string, explicitIsVoip?: boolean): PhoneCarrierLookupResult {
-    const lineType = (hintedLineType ?? "mobile").trim().toLowerCase();
+    const lineType = (hintedLineType ?? "mobile").trim().toLowerCase().replace(/[\s-]+/g, "_");
     const isVoip =
       explicitIsVoip === true ||
       VOIP_LINE_TYPES.has(lineType) ||
       this.blockedCarriers.has(lineType) ||
-      (phoneNumber !== undefined && phoneNumber.trim().length > 0 && !/^\+?[1-9]\d{6,14}$/.test(phoneNumber.trim()));
+      (phoneNumber !== undefined && phoneNumber.trim().length > 0 && !/^\+?[1-9]\d{6,14}$/.test(phoneNumber.replace(/[\s().-]/g, "")));
     return {
       lineType: lineType || "unknown",
       isVoip,
