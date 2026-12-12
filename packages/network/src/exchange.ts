@@ -170,9 +170,6 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
   if (!q) return { ok: false, reason: "not_found" };
   const tokens = q.split(/[^a-z0-9]+/).filter(t => t.length >= 2);
   if (!tokens.length) return { ok: false, reason: "not_found" };
-  // Whole words only (a trailing plural s/es aside): a substring match lets
-  // "close my car listing" close a "Cardboard boxes" listing, or "art" a
-  // "Party supplies" one, when it is the member's only listing.
   const matches = items.filter(item => {
     const words = new Set(
       `${item.title} ${item.subCategory.replace(/_/g, " ")}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),

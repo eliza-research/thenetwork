@@ -109,12 +109,9 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       { ref: "EX-BBBBBBBBBBBB", title: "Party supplies", subCategory: "items_general" },
       { ref: "EX-CCCCCCCCCCCC", title: "Two road bikes", subCategory: "items_general" },
     ];
-    // "close my car listing" / "close my art listing" name no listing here:
-    // a substring of a title word is not the word the member said.
     expect(resolveMemberExchangeTarget(items, { query: "car" })).toEqual({ ok: false, reason: "not_found" });
     expect(resolveMemberExchangeTarget(items, { query: "art" })).toEqual({ ok: false, reason: "not_found" });
     expect(resolveMemberExchangeTarget(items, { query: "cardboard" })).toEqual({ ok: true, item: items[0] });
-    // A plural on either side still names the same listing.
     expect(resolveMemberExchangeTarget(items, { query: "bike" })).toEqual({ ok: true, item: items[2] });
     expect(resolveMemberExchangeTarget(items, { query: "boxes" })).toEqual({ ok: true, item: items[0] });
   });
