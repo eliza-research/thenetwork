@@ -246,9 +246,29 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
     rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
   }
+  let spelled: RegExpExecArray | null = null;
+  if (!dollars && !/\$\s*\d/.test(text)) {
+    const bareUnit = new RegExp(String.raw`(?<![\w$./+-])(?:(${SPELLED_COUNT})\s+(?:-|–|—|to)\s+)?(${SPELLED_COUNT})\s+(?:(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|flat))\b`, "i").exec(text);
+    const leadUnit = bareUnit ? null : new RegExp(String.raw`\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*(${SPELLED_COUNT})(?:\s+dollars?)?\b`, "i").exec(text);
+    spelled = bareUnit ?? leadUnit;
+    if (spelled) {
+      const after = text.slice(spelled.index + spelled[0].length);
+      if (GIG_DOLLAR_RATE.test(after) || new RegExp(String.raw`(?<![\w$./+-])${SPELLED_COUNT}\s+(?:(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|flat)\b`, "i").test(after)) return { conflict: true };
+      if (bareUnit) {
+        const hi = readOpeningCount(bareUnit[2]!);
+        const lo = bareUnit[1] ? readOpeningCount(bareUnit[1]) : hi;
+        if (lo > 0 && hi > 0) rateText = "$" + lo + (bareUnit[1] ? "-$" + hi : "") + " " + (bareUnit[3] ? "per " + bareUnit[3] : bareUnit[4]);
+        else spelled = null;
+      } else {
+        const amount = readOpeningCount(leadUnit![2]!);
+        if (amount > 0) rateText = "$" + amount + " " + leadUnit![1];
+        else spelled = null;
+      }
+    }
+  }
   const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
   if (!range) return undefined;
-  const matched = dollars ?? range;
+  const matched = dollars ?? spelled ?? range;
   const prefix = text.slice(0, matched.index);
   const lead = GIG_RATE_LEAD.exec(prefix);
   const tail = text.slice(matched.index + matched[0].length).trimStart();
@@ -263,7 +283,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
   const hi = range[6] === undefined || duration ? lo
     : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
-  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || lead || usd ? { conflict: true } : undefined;
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || spelled || lead || usd ? { conflict: true } : undefined;
   const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
     const t = (token ?? "").toLowerCase();
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
