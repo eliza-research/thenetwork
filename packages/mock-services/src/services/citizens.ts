@@ -2188,6 +2188,46 @@ export async function handleCitizensControlRequest(
     const archetypeRaw = strField(body, "archetype", "enthusiastic_responder") as CitizenArchetype;
     const archetype = ALL_CITIZEN_ARCHETYPES.includes(archetypeRaw) ? archetypeRaw : "enthusiastic_responder";
     const citizenId = strField(body, "citizenId") || ctx.registry.nextId(ctx.state, `cit_${city}`);
+    const explicitEmail = strField(body, "email");
+    if (explicitEmail) {
+      const owner = reg.byEmail.get(explicitEmail.toLowerCase());
+      if (owner && owner !== citizenId) {
+        return jsonResponse(
+          { ok: false, error: "citizen_identity_conflict", field: "email", citizenId: owner },
+          409,
+        );
+      }
+    }
+    const explicitPhone = strField(body, "phone");
+    if (explicitPhone) {
+      const owner = reg.byPhone.get(normalizePhone(explicitPhone));
+      if (owner && owner !== citizenId) {
+        return jsonResponse(
+          { ok: false, error: "citizen_identity_conflict", field: "phone", citizenId: owner },
+          409,
+        );
+      }
+    }
+    const explicitHandle = strField(body, "linkedinHandle");
+    if (explicitHandle) {
+      const owner = reg.byLinkedinHandle.get(normalizeHandle(explicitHandle));
+      if (owner && owner !== citizenId) {
+        return jsonResponse(
+          { ok: false, error: "citizen_identity_conflict", field: "linkedinHandle", citizenId: owner },
+          409,
+        );
+      }
+    }
+    const explicitApollo = strField(body, "apolloPersonId");
+    if (explicitApollo) {
+      const owner = reg.byApolloId.get(explicitApollo);
+      if (owner && owner !== citizenId) {
+        return jsonResponse(
+          { ok: false, error: "citizen_identity_conflict", field: "apolloPersonId", citizenId: owner },
+          409,
+        );
+      }
+    }
     const liHandle = strField(body, "linkedinHandle") || `${slugifyPart(firstName)}-${slugifyPart(lastName)}-${citizenId}`;
     const company = strField(body, "company", `${lastName} Co`);
     const companyDomain = strField(body, "companyDomain") || `${slugifyPart(company)}.example`;
