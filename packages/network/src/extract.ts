@@ -83,8 +83,18 @@ export function knownAreaTerms(): string[] {
   return [...out].filter(a => a.length >= 3).sort((a, b) => b.length - a.length);
 }
 
+/**
+ * Comparison key for area names: case-folded, typographic apostrophes folded to
+ * a straight quote, and whitespace runs collapsed. The extractor is an LLM, so
+ * "Hell\u2019s Kitchen" (curly apostrophe) or a double space is the same area as
+ * "Hell's Kitchen" and must not fail validation for the whole message.
+ */
+function foldAreaKey(value: string): string {
+  return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/\s+/g, " ");
+}
+
 export function resolveKnownArea(area: string, city?: City): string | undefined {
-  const low = area.trim().toLowerCase();
+  const low = foldAreaKey(area);
   if (!low) return undefined;
   const citySpec = city ? getCity(city) : undefined;
   if (citySpec) {
@@ -92,20 +102,20 @@ export function resolveKnownArea(area: string, city?: City): string | undefined 
       if (n.name === area) return n.name;
     }
     for (const n of citySpec.neighborhoods) {
-      if (n.name.toLowerCase() === low) return n.name;
+      if (foldAreaKey(n.name) === low) return n.name;
     }
     for (const n of citySpec.neighborhoods) {
-      if (n.aliases.some(a => a.trim().toLowerCase() === low)) return n.name;
+      if (n.aliases.some(a => foldAreaKey(a) === low)) return n.name;
     }
   }
   const areas = knownAreas();
   if (areas.has(area)) return area;
   for (const name of areas) {
-    if (name.toLowerCase() === low) return name;
+    if (foldAreaKey(name) === low) return name;
   }
   for (const spec of listCities()) {
     for (const n of spec.neighborhoods) {
-      if (n.aliases.some(a => a.trim().toLowerCase() === low)) return n.name;
+      if (n.aliases.some(a => foldAreaKey(a) === low)) return n.name;
     }
   }
   return undefined;
@@ -340,7 +350,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (r.targetCity !== null && r.targetCity !== undefined) {
     if (typeof r.targetCity !== "string") throw new Error("bad_target_city");
     const cleaned = r.targetCity.trim();
-    if (cleaned.length > 60 || (cleaned.length > 0 && !/^\p{L}[\p{L}\p{M} .'-]{1,59}$/u.test(cleaned))) {
+    if (cleaned.length > 60 || (cleaned.length > 0 && !/^(?:\p{L}[\p{L}\p{M} .\u2019'-]{1,59}|['\u2019]\p{L}[\p{L}\p{M} .\u2019'-]{1,58})$/u.test(cleaned))) {
       throw new Error("bad_target_city");
     }
     if (cleaned) targetCity = cleaned;
