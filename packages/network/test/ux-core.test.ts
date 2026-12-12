@@ -103,6 +103,19 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("resolveMemberExchangeTarget matches whole title words, not substrings", () => {
+    const items: Pick<ExchangeItem, "ref" | "title" | "subCategory">[] = [
+      { ref: "EX-AAAAAAAAAAAA", title: "Cardboard boxes", subCategory: "items_free" },
+      { ref: "EX-BBBBBBBBBBBB", title: "Party supplies", subCategory: "items_general" },
+      { ref: "EX-CCCCCCCCCCCC", title: "Two road bikes", subCategory: "items_general" },
+    ];
+    expect(resolveMemberExchangeTarget(items, { query: "car" })).toEqual({ ok: false, reason: "not_found" });
+    expect(resolveMemberExchangeTarget(items, { query: "art" })).toEqual({ ok: false, reason: "not_found" });
+    expect(resolveMemberExchangeTarget(items, { query: "cardboard" })).toEqual({ ok: true, item: items[0] });
+    expect(resolveMemberExchangeTarget(items, { query: "bike" })).toEqual({ ok: true, item: items[2] });
+    expect(resolveMemberExchangeTarget(items, { query: "boxes" })).toEqual({ ok: true, item: items[0] });
+  });
+
   test("parseExchangeCommand keeps a priced smoke-free or free-delivery listing paid, not free", () => {
     const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
     const apartment = parseExchangeCommand("list smoke-free 1br apartment $2400/mo in Brooklyn", ctx);
