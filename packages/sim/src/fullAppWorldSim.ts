@@ -404,7 +404,7 @@ export function trackFullAppTraffic(log: TrafficLog) {
   });
   return {
     stop,
-    snapshot(externalEgressBlocked: number): FullAppTrafficSummary {
+    snapshot(externalEgressBlocked: number) {
       return {
         totalRequests,
         byService: { ...byService },
@@ -414,7 +414,7 @@ export function trackFullAppTraffic(log: TrafficLog) {
         llmOpenAiFallbackCalls,
         manifestServicesHit: [...hit].sort(),
         manifestServicesCount: hit.size,
-      };
+      } satisfies FullAppTrafficSummary;
     },
   };
 }
