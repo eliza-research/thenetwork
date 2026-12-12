@@ -12,7 +12,7 @@
  * - POST /mock/corp/video-avatar/sessions/:id/end        Idempotently end session & finalize cost metering (never double-meters)
  */
 
-import { ADULT_AGE } from "@thenetwork/core";
+import { ADULT_AGE, MAX_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
   emitCorpWebhook,
@@ -129,7 +129,7 @@ export async function handleCorpVideoAvatarRequest(
     const accreditedVerified = body.accreditedVerified === true || body.accreditedInvestor === true;
 
     // 0. Minor exclusion wall (strictly adult-only commercial/outreach video calls).
-    const counterpartyAge = typeof body.counterpartyAge === "number" ? body.counterpartyAge : ADULT_AGE;
+    const counterpartyAge = numField(body, "counterpartyAge", ADULT_AGE);
     if (body.isMinor === true || body.counterpartyIsMinor === true || counterpartyAge < ADULT_AGE) {
       const reason = "Autonomous video avatar outreach strictly excludes minors.";
       st.rejectedAttempts.push({ code: "MINOR_OUTREACH_PROHIBITED", reason, atMs: nowMs });
@@ -139,6 +139,15 @@ export async function handleCorpVideoAvatarRequest(
         service: "corp_video_avatar",
         response: jsonResponse(errBody, 403),
         responseSummary: { code: "MINOR_OUTREACH_PROHIBITED" },
+      };
+    }
+
+    if (counterpartyAge > MAX_AGE) {
+      const errBody = { ok: false, code: "INVALID_COUNTERPARTY_AGE", error: `Video outreach requires a counterparty age of ${MAX_AGE} or less.` };
+      idem.save(403, errBody);
+      return {
+        service: "corp_video_avatar",
+        response: jsonResponse(errBody, 403),
       };
     }
 
