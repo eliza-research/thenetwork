@@ -497,6 +497,24 @@ export async function handleStripeRequest(
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "payout amount must be positive" } }, 400, headers), rateLimit: rateMeta };
       }
+      const currency = strField(body, "currency", "usd").toLowerCase();
+      if (currency !== "usd") {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            {
+              error: {
+                type: "invalid_request_error",
+                code: "from_balance_unsupported_currency",
+                message: `Balance does not support currency '${currency}'; supported currency is 'usd'`,
+              },
+            },
+            400,
+            headers,
+            ),
+          rateLimit: rateMeta,
+        };
+      }
       if (amount > ctx.state.stripeBalanceCents) {
         return {
           service: "stripe",
@@ -510,7 +528,7 @@ export async function handleStripeRequest(
         id,
         object: "payout",
         amount,
-        currency: strField(body, "currency", "usd").toLowerCase(),
+        currency,
         destination: strField(body, "destination", "ba_mock"),
         description: strField(body, "description", ""),
         status: "paid",
@@ -707,8 +725,26 @@ export async function handleStripeRequest(
           ),
           rateLimit: rateMeta,
         };
-      }
-      if (amount > ctx.state.stripeBalanceCents) {
+        }
+        const currency = strField(body, "currency", "usd").toLowerCase();
+        if (currency !== "usd") {
+          return {
+            service: "stripe",
+            response: jsonResponse(
+              {
+                error: {
+                  type: "invalid_request_error",
+                  code: "from_balance_unsupported_currency",
+                  message: `Balance does not support currency '${currency}'; supported currency is 'usd'`,
+                },
+              },
+              400,
+              headers,
+              ),
+            rateLimit: rateMeta,
+          };
+        }
+        if (amount > ctx.state.stripeBalanceCents) {
         return {
           service: "stripe",
           response: jsonResponse(
@@ -720,7 +756,6 @@ export async function handleStripeRequest(
         };
       }
       const id = ctx.registry.nextId(ctx.state, "tr");
-      const currency = strField(body, "currency", "usd").toLowerCase();
       const destination = strField(body, "destination", "acct_mock");
       const description = strField(body, "description") || undefined;
       const transferGroup = strField(body, "transfer_group") || undefined;
