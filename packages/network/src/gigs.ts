@@ -261,6 +261,23 @@ const GIG_REFUSED_MODE = new RegExp(
   "gi",
 );
 
+const GIG_HOME = /\b(?:(?:my|our|your|their)\s+(?:apartment|apt|home|house|place)|in[- ]home|private[- ]homes?)\b/i;
+const GIG_VENUE = /\b(?:at\s+(?:(?:a|the)\s+)?venue|venue[- ]only)\b/i;
+const GIG_LOCATION = String.raw`(?:(?:(?:at|in|inside)\s+)?(?:(?:a|an|the)\s+)?${GIG_HOME.source}|${GIG_VENUE.source})`;
+const GIG_LOCATION_LIST = String.raw`${GIG_LOCATION}(?:\s+(?:or|nor)\s+${GIG_LOCATION})*`;
+const GIG_REFUSED_LOCATION = new RegExp(
+  String.raw`\b(?:(?:(?:not|never|no|neither)(?:\s+longer)?|(?:can'?t|cannot|won'?t)\s+be)\s+${GIG_LOCATION_LIST}|${GIG_LOCATION_LIST}\s+(?:is\s+)?(?:unavailable|(?:not|isn'?t|no\s+longer)\s+(?:available|possible|allowed|an option)))\b`,
+  "gi",
+);
+
+function gigPrivateHome(text: string): boolean | undefined {
+  const remaining = text.replace(GIG_REFUSED_LOCATION, " ");
+  if (GIG_HOME.test(remaining) || (GIG_HOME.test(text) && /\b(?:unless|if|depending)\b/i.test(text))) return true;
+  if (/\?|\b(?:unless|if|depending|maybe|perhaps|possibly|might|not (?:only|just))\b/i.test(text)) return undefined;
+  if (GIG_HOME.test(text) || GIG_VENUE.test(remaining)) return false;
+  return undefined;
+}
+
 export function parseGigPosting(body: string): GigPostingDraft {
   const t = normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim());
   const d: GigPostingDraft = {};
@@ -301,9 +318,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const slotsHit = GIG_SLOTS.exec(t);
   if (slotsHit) d.slots = Number(slotsHit[1]);
 
-  if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
-    d.privateHome = true;
-  }
+  const privateHome = gigPrivateHome(t);
+  if (privateHome !== undefined) d.privateHome = privateHome;
 
   if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
   else if (gigDueWithinTwoDays(t)) d.turnaround = "48h";
