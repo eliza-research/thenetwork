@@ -664,7 +664,7 @@ const SECOND_BOUND = new RegExp(`^\\s*(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUES
 const CLOCK_BOUNDED_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} ${BOUNDED_TIME}\\b`);
 const ES_COURTESY_SUFFIX = "(?: (?:por favor|porfavor|gracias))*";
 const TEMPORARY_ES = new RegExp(`^(?:${BOUNDED_ES_HEAD} por ahora|por ahora ${BOUNDED_ES_HEAD})${ES_COURTESY_SUFFIX}$`);
-const AMBIGUOUS_CLOCK_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} (?:[01]?\\d|2[0-3])${ES_COURTESY_SUFFIX}$`);
+const AMBIGUOUS_CLOCK_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} (?:[01]?\\d|2[0-3]|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)${ES_COURTESY_SUFFIX}$`);
 const SPANISH_SCOPE_MARKER = new RegExp(`\\b(?:${BOUND_ES_DIRECTION}|por ahora)\\b`);
 const BOUNDED_DIRECT_REPORTER = /^i (?:already |just )?(?:said|told you)$/;
 const SPANISH_REPORTER_TAIL = /\b(?:dijo|dice|pidio|pregunto)(?: que)?$/;
@@ -681,8 +681,10 @@ const RECEIVING_MENTION = new RegExp(`\\b${STOP_RECEIVING}\\b`);
 const DIRECT_RECEIVING = `${BOUNDED_LEAD}${RECEIVING_REQUEST}`;
 const CLOCK_RECEIVING = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) ${BOUNDED_TIME}\\b`);
 const TEMPORARY_RECEIVING = new RegExp(`^(?:${DIRECT_RECEIVING} ${SCOPED_WINDOW}|${SCOPED_WINDOW} ${DIRECT_RECEIVING})(?: ${BOUNDED_COURTESY_WORD})*$`);
-const AMBIGUOUS_RECEIVING_CLOCK = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) (?:[01]?\\d|2[0-3])(?: ${BOUNDED_COURTESY_WORD})*$`);
-const AMBIGUOUS_BOUNDED = new RegExp(`^${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+(?:[01]?\\d|2[0-3])(?:\\s+(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${BOUND_DIRECTION}\\s+(?:${BOUNDED_TIME}|(?:[01]?\\d|2[0-3])))?(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
+// A spelled hour with no meridiem ("after nine", "nine thirty") is as ambiguous as its digits.
+const AMBIGUOUS_HOUR = "(?:[01]?\\d|2[0-3]|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: thirty)?)";
+const AMBIGUOUS_RECEIVING_CLOCK = new RegExp(`^${DIRECT_RECEIVING} (?:after|before) ${AMBIGUOUS_HOUR}(?: ${BOUNDED_COURTESY_WORD})*$`);
+const AMBIGUOUS_BOUNDED = new RegExp(`^${BOUNDED_REQUEST}\\s+${BOUND_DIRECTION}\\s+${AMBIGUOUS_HOUR}(?:\\s+(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${BOUND_DIRECTION}\\s+(?:${BOUNDED_TIME}|${AMBIGUOUS_HOUR}))?(?:\\s+${BOUNDED_COURTESY_WORD})*$`);
 
 const UNBOUNDED_RECEIVING = new RegExp(`^${DIRECT_RECEIVING}$`);
 
