@@ -1,7 +1,8 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -976,8 +977,19 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     return "data:text/javascript," + encodeURIComponent(hook);
   }
 
+  async function shutdownPorts() {
+    await using publicProbe = createServer(socket => socket.destroy());
+    await using staffProbe = createServer(socket => socket.destroy());
+    await once(publicProbe.listen(0), "listening");
+    await once(staffProbe.listen(0), "listening");
+    const pub = publicProbe.address();
+    const staff = staffProbe.address();
+    if (!pub || typeof pub === "string" || !staff || typeof staff === "string") throw new Error("Expected two TCP ports for the backend");
+    return { port: pub.port, staff: staff.port };
+  }
+
   async function exerciseShutdown(closeFault: keyof typeof closeFaults | undefined, annotate: TestContext["annotate"]) {
-    const port = 20000 + (process.pid % 20000), staff = port + 1;
+    const { port, staff } = await shutdownPorts();
     const graceMs = 25_000;
     const svcUrl = Object.assign(new URL(url), { username: role }).toString();
     const eventsUrl = Object.assign(new URL(url), { username: `${role}_events` }).toString();
