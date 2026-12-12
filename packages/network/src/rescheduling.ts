@@ -339,6 +339,14 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const clock = parseClockTime(text, preferEvening);
   if (clock) return clock;
+  const explicit = /\bat\s+(\d{1,2})(?::([0-5]\d))?\b/i.exec(text);
+  if (explicit && Number(explicit[1]) >= 1 && Number(explicit[1]) <= 12) {
+    const stated = Number(explicit[1]);
+    const minute = explicit[2] ? Number(explicit[2]) : 0;
+    if (/\b(?:morning|breakfast)\b/i.test(text)) return { hour: stated % 12, minute };
+    if (/\b(?:afternoon|evening|dinner|tonight|night)\b/i.test(text)) return { hour: stated % 12 + 12, minute };
+    if (stated === 12 && /\b(?:noon|lunch|midday)\b/i.test(text)) return { hour: 12, minute };
+  }
   for (const [rx, hour] of DAYPART_HOUR) {
     if (rx.test(text)) return { hour, minute: 0 };
   }
