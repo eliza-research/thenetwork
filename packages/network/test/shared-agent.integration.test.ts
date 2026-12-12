@@ -1572,6 +1572,40 @@ test("UNSHARE takes a SHARE back, so a later grant read copies nothing", async (
   expect(escaped).toBe(before);
 }, 60_000);
 
+test("SHARE copies twenty new interests even when earlier source interests are already held", async () => {
+  const phone = "+17185550194", before = escaped;
+  const {joined} = await joinFriendsByText(phone, "sharelimit");
+  const friendsMember = joined.memberId as string;
+  const friendsRuntime = service.runtimeFor("friends")!;
+  for (let i = 0; i < 5; i++)
+    await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('friends', ${`${friendsMember}:held-${i}`}, ${friendsMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - (30 - i) * DAY)})`);
+  await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+    values ('friends', ${`${friendsMember}:rejected`}, ${friendsMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - 40 * DAY)})`);
+  for (let i = 0; i < 20; i++)
+    await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('friends', ${`${friendsMember}:new-${i}`}, ${friendsMember}, 'interest', ${`new interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
+  clock.advance(MINUTE);
+  expect((await post(turn("sharelimit-slop-start", phone, "slop.date", "slop"))).status).toBe(200);
+  clock.advance(MINUTE);
+  const slopJoin = await (await post(turn("sharelimit-slop-profile", phone, "Kit, 29", "slop"))).json() as any;
+  const slopMember = slopJoin.memberId as string;
+  const slopRuntime = service.runtimeFor("slop")!;
+  for (let i = 0; i < 5; i++)
+    await slopRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('slop', ${`${slopMember}:held-${i}`}, ${slopMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
+  const rejectedId = `${slopMember}:share:${createHash("sha256").update(`${slopMember}\nrejected interest`).digest("hex").slice(0, 16)}`;
+  await slopRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from)
+    values ('slop', ${rejectedId}, ${slopMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'share_grant', 'rejected', ${new Date(clock.now() - DAY)})`);
+  clock.advance(MINUTE);
+  const shared = await (await post(turn("sharelimit-share", phone, "SHARE", "slop"))).json() as any;
+  expect(shared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember});
+  const copies = await slopRuntime.scoped(tx => tx<{ value: string }[]>`select value from network.facets where app_id='slop' and member_id=${slopMember} and source='share_grant' order by value`);
+  expect(copies).toHaveLength(20);
+  expect(copies.map(c => c.value)).not.toContain("rejected interest");
+  expect(escaped).toBe(before);
+}, 60_000);
+
 test("a no-keyword join answers with the welcome and the looking-for question in the same handled turn", async () => {
   const phone = "+12125550184", before = escaped;
   expect((await post(turn("network-join-start", phone, "hey there"))).status).toBe(200);
