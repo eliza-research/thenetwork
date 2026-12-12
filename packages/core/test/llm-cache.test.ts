@@ -198,4 +198,45 @@ describe("withLLMCache clearCache epoch isolation", () => {
     pending[3]!.resolve("gen2-refreshed");
     expect(await p3).toBe("gen2-refreshed");
   });
+
+  test("a coalesced joiner's own deadline rejects it while the originator still settles", async () => {
+    const clock = fakeClock();
+    const pending: Array<Deferred<string>> = [];
+    const llm: LLM = {
+      chat: () => {
+        const d = deferred<string>();
+        pending.push(d);
+        return d.promise;
+      },
+    };
+    const cached = withLLMCache(llm, { clock });
+    const originator = cached.chat(MSGS, { deadlineMs: 60_000 });
+    await Promise.resolve();
+    const joiner = cached.chat(MSGS, { deadlineMs: 10 });
+    await expect(joiner).rejects.toMatchObject({ kind: "deadline" });
+    expect(pending).toHaveLength(1);
+    pending[0]!.resolve("shared");
+    expect(await originator).toBe("shared");
+    expect(await cached.chat(MSGS)).toBe("shared");
+  });
+
+  test("a coalesced joiner inside its deadline still gets the shared result", async () => {
+    const clock = fakeClock();
+    const pending: Array<Deferred<string>> = [];
+    const llm: LLM = {
+      chat: () => {
+        const d = deferred<string>();
+        pending.push(d);
+        return d.promise;
+      },
+    };
+    const cached = withLLMCache(llm, { clock });
+    const originator = cached.chat(MSGS);
+    await Promise.resolve();
+    const joiner = cached.chat(MSGS, { deadlineMs: 60_000 });
+    pending[0]!.resolve("shared");
+    expect(await originator).toBe("shared");
+    expect(await joiner).toBe("shared");
+    expect(pending).toHaveLength(1);
+  });
 });
