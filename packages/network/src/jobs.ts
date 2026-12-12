@@ -115,8 +115,8 @@ function payRange(text: string): [number, number] | undefined {
   for (const hit of hits) {
     const amounts = [hit[1]!, hit[2]!];
     if (!amounts.some(amount => /[$k]/i.test(amount))) {
-      const labelled = /\b(?:salary|pay|compensation|base)(?:\s+range)?\s*[:=]?\s*$/i.test(text.slice(0, hit.index))
-        || /^\s*(?:per\s+year|a\s+year|annually|annual|\/\s*(?:yr|year))\b/i.test(text.slice(hit.index + hit[0].length));
+      const labelled = /\b(?:salary|pay|compensation|base)(?:\s+range)?\s*(?:is|are)?\s*[:=]?\s*$/i.test(text.slice(0, hit.index))
+        || /^\s*(?:per\s+year|a\s+year|annually|annual|yearly|\/\s*(?:yr|year))\b/i.test(text.slice(hit.index + hit[0].length));
       if (!labelled || !amounts.every(amount => /^\d{1,3}(?:,\d{3})+$/.test(amount.trim()))) continue;
     }
     if (NON_YEARLY_PAY_LEAD.test(text.slice(0, hit.index)) || NON_YEARLY_PAY_TAIL.test(text.slice(hit.index + hit[0].length))) continue;
