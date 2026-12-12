@@ -429,15 +429,23 @@ export async function handleEventsRequest(
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const calendarId = url.searchParams.get("calendar_api_id") ?? "";
     const limitParam = Number(url.searchParams.get("pagination_limit") ?? "50") || 50;
-    const entries = [...l2.events.values()]
+    const limit = Math.max(1, Math.min(100, limitParam));
+    const cursorMatch = /^cursor_(\d+)$/.exec((url.searchParams.get("pagination_cursor") ?? "").trim());
+    const offset = cursorMatch ? Number(cursorMatch[1]) : 0;
+    const filtered = [...l2.events.values()]
       .filter((e) => e.site === "luma")
       .filter((e) => (!city || e.city === city))
-      .filter((e) => (!calendarId || e.calendarId === calendarId))
-      .slice(0, Math.max(1, Math.min(100, limitParam)))
-      .map(toLumaEventEntry);
+      .filter((e) => (!calendarId || e.calendarId === calendarId));
+    const page = filtered.slice(offset, offset + limit);
+    const hasMore = offset + page.length < filtered.length;
+    const entries = page.map(toLumaEventEntry);
     return {
       service: "luma",
-      response: jsonResponse({ entries, has_more: false }),
+      response: jsonResponse({
+        entries,
+        has_more: hasMore,
+        ...(hasMore ? { next_cursor: `cursor_${offset + page.length}` } : {}),
+      }),
       requestSummary: { site: "luma", op: "list-events", city },
       responseSummary: { count: entries.length },
     };
