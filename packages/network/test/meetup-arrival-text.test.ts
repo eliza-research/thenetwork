@@ -54,6 +54,21 @@ describe("sanitizeArrivalCue handles", () => {
     expect(sanitizeArrivalCue("wearing a red jacket @john_doe")).toBe("wearing a red jacket");
   });
 
+  test("strips bare domains, not only scheme/www URLs", () => {
+    expect(sanitizeArrivalCue("by the door instagram.com/john_doe")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door linktr.ee/john_doe")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door john.example.com")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.co.uk/john")).toBe("by the door");
+    expect(sanitizeArrivalCue("(instagram.com/john_doe) by the bar")).toBe("() by the bar");
+    // A color word inside a bare-domain path must not derive an outfit cue.
+    expect(
+      parseArrivalText("I'm here by the door.\nx.com/red\njacket is in the car."),
+    ).toEqual({ state: "arrived", spotLandmark: "by the door" });
+    // Non-domain dotted text stays intact.
+    expect(sanitizeArrivalCue("meet at 5.30 by the door")).toBe("meet at 5.30 by the door");
+    expect(sanitizeArrivalCue("e.g. by the door")).toBe("e.g. by the door");
+  });
+
   test("an arrival relay cannot derive an outfit from a handle (spec/meetupArrival.md)", () => {
     for (const prefix of ["ig:@red", "@.red"]) {
       const text = `I'm here by the door.\n${prefix}\njacket is in the car.`;
