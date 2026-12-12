@@ -175,7 +175,7 @@ export function solveSpringRank(
   maxIters = 25,
   tol = 1e-7,
 ): SpringRankResult {
-  const sorted = [...ids].sort();
+  const sorted = [...new Set(ids)].sort();
   const n = sorted.length;
   const ranks = new Map<MemberId, number>();
   if (n === 0) return { ranks, hierarchyBeta: 0, iterations: 0, residualNorm: 0 };
@@ -183,11 +183,11 @@ export function solveSpringRank(
   const idxOf = new Map<MemberId, number>();
   for (let i = 0; i < n; i++) idxOf.set(sorted[i]!, i);
 
-  const reg = Math.max(1e-3, lambdaReg);
+  const reg = Number.isFinite(lambdaReg) ? Math.max(1e-3, lambdaReg) : 1.0;
   const outRaw = new Float64Array(n);
   const validEdges: { u: number; v: number; w: number }[] = [];
   for (const e of directedEdges) {
-    if (!(e.weight > 0) || e.from === e.to) continue;
+    if (!Number.isFinite(e.weight) || !(e.weight > 0) || e.from === e.to) continue;
     const u = idxOf.get(e.from), v = idxOf.get(e.to);
     if (u === undefined || v === undefined) continue;
     outRaw[u] = outRaw[u]! + e.weight;
@@ -223,7 +223,8 @@ export function solveSpringRank(
   const rhs = new Float64Array(n);
   const r = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const r0 = prior.get(sorted[i]!) ?? 0;
+    const rawPrior = prior.get(sorted[i]!) ?? 0;
+    const r0 = Number.isFinite(rawPrior) ? rawPrior : 0;
     diag[i] = dIn[i]! + dOut[i]! + reg;
     invDiag[i] = 1 / diag[i]!;
     rhs[i] = dIn[i]! - dOut[i]! + reg * r0;
@@ -305,7 +306,7 @@ export function solveEigenTrust(
   alphaSeed = 0.20,
   iters = 20,
 ): Map<MemberId, number> {
-  const sorted = [...ids].sort();
+  const sorted = [...new Set(ids)].sort();
   const n = sorted.length;
   const out = new Map<MemberId, number>();
   if (n === 0) return out;
@@ -327,7 +328,7 @@ export function solveEigenTrust(
   const outEdges: { to: number; w: number }[][] = Array.from({ length: n }, () => []);
   const rowSum = new Float64Array(n);
   for (const e of trustEdges) {
-    if (!(e.weight > 0) || e.from === e.to) continue;
+    if (!Number.isFinite(e.weight) || !(e.weight > 0) || e.from === e.to) continue;
     const u = idxOf.get(e.from), v = idxOf.get(e.to);
     if (u === undefined || v === undefined) continue;
     outEdges[u]!.push({ to: v, w: e.weight });
@@ -337,7 +338,7 @@ export function solveEigenTrust(
 
   let t = new Float64Array(pSeed);
   let next = new Float64Array(n);
-  const damp = Math.max(0.05, Math.min(0.95, alphaSeed));
+  const damp = Number.isFinite(alphaSeed) ? Math.max(0.05, Math.min(0.95, alphaSeed)) : 0.20;
   for (let it = 0; it < iters; it++) {
     let danglingMass = 0;
     for (let i = 0; i < n; i++) {
