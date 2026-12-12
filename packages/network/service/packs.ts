@@ -36,6 +36,7 @@ import { ZIPS } from "@thenetwork/engine/src/packs/dating/zips.ts";
 import type { AppHooks, AppOnboarding, HookOpp, HookVenue } from "../src/apphooks.ts";
 import { mustMarks, seatJob, SEAT_COPY } from "../src/jobs.ts";
 import { GIG_COPY } from "../src/gigs.ts";
+import { gigRateAmount } from "@thenetwork/engine/src/packs/business/copy.ts";
 import { isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { stripBusinessTag } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
@@ -433,8 +434,7 @@ const gigRateLabel = (raw: string | undefined): string => {
   const [loRaw, hiRaw] = (range ?? "").split("-");
   const lo = Number(loRaw), hi = Number(hiRaw ?? loRaw);
   if (!unit || !Number.isSafeInteger(lo) || !Number.isSafeInteger(hi)) return "paid gig";
-  const money = (cents: number) => `$${(cents / 100).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}`;
-  const amount = hi > lo ? `${money(lo)}-${money(hi)}` : money(lo);
+  const amount = gigRateAmount(lo, hi);
   return unit === "hourly" ? `${amount}/hr` : unit === "daily" ? `${amount}/day` : `${amount} fixed`;
 };
 

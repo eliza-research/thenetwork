@@ -29,6 +29,21 @@ function world() {
 }
 
 describe("gig read-back corrections", () => {
+  test.each([
+    ["$50.95/hr", "$50.95", 5095, 5095],
+    ["$50.01-$50.49/hr", "$50.01-$50.49", 5001, 5049],
+    ["50.50 to 60.75 dollars an hour", "$50.5-$60.75", 5050, 6075],
+    ["$60-$80/hr", "$60-$80", 6000, 8000],
+  ] as const)("shows the exact rate in the confirmation and posting for %s", async (rate, amount, rateMinCents, rateMaxCents) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer in Brooklyn " + rate);
+    expect(last()).toContain(amount + " hourly");
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ rateMinCents, rateMaxCents }]);
+    expect(w.facets.map(f => f.value)).toContain("Rate " + amount + "/hr");
+  });
+
   test("a count correction replaces the old slots only after fresh confirmation", async () => {
     const { w, gigs, last } = world();
     await w.onboard("mgr");

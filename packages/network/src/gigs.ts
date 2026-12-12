@@ -2,7 +2,7 @@ import { isCity, resolveCity, type Category, type City, type Facet, type Intent,
 import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
 import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
 import { MULTIPLIER_COUNT, SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
-import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
+import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
 import {
   GIG_CATEGORIES,
   GIG_INTENT,
@@ -406,14 +406,13 @@ export function gigFacts(p: GigPosting): { intent: Intent; facets: Facet[] } {
   });
   const market: City = p.city ?? "nyc";
   const rateLabel = p.rateUnit === "hourly" ? "/hr" : p.rateUnit === "daily" ? "/day" : " fixed";
-  const lo = Math.round(p.rateMinCents / 100), hi = Math.round(p.rateMaxCents / 100);
   const facets: Facet[] = [
     f("revision", "fact", "Gig revision", [
       `${T.postingUpdatedAt}${p.updatedAt}`,
       ...(p.status === "closed" && p.closedReason ? [`${T.postingClosedReason}${p.closedReason}`] : []),
     ], "agent_private"),
     f("cat", "fact", `${p.title} gig`, [`${T.gigCategory}${p.category}`]),
-    f("rate", "fact", `Rate $${lo}${hi > lo ? `-$${hi}` : ""}${rateLabel}`, [`${T.gigRate}${p.rateUnit}:${p.rateMinCents}-${p.rateMaxCents}`]),
+    f("rate", "fact", `Rate ${gigRateAmount(p.rateMinCents, p.rateMaxCents)}${rateLabel}`, [`${T.gigRate}${p.rateUnit}:${p.rateMinCents}-${p.rateMaxCents}`]),
     f("mode", "fact", p.mode === "remote" ? "remote" : `${p.mode}${p.area ? ` in ${human(p.area)}` : ""}`, [
       `${T.mode}${p.mode}`,
       `${T.market}${market}`,

@@ -203,6 +203,7 @@ import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphook
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
 import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, gigSlotAnswer, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { gigRateAmount } from "@thenetwork/engine/src/packs/business/copy.ts";
 import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { gigSeatIdOf, isAnyBusinessSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./peon-hire-dispatch.ts";
@@ -13105,9 +13106,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return reply(`How many slots are there? Give a whole number from ${gigSlotsMin} to ${gigSlotsMax}.`);
     }
     const slotLabel = merged.slots === undefined ? "" : `, ${merged.slots} ${merged.slots === 1 ? "slot" : "slots"}`;
-    const rateLabel = merged.rateMinCents === merged.rateMaxCents || !merged.rateMaxCents
-      ? `$${Math.round(merged.rateMinCents! / 100)} ${merged.rateUnit ?? "fixed"}`
-      : `$${Math.round(merged.rateMinCents! / 100)}-$${Math.round(merged.rateMaxCents / 100)} ${merged.rateUnit ?? "fixed"}`;
+    const rateLabel = `${gigRateAmount(merged.rateMinCents!, merged.rateMaxCents)} ${merged.rateUnit ?? "fixed"}`;
     const whereLabel = merged.mode === "remote" ? "remote" : `${merged.mode ?? "onsite"} in ${(merged.area ?? "local").replace(/_/g, " ")}`;
     m.gigPosting = { ...merged, asks, ready: true };
     m.awaiting = { kind: "gig_posting", at: this.now() };
