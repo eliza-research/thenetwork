@@ -14,6 +14,21 @@ import {
 } from "../seeds/index.ts";
 import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
 
+const VALID_ACTION_STATUSES = [
+  "requested",
+  "sent",
+  "accepted",
+  "completed",
+  "cancelled",
+  "pending_host_approval",
+] as const;
+
+type ExchangeActionStatus = NonNullable<SeedExchangeAction["status"]>;
+
+function isValidActionStatus(value: string): value is ExchangeActionStatus {
+  return (VALID_ACTION_STATUSES as readonly string[]).includes(value);
+}
+
 function normalizeCity(raw: string): SeedCity | "" {
   const s = raw.trim().toLowerCase();
   if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
@@ -486,6 +501,20 @@ export async function handleExchangeRequest(
       };
     }
     const body = await parseJsonBody(req);
+    const rawStatus = body.status;
+    if (
+      !verb &&
+      rawStatus !== undefined &&
+      (typeof rawStatus !== "string" || !isValidActionStatus(rawStatus))
+    ) {
+      return {
+        service: "exchange",
+        response: jsonResponse(
+          { error: "invalid_status", ...(typeof rawStatus === "string" ? { status: rawStatus } : {}) },
+          400,
+        ),
+      };
+    }
     const requestedStatus = verb === "cancel"
       ? "cancelled"
       : verb === "accept"
@@ -493,14 +522,7 @@ export async function handleExchangeRequest(
         : verb === "complete"
           ? "completed"
           : strField(body, "status", existing.status ?? "accepted");
-    if (
-      requestedStatus === "requested" ||
-      requestedStatus === "sent" ||
-      requestedStatus === "accepted" ||
-      requestedStatus === "completed" ||
-      requestedStatus === "cancelled" ||
-      requestedStatus === "pending_host_approval"
-    ) {
+    if (isValidActionStatus(requestedStatus)) {
       existing.status = requestedStatus;
     }
     const replyText = strField(body, "replyText", "") || strField(body, "message", "");
