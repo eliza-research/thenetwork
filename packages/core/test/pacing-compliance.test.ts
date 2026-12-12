@@ -324,6 +324,17 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(badEmail.violations).toContain("missing_unsubscribe_copy");
     expect(badEmail.violations).toContain("missing_rfc8058_headers");
     expect(badEmail.violations).toContain("missing_ai_disclosure");
+    
+    const spacedEmail = lintComplianceCopy({
+      channel: "email",
+      subject: "Hi {{ FIRST_NAME }}",
+      text: "Guaranteed date tonight! I am not an AI.",
+      isCommercial: true,
+      isAiGenerated: true,
+    });
+    expect(spacedEmail.ok).toBe(false);
+    expect(spacedEmail.violations).toContain("unrendered_template_variable");
+    expect(spacedEmail.violations).toContain("missing_ai_disclosure");
 
     const goodEmail = lintComplianceCopy({
       channel: "email",
