@@ -725,7 +725,7 @@ export async function handleStripeRequest(
           ),
           rateLimit: rateMeta,
         };
-        }
+      }
         const currency = strField(body, "currency", "usd").toLowerCase();
         if (currency !== "usd") {
           return {
