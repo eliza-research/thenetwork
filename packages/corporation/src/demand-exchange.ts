@@ -1048,6 +1048,21 @@ export class DemandExchangeEngine {
       };
     }
 
+    // A contract pays its merchant on every passive settlement of this candidate, so only the
+    // candidate's linked merchant (or the merchant already holding the contract, updating its
+    // own terms) may register one — another merchant must not overwrite the payee.
+    const existingContract = this.settlementContracts.get(candidate.candidateId);
+    if (
+      (candidate.merchantId !== undefined && candidate.merchantId !== merchant.merchantId) ||
+      (existingContract !== undefined && existingContract.merchantId !== merchant.merchantId)
+    ) {
+      return {
+        ok: false,
+        code: "SETTLEMENT_MERCHANT_MISMATCH",
+        reason: `Candidate '${candidate.candidateId}' is linked to a different merchant; '${merchant.merchantId}' cannot register its settlement contract.`,
+      };
+    }
+
     const contract: CommercialSettlementContract = {
       candidateId: candidate.candidateId,
       merchantId: merchant.merchantId,
