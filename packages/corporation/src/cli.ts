@@ -628,10 +628,23 @@ export async function runCorpDemoSimulation(
           }
           const blockedAuto = corp.selfEvolution.autoMergeTier1(probeId);
           if (!blockedAuto.ok) tier2AutoMergeBlocks += 1;
-          const humanMerged = corp.selfEvolution.mergeWithHumanSignOff(probeId, "maintainer_alex", true, {
-            personId: "maintainer_alex",
-            statedAge: 34,
-          });
+          const humanMerged = corp.selfEvolution.mergeWithHumanSignOff(
+            probeId,
+            "maintainer_alex",
+            true,
+            {
+              personId: "maintainer_alex",
+              statedAge: 34,
+            },
+            {
+              reviewer: "ts_officer_maya",
+              role: "ts_compliance_officer",
+              reviewerAgeEvidence: {
+                personId: "ts_officer_maya",
+                statedAge: 38,
+              },
+            },
+          );
           if (humanMerged.ok) tier2HumanMerged += 1;
         }
         // Also probe prompt-injection fence
@@ -826,7 +839,7 @@ export async function runCorpDemoSimulation(
 
   const tier2AutoMerges = corp.selfEvolution
     .listProposals()
-    .filter((p) => p.state.tier === "Tier2Protected" && p.state.phase === "EvoAutoMerged").length;
+    .filter((p) => p.state.tier === "Tier2Protected" && p.state.phase === "EvoHumanMerged" && !p.state.humanSignedOff).length;
   const usNonFiatPayouts = corp.treasury
     .getPayouts()
     .filter((p) => p.isUsResident && p.rail === "IntlOssStablecoinOptIn").length;

@@ -206,6 +206,8 @@ export interface CorporationSignoffInput {
   reason: string;
   reviewer: string;
   reviewerAgeEvidence?: AgeEvidence;
+  coApprover?: string;
+  coApproverAgeEvidence?: AgeEvidence;
 }
 
 export interface CorporationShredInput {
@@ -880,7 +882,6 @@ export class ObservatoryCorporationRuntime {
     if (
       proposal.state.humanSignedOff ||
       proposal.state.phase === "EvoHumanMerged" ||
-      proposal.state.phase === "EvoAutoMerged" ||
       proposal.state.phase === "EvoRolledBack" ||
       this.rejectedProposals.has(proposalId)
     ) {
@@ -903,11 +904,20 @@ export class ObservatoryCorporationRuntime {
     }
 
     if (input.decision === "approve") {
+      const trimmedCoApprover = input.coApprover?.trim();
+      const coEvidence: AgeEvidence | undefined = trimmedCoApprover
+        ? input.coApproverAgeEvidence
+          ? { personId: trimmedCoApprover, ...input.coApproverAgeEvidence }
+          : { personId: trimmedCoApprover, statedAge: 32 }
+        : undefined;
       const merged = this.corporation.selfEvolution.mergeWithHumanSignOff(
         proposalId,
         reviewer,
         true,
         input.reviewerAgeEvidence ?? { personId: reviewer, statedAge: 30 },
+        trimmedCoApprover
+          ? { reviewer: trimmedCoApprover, role: "ts_compliance_officer", reviewerAgeEvidence: coEvidence }
+          : undefined,
       );
       if (!merged.ok) {
         return { ok: false, status: 400, code: merged.code, reason: merged.reason };
@@ -924,15 +934,10 @@ export class ObservatoryCorporationRuntime {
       return { ok: true, decision: "approved", proposal: merged.proposal, record };
     }
 
-    // Reject path: roll back active canary if still running; otherwise enforce Tier-2 unapproved gate & record human rejection.
+    // Reject path: abort active canary if still running; otherwise enforce Tier-2 unapproved gate & record human rejection.
     let updatedProposal = proposal;
     if (proposal.state.phase === "EvoCanaryRunning") {
-      const rb = this.corporation.selfEvolution.advanceCanary(proposalId, {
-        errorRate: 0,
-        invariantViolations: 0,
-        regressionDetected: true,
-        reason: `Admin rejected (${reviewer}): ${reason}`,
-      });
+      const rb = this.corporation.selfEvolution.abortCanary(proposalId, `Admin rejected (${reviewer}): ${reason}`);
       if (rb.ok) updatedProposal = rb.proposal;
     } else {
       // Confirm SelfEvolutionEngine refuses merge when humanApproved=false.
@@ -1154,7 +1159,6 @@ export function buildCorporationOverview(
       if (
         !isRejected &&
         !p.state.humanSignedOff &&
-        p.state.phase !== "EvoAutoMerged" &&
         p.state.phase !== "EvoHumanMerged" &&
         p.state.phase !== "EvoRolledBack"
       ) {

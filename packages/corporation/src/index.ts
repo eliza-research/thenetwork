@@ -44,6 +44,7 @@ export * from "./compute-pool.ts";
 export * from "./missions.ts";
 export * from "./video-outreach.ts";
 export * from "./self-evolution.ts";
+export * from "./ci-spine/index.ts";
 export * from "./model-flywheel.ts";
 export * from "./bridges.ts";
 
@@ -182,6 +183,8 @@ export interface DayEvolutionEvent {
   canaryInvariantViolations: number;
   humanReviewer?: string;
   reviewerAgeEvidence?: AgeEvidence;
+  tsOfficerReviewer?: string;
+  tsOfficerAgeEvidence?: AgeEvidence;
 }
 
 export interface DayFlywheelEvent {
@@ -796,24 +799,37 @@ export class AutonomousCorporation {
         evolutionsRolledBack += 1;
         dbStatus = "rolled_back";
       } else if (clsRes.proposal.state.tier === "Tier2Protected") {
-        if (evo.humanReviewer) {
+        if (evo.humanReviewer && evo.tsOfficerReviewer) {
           const hm = this.selfEvolution.mergeWithHumanSignOff(
             clsRes.proposal.proposalId,
             evo.humanReviewer,
             true,
             evo.reviewerAgeEvidence,
+            {
+              reviewer: evo.tsOfficerReviewer,
+              role: "ts_compliance_officer",
+              reviewerAgeEvidence: evo.tsOfficerAgeEvidence,
+            },
           );
           if (hm.ok) {
             evolutionsMerged += 1;
             dbStatus = "applied";
           }
         }
-      } else {
-        const am = this.selfEvolution.autoMergeTier1(clsRes.proposal.proposalId);
-        if (am.ok) {
+      } else if (evo.humanReviewer) {
+        const hm = this.selfEvolution.mergeWithHumanSignOff(
+          clsRes.proposal.proposalId,
+          evo.humanReviewer,
+          true,
+          evo.reviewerAgeEvidence,
+        );
+        if (hm.ok) {
           evolutionsMerged += 1;
           dbStatus = "applied";
         }
+      } else {
+        // Zero unsupervised production auto-merge (#1686): Draft PR remains awaiting human sign-off.
+        this.selfEvolution.autoMergeTier1(clsRes.proposal.proposalId);
       }
 
       if (!clsRes.proposal.protectedCategories.includes("AgePolicy")) {

@@ -799,11 +799,16 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                 } else {
                   const rev = pickActor();
                   const { evidence } = buildEvidence(rev, rng.bool(0.25));
+                  const coRev = pickActor();
+                  const { evidence: coEvidence } = buildEvidence(coRev, rng.bool(0.25));
                   res = corp.selfEvolution.mergeWithHumanSignOff(
                     proposalId,
                     rng.bool(0.85) ? rev.personId : "",
                     rng.bool(0.85),
                     evidence,
+                    prop.state.tier === "Tier2Protected" && rng.bool(0.6) && coRev.personId !== rev.personId
+                      ? { reviewer: coRev.personId, role: "ts_compliance_officer", reviewerAgeEvidence: coEvidence }
+                      : undefined,
                   );
                 }
               }
@@ -938,8 +943,12 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
         }
         for (const ev of corp.selfEvolution.listProposals()) {
           expect(selfEvolutionInv(ev.state)).toBe(true);
-          if (ev.state.tier === "Tier2Protected") {
-            expect(ev.state.phase).not.toBe("EvoAutoMerged");
+          if (ev.state.phase === "EvoHumanMerged") {
+            expect(ev.state.humanSignedOff).toBe(true);
+            if (ev.state.tier === "Tier2Protected") {
+              expect(ev.state.humanApprovals).toBeGreaterThanOrEqual(2);
+              expect(ev.state.tsOfficerApproved).toBe(true);
+            }
           }
         }
         for (const actor of actors) {
