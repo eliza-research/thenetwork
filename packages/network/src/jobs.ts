@@ -147,10 +147,19 @@ const FILLED_POSTING = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 const UPDATE_POSTING_FIELD = /^\s*(?:please\s*,?\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
 
+const UPDATE_REFUSAL = /\bnever\s*mind\b|\b(?:don'?t|do\s+not|never)(?:\s+(?:update|edit|change|do)\s+(?:it\b|that\b|this\b|(?:my|our|the)\s+[^,.!?;]*\b(?:post(?:ing)?|job|role)\b)|(?:\s+(?:update|edit|change))?(?:\s+yet)?(?:[,\s]+(?:please|thanks|thank\s+you))?\s*[.!?]*\s*$)/i;
+
+const UPDATE_QUESTION = /^[^.!?\n]*\?|\?\s*$/;
+
+function dropsUpdate(t: string, draft: PostingDraft): boolean {
+  return !draft.close && (draft.revision !== undefined || !!draft.chooseUpdate)
+    && (UPDATE_REFUSAL.test(t) || (UPDATE_POSTING.test(t) && UPDATE_QUESTION.test(t)));
+}
+
 function updatePosting(t: string): RegExpExecArray | undefined {
-  if (/\?\s*$/.test(t.trim())) return undefined;
+  if (UPDATE_QUESTION.test(t)) return undefined;
   const update = UPDATE_POSTING.exec(t) ?? undefined;
-  if (!update) return undefined;
+  if (!update || UPDATE_REFUSAL.test(t)) return undefined;
   if (/^\s*(?:please\s*,?\s+)?update\b/i.test(t) || UPDATE_POSTING_FIELD.test(t)) return update;
   const noun = update[2]!.toLowerCase();
   const hasTitle = !!update[1]!.trim();
@@ -405,7 +414,7 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
 
 export function postingReplyQualified(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
   const t = commandText(body).replace(/\s+/g, " ").trim();
-  if (!draft.close && refusesDraftMode(t, draft)) return true;
+  if (dropsUpdate(t, draft) || (!draft.close && refusesDraftMode(t, draft))) return true;
   if (draft.close && namedPostings(t, open).some(p => p.id !== draft.id)) return true;
   let stripped = t.replace(BENIGN_POSTING_CONFIRM, " ");
   if (!draft.close) {
@@ -468,6 +477,7 @@ export function readPostingText(body: string, ctx: {
   const newPost = START_POSTING.test(t) || isBareHiringPost(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
+  if (pending && dropsUpdate(t, pending)) return { text: POSTING_COPY.dropped, ready: false };
 
   if (close || filled || pending?.close) {
     const open = ctx.postings.filter(p => p.active);
