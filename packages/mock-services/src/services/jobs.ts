@@ -654,6 +654,10 @@ export async function handleJobsRequest(
       : {}) as Record<string, unknown>;
     const city = normalizeCityParam(strField(variables, "city", ""));
     const keywords = strField(variables, "keywords", "") || strField(variables, "query", "");
+    const rawLimit = variables.limit ?? variables.first ?? variables.pageSize;
+    const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(25, Math.trunc(rawLimit)))
+      : 25;
 
     if (query.toLowerCase().includes("cofounder")) {
       const cofounders = [...l2.cofounders.values()].filter((c) => {
@@ -665,13 +669,13 @@ export async function handleJobsRequest(
       });
       return {
         service: "jobs",
-        response: jsonResponse({ data: { cofounders } }),
+        response: jsonResponse({ data: { cofounders: cofounders.slice(0, limit) } }),
         requestSummary: { provider: "wellfound", op: "cofounders", city },
         responseSummary: { count: cofounders.length },
       };
     }
 
-    const jobs = filterJobs(l2.jobs.values(), { city, keywords, limit: 25 }).map(formatMcpJob);
+    const jobs = filterJobs(l2.jobs.values(), { city, keywords, limit }).map(formatMcpJob);
     return {
       service: "jobs",
       response: jsonResponse({ data: { jobs } }),
