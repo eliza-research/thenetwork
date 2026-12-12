@@ -56,7 +56,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     const named = change[2]!;
     return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
   }
-  if (/^close[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
+  if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
   if (/^undo[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }
