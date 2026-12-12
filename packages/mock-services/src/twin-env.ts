@@ -310,6 +310,7 @@ export function buildMockServicesEnv(
     WHATSAPP_ACCESS_TOKEN: "sim-whatsapp-access-token",
     TELEGRAM_API_BASE_URL: `${base}/mock/corp/channels/telegram`,
     TELEGRAM_BOT_TOKEN: "sim-telegram-bot-token",
+    AGE_ASSURANCE_BASE_URL: `${base}/mock/age-assurance`,
 
     ...(opts.extra ?? {}),
   };

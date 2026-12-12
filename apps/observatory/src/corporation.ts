@@ -327,7 +327,11 @@ export class ObservatoryCorporationRuntime {
         pitchText: "Community coffee table sponsorship for adult run club gathering; zero ranking boost.",
       });
       if (prop.ok) {
-        corp.sponsorship.activateDeal(prop.deal.dealId, { contractSigned: true });
+        corp.sponsorship.activateDeal(prop.deal.dealId, {
+          contractSigned: true,
+          coiVerified: true,
+          coiExpiresAtMs: this.clock.now() + 90 * DAY,
+        });
       }
     }
 
@@ -408,6 +412,8 @@ export class ObservatoryCorporationRuntime {
           attendanceCount: 38,
           mediaHashes: ["sha256_bouldering_checkin_01"],
           disclosureConfirmed: true,
+          coiVerified: true,
+          coiExpiresAtMs: this.clock.now() + 90 * DAY,
         },
       ],
       demandOffers: [
@@ -722,6 +728,8 @@ export class ObservatoryCorporationRuntime {
           attendanceCount: 26 + (dayIdx % 14),
           mediaHashes: [`sha256_day_${dayIdx}_checkin`],
           disclosureConfirmed: true,
+          coiVerified: true,
+          coiExpiresAtMs: this.clock.now() + 90 * DAY,
         },
       ],
       demandOffers: [

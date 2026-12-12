@@ -1250,6 +1250,8 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     // Deposit $500 against $450 negotiated escrow -> activates and tracks $50 refund
     const actRes = engine.activateDeal(dealRes.deal.dealId, {
       contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() + 90 * DAY,
       escrowDepositedCents: 50_000,
     });
     expect(actRes.ok).toBe(true);
@@ -1276,9 +1278,252 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(settled.ok).toBe(true);
     if (settled.ok) {
       expect(settled.settledCents).toBe(45_000);
+      expect(settled.directEventCogsCents).toBe(18_900);
       expect(settled.refundCents).toBe(5_000);
     }
     expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F66 #1688 SponsorshipEngine: enforces CGL/Host Liquor COI expiry gate, off-by-default adult-only lead-share opt-in, and direct TreasuryEngine 42% event COGS booking", () => {
+    // spec/corpSponsorship.md, "Activation requires a verified non-expired CGL and Host Liquor COI, and attendee lead sharing is off by default and adult-only"
+    const clock = new SimClock(START_MS);
+    const ageAuthority = new AgeAuthority({ clock });
+    const treasury = new TreasuryEngine({ clock, ageAuthority });
+    const engine = new SponsorshipEngine({ clock, ageAuthority, treasury });
+
+    // 1. Alcohol-restricted 21+ cohort + proposal
+    const alcoholCohort = engine.createCohortCard({
+      city: "nyc",
+      category: "SponsorAlcoholRestricted",
+      venueTier: "VenueAdult21",
+      cohortSize: 32,
+      minMemberAge: 25,
+      summary: "32 verified 21+ NYC builders in SoHo",
+      tags: ["nyc", "builders"],
+    });
+    expect(alcoholCohort.ok).toBe(true);
+    if (!alcoholCohort.ok) return;
+
+    const dealRes = engine.proposeDeal({
+      dealId: "deal_1688_coi_cogs",
+      cohortId: alcoholCohort.cohort.cohortId,
+      sponsorName: "Vesper Spirits Co.",
+      eventName: "SoHo Builders Reception",
+      escrowCents: 250_000,
+      pitchText: "Sponsoring our 21+ SoHo builders reception with full FTC disclosure.",
+    });
+    expect(dealRes.ok).toBe(true);
+    if (!dealRes.ok) return;
+
+    // 1a. Missing / unverified COI -> blocked
+    const unverifiedCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: false,
+      coiExpiresAtMs: clock.now() + 30 * DAY,
+      hostLiquorCovered: true,
+    });
+    expect(unverifiedCoi.ok).toBe(false);
+    if (!unverifiedCoi.ok) expect(unverifiedCoi.code).toBe("COI_MISSING_OR_EXPIRED");
+
+    // 1b. Expired COI (past and exact boundary nowMs) -> blocked
+    const expiredCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() - 1,
+      hostLiquorCovered: true,
+    });
+    expect(expiredCoi.ok).toBe(false);
+    if (!expiredCoi.ok) expect(expiredCoi.code).toBe("COI_MISSING_OR_EXPIRED");
+
+    const boundaryCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now(),
+      hostLiquorCovered: true,
+    });
+    expect(boundaryCoi.ok).toBe(false);
+    if (!boundaryCoi.ok) expect(boundaryCoi.code).toBe("COI_MISSING_OR_EXPIRED");
+
+    // 1c. Alcohol venue missing Host Liquor Liability rider -> blocked
+    const missingLiquorCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() + 60 * DAY,
+      hostLiquorCovered: false,
+    });
+    expect(missingLiquorCoi.ok).toBe(false);
+    if (!missingLiquorCoi.ok) expect(missingLiquorCoi.code).toBe("COI_HOST_LIQUOR_REQUIRED");
+
+    // 1d. Verified CGL + Host Liquor COI expiring after Clock nowMs -> activates cleanly
+    const validActivation = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() + 60 * DAY,
+      hostLiquorCovered: true,
+      coiPolicyId: "CGL-HL-2026-0091",
+    });
+    expect(validActivation.ok).toBe(true);
+    if (!validActivation.ok) return;
+    expect(validActivation.deal.state.coiVerified).toBe(true);
+    expect(validActivation.deal.state.coiActiveAtActivation).toBe(true);
+    expect(validActivation.deal.coi?.policyId).toBe("CGL-HL-2026-0091");
+
+    // 2. Explicit off-by-default attendee lead-share opt-in toggle & minor exclusion
+    // 2a. Adult RSVP with omitted toggle -> default-off, zero PII in sponsor recap
+    const defaultOffAdult = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_adult_default_off",
+      attendeeAge: 31,
+      workEmail: "private.alice@company.example",
+    });
+    expect(defaultOffAdult.ok).toBe(true);
+    if (defaultOffAdult.ok) expect(defaultOffAdult.optedIn).toBe(false);
+
+    // 2b. Minor (16yo) attempting explicit opt-in -> hard blocked
+    const minorAttempt = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_minor_16",
+      attendeeAge: 16,
+      workEmail: "teen@school.example",
+      attendeeLeadShareOptIn: true,
+    });
+    expect(minorAttempt.ok).toBe(false);
+    if (!minorAttempt.ok) expect(minorAttempt.code).toBe("MINOR_LEAD_SHARE_PROHIBITED");
+
+    // 2c. Under-21 adult (19yo) on 21+ alcohol event -> blocked
+    const under21Attempt = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_19",
+      attendeeAge: 19,
+      workEmail: "nineteen@company.example",
+      attendeeLeadShareOptIn: true,
+    });
+    expect(under21Attempt.ok).toBe(false);
+
+    // 2d. Verified 21+ adult explicitly opts in -> included in sponsor recap ONLY
+    const optInAdult = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_adult_opt_in",
+      attendeeAge: 29,
+      workEmail: "bob.eng@devtools.example",
+      attendeeLeadShareOptIn: true,
+    });
+    expect(optInAdult.ok).toBe(true);
+    if (optInAdult.ok) {
+      expect(optInAdult.optedIn).toBe(true);
+      expect(optInAdult.deal.state.attendeeLeadShareOptInCount).toBe(1);
+    }
+
+    // Verify public deal snapshot never leaks raw attendee emails
+    expect(JSON.stringify(engine.getDeal(dealRes.deal.dealId))).not.toContain("private.alice@company.example");
+    expect(JSON.stringify(engine.getDeal(dealRes.deal.dealId))).not.toContain("bob.eng@devtools.example");
+
+    const recapRes = engine.exportOptInLeadShareRecap(dealRes.deal.dealId);
+    expect(recapRes.ok).toBe(true);
+    if (recapRes.ok) {
+      expect(recapRes.recap.totalRsvps).toBe(2);
+      expect(recapRes.recap.optedInCount).toBe(1);
+      expect(recapRes.recap.optedInLeads).toHaveLength(1);
+      expect(recapRes.recap.optedInLeads[0]?.workEmail).toBe("bob.eng@devtools.example");
+      expect(JSON.stringify(recapRes.recap)).not.toContain("private.alice@company.example");
+    }
+
+    // 2e. All-ages minor-accessible event blocks sponsor lead-share even for adult attendees
+    const minorCohort = engine.createCohortCard({
+      city: "nyc",
+      category: "SponsorAllAgesSafe",
+      venueTier: "VenueAllAges",
+      cohortSize: 30,
+      hasMinorAttendees: true,
+      allowMinorAllAgesVenue: true,
+      summary: "30 community hackathon attendees in Brooklyn",
+    });
+    expect(minorCohort.ok).toBe(true);
+    if (minorCohort.ok) {
+      const minorDeal = engine.proposeDeal({
+        cohortId: minorCohort.cohort.cohortId,
+        sponsorName: "Civic Library Foundation",
+        eventName: "All-Ages Community Workshop",
+        escrowCents: 60_000,
+        pitchText: "Community workshop sponsorship.",
+      });
+      expect(minorDeal.ok).toBe(true);
+      if (minorDeal.ok) {
+        expect(
+          engine.activateDeal(minorDeal.deal.dealId, {
+            contractSigned: true,
+            coiVerified: true,
+            coiExpiresAtMs: clock.now() + 30 * DAY,
+          }).ok,
+        ).toBe(true);
+        const blockedLead = engine.recordAttendeeLeadShare({
+          dealId: minorDeal.deal.dealId,
+          attendeeId: "att_adult_at_minor_event",
+          attendeeAge: 34,
+          workEmail: "mentor@org.example",
+          attendeeLeadShareOptIn: true,
+        });
+        expect(blockedLead.ok).toBe(false);
+        if (!blockedLead.ok) expect(blockedLead.code).toBe("MINOR_LEAD_SHARE_PROHIBITED");
+      }
+    }
+
+    // 3. Verify fulfillment & settle -> direct Stripe invoice + 42% event COGS booked into TreasuryEngine
+    expect(
+      engine.verifyFulfillment(dealRes.deal.dealId, {
+        attendanceCount: 30,
+        mediaHashes: ["sha256:soho_reception_01"],
+        disclosureConfirmed: true,
+      }).ok,
+    ).toBe(true);
+
+    const settled = engine.settleDeal(dealRes.deal.dealId, {
+      stripeInvoiceId: "in_1SponsorshipTest1688",
+      activeMau: 25_000,
+    });
+    expect(settled.ok).toBe(true);
+    if (!settled.ok) return;
+
+    expect(settled.settledCents).toBe(250_000);
+    expect(settled.directEventCogsCents).toBe(105_000); // exact 42% of 250,000
+    expect(settled.stripeInvoiceId).toBe("in_1SponsorshipTest1688");
+    expect(settled.treasuryBooking).toBeDefined();
+    expect(settled.treasuryBooking?.netMarginCents).toBe(145_000);
+
+    // Double-entry ledger verification in TreasuryEngine
+    const trState = treasury.getState();
+    expect(trState.cashCents).toBe(145_000);
+    expect(trState.mauCount).toBe(25_000);
+    expect(treasury.getSponsorshipBookings()).toHaveLength(1);
+    expect(treasury.getSponsorshipBookings()[0]?.settledCents).toBe(250_000);
+    expect(treasury.getSponsorshipBookings()[0]?.directEventCogsCents).toBe(105_000);
+
+    const ledger = treasury.getLedgerEntries();
+    const revEntry = ledger.find((e) => e.creditAccount === "sponsorship_stripe_invoice_revenue");
+    const cogsEntry = ledger.find((e) => e.debitAccount === "sponsorship_event_cogs_42pct");
+    expect(revEntry).toBeDefined();
+    expect(revEntry?.debitAccount).toBe("pbc_operating_cash");
+    expect(revEntry?.amountCents).toBe(250_000);
+    expect(revEntry?.memo).toContain("in_1SponsorshipTest1688");
+    expect(cogsEntry).toBeDefined();
+    expect(cogsEntry?.creditAccount).toBe("pbc_operating_cash");
+    expect(cogsEntry?.amountCents).toBe(105_000);
+    expect(cogsEntry?.balanceAfterCents).toBe(145_000);
+
+    // Replay protection: re-booking the same Stripe invoice must fail closed
+    const dupBooking = treasury.bookSponsorshipSettlement({
+      dealId: "deal_replay",
+      sponsorName: "Vesper Spirits Co.",
+      eventName: "SoHo Builders Reception",
+      stripeInvoiceId: "in_1SponsorshipTest1688",
+      settledCents: 250_000,
+      directEventCogsCents: 105_000,
+    });
+    expect(dupBooking.ok).toBe(false);
+    if (!dupBooking.ok) expect(dupBooking.code).toBe("DUPLICATE_SPONSORSHIP_INVOICE");
+
+    expect(engine.verifyInvariants()).toBe(true);
+    expect(treasury.verifyInvariants()).toBe(true);
   });
 
   it("F67 DemandExchangeEngine: 10% permanent organic holdout, bid-blind Stage 1, multi-offer tracking, and auto-quarantine", () => {
@@ -1785,12 +2030,32 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
       expect(typeof exp.exportRecord.aggregates.noisyRecordCount).toBe("number");
     }
 
-    // Strict > 60,000 MAU crossover & permanent frontier lock for minor review judge
-    expect(engine.updateRouting({ mauCount: 60_000, targetGeneralRoute: "SelfHostedOpenRoute" }).ok).toBe(false);
-    expect(engine.updateRouting({ mauCount: 60_001, targetGeneralRoute: "SelfHostedOpenRoute" }).ok).toBe(true);
+    // Strict > 60,000 MAU AND >= $25,000/mo API spend crossover & permanent frontier lock for minor review judge
+    expect(
+      engine.updateRouting({
+        mauCount: 60_000,
+        monthlyApiSpendCents: 2_500_000,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(false);
+    expect(
+      engine.updateRouting({
+        mauCount: 60_001,
+        monthlyApiSpendCents: 2_499_999,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(false);
+    expect(
+      engine.updateRouting({
+        mauCount: 60_001,
+        monthlyApiSpendCents: 2_500_000,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(true);
     expect(
       engine.updateRouting({
         mauCount: 100_000,
+        monthlyApiSpendCents: 4_000_000,
         targetGeneralRoute: "SelfHostedOpenRoute",
         targetMinorJudgeRoute: "SelfHostedOpenRoute",
       }).ok,
@@ -1880,6 +2145,8 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
             attendanceCount: 34,
             mediaHashes: ["sha256_salon_d1"],
             disclosureConfirmed: true,
+            coiVerified: true,
+            coiExpiresAtMs: START_MS + 90 * DAY,
           },
         ],
         demandOffers: [

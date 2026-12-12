@@ -422,6 +422,9 @@ export async function runCorpDemoSimulation(
         attendanceCount: Math.max(1, cohortSize - rng.int(0, 4)),
         mediaHashes: [`sha256_salon_${opts.seed}_${d}`],
         disclosureConfirmed: true,
+        coiVerified: true,
+        coiExpiresAtMs: clock.now() + 90 * DAY,
+        hostLiquorCovered: isAlcohol,
       });
 
       // Adversarial check: k < 25 cohort must be blocked
@@ -720,6 +723,7 @@ export async function runCorpDemoSimulation(
       city,
       appId: "shared",
       activeMau: currentMau,
+      monthlyApiSpendCents: Math.round(currentMau * 45),
       baseRevenueCents,
       infraCostCents,
       fixedMonthlyBurnCents: profile.fixedMonthlyBurnCents,

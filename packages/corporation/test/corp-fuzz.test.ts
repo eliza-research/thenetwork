@@ -463,7 +463,12 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                     text: "Updated budget offer.",
                   })
                 : op === 3
-                  ? corp.sponsorship.activateDeal(dealId, { contractSigned: rng.bool(0.8) })
+                  ? corp.sponsorship.activateDeal(dealId, {
+                      contractSigned: rng.bool(0.8),
+                      coiVerified: rng.bool(0.85),
+                      coiExpiresAtMs: rng.bool(0.85) ? clock.now() + 60 * DAY : clock.now() - DAY,
+                      hostLiquorCovered: rng.bool(0.85),
+                    })
                   : op === 4
                     ? corp.sponsorship.verifyFulfillment(dealId, {
                         attendanceCount: rng.bool(0.8) ? 30 : 0,
@@ -877,12 +882,14 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
               totalAdversarialRejections += 1;
             }
           } else {
-            // Routing update: test <=60k self-host block, >60k crossover, and permanent MinorSafetyReviewJudge Frontier lock!
+            // Routing update: test <=60k / <$25k self-host block, >60k + >=$25k crossover, and permanent MinorSafetyReviewJudge Frontier lock!
             const mau = rng.pick([15_000, 59_999, 60_000, 60_001, 85_000]);
+            const monthlyApiSpendCents = rng.pick([0, 1_500_000, 2_499_999, 2_500_000, 4_000_000]);
             const targetGeneral = rng.bool(0.55) ? "SelfHostedOpenRoute" : "FrontierApiRoute";
             const targetMinor = rng.bool(0.4) ? "SelfHostedOpenRoute" : "FrontierApiRoute";
             const res = corp.modelFlywheel.updateRouting({
               mauCount: mau,
+              monthlyApiSpendCents,
               targetGeneralRoute: targetGeneral,
               targetMinorJudgeRoute: targetMinor,
             });
@@ -1275,6 +1282,8 @@ describe("Autonomous Corporation — 90-Day Cycle Determinism & Hot-Path Latency
                     attendanceCount: 30,
                     mediaHashes: [`mh_b_${d}`],
                     disclosureConfirmed: true,
+                    coiVerified: true,
+                    coiExpiresAtMs: START_MS + 180 * DAY,
                   },
                 ]
               : [],

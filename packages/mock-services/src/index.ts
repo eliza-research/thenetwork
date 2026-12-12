@@ -39,6 +39,11 @@ import {
   type SeedProfile,
 } from "./seeds/index.ts";
 import { advanceAdAuctions, handleAdsRequest } from "./services/ads.ts";
+import {
+  AGE_ASSURANCE_TWIN_SECRET,
+  handleAgeAssuranceRequest,
+  summarizeAgeAssuranceState,
+} from "./services/age-assurance.ts";
 import { handleApolloRequest } from "./services/apollo.ts";
 import { handleBeaconAndDubRequest } from "./services/beacon.ts";
 import {
@@ -258,6 +263,8 @@ export { getVenuesTwinState, setTwinVenueStatus, summarizeVenuesState } from "./
 export { getWorkersAiTwinState, summarizeWorkersAiState } from "./services/workers-ai.ts";
 export {
   summarizeCorpChannelsState,
+  summarizeAgeAssuranceState,
+  AGE_ASSURANCE_TWIN_SECRET,
   summarizeCorpComputePoolState,
   summarizeCorpDemandExchangeState,
   summarizeCorpEvolutionState,
@@ -710,6 +717,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
   if (service === "corp_demand_exchange" || service === "corp-demand-exchange") return summarizeCorpDemandExchangeState(state);
   if (service === "corp_channels" || service === "corp-channels") return summarizeCorpChannelsState(state);
   if (service === "corp_gpu_github" || service === "corp-gpu-github") return summarizeCorpGpuGithubState(state);
+  if (service === "age_assurance" || service === "age-assurance") return summarizeAgeAssuranceState(state);
   if (service === "citizens") return summarizeCitizensState(state);
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
@@ -2438,6 +2446,8 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleCorpChannelsRequest(ctx, req, url);
     } else if (p.startsWith("/mock/corp/gpu") || p.startsWith("/mock/corp/github")) {
       result = await handleCorpGpuGithubRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/age-assurance")) {
+      result = await handleAgeAssuranceRequest(ctx, req, url);
     }
 
     if (!result) {

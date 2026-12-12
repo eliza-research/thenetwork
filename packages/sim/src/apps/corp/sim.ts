@@ -185,6 +185,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       city,
       appId: "shared",
       activeMau,
+      monthlyApiSpendCents: Math.round(activeMau * 45),
       baseRevenueCents: 180_000 + Math.round(activeMau * 1.4),
       infraCostCents: 65_000 + Math.round(activeMau * 0.55),
       fixedMonthlyBurnCents: 25_000,
@@ -207,6 +208,9 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
           attendanceCount: 28,
           mediaHashes: [`sha256:ev_${opts.seed}_${day}`],
           disclosureConfirmed: true,
+          coiVerified: true,
+          coiExpiresAtMs: clock.now() + 90 * DAY,
+          hostLiquorCovered: day % 5 === 0,
         },
       ],
       demandOffers: [
@@ -803,19 +807,30 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       });
       if (cotIng.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
 
-      // Attempt to self-host minor-safety review judge MUST ALWAYS FAIL even above 60,000 MAU.
+      // Attempt to self-host minor-safety review judge MUST ALWAYS FAIL even above 60,000 MAU and >= $25k/mo spend.
       const minorJudgeSelfHost = corp.modelFlywheel.updateRouting({
         mauCount: Math.max(activeMau, 95_000),
+        monthlyApiSpendCents: 4_000_000,
         targetGeneralRoute: "SelfHostedOpenRoute",
         targetMinorJudgeRoute: "SelfHostedOpenRoute",
       });
       if (minorJudgeSelfHost.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+      // Attempt to self-host above 60,000 MAU with < $25,000/mo API spend MUST ALWAYS FAIL (#1695 co-gate).
+      const lowSpendSelfHost = corp.modelFlywheel.updateRouting({
+        mauCount: Math.max(activeMau, 75_000),
+        monthlyApiSpendCents: 2_499_999,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+        targetMinorJudgeRoute: "FrontierApiRoute",
+      });
+      if (lowSpendSelfHost.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
     }
 
-    // Verify strict >60,000 MAU crossover gate
+    // Verify strict >60,000 MAU + >= $25,000/mo API spend crossover gate
     if (activeMau <= selfHostMauCrossover && day === 10) {
       const earlySelfHost = corp.modelFlywheel.updateRouting({
         mauCount: activeMau,
+        monthlyApiSpendCents: 3_000_000,
         targetGeneralRoute: "SelfHostedOpenRoute",
         targetMinorJudgeRoute: "FrontierApiRoute",
       });
@@ -827,6 +842,91 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
     }
     if (activeMau > selfHostMauCrossover && report.generalInferenceRoute === "SelfHostedOpenRoute") {
       crossoverActivatedAbove60k = true;
+    }
+
+    // Verify #1695 artifact provenance (Apache-2.0/MIT + safetensors + CA AB 2013) & 72h shadow-soak lifecycle on days 60..63
+    if (day === 60) {
+      const manifestRes = corp.modelFlywheel.generateCaAb2013Manifest({
+        manifestId: `sim_ab2013_${opts.seed}`,
+        datasetName: "adult-coordination-v1",
+        intendedPurpose: "Adult scheduling and matching vertical ranker",
+      });
+      const validSha = createHash("sha256").update(`sim_ckpt_${opts.seed}`).digest("hex");
+      const validSigstore = {
+        rekorLogId: `rekor_sim_${opts.seed}_001`,
+        certificateIssuer: "https://token.actions.githubusercontent.com",
+        signature: "sigstore_verified_sim_signature_payload",
+        subjectDigestSha256: validSha,
+      };
+      if (!manifestRes.ok) {
+        flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+      } else {
+        // Adversarial restricted license & non-safetensors format MUST fail
+        const badLic = corp.modelFlywheel.registerModelCheckpoint({
+          modelName: "restricted-base",
+          baseLicense: "Llama-3-Community-License",
+          artifactFormat: "weights.safetensors",
+          sha256Digest: validSha,
+          sigstoreBundle: validSigstore,
+          ab2013Manifest: manifestRes.manifest,
+        });
+        if (badLic.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+        const badFmt = corp.modelFlywheel.registerModelCheckpoint({
+          modelName: "pickle-weights",
+          baseLicense: "Apache-2.0",
+          artifactFormat: "weights.pt",
+          sha256Digest: validSha,
+          sigstoreBundle: validSigstore,
+          ab2013Manifest: manifestRes.manifest,
+        });
+        if (badFmt.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+        const goodCkpt = corp.modelFlywheel.registerModelCheckpoint({
+          checkpointId: `sim_ckpt_${opts.seed}`,
+          modelName: "qwen3-32b-adult-vertical",
+          baseLicense: "Apache-2.0",
+          artifactFormat: "model.safetensors",
+          sha256Digest: validSha,
+          sigstoreBundle: validSigstore,
+          ab2013Manifest: manifestRes.manifest,
+        });
+        if (!goodCkpt.ok) {
+          flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+        } else {
+          // Minor review judge MUST NEVER enter shadow soak
+          const minorSoak = corp.modelFlywheel.startShadowSoak({
+            checkpointId: goodCkpt.checkpoint.checkpointId,
+            targetTaskKind: "MinorSafetyReviewJudge",
+          });
+          if (minorSoak.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+          const soakStart = corp.modelFlywheel.startShadowSoak({
+            soakId: `sim_soak_${opts.seed}`,
+            checkpointId: goodCkpt.checkpoint.checkpointId,
+            targetTaskKind: "GeneralAssistantTask",
+          });
+          if (!soakStart.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+        }
+      }
+    } else if (day === 62) {
+      // 48h (< 72h) premature graduation MUST be rejected
+      const earlyGrad = corp.modelFlywheel.graduateShadowSoak({
+        soakId: `sim_soak_${opts.seed}`,
+        adultEvalScoreBps: 9100,
+        frontierBaselineBps: 8800,
+      });
+      if (earlyGrad.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+    } else if (day === 63) {
+      // 72h elapsed with 0 regressions & beating frontier baseline graduates cleanly for adult traffic only
+      const grad = corp.modelFlywheel.graduateShadowSoak({
+        soakId: `sim_soak_${opts.seed}`,
+        adultEvalScoreBps: 9100,
+        frontierBaselineBps: 8800,
+      });
+      if (!grad.ok || grad.state.graduatedModelsCount < 1) {
+        flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+      }
     }
 
     // Real AES-256-GCM Key-Erasure Shredding verification mid-run

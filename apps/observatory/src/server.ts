@@ -43,6 +43,7 @@ import {
   type CorporationCycleOptions,
   type CorporationOverview,
 } from "./corporation.ts";
+import { isValidNcmecSeverity, TsIncidentRunbook } from "./ts-runbook.ts";
 
 export { buildCorporationOverview, type CorporationOverview };
 
@@ -322,6 +323,7 @@ function hostnameOf(hostOrUrl: string): string | undefined {
 
 export async function createServer(opts: ServerOptions = {}): Promise<ObservatoryServer> {
   const clock: Clock = opts.clock ?? opts.real?.clock ?? new RealClock();
+  const tsRunbook = new TsIncidentRunbook(clock);
   const realOnly = opts.realOnly ?? process.env.OBSERVATORY_REAL_ONLY === "1";
   let mode: Mode = realOnly ? "real" : opts.mode ?? "game";
   let modeRevision = 0;
@@ -1582,6 +1584,138 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           const row = resultRow(r);
           await record(u, app, { action: `safety_${v.action}`, ...target, ok: row.ok, detail: { ...extra, ...report, ...row.detail } }, seen);
           return json(r, statusOf(r));
+        }, ["safety"]),
+      },
+      "/api/safety/ts-incidents": {
+        GET: guard(async (_req, u, app, seen) => {
+          const no = await record(u, app, { action: "read_ts_incidents", ok: true }, seen);
+          if (no) return no;
+          return json({ ok: true, ...tsRunbook.snapshot() });
+        }, ["safety"]),
+      },
+      "/api/safety/age-conflict": {
+        POST: guard(async (req, u, app, seen) => {
+          const parsed = await readJsonBody<{
+            memberId?: unknown;
+            personId?: unknown;
+            conflictSignals?: unknown;
+            triggerTeenStop?: unknown;
+            officerName?: unknown;
+            reason?: unknown;
+          } | null>(req, null);
+          if (parsed instanceof Response) return parsed;
+          const b = parsed.body;
+          const memberId = typeof b?.memberId === "string" ? b.memberId.trim().slice(0, 128) : "";
+          const personId = typeof b?.personId === "string" ? b.personId.trim().slice(0, 128) : undefined;
+          const officerName = typeof b?.officerName === "string" ? b.officerName.trim().slice(0, 128) : "";
+          const reason = typeof b?.reason === "string" ? b.reason.trim().slice(0, 500) : "";
+          const conflictSignals = Array.isArray(b?.conflictSignals)
+            ? b.conflictSignals.filter((s): s is string => typeof s === "string").map((s) => s.trim().slice(0, 120)).filter(Boolean).slice(0, 20)
+            : [];
+          const triggerTeenStop = b?.triggerTeenStop === true;
+          if (!memberId || officerName.length < 2 || reason.length < PERSON_REASON_MIN) {
+            return json(
+              {
+                ok: false,
+                code: "bad_action",
+                error: "memberId, officerName (2+ chars), and reason (5+ chars) are required.",
+              },
+              400,
+            );
+          }
+          const no = await record(
+            u,
+            app,
+            {
+              action: "safety_age_conflict_quarantine",
+              targetType: "member",
+              targetId: memberId,
+              reason,
+              ok: true,
+              detail: { officerName, conflictSignals, triggerTeenStop, teenReady: false, status: "HeldForStaff" },
+            },
+            seen,
+          );
+          if (no) return no;
+          const incident = tsRunbook.quarantineAgeConflict({
+            app,
+            memberId,
+            personId,
+            conflictSignals,
+            triggerTeenStop,
+            officerName,
+            actor: u.id,
+            reason,
+          });
+          return json({ ok: true, incident }, 201);
+        }, ["safety"]),
+      },
+      "/api/safety/ncmec": {
+        POST: guard(async (req, u, app, seen) => {
+          const parsed = await readJsonBody<{
+            memberId?: unknown;
+            personId?: unknown;
+            severity?: unknown;
+            evidenceSummary?: unknown;
+            triggerTeenStop?: unknown;
+            officerName?: unknown;
+            reason?: unknown;
+          } | null>(req, null);
+          if (parsed instanceof Response) return parsed;
+          const b = parsed.body;
+          const memberId = typeof b?.memberId === "string" ? b.memberId.trim().slice(0, 128) : "";
+          const personId = typeof b?.personId === "string" ? b.personId.trim().slice(0, 128) : undefined;
+          const officerName = typeof b?.officerName === "string" ? b.officerName.trim().slice(0, 128) : "";
+          const reason = typeof b?.reason === "string" ? b.reason.trim().slice(0, 500) : "";
+          const evidenceSummary = typeof b?.evidenceSummary === "string" ? b.evidenceSummary.trim().slice(0, 2000) : "";
+          const triggerTeenStop = b?.triggerTeenStop === true;
+          if (!memberId || !isValidNcmecSeverity(b?.severity) || officerName.length < 2 || reason.length < PERSON_REASON_MIN || !evidenceSummary) {
+            return json(
+              {
+                ok: false,
+                code: "bad_action",
+                error: "memberId, valid severity (csam_suspected|grooming_solicitation|minor_exploitation), evidenceSummary, officerName (2+ chars), and reason (5+ chars) are required.",
+              },
+              400,
+            );
+          }
+          const prepared = tsRunbook.prepareNcmecEscalation({
+            app,
+            memberId,
+            personId,
+            severity: b.severity,
+            evidenceSummary,
+            triggerTeenStop,
+            officerName,
+            actor: u.id,
+            reason,
+          });
+          // Audit log written BEFORE mutating state (fail-closed 503 if audit sink unavailable).
+          // Records statute, report ref, SHA-256 evidence digest, and named T&S Officer — never raw sensitive evidence text.
+          const no = await record(
+            u,
+            app,
+            {
+              action: "safety_ncmec_escalation",
+              targetType: "member",
+              targetId: memberId,
+              reason,
+              ok: true,
+              detail: {
+                statute: prepared.statute,
+                ncmecReportRef: prepared.ncmecReportRef,
+                severity: prepared.severity,
+                preservationHoldDays: prepared.preservationHoldDays,
+                evidenceDigestSha256: prepared.evidenceDigestSha256,
+                officerName: prepared.officerName,
+                triggerTeenStop,
+              },
+            },
+            seen,
+          );
+          if (no) return no;
+          const incident = tsRunbook.commitNcmecEscalation(prepared);
+          return json({ ok: true, incident }, 201);
         }, ["safety"]),
       },
       // Held texts: the leak guard's parked texts and held relay items (real mode, from the Network service).
