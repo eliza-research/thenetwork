@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { gigProblem, parseGigPosting, type GigPosting } from "../src/gigs.ts";
+import { parsePosting } from "../src/jobs.ts";
 import {
   ExternalFallbackOrchestrator,
   FALLBACK_SMS_SESSION_TTL_MS,
@@ -478,6 +479,27 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     const conflict = parseGigPosting("need a mover in Brooklyn, $75 flat to $150/day");
     expect(conflict.rateConflict).toBe(true);
     expect(conflict.rateMinCents).toBeUndefined();
+  });
+
+  test("parseGigPosting reads work from home as remote and a refused mode as not remote", () => {
+    expect(parseGigPosting("need a React developer, work from home, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("need a React developer, WFH, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("post a gig for a photographer, not remote, in Brooklyn, $200 fixed").mode).toBe("onsite");
+    expect(parseGigPosting("post a gig for a photographer, hybrid, not remote, in Brooklyn, $200 fixed").mode).toBe("hybrid");
+    expect(parseGigPosting("need a mover, WFH not available, in Brooklyn, $50/hr").mode).toBe("onsite");
+    expect(parseGigPosting("need a React developer, hybrid, 2 days WFH, $75/hr").mode).toBe("hybrid");
+    for (const refusal of ["cannot WFH", "WFH unavailable", "WFH is no longer available", "remote isn't possible"]) {
+      expect(parseGigPosting("need a developer, " + refusal + ", $75/hr").mode).toBe("onsite");
+    }
+    expect(parseGigPosting("need a developer, remote unavailable, hybrid, $75/hr").mode).toBe("hybrid");
+    expect(parseGigPosting("need a developer, onsite unavailable, WFH, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("need a developer, not remote or onsite, $75/hr").mode).toBeUndefined();
+    expect(parseGigPosting("need a developer, onsite or WFH not available, $75/hr").mode).toBeUndefined();
+    expect(parseGigPosting("need a photographer at the venue, $75/hr").mode).toBe("onsite");
+    expect(parsePosting("Hiring a photographer at the venue, $75k").mode).toBeUndefined();
+    expect(parsePosting("Hiring a photographer, not remote, hybrid in Brooklyn, $75k")).toMatchObject({
+      mode: "hybrid", area: "brooklyn",
+    });
   });
 
   test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
