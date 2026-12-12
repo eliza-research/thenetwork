@@ -265,6 +265,29 @@ function resolveConsentFromRecords(
   };
 }
 
+function assertTcpaIdempotencyMatch(
+  existing: TcpaConsentProofRecord,
+  input: {
+    phone: string;
+    channelType: TransportChannelId;
+    brandFamily: BrandAppId;
+    action: TcpaProofAction;
+    source: string;
+    text: string;
+  },
+): void {
+  if (
+    existing.phoneHash !== hashPhoneIdentifier(input.phone) ||
+    existing.channelType !== input.channelType ||
+    existing.brandFamily !== input.brandFamily ||
+    existing.action !== input.action ||
+    existing.source !== input.source ||
+    existing.optInTextHash !== hashConsentField(input.text)
+  ) {
+    throw new Error("tcpa_idempotency_conflict");
+  }
+}
+
 export class MemoryTcpaConsentStore implements TcpaConsentStore {
   private readonly records: TcpaConsentProofRecord[] = [];
   private readonly byIdempotencyKey = new Map<string, TcpaConsentProofRecord>();
@@ -294,7 +317,10 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
   ): TcpaConsentProofRecord {
     if (input.idempotencyKey) {
       const existing = this.byIdempotencyKey.get(input.idempotencyKey);
-      if (existing) return existing;
+      if (existing) {
+        assertTcpaIdempotencyMatch(existing, input);
+        return existing;
+      }
     }
     const recordedAtMs = input.atMs ?? this.clock.now();
     const personIdHash = input.personId ? hashConsentField(input.personId) : undefined;
@@ -480,7 +506,11 @@ export class PgTcpaConsentStore implements TcpaConsentStore {
         select * from platform.tcpa_consent_proofs
         where idempotency_key = ${input.idempotencyKey}
       `;
-      if (existing) return rowToRecord(existing);
+      if (existing) {
+        const record = rowToRecord(existing);
+        assertTcpaIdempotencyMatch(record, input);
+        return record;
+      }
     }
     const recordedAtMs = input.atMs ?? this.clock.now();
     const personIdHash = input.personId ? hashConsentField(input.personId) : null;
@@ -524,7 +554,9 @@ export class PgTcpaConsentStore implements TcpaConsentStore {
       where idempotency_key = ${input.idempotencyKey ?? null}
     `;
     if (!existing) throw new Error(`Failed to persist TCPA consent proof ${id}`);
-    return rowToRecord(existing);
+    const record = rowToRecord(existing);
+    assertTcpaIdempotencyMatch(record, input);
+    return record;
   }
 
   recordOptIn(input: TcpaOptInInput): Promise<TcpaConsentProofRecord> {
