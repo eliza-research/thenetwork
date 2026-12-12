@@ -343,9 +343,15 @@ export class HiringComplianceEngine {
         state: this.getState(),
       };
     }
-    const paymentBlindDto = sanitizeRoleForCandidateRanking(role);
-    this.roles.set(role.roleId, { ...role });
-    return { ok: true, state: this.getState(), role: { ...role }, paymentBlindDto };
+    const stored: EmployerRoleWithBilling = {
+      ...role,
+      roleId: role.roleId.trim(),
+      employerId: role.employerId.trim(),
+      title: role.title.trim(),
+    };
+    const paymentBlindDto = sanitizeRoleForCandidateRanking(stored);
+    this.roles.set(stored.roleId, { ...stored });
+    return { ok: true, state: this.getState(), role: { ...stored }, paymentBlindDto };
   }
 
   /**
