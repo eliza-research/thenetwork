@@ -1186,6 +1186,25 @@ export async function handleVenuesRequest(
           )
         : undefined);
 
+    if (!found && toolName === "yelp_venue_tiebreak" && (yelpId || venueId || name || nlQuery)) {
+      const wanted = yelpId || venueId || name || nlQuery;
+      return {
+        service: "venues",
+        response: mcpResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32602, message: `Venue not found: ${wanted}` },
+          },
+          req,
+          mcpHeaders,
+        ),
+        requestSummary: { method, toolName, venueId, yelpId },
+        responseSummary: { matched: false },
+        rateLimit: rateMeta,
+      };
+    }
+
     const structuredContent = found
       ? {
           noiseLevel: found.noiseLevel,
