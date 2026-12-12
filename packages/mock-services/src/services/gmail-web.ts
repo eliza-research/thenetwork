@@ -703,6 +703,23 @@ export async function handleGmailWebRequest(
   const nowMs = ctx.registry.clock.now();
 
   if (path === "/gmail/api/mock-sent" && req.method === "POST") {
+    const fault = ctx.state.gmailWeb.fault;
+    if (fault === "captcha") {
+      return {
+        service: "gmail_web",
+        response: jsonResponse({ ok: false, status: "needs_takeover", challenge_required: true }, 403),
+        requestSummary: { fault },
+        responseSummary: { fault },
+      };
+    }
+    if (fault === "session_expired") {
+      return {
+        service: "gmail_web",
+        response: jsonResponse({ ok: false, error: "session_expired" }, 401),
+        requestSummary: { fault },
+        responseSummary: { fault },
+      };
+    }
     const body = await parseJsonBody(req);
     const slot = strField(body, "slot", "0");
     const account = strField(body, "account") || ctx.state.gmailWeb.accountsBySlot[slot] || "personal@example.test";
