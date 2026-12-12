@@ -6910,7 +6910,10 @@ export class NetworkService implements RuntimeHost {
           .catch(() => this.log(`[participation] settings engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
-      if (!SIGNED_COMMAND_REPLIES.has(outcome) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
+      // DELETE PHOTOS works on every line, even when no Slop runtime can answer.
+      // The inbound still resets the line once, without recording a collected reply.
+      const silentPhotoDelete = outcome === "photo_delete" && collected.length === 0;
+      if ((!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
         await this.lineAdapter()?.engaged?.(input.from);
       }
       if (outcome === "open" && !collected.length && turn.app && turn.memberId) {

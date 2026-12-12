@@ -3,7 +3,7 @@
 // T-24h quorum sweep, external prospect lifecycle + svc.purge(), cross-system phone_hash
 // suppression bridge with apps/marketing, persona kill-switch, and RelayDesk panic exit.
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   CITY_TZ,
   CityMatchmakerRegistry,
@@ -788,7 +788,9 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       where m.app_id = 'friends' and m.member_id = ${memberId} and m.type = 'notify'`;
     await sql`alter table platform.outbound add constraint anchor_quorum_outbox_fixture check (id !~ '^ntf_')`;
     try {
-      await expect(restarted.notifyTick()).rejects.toThrow();
+      const dispatch = vi.spyOn(restarted.notify!, "dispatch");
+      await restarted.notifyTick();
+      expect(dispatch).toHaveResolvedWith({ sent: [], cancelled: [], holds: [{ personId, reason: "error" }] });
       expect(await outbound()).toEqual([]);
       expect(noticeCalls()).toHaveLength(0);
     } finally {

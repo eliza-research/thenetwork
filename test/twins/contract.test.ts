@@ -1877,8 +1877,8 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     }
 
     const audit = auditExternalServices(repoRoot);
-    expect(audit.ok).toBe(true);
     expect(audit.uncovered).toEqual([]);
+    expect(audit.ok).toBe(true);
 
     const capture = await captureExchange({
       method: "GET",
