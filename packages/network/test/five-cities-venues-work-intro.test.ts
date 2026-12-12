@@ -7,6 +7,7 @@ import {
   LAUNCH_CITIES,
   MINUTE,
   computeFollowupTimestamp,
+  estimateTravelMinutes,
   evaluateFollowupSend,
   fromLocal,
   localParts,
@@ -161,10 +162,23 @@ describe("five-city engine and network support", () => {
     // 2026-10-08 23:30 UTC is 19:30 EDT (NYC) and 16:30 PDT (LA) and 18:30 CDT (Chicago)
     const ts = Date.UTC(2026, 9, 8, 23, 30);
     expect(localDateParts(ts, CITY_TZ.nyc).hour).toBe(19.5);
+    expect(localDateParts(ts, CITY_TZ.miami).hour).toBe(19.5);
     expect(localDateParts(ts, CITY_TZ.chicago).hour).toBe(18.5);
     expect(localDateParts(ts, CITY_TZ.la).hour).toBe(16.5);
+    expect(localDateParts(ts, CITY_TZ.sf).hour).toBe(16.5);
     expect(whenPhrase(ts, CITY_TZ.la)).toMatch(/4:30\s*pm/i);
     expect(whenPhrase(ts, CITY_TZ.nyc)).toMatch(/7:30\s*pm/i);
+  });
+
+  test("travel time includes the Bay Bridge, 405 and East River penalties in both directions", () => {
+    for (const [city, from, to, base, penalty] of [
+      ["sf", "Mission District", "Oakland / Temescal", 71, 25],
+      ["la", "Santa Monica", "Silver Lake", 62, 20],
+      ["nyc", "Williamsburg", "West Village", 24, 10],
+    ] as const) {
+      expect(estimateTravelMinutes(city, from, to)).toBe(base + penalty);
+      expect(estimateTravelMinutes(city, to, from)).toBe(base + penalty);
+    }
   });
 
   test("mounted Chicago network uses Chicago venues and city metadata", async () => {
@@ -678,6 +692,27 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(relays.length).toBeGreaterThanOrEqual(2);
     expect(relays.find(s => s.to === "c")?.body).toContain("Ana");
     expect(relays.find(s => s.to === "c")?.body).toContain("Ben");
+  });
+
+  test("a hedged late text is relayed to the other person as a late update", () => {
+    const startMs = START + 2 * HOUR;
+    const { sent, coord } = makeHost({
+      a: { firstName: "Ana", age: 29 },
+      b: { firstName: "Ben", age: 31 },
+    });
+    coord.registerMeetup({
+      meetupId: "late-1",
+      app: "ntwrk",
+      city: "sf",
+      startMs,
+      participants: ["a", "b"],
+      primaryVenueId: ALL_SEED_VENUES.filter(v => v.city === "sf")[0]!.id,
+    });
+    const late = coord.handleInbound("a", "Sorry, running a bit late", startMs - 5 * MINUTE);
+    expect(late).toMatchObject({ handled: true, state: "late", relayedTo: ["b"] });
+    expect(sent.find(s => s.kind === "arrival_relay" && s.to === "b")?.body).toBe("Ana is running a few min late.");
+    expect(coord.handleInbound("b", "Don't tell anyone I'm running a bit late", startMs - 4 * MINUTE).handled).toBe(false);
+    expect(sent.filter(s => s.kind === "arrival_relay")).toHaveLength(1);
   });
 
   test.each([

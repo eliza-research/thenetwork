@@ -3496,6 +3496,32 @@ describe("live-test per-run shared probeKey memoization", () => {
     expect(evaluateCase(def, { ...report, assertions: required.slice(1) }).status).toBe("failed");
   });
 
+  it.each(["LT-CORE-11", "LT-CORE-13"])("requires offline journeys and every named assertion for %s on run and resume", id => {
+    const def = getCaseById(id)!;
+    const assertions = caseTests[id]!;
+    const details = { journeyExitCode: 0, traceCount: 12, gates: [{ name: "safety", blocking: true, pass: true }] };
+    const report = { status: "passed", summary: "Suite passed", exitCode: 0, assertions, details } as const;
+    const result = evaluateCase(def, report);
+    expect(result.status).toBe("passed");
+    expect(evaluateCase(def, { ...report, assertions: assertions.slice(1) }).status).toBe("failed");
+    const dir = makeTempDir();
+    const log: CaseLog = {
+      id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00.000Z", finishedAt: "2026-12-01T00:00:01.000Z", durationMs: 1000,
+      status: result.status, summary: result.summary, exitCode: 0, details: result.details,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    };
+    const checkpoint = recordCaseResult(createEmptyState(), def, {
+      status: log.status, logFile: writeCaseLog(dir, log),
+    }, new Date(log.finishedAt));
+    expect(effectiveCheckpointStatus(checkpoint)).toBe("passed");
+    for (const invalid of [{ journeyExitCode: 1 }, { traceCount: 0 }, { gates: [] }, { gates: [{ blocking: true, pass: false }] }]) {
+      expect(evaluateCase(def, { ...report, details: { ...details, ...invalid } }).status).toBe("failed");
+      writeCaseLog(dir, { ...log, details: { ...log.details, ...invalid } });
+      expect(effectiveCheckpointStatus(checkpoint)).toBe("pending");
+    }
+  });
+
   it("reports missing case checks when the shared process fails and keeps every result failed", () => {
     const def = getCaseById("LT-CORE-23")!;
     const other = getCaseById("LT-CORE-30")!;

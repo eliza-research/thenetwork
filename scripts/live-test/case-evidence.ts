@@ -9,6 +9,19 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
     ["packages/network/test/review-judge.integration.test.ts", "a request counter at NETWORK_REVIEW_JUDGE_MAX_REQUESTS makes no call and holds the item as request limit reached"],
     ["packages/network/test/pass2-safety-and-perf.test.ts", "LLMBudget UTC day-rollover refreshes spend and seeds request count from cost_ledger before tick"],
   ],
+  "LT-CORE-11": [
+    ["tests/e2e/connector-signup.e2e.test.ts", "an under-13 age at Finish signup declines the join and deletes the draft"],
+    ["tests/e2e/connector-signup.e2e.test.ts", "a signed under-13 answer erases drafts and the floor refuses both signed and verified older retries"],
+    ["packages/network/test/service-apps.test.ts", "text joins: an open app asks for name and age and stores nothing until the age check passes; invite-only answers once; keywords on the shared line pick the app"],
+    ["packages/network/test/shared-agent.integration.test.ts", "a signed quoted youth cue does not restrict the adult sender"],
+  ],
+  "LT-CORE-13": [
+    ["tests/e2e/five-cities.e2e.test.ts", "all 20 <app>:<city> networks are seeded and mounted in NetworkService"],
+    ["tests/e2e/five-cities.e2e.test.ts", "HTTP joins route all four apps to five cities with isolated reads and NYC-only matching"],
+    ["packages/platform/test/db.test.ts", "row-level security: each app's console role reads its own rows only; the service role writes only its app"],
+    ["packages/network/test/five-cities-venues-work-intro.test.ts", "whenPhrase and localDateParts honor the member city timezone"],
+    ["packages/network/test/five-cities-venues-work-intro.test.ts", "travel time includes the Bay Bridge, 405 and East River penalties in both directions"],
+  ],
   "LT-CORE-15": [
     ["packages/network/test/venue-swap-notice-claim.integration.test.ts", "a private venue objection sends only a neutral peer notice"],
     ["packages/network/test/venue-swap-notice-claim.integration.test.ts", "a private venue objection accepts a direct request to move"],
@@ -169,10 +182,20 @@ export const sharedSuites: ReadonlySet<ProbeKey> = new Set([
 export const needsCaseEvidence = (key: ProbeKey) =>
   sharedSuites.has(key) || key === "llm_live_roundtrip" || key === "marketing_live_probe";
 
+export function hasOfflineJourneyEvidence({ exitCode, details }: Pick<ProbeResult, "exitCode" | "details">): boolean {
+  const gates = details?.gates;
+  return exitCode === 0 && details?.journeyExitCode === 0 && typeof details.traceCount === "number" && details.traceCount > 0
+    && Array.isArray(gates) && gates.some(g => g?.blocking === true)
+    && gates.every(g => g?.blocking === false || (g?.blocking === true && g.pass === true));
+}
+
 export function evaluateCase(def: CaseDefinition, raw: ProbeResult): ProbeResult {
   if (!needsCaseEvidence(def.probeKey)) return raw;
   const required = caseTests[def.id];
   if (raw.status !== "passed" && !(raw.status === "failed" && required && raw.assertions)) return raw;
+  if (def.probeKey === "journey_eval_offline" && raw.status === "passed" && !hasOfflineJourneyEvidence(raw)) {
+    return { ...raw, status: "failed", needsScriptReview: true, summary: "The offline journey evidence is incomplete or failed." };
+  }
   let result = raw;
   if (required) {
     const verified = required.filter(([file, title]) => raw.assertions?.some(([path, name]) => path === file && title === name));

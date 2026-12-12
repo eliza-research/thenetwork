@@ -468,6 +468,7 @@ async function runJourneyEval(ctx: ProbeContext, live: boolean): Promise<ProbeRe
     needsScriptReview: !passed || (transcriptScore !== undefined && transcriptScore < 0.85),
     details: {
       gates,
+      traceCount: report.traceCount,
       stdoutTail: proc.stdout.slice(-1500),
       stderrTail: proc.stderr.slice(-1000),
     },
@@ -1486,6 +1487,7 @@ const selectedCaseChecks: ProbeHandler = async ctx => {
       PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
       ...(port === undefined ? {} : { OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1" }),
       OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      LIVE_TEST_DROP_SIGNED_FIXTURE_DB: "1",
     }, 600_000);
     const reports = existsSync(file) ? Option.getOrUndefined(decodeVitestReport(readFileSync(file, "utf8")))?.testResults : undefined;
     const assertions = required.filter(([path, title]) =>
@@ -2469,7 +2471,19 @@ export function isMemoizableProbeKey(probeKey: ProbeKey): boolean {
 
 export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   journey_eval_live: ctx => runJourneyEval(ctx, true),
-  journey_eval_offline: ctx => runJourneyEval(ctx, false),
+  journey_eval_offline: async ctx => {
+    const journeys = await runJourneyEval(ctx, false);
+    if (journeys.status !== "passed") return journeys;
+    const checks = await selectedCaseChecks(ctx);
+    return {
+      ...checks,
+      telemetry: journeys.telemetry,
+      safety: journeys.safety,
+      transcriptScore: journeys.transcriptScore,
+      needsScriptReview: journeys.needsScriptReview || checks.needsScriptReview,
+      details: { ...journeys.details, journeyCommand: journeys.command, journeyExitCode: journeys.exitCode },
+    };
+  },
   venue_pivot_acceptance: venuePivotAcceptanceProbe,
   nyc_pair_acceptance: nycPairAcceptance,
   review_eval_live: reviewEvalLiveProbe,

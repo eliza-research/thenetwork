@@ -1,6 +1,7 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
 import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { readOpeningCount, SPELLED_COUNT } from "./jobs.ts";
 import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
 import {
   GIG_CATEGORIES,
@@ -169,8 +170,16 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
   };
 }
 
+const GIG_SLOT_NOUN = "(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)";
+const SPELLED_GIG_SLOTS = new RegExp(String.raw`\b(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
+const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
+
+function normalizeGigSlots(text: string): string {
+  return text.replace(SPELLED_GIG_SLOTS, count => String(readOpeningCount(count)));
+}
+
 export function isGigCommand(body: string): boolean {
-  const t = body.replace(/[‘’]/g, "'");
+  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'"));
   return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;
 }
 
@@ -241,7 +250,7 @@ const GIG_REFUSED_MODE = new RegExp(
 );
 
 export function parseGigPosting(body: string): GigPostingDraft {
-  const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim());
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
   if (rate && "conflict" in rate) {
@@ -276,7 +285,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  const slotsHit = /\b(?<!\.|\d,)(\d{1,2})\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
+  const slotsHit = GIG_SLOTS.exec(t);
   if (slotsHit) d.slots = Number(slotsHit[1]);
 
   if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
@@ -284,7 +293,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
 
   if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
-  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days)\b/i.test(t)) d.turnaround = "48h";
+  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days)\b/i.test(t) || nextDayGig(t)) d.turnaround = "48h";
   else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
   else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
 
@@ -300,6 +309,17 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (raw.length >= 2) d.title = raw.toLowerCase();
   }
   return d;
+}
+
+function nextDayGig(text: string): boolean {
+  for (const hit of text.matchAll(/\b(?:(?:within|in)\s+24\s*(?:h|hours?)|next[- ]day)\b/gi)) {
+    const before = text.slice(0, hit.index).replace(/\s+\$[\d,.]+(?:\/(?:hr|hour|day))?\s*$/i, "");
+    const after = text.slice(hit.index + hit[0].length);
+    if (/\b(?:not|never|no|pay(?:s|ment)?|paid|payout)(?:\s+(?:due|needed|required|is|will be|you))?\s*$/i.test(before)) continue;
+    if (/^\s+(?:pay(?:ment)?|payout|deposit)\b/i.test(after)) continue;
+    return true;
+  }
+  return false;
 }
 
 export function gigRateInRange(d: Pick<GigPostingDraft, "rateUnit" | "rateMinCents" | "rateMaxCents">): boolean {
