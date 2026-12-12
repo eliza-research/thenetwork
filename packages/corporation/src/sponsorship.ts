@@ -432,7 +432,16 @@ export class SponsorshipEngine {
       };
     }
 
-    const cohortId = input.cohortId ?? this.nextId("coh");
+    // Re-creating an existing cohort id would silently replace the card deals reference.
+    if (input.cohortId !== undefined && this.cohorts.has(input.cohortId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_COHORT_ID",
+        reason: `Sponsorship cohort '${input.cohortId}' already exists.`,
+      };
+    }
+
+    const cohortId = input.cohortId ?? this.nextFreeId("coh", (id) => this.cohorts.has(id));
     const cohort: SponsorCohortCard = {
       cohortId,
       city: input.city,
