@@ -822,7 +822,16 @@ export class MarketingAutopilotDaemon {
     let banditArmsRebalanced = 0;
     let customTickExecuted = false;
 
-    const pressure = this.isQueuePaused(currentCampaign.city, currentCampaign.appId);
+    // The persisted maps are only authoritative once read. While hydration
+    // has not succeeded, the paused-queue / emitted-follow-up / bandit
+    // cadence maps hold only what loaded before the failure, so treating
+    // them as empty would re-emit an already-emitted follow-up, rebalance
+    // off-cadence, and send into a queue paused before the restart. Fail
+    // closed for this tick (bandit, follow-ups, and the campaign tick all
+    // gate on pressure.paused); the next tick retries hydration.
+    const pressure = this.runtimeStateHydrated
+      ? this.isQueuePaused(currentCampaign.city, currentCampaign.appId)
+      : { paused: true, reason: "runtime_state_unhydrated" };
 
     try {
       const stats = await this.readCampaignStopStats(campaign);

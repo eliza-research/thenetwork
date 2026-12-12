@@ -9,8 +9,8 @@ function makeStore() {
     failHydrate: true,
     persisted: new Map<string, unknown>([
       ["daemon:paused_queues", { "sf:peon": "queue_pressure_paused" }],
-      ["daemon:emitted_followups", { "bd:old-deal": TODAY }],
-      ["daemon:bandit_cadence", { "camp-old": { lastMs: NOW - 1000, obsTotal: 7 } }],
+      ["daemon:emitted_followups", { "bd:deal-1": TODAY }],
+      ["daemon:bandit_cadence", { "camp-1": { lastMs: NOW - 1000, obsTotal: 7 } }],
       ["daemon:last_reset_utc_day", { utcDay: TODAY }],
     ]),
   };
@@ -76,7 +76,7 @@ describe("marketing daemon map-state hydration", () => {
     });
   });
 
-  test("a failed hydration does not overwrite persisted emitted follow-ups or bandit cadence", async () => {
+  test("a failed hydration neither re-emits a follow-up nor rebalances, and does not overwrite persisted maps", async () => {
     const { state, store } = makeStore();
     const campaign = {
       id: "camp-1",
@@ -135,16 +135,31 @@ describe("marketing daemon map-state hydration", () => {
     });
 
     const report = await daemon.tickNow();
-    // The tick still rebalances and emits the follow-up in memory...
-    expect(report.followUpsDue?.map((f) => f.entityId)).toEqual(["deal-1"]);
-    // ...but neither whole-map write may erase the persisted entries this
-    // process never read, or the old follow-up re-emits after a restart
-    // and the old campaign rebalances off-cadence.
+    // deal-1's follow-up was already emitted today and camp-1 rebalanced
+    // a second ago, but neither persisted entry could be read. The tick
+    // must fail closed instead of treating the unread maps as empty:
+    // no duplicate follow-up, no off-cadence rebalance.
+    expect(report.followUpsDue).toEqual([]);
+    expect(report.campaignsProcessed[0]?.banditArmsRebalanced).toBe(0);
+    expect(report.campaignsProcessed[0]?.queuePressurePaused).toBe(true);
+    expect(report.campaignsProcessed[0]?.queuePressureReason).toBe(
+      "runtime_state_unhydrated",
+    );
+    // And neither whole-map write may erase the persisted entries this
+    // process never read.
     expect(state.persisted.get("daemon:emitted_followups")).toEqual({
-      "bd:old-deal": TODAY,
+      "bd:deal-1": TODAY,
     });
     expect(state.persisted.get("daemon:bandit_cadence")).toEqual({
-      "camp-old": { lastMs: NOW - 1000, obsTotal: 7 },
+      "camp-1": { lastMs: NOW - 1000, obsTotal: 7 },
     });
+
+    // Once hydration succeeds the persisted entries are authoritative:
+    // the follow-up stays deduped and the cadence still holds.
+    state.failHydrate = false;
+    const recovered = await daemon.tickNow();
+    expect(recovered.followUpsDue).toEqual([]);
+    expect(recovered.campaignsProcessed[0]?.banditArmsRebalanced).toBe(0);
+    expect(recovered.campaignsProcessed[0]?.queuePressurePaused).toBe(false);
   });
 });
