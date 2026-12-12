@@ -2335,7 +2335,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         timeoutMs: 5_000,
         maxResponseBytes: 512 * 1024,
         userAgent: "TestAgent/1.0",
-        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp", INDEED_MCP_TOKEN: "ind-tok" },
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp", INDEED_MCP_TOKEN: "ind-tok" },
         fetchImpl: async (_input, init) => {
           seenHeaders.push(Object.fromEntries(new Headers(init?.headers).entries()));
           const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -2391,7 +2391,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         timeoutMs: 5_000,
         maxResponseBytes: 512 * 1024,
         userAgent: "TestAgent/1.0",
-        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp" },
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp" },
         fetchImpl: async (_input, init) => {
           const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
           if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
@@ -2496,7 +2496,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         timeoutMs: 5_000,
         maxResponseBytes: 512 * 1024,
         userAgent: "TestAgent/1.0",
-        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp" },
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp" },
         fetchImpl: async (_input, init) => {
           const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
           if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
