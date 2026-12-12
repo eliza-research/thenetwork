@@ -634,7 +634,7 @@ export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs
   o: { reason?: HoldReason; dismissed?: ReadonlyMap<string, number>; cfg?: AttentionConfig } = {}): HoldResult {
   const cfg = o.cfg ?? DEFAULT_ATTENTION;
   const q = [...queue];
-  if (item.urgency.expiresAt <= now) return { queue: q, added: false, evicted: [], reason: "expired" };
+  if (!Number.isFinite(item.urgency.expiresAt) || item.urgency.expiresAt <= now) return { queue: q, added: false, evicted: [], reason: "expired" };
   if ((o.dismissed?.get(item.key) ?? -Infinity) > now) return { queue: q, added: false, evicted: [], reason: "dismissed" };
   const held: HeldItem = { ...item, heldReason: o.reason ?? "digest_wait", heldAt: now, revalidateAt: now + cfg.hold.revalidateHours * HOUR };
   const evicted: HeldItem[] = [];
@@ -648,15 +648,18 @@ export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs
     q.splice(same, 1);
   }
   q.push(held);
-  if (q.length > cfg.hold.capacity) {
-    // Evict the lowest V; partner probes are evicted last (someone already said yes).
+  // Evict lowest V until within capacity (a queue already over capacity — e.g. capacity was
+  // lowered or state was restored oversized — must not stay over after one eviction);
+  // partner probes are evicted last (someone already said yes).
+  const capacity = Number.isFinite(cfg.hold.capacity) ? Math.max(0, Math.floor(cfg.hold.capacity)) : 10;
+  while (q.length > capacity) {
     const order = [...q].sort((a, b) => ((a.stage === "partner" ? 1 : 0) - (b.stage === "partner" ? 1 : 0))
       || (holdValue(a, prefs, cfg) - holdValue(b, prefs, cfg)) || (b.heldAt - a.heldAt) || (a.id < b.id ? 1 : -1));
     const out = order[0]!;
     q.splice(q.indexOf(out), 1);
     evicted.push(out);
-    if (out === held) return { queue: q, added: false, evicted: evicted.filter(x => x !== held), reason: "hold_full" };
   }
+  if (!q.includes(held)) return { queue: q, added: false, evicted: evicted.filter(x => x !== held), reason: "hold_full" };
   return { queue: q, added: true, evicted };
 }
 
@@ -673,7 +676,7 @@ export function revalidateHold(queue: readonly HeldItem[], now: number, eligible
   const kept: HeldItem[] = [], dropped: { item: HeldItem; reason: string }[] = [];
   for (const it of queue) {
     let reason: string | null = null;
-    if (it.urgency.expiresAt <= now) reason = "expired";
+    if (!Number.isFinite(it.urgency.expiresAt) || it.urgency.expiresAt <= now) reason = "expired";
     else if (it.reviewState === "rejected") reason = "review_rejected";
     if (!reason && eligible) {
       // The send-time check is about meeting people: "underage" does not apply to an item that involves
