@@ -304,7 +304,9 @@ export function parsePosting(body: string): PostingDraft {
     d.payMin = undefined;
     d.payMax = undefined;
   }
-  roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ").replace(OTHER_ROLES, " ");
+  roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ").replace(OTHER_ROLES, " ")
+    .replace(/\b(?:visa\s+)?sponsorship\b[^,.;]*\bfor\s+(?:interns?|contractors?)\b[^,.;]*/gi, " ")
+    .replace(/\b(?:don't|do not|doesn't|does not|cannot|can't|won't|will not|never)\s+sponsor\s+(?:interns?|contractors?)\b/gi, " ");
   const levelText = roleText.replace(AREA_TEXT, " ");
   for (const [re, n] of SENIORITY) if (re.test(levelText)) { d.seniority = n; break; }
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
