@@ -38,7 +38,7 @@ export function groupLane(category: Category): MatchLane {
 export const formsGroups = (lane: MatchLane): boolean => laneShape(lane) === "Peers" && laneLimits(lane).circleMaximum > 0;
 
 export function mfhgMemberUtility(sumOther: number, size: number, coordCost = 0): number {
-  if (size < 2 || !Number.isFinite(sumOther)) return 0;
+  if (!Number.isFinite(size) || size < 2 || !Number.isFinite(sumOther)) return 0;
   const base = sumOther / (size - 1);
   const pen = Number.isFinite(coordCost) && coordCost > 0 ? coordCost : 0;
   return Math.max(0, Math.min(1, base - pen));
@@ -115,8 +115,11 @@ function circleLimits(lane: MatchLane, minimum: number, maximum: number): Circle
   return { minimum, maximum: Math.min(maximum, limits.circleMaximum), pairFloor: limits.circlePairFloor, parityBand: limits.rules.parityBand };
 }
 
-export function poolCircles(graph: PoolGraph, forced: readonly MemberId[], minimum: number, maximum: number,
+export function poolCircles(graph: PoolGraph, forcedInput: readonly MemberId[], minimum: number, maximum: number,
   rankCircle?: (circle: GroupCircle) => number | undefined): GroupCircle[] {
+  // A forced member listed twice was emitted twice in every circle's member list,
+  // inflating its size against the circle limits.
+  const forced = [...new Set(forcedInput)];
   if (!formsGroups(graph.lane)) return [];
   const limits = circleLimits(graph.lane, minimum, maximum);
   const forcedProfiles = forced.flatMap(id => { const p = graph.profiles.get(id); return p ? [p] : []; });
@@ -178,9 +181,10 @@ export function chooseCircle(searching: Formation, circle: GroupCircle, hasHost:
 }
 
 export function leastMiseryUtility(fit: number, pairs: readonly number[]): number {
-  const clamped = pairs.map(p => Math.max(0, Math.min(1, p)));
+  const clamped = pairs.map(p => (Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : 0));
   const mean = mfhgMemberUtility(clamped.reduce((s, x) => s + x, 0), clamped.length + 1);
-  return fit * (0.5 + 0.5 * mean);
+  const safeFit = Number.isFinite(fit) ? Math.max(0, Math.min(1, fit)) : 0;
+  return safeFit * (0.5 + 0.5 * mean);
 }
 
 export const circleKey = (members: readonly MemberId[]): string => [...members].sort(compareText).join(",");
