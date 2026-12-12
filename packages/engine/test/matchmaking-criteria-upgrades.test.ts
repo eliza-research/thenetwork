@@ -14,6 +14,7 @@ import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
 import { chooseTimeOptions } from "../src/attention.ts";
 import { partnerPlanFor, type Plan } from "../src/plans.ts";
+import { statusFirewalledLane } from "../src/status.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -619,6 +620,14 @@ test("completed interviews count as employer answers and candidate silence does 
     expect(partner.repeatOf).toBeUndefined();
     expect(partner.hostId).toBeUndefined();
     expect(partner.crewId).toBeUndefined();
+  });
+
+  test("status firewall covers Hire, Gig and Exchange lanes", () => {
+    expect(statusFirewalledLane("Exchange")).toBe(true);
+    expect(statusFirewalledLane("Hire")).toBe(true);
+    expect(statusFirewalledLane("Gig")).toBe(true);
+    expect(statusFirewalledLane("Friend")).toBe(false);
+    expect(statusFirewalledLane(undefined)).toBe(false);
   });
 
 });

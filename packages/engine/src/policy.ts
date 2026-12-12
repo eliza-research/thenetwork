@@ -12,7 +12,7 @@ import { sha256 } from "./hash.ts";
 import { ASK_QUESTIONS as NETWORK_ASK_QUESTIONS } from "./packs/network/copy.ts";
 import { explorationBar, type Scored } from "./scoring.ts";
 import { solveChooSiowIPFP, type MarketEquilibrium, type SparsePairEdge } from "./sinkhorn.ts";
-import { directionalStatusMultiplier, explorationPairAllowed, verticalKernelFor, worldStatusBeliefs } from "./status.ts";
+import { directionalStatusMultiplier, explorationPairAllowed, statusFirewalledLane, verticalKernelFor, worldStatusBeliefs } from "./status.ts";
 import type { AskReason, EngineAsk, EngineInput, FairnessMetrics } from "./types.ts";
 import { pairKey, type World } from "./world.ts";
 
@@ -556,7 +556,7 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
         const u = explore.next();
         let allowed = true;
         let tsMult = 1;
-        if (mkt.eq && beliefs.size >= 20 && x.c.participants.length === 2) {
+        if (mkt.eq && beliefs.size >= 20 && x.c.participants.length === 2 && !statusFirewalledLane(x.c.lane)) {
           const [a, b] = x.c.participants as [MemberId, MemberId];
           if (!w.minors.has(a) && !w.minors.has(b)) {
             const contribPair = Boolean(
