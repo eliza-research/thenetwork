@@ -614,9 +614,15 @@ export function holdExpiry(p: Pick<EngineProposal, "window" | "anchor" | "partic
   const days = kind === "profiling_question" || kind === "reconfirm" ? cfg.expiry.profilingDays
     : kind === "place_suggestion" ? cfg.expiry.placeDays
     : kind === "group_probe" ? cfg.expiry.groupProbeDays : cfg.expiry.introProbeDays;
-  let exp = now + days * DAY;
+  // A non-finite day count or event window made the expiry NaN, and a NaN expiry never
+  // compares as expired downstream. Bad config expires the item now; a bad window is ignored.
+  let exp = now + (Number.isFinite(days) && days >= 0 ? days : 0) * DAY;
   // Fixed-time items (event anchors, plans): the earlier of start - 24h and the probe deadline.
-  if (p.anchor?.type === "event" && p.window) exp = Math.min(exp, p.window.start - cfg.expiry.eventLeadHours * HOUR);
+  if (p.anchor?.type === "event" && p.window && Number.isFinite(p.window.start)) {
+    const lead = Number.isFinite(cfg.expiry.eventLeadHours) && cfg.expiry.eventLeadHours >= 0
+      ? cfg.expiry.eventLeadHours : 0;
+    exp = Math.min(exp, p.window.start - lead * HOUR);
+  }
   return exp;
 }
 
