@@ -228,7 +228,7 @@
         "packages/mock-services/src/services/corp-demand-exchange.ts"
       ],
       "status": "unverified",
-      "contractHash": "adf27ef47155cc9cb31dc4849e2b8577d1684baff080b9846cf4e1e8fee4cc56",
+      "contractHash": "8e4326f087578b63477d9419438cf7de7a5ed95be5348d1d00615c6fe8e3c214",
       "notes": "Stateful two-stage bid-blind Demand Exchange twin with 10% holdout, calibration, and sponsor auto-quarantine."
     },
     {

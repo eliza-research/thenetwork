@@ -11,7 +11,7 @@
  * - GET  /mock/corp/demand-exchange/sponsors/:id      Inspect sponsor health & quarantine status
  */
 
-import { ADULT_AGE, hash32 } from "@thenetwork/core";
+import { ADULT_AGE, MAX_AGE, hash32 } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
   emitCorpWebhook,
@@ -34,6 +34,7 @@ import type {
 } from "../state.ts";
 
 const MIN_ORGANIC_UTILITY_SCORE = 78;
+const MAX_ORGANIC_UTILITY_SCORE = 100;
 const HOLDOUT_PERCENT = 10;
 const MIN_SATISFACTION_RATE = 0.75;
 const MAX_DISPUTE_RATE = 0.08;
@@ -100,6 +101,31 @@ export async function handleCorpDemandExchangeRequest(
       };
     }
 
+    const memberAge = numField(body, "memberAge", ADULT_AGE);
+    if (body.isMinor === true || memberAge < ADULT_AGE) {
+      const reason = "Stage 1 demand-exchange admission is adult-only; members under 18 are never admitted.";
+      st.rejectedAttempts.push({ code: "MINOR_ADMISSION_PROHIBITED", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "MINOR_ADMISSION_PROHIBITED", error: reason };
+      idem.save(403, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 403),
+        responseSummary: { code: "MINOR_ADMISSION_PROHIBITED" },
+      };
+    }
+
+    if (memberAge > MAX_AGE) {
+      const reason = `Stage 1 demand-exchange admission requires a member age of ${MAX_AGE} or less.`;
+      st.rejectedAttempts.push({ code: "INVALID_MEMBER_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_MEMBER_AGE", error: reason };
+      idem.save(403, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 403),
+        responseSummary: { code: "INVALID_MEMBER_AGE" },
+      };
+    }
+
     const expectedUtility = numField(body, "expectedUtility", numField(body, "utilityScore", -1));
     if (expectedUtility < MIN_ORGANIC_UTILITY_SCORE) {
       const reason = `Expected organic utility E[U]=${expectedUtility} is below the minimum admission floor of ${MIN_ORGANIC_UTILITY_SCORE}.`;
@@ -116,6 +142,24 @@ export async function handleCorpDemandExchangeRequest(
         service: "corp_demand_exchange",
         response: jsonResponse(errBody, 422),
         responseSummary: { code: "UTILITY_BELOW_FLOOR", expectedUtility },
+      };
+    }
+
+    if (expectedUtility > MAX_ORGANIC_UTILITY_SCORE) {
+      const reason = `Expected organic utility E[U]=${expectedUtility} is above the maximum admission ceiling of ${MAX_ORGANIC_UTILITY_SCORE}.`;
+      st.rejectedAttempts.push({ code: "UTILITY_ABOVE_CEILING", reason, atMs: nowMs });
+      const errBody = {
+        ok: false,
+        code: "UTILITY_ABOVE_CEILING",
+        maxUtility: MAX_ORGANIC_UTILITY_SCORE,
+        expectedUtility,
+        error: reason,
+      };
+      idem.save(422, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 422),
+        responseSummary: { code: "UTILITY_ABOVE_CEILING", expectedUtility },
       };
     }
 
@@ -178,7 +222,7 @@ export async function handleCorpDemandExchangeRequest(
     }
 
     // Strict adult-only commercial fill check.
-    const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
+    const memberAge = numField(body, "memberAge", ADULT_AGE);
     if (body.isMinor === true || memberAge < ADULT_AGE) {
       const reason = "Stage 2 commercial fills are strictly adult-only; minors are never served commercial demand.";
       st.rejectedAttempts.push({ code: "MINOR_COMMERCIAL_PROHIBITED", reason, atMs: nowMs });
@@ -188,6 +232,18 @@ export async function handleCorpDemandExchangeRequest(
         service: "corp_demand_exchange",
         response: jsonResponse(errBody, 403),
         responseSummary: { code: "MINOR_COMMERCIAL_PROHIBITED" },
+      };
+    }
+
+    if (memberAge > MAX_AGE) {
+      const reason = `Stage 2 commercial fills require a member age of ${MAX_AGE} or less.`;
+      st.rejectedAttempts.push({ code: "INVALID_MEMBER_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_MEMBER_AGE", error: reason };
+      idem.save(403, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 403),
+        responseSummary: { code: "INVALID_MEMBER_AGE" },
       };
     }
 
