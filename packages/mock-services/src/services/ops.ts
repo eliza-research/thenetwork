@@ -639,10 +639,15 @@ export async function handleOpsRequest(
     const guestName = strField(body, "name", "Sim Guest");
     const guestPhone = strField(body, "phone", "") || undefined;
     const approvalStatusRaw = strField(body, "approval_status", "approved");
-    const guestStatus: "approved" | "pending_approval" | "waitlist" | "declined" =
-      approvalStatusRaw === "pending_approval" || approvalStatusRaw === "waitlist" || approvalStatusRaw === "declined"
-        ? approvalStatusRaw
-        : "approved";
+    if (
+      approvalStatusRaw !== "approved" &&
+      approvalStatusRaw !== "pending_approval" &&
+      approvalStatusRaw !== "waitlist" &&
+      approvalStatusRaw !== "declined"
+    ) {
+      return { service: "luma", response: jsonResponse({ error: "invalid_status", status: approvalStatusRaw }, 400) };
+    }
+    const guestStatus: "approved" | "pending_approval" | "waitlist" | "declined" = approvalStatusRaw;
     const guestId = ctx.registry.nextId(ctx.state, "gst");
     const l2 = getLayer2State(ctx.state);
     const ev = l2.events.get(eventId);
