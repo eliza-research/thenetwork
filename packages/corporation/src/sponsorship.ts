@@ -79,7 +79,7 @@ function countPiiFields(value: unknown): number {
   let count = 0;
   for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
     const norm = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (FORBIDDEN_PII_KEYS.has(norm)) {
+    if (FORBIDDEN_PII_KEYS.has(norm) || /(email|phone|ssn|fullname|firstname|lastname|memberid|userid|birthdate|dateofbirth|streetaddress)$/.test(norm)) {
       count += 1;
     } else if (val && typeof val === "object") {
       count += countPiiFields(val);
