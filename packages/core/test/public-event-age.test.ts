@@ -20,4 +20,21 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Minimum age is 3 books for the reading list." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Saturday Park Run", description: "All-ages 5k along the river" })).toBe(0);
   });
+
+  it("reads an age limit, requirement or restriction as the stated minimum", () => {
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "Age limit: 21." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "The age limit is 21." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "Age limit 21 years old." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Age restriction: 21 years." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Age requirement is 18." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Age limit of 21 to enter." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Minimum age of 21." })).toBe(21);
+  });
+
+  it("does not read a count after an age limit as an age", () => {
+    expect(listedEventMinimumAge({ title: "Book club", description: "Age limit 21 people attended." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Age limit: 21 tickets available." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Age limit is 21 minutes from downtown." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Age requirement: 21 years of experience." })).toBe(0);
+  });
 });
