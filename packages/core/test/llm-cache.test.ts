@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Clock } from "../src/clock.ts";
 import type { ChatMessage, LLM } from "../src/llm.ts";
 import { withLLMCache } from "../src/llmCache.ts";
@@ -197,5 +197,53 @@ describe("withLLMCache clearCache epoch isolation", () => {
     expect(pending).toHaveLength(4);
     pending[3]!.resolve("gen2-refreshed");
     expect(await p3).toBe("gen2-refreshed");
+  });
+
+  test("a coalesced joiner's own deadline rejects it while the originator still settles", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = deferred<string>();
+      const chat = vi.fn(() => pending.promise);
+      const cached = withLLMCache({ chat }, { clock: fakeClock() });
+      const originator = cached.chat(MSGS, { deadlineMs: 0 });
+      const unlimited = cached.chat(MSGS, { deadlineMs: 0 });
+      const longWait = cached.chat(MSGS, { deadlineMs: 2 ** 31 });
+      const joiner = cached.chat(MSGS, { deadlineMs: 10 });
+      const controller = new AbortController();
+      const cancel = cached.chat(MSGS, { deadlineMs: 20, signal: controller.signal });
+      controller.abort();
+      await expect(cancel).rejects.toMatchObject({ code: "aborted" });
+      expect(vi.getTimerCount()).toBe(2);
+      vi.advanceTimersByTime(10);
+      await expect(joiner).rejects.toMatchObject({ code: "deadline" });
+      expect(chat).toHaveBeenCalledExactlyOnceWith(MSGS, { deadlineMs: 0 });
+      pending.resolve("shared");
+      expect(await Promise.all([originator, unlimited, longWait])).toEqual(["shared", "shared", "shared"]);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(await cached.chat(MSGS)).toBe("shared");
+      expect(cached.cacheStats()).toEqual({ hits: 1, misses: 1, coalesced: 4, size: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a coalesced joiner inside its deadline still gets the shared result", async () => {
+    const clock = fakeClock();
+    const pending: Array<Deferred<string>> = [];
+    const llm: LLM = {
+      chat: () => {
+        const d = deferred<string>();
+        pending.push(d);
+        return d.promise;
+      },
+    };
+    const cached = withLLMCache(llm, { clock });
+    const originator = cached.chat(MSGS);
+    await Promise.resolve();
+    const joiner = cached.chat(MSGS, { deadlineMs: 60_000 });
+    pending[0]!.resolve("shared");
+    expect(await originator).toBe("shared");
+    expect(await joiner).toBe("shared");
+    expect(pending).toHaveLength(1);
   });
 });
