@@ -113,9 +113,13 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     const claim = { ...payoutClaim("fiat_tremendous"), correlation: "fiat-task:failed" };
     const transport = createEmulatedFiatPayoutTransport(base, async (input, init) => {
       if (init?.method !== "POST") return fetch(input, init);
-      const order = JSON.parse(String(init.body));
+      if (typeof init.body !== "string") throw new Error("Expected a JSON order");
+      const order: unknown = JSON.parse(init.body);
+      if (!order || typeof order !== "object" || Array.isArray(order)) throw new Error("Expected an order object");
       const response = await fetch(input, { ...init, body: JSON.stringify({ ...order, force_fail: true }) });
-      expect(await response.clone().json()).toMatchObject({ order: { id: expect.any(String), status: "FAILED" } });
+      const failed: unknown = await response.clone().json();
+      expect(failed).toHaveProperty("order.id", expect.any(String));
+      expect(failed).toHaveProperty("order.status", "FAILED");
       return response;
     });
     expect(await transport.dispatch(claim)).toMatchObject({
