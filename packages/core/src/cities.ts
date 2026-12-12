@@ -1585,14 +1585,21 @@ function findNeighborhoodInIndex(idx: CityIndex, area: string): CityNeighborhood
   if (!q) return undefined;
   const hit = idx.byNormArea.get(q);
   if (hit) return hit;
+  // Longest match wins: a short alias contained in a longer one ("loop" in
+  // "west loop") must not shadow it just because it is listed first.
+  let best: CityNeighborhood | undefined;
+  let bestLen = 0;
   for (let i = 0; i < idx.substringEntries.length; i++) {
     const entry = idx.substringEntries[i]!;
-    if (entry.normName && new RegExp(`\\b${entry.normName}\\b`).test(q)) return entry.neighborhood;
-    for (let j = 0; j < entry.normAliases.length; j++) {
-      if (new RegExp(`\\b${entry.normAliases[j]!}\\b`).test(q)) return entry.neighborhood;
+    const candidates = entry.normName ? [entry.normName, ...entry.normAliases] : entry.normAliases;
+    for (const cand of candidates) {
+      if (cand.length > bestLen && new RegExp(`\\b${cand}\\b`).test(q)) {
+        best = entry.neighborhood;
+        bestLen = cand.length;
+      }
     }
   }
-  return undefined;
+  return best;
 }
 
 /** Live view of every registered city's seed venues (reflects registerCity() calls). */
