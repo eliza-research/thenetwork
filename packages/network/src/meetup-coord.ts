@@ -313,7 +313,10 @@ export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = 
   for (const last of lastNames) {
     const clean = last.trim();
     if (clean.length < 2) continue;
-    out = out.replace(new RegExp(`\\b${escapeRegex(clean)}\\b`, "gi"), "");
+    // Separators are typed loosely: "De La Cruz" also arrives as "de-la-cruz" or "DeLaCruz",
+    // and "Garcia-Lopez" as "Garcia Lopez". Match the parts with flexible separators.
+    const parts = clean.split(/[\s-]+/).filter(Boolean);
+    out = out.replace(new RegExp(`\\b${parts.map(escapeRegex).join("[\\s-]*")}\\b`, "gi"), "");
   }
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
