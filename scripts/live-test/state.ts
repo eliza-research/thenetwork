@@ -1,4 +1,4 @@
-import { caseTests, needsCaseEvidence, sharedSuites } from "./case-evidence.ts";
+import { caseTests, hasOfflineJourneyEvidence, needsCaseEvidence, sharedSuites } from "./case-evidence.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Option, Schema } from "effect";
 import {
@@ -567,6 +567,7 @@ function hasCaseEvidence(def: CaseDefinition, checkpoint: CaseCheckpoint | undef
     if (!log || log.id !== def.id || log.probeKey !== def.probeKey || log.finishedAt !== checkpoint.lastRunAt ||
         log.memoizedFromCaseId !== checkpoint.memoizedFromCaseId ||
         log.status !== (notes === undefined ? "passed" : "manual_pending")) return false;
+    if (def.probeKey === "journey_eval_offline" && !hasOfflineJourneyEvidence(log)) return false;
     const required = caseTests[def.id];
     if (def.id === "LT-MKT-07" || def.id === "LT-MKT-08") {
       if (!notes || !required || log.exitCode !== 0 || log.memoizedFromCaseId) return false;
