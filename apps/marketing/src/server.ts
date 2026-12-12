@@ -44,9 +44,6 @@ import {
 } from "./adapters/paid.ts";
 import {
   createLiveFiatPayoutTransport,
-  type FiatPayoutClaim,
-  type FiatPayoutOutcome,
-  type FiatPayoutReadback,
   type FiatPayoutTransport,
   type VerifiedFiatDestinations,
 } from "./fiat-payout.ts";
@@ -425,117 +422,21 @@ export function createEmulatedFiatPayoutTransport(
   mockBaseUrl: string,
   fetchFn: typeof fetch = fetch,
 ): FiatPayoutTransport {
-  const base = mockBaseUrl.replace(/\/+$/, "");
-  const settledByCorrelation = new Map<string, string>();
-  const maxTrackedCorrelations = 2_000;
-  const rememberSettled = (correlation: string, ref: string): void => {
-    if (settledByCorrelation.size >= maxTrackedCorrelations) {
-      const oldest = settledByCorrelation.keys().next().value;
-      if (oldest !== undefined) settledByCorrelation.delete(oldest);
-    }
-    settledByCorrelation.set(correlation, ref);
-  };
-  const classifyHttpFailure = (claim: FiatPayoutClaim, status: number): FiatPayoutOutcome => {
-    if (status >= 400 && status < 500 && status !== 408) {
-      return {
-        kind: "no_effect",
-        claim,
-        externalRef: `rejected:${claim.rail}:http_${status}`,
-      };
-    }
-    return { kind: "unknown" };
-  };
-  return {
-    async dispatch(claim: FiatPayoutClaim): Promise<FiatPayoutOutcome> {
-      const existing = settledByCorrelation.get(claim.correlation);
-      if (existing) {
-        return { kind: "settled", claim, externalRef: existing };
-      }
-      if (claim.rail === "fiat_tremendous") {
-        let res: Response;
-        try {
-          res = await fetchFn(`${base}/ops/tremendous/api/v2/orders`, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: "Bearer mock-tremendous-key",
-              "idempotency-key": claim.correlation,
-            },
-            body: JSON.stringify({
-              external_id: claim.correlation,
-              payment: { funding_source_id: claim.fundingRef },
-              reward: {
-                value: { denomination: Number((claim.amountCents / 100).toFixed(2)), currency_code: "USD" },
-                delivery: { method: "EMAIL" },
-                recipient: { email: claim.destinationRef, name: claim.workerId },
-                products: ["Q24BD9EZ332JT"],
-              },
-            }),
-          });
-        } catch {
-          return { kind: "unknown" };
-        }
-        if (!res.ok) return classifyHttpFailure(claim, res.status);
-        const body = (await res.json().catch(() => ({}))) as { order?: { id?: string } };
-        const ref = typeof body.order?.id === "string" ? body.order.id : `trm:${claim.correlation}`;
-        rememberSettled(claim.correlation, ref);
-        return { kind: "settled", claim, externalRef: ref };
-      }
-      const form = new URLSearchParams({
-        amount: String(claim.amountCents),
-        currency: claim.currency,
-        destination: claim.destinationRef,
-        transfer_group: claim.taskId,
-        "metadata[taskId]": claim.taskId,
-        "metadata[workerId]": claim.workerId,
-        "metadata[correlation]": claim.correlation,
-      });
-      let res: Response;
-      try {
-        res = await fetchFn(`${base}/ops/stripe/v1/transfers`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/x-www-form-urlencoded",
-            authorization: "Bearer sk_test_emulated",
-            "idempotency-key": claim.correlation,
-          },
-          body: form.toString(),
-        });
-      } catch {
-        return { kind: "unknown" };
-      }
-      if (!res.ok) return classifyHttpFailure(claim, res.status);
-      const body = (await res.json().catch(() => ({}))) as { id?: string };
-      const ref = typeof body.id === "string" ? body.id : `tr:${claim.correlation}`;
-      rememberSettled(claim.correlation, ref);
-      return { kind: "settled", claim, externalRef: ref };
+  const url = URL.parse(mockBaseUrl);
+  if (!url || !isLoopbackHttpUrl(url.href) || url.username || url.password || url.search || url.hash) {
+    throw new Error("Emulated payouts require a loopback URL without credentials, query, or fragment.");
+  }
+  const base = url.origin + url.pathname.replace(/\/+$/, "");
+  return createLiveFiatPayoutTransport({
+    env: {
+      MARKETING_ENV: "dev",
+      STRIPE_SECRET_KEY: "sk_test_emulated",
+      TREMENDOUS_API_KEY: "mock-tremendous-key",
     },
-    async lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
-      const ref = settledByCorrelation.get(claim.correlation);
-      if (ref) return { kind: "settled", claim, externalRef: ref };
-      if (claim.rail === "fiat_tremendous") {
-        try {
-          const res = await fetchFn(
-            `${base}/ops/tremendous/api/v2/orders?external_id=${encodeURIComponent(claim.correlation)}`,
-            { headers: { authorization: "Bearer trm_emulated" } },
-          );
-          if (res.ok) {
-            const body = (await res.json().catch(() => ({}))) as {
-              orders?: Array<{ id?: string; external_id?: string; status?: string }>;
-            };
-            const found = (body.orders ?? []).find((o) => o.external_id === claim.correlation && o.id);
-            if (found?.id) {
-              rememberSettled(claim.correlation, found.id);
-              return { kind: "settled", claim, externalRef: found.id };
-            }
-          }
-        } catch {
-          return { kind: "unknown" };
-        }
-      }
-      return { kind: "unknown" };
-    },
-  };
+    stripeBaseUrl: `${base}/ops/stripe`,
+    tremendousBaseUrl: `${base}/ops/tremendous`,
+    fetchFn,
+  });
 }
 
 function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
