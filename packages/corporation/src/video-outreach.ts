@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { RealClock, type Clock } from "../../core/src/clock.ts";
 import {
   canConnectCall,
@@ -7,12 +8,15 @@ import {
   canMeterCallCost,
   canScheduleCall,
   canStartRecording,
+  dataRoomCopilotAllowed,
   enabled as videoOutreachEnabled,
   initial as initialVideoCallSession,
   inv as videoOutreachInv,
   maxCallBudgetCents,
   outreachSecuritiesCompliant,
   step as stepVideoOutreach,
+  type DataRoomAccessOp,
+  type DataRoomDocClass,
   type Event as VideoOutreachEvent,
   type OutreachKind,
   type RelationshipKind,
@@ -20,6 +24,12 @@ import {
   type VideoCallSession,
 } from "../../core/src/generated/corpVideoOutreach.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
+import type {
+  CostApp,
+  CostLedger,
+  CostRow,
+  CostSink,
+} from "../../network/service/cost.ts";
 import { AgeAuthority, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
@@ -30,9 +40,12 @@ import {
 } from "./http.ts";
 
 export {
+  dataRoomCopilotAllowed,
   maxCallBudgetCents,
   outreachSecuritiesCompliant,
   videoOutreachInv,
+  type DataRoomAccessOp,
+  type DataRoomDocClass,
   type OutreachKind,
   type RelationshipKind,
   type VideoCallPhase,
@@ -41,21 +54,337 @@ export {
 };
 
 export type VideoAvatarProvider = "livekit" | "simli" | "tavus" | "recall";
+export type VideoOutreachCostCategory = "video_avatar" | "meeting_bot";
 
 export const DEFAULT_AI_DISCLOSURE_TEXT =
   "Notice (EU AI Act Art. 50 / CA SB 1001): You are speaking with an autonomous AI representative of The Network.";
 
+export const DEFAULT_AI_VISIBLE_BADGE = "AI Agent — The Network";
+export const C2PA_SYNTHETIC_STREAM_ASSERTION = "c2pa.ai_generated:synthetic_avatar_stream";
+export const C2PA_SYNTHETIC_RECORDING_ASSERTION = "c2pa.ai_generated:consented_avatar_recording";
+
 const AI_DISCLOSURE_REQUIREMENT_RE =
   /\b(?:ai|artificial intelligence|autonomous|automated)\b.*\b(?:representative|agent|assistant|avatar|system|bot)\b|\b(?:speaking|interacting|talking)\s+with\s+(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated)\b/i;
 
+const AI_DISCLOSURE_NEGATION_RE =
+  /\b(?:not|never|no\s+longer)\s+(?:speaking\s+with\s+|talking\s+with\s+|interacting\s+with\s+)?(?:an?\s+)?(?:ai|artificial intelligence|autonomous|automated|bot|avatar)\b|\bhuman\s*,?\s*not\s+(?:an?\s+)?(?:ai|bot|avatar)\b/i;
+
+const SHA256_HEX_RE = /^(?:sha256:)?[a-f0-9]{64}$/i;
+
 /**
- * Validates that upfront disclosure text is non-empty and explicitly informs the participant
- * that they are interacting with an AI / autonomous representative (EU AI Act Art. 50 / CA SB 1001).
+ * Validates that upfront disclosure text is non-empty, non-negated, and explicitly informs the
+ * participant that they are interacting with an AI / autonomous representative (EU AI Act Art. 50 / CA SB 1001).
  */
 export function isValidAiDisclosureNotice(text: string): boolean {
   const trimmed = text.trim();
   if (trimmed.length < 16) return false;
+  if (AI_DISCLOSURE_NEGATION_RE.test(trimmed)) return false;
   return AI_DISCLOSURE_REQUIREMENT_RE.test(trimmed);
+}
+
+export interface C2paProvenanceMetadata {
+  specVersion: "c2pa-2.1";
+  claimGenerator: string;
+  manifestHash: string;
+  syntheticDisclosureAssertion: string;
+  badgeLabel: string;
+  signedAtMs: number;
+  streamBinding: "live_avatar_stream" | "consented_recording";
+}
+
+export function buildC2paProvenance(input: {
+  callId: string;
+  provider: VideoAvatarProvider;
+  disclosureText: string;
+  atMs: number;
+  streamBinding?: "live_avatar_stream" | "consented_recording";
+  badgeLabel?: string;
+}): C2paProvenanceMetadata {
+  const streamBinding = input.streamBinding ?? "live_avatar_stream";
+  const badgeLabel = input.badgeLabel ?? DEFAULT_AI_VISIBLE_BADGE;
+  const syntheticDisclosureAssertion =
+    streamBinding === "consented_recording"
+      ? C2PA_SYNTHETIC_RECORDING_ASSERTION
+      : C2PA_SYNTHETIC_STREAM_ASSERTION;
+  const claimGenerator = `thenetwork/corp-video-outreach (${input.provider})`;
+  const payload = JSON.stringify({
+    specVersion: "c2pa-2.1",
+    claimGenerator,
+    callId: input.callId,
+    provider: input.provider,
+    badgeLabel,
+    syntheticDisclosureAssertion,
+    disclosureText: input.disclosureText,
+    streamBinding,
+    signedAtMs: Math.trunc(input.atMs),
+  });
+  const manifestHash = `sha256:${createHash("sha256").update(payload).digest("hex")}`;
+  return {
+    specVersion: "c2pa-2.1",
+    claimGenerator,
+    manifestHash,
+    syntheticDisclosureAssertion,
+    badgeLabel,
+    signedAtMs: Math.trunc(input.atMs),
+    streamBinding,
+  };
+}
+
+export function isValidC2paProvenance(meta?: Partial<C2paProvenanceMetadata> | null): meta is C2paProvenanceMetadata {
+  if (!meta || typeof meta !== "object") return false;
+  if (meta.specVersion !== "c2pa-2.1") return false;
+  if (typeof meta.claimGenerator !== "string" || meta.claimGenerator.trim().length < 3) return false;
+  if (typeof meta.manifestHash !== "string" || !SHA256_HEX_RE.test(meta.manifestHash.trim())) return false;
+  if (
+    typeof meta.syntheticDisclosureAssertion !== "string" ||
+    !/c2pa\.ai_generated|synthetic/i.test(meta.syntheticDisclosureAssertion)
+  ) {
+    return false;
+  }
+  if (typeof meta.badgeLabel !== "string" || !/\bai\b/i.test(meta.badgeLabel)) return false;
+  if (typeof meta.signedAtMs !== "number" || !Number.isSafeInteger(meta.signedAtMs) || meta.signedAtMs <= 0) {
+    return false;
+  }
+  if (meta.streamBinding !== "live_avatar_stream" && meta.streamBinding !== "consented_recording") return false;
+  return true;
+}
+
+export interface ApprovedDataRoomDoc {
+  docId: string;
+  title: string;
+  docClass: DataRoomDocClass;
+  founderApproved: boolean;
+  approvedBy: string;
+  content: string;
+  contentHash: string;
+  approvedAtMs: number;
+}
+
+export interface RegisterApprovedDocInput {
+  docId: string;
+  title: string;
+  docClass?: DataRoomDocClass;
+  founderApproved: boolean;
+  approvedBy: string;
+  content: string;
+}
+
+export interface DataRoomCopilotQueryInput {
+  docId: string;
+  op: DataRoomAccessOp;
+  offeringMode: OutreachKind;
+  relationship: RelationshipKind;
+  accreditedVerified: boolean;
+  requesterId?: string;
+  requesterAge: number;
+  ageEvidence?: AgeEvidence;
+  /** Must remain false/omitted: unscripted financial or cap-table ad-libbing is strictly forbidden. */
+  allowUnscriptedGeneration?: boolean;
+}
+
+export interface DataRoomCopilotAuditEntry {
+  atMs: number;
+  docId: string;
+  op: DataRoomAccessOp;
+  offeringMode: OutreachKind;
+  allowed: boolean;
+  code?: string;
+}
+
+export type DataRoomCopilotResult =
+  | {
+      ok: true;
+      readOnly: true;
+      founderHandoffRequired: true;
+      docId: string;
+      title: string;
+      contentHash: string;
+      verbatimExcerpt: string;
+      approvedBy: string;
+      retrievedAtMs: number;
+    }
+  | {
+      ok: false;
+      code: string;
+      reason: string;
+      founderHandoffRequired: true;
+    };
+
+/**
+ * Strictly read-only Approved-Document Investor Data-Room Copilot guard.
+ * Enforces explicit founder-approved document allowlist, blocks all writes/deletes and private/member
+ * documents, enforces Rule 506(b)/506(c) boundaries via corpVideoOutreach formal rules, screens output
+ * via LeakGuard, and always directs live diligence to human founders.
+ */
+export class ApprovedDocumentDataRoomCopilot {
+  private readonly clock: Clock;
+  private readonly ageAuthority: AgeAuthority;
+  private readonly leakGuard: LeakGuard;
+  private readonly approvedDocs = new Map<string, ApprovedDataRoomDoc>();
+  private readonly auditLog: DataRoomCopilotAuditEntry[] = [];
+
+  constructor(opts: { clock?: Clock; ageAuthority?: AgeAuthority; leakGuard?: LeakGuard } = {}) {
+    this.clock = opts.clock ?? new RealClock();
+    this.ageAuthority = opts.ageAuthority ?? new AgeAuthority({ clock: this.clock });
+    this.leakGuard = opts.leakGuard ?? new LeakGuard({ canaryShapes: true });
+  }
+
+  getAuditLog(): readonly DataRoomCopilotAuditEntry[] {
+    return this.auditLog;
+  }
+
+  listApprovedDocIds(): string[] {
+    return [...this.approvedDocs.keys()];
+  }
+
+  registerApprovedDoc(
+    input: RegisterApprovedDocInput,
+  ): { ok: true; doc: ApprovedDataRoomDoc } | { ok: false; code: string; reason: string } {
+    const docId = input.docId.trim();
+    const docClass: DataRoomDocClass = input.docClass ?? "DocApprovedInvestor";
+    if (!docId || docId.includes("..") || docId.includes("/") || docId.includes("\\")) {
+      return { ok: false, code: "INVALID_DOC_ID", reason: "Data-room document id must be a canonical non-path identifier." };
+    }
+    if (docClass !== "DocApprovedInvestor" || !input.founderApproved || !input.approvedBy.trim()) {
+      return {
+        ok: false,
+        code: "DATA_ROOM_DOC_UNAPPROVED",
+        reason: "Only founder-signed DocApprovedInvestor documents may enter the data-room allowlist.",
+      };
+    }
+    const content = input.content.trim();
+    if (!content) {
+      return { ok: false, code: "EMPTY_DOC_CONTENT", reason: "Approved document content must be non-empty." };
+    }
+    const leakReasons = this.leakGuard.check(`${input.title} ${content}`);
+    if (leakReasons.length > 0) {
+      return {
+        ok: false,
+        code: "LEAK_BLOCKED",
+        reason: "Approved data-room document failed LeakGuard PII screening.",
+      };
+    }
+    const doc: ApprovedDataRoomDoc = {
+      docId,
+      title: input.title.trim(),
+      docClass: "DocApprovedInvestor",
+      founderApproved: true,
+      approvedBy: input.approvedBy.trim(),
+      content,
+      contentHash: `sha256:${createHash("sha256").update(content).digest("hex")}`,
+      approvedAtMs: this.clock.now(),
+    };
+    this.approvedDocs.set(docId, doc);
+    return { ok: true, doc: { ...doc } };
+  }
+
+  query(input: DataRoomCopilotQueryInput): DataRoomCopilotResult {
+    const nowMs = this.clock.now();
+    const docId = input.docId.trim();
+
+    const record = (allowed: boolean, code?: string) => {
+      this.auditLog.push({
+        atMs: nowMs,
+        docId,
+        op: input.op,
+        offeringMode: input.offeringMode,
+        allowed,
+        ...(code ? { code } : {}),
+      });
+    };
+
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.requesterId, statedAge: input.requesterAge },
+      input.ageEvidence,
+      "Investor data-room copilot",
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_OUTREACH_PROHIBITED" : ageCheck.code;
+      record(false, code);
+      return { ok: false, code, reason: ageCheck.reason, founderHandoffRequired: true };
+    }
+
+    if (input.op !== "DataRoomRead") {
+      record(false, "DATA_ROOM_READ_ONLY");
+      return {
+        ok: false,
+        code: "DATA_ROOM_READ_ONLY",
+        reason: `Investor data-room copilot is strictly read-only (${input.op} is prohibited).`,
+        founderHandoffRequired: true,
+      };
+    }
+
+    if (input.allowUnscriptedGeneration === true) {
+      record(false, "UNSCRIPTED_FINANCIAL_GENERATION_BLOCKED");
+      return {
+        ok: false,
+        code: "UNSCRIPTED_FINANCIAL_GENERATION_BLOCKED",
+        reason: "Investor data-room copilot forbids unscripted financial or cap-table generation; route to human founders.",
+        founderHandoffRequired: true,
+      };
+    }
+
+    const doc = this.approvedDocs.get(docId);
+    const docClass: DataRoomDocClass = doc?.docClass ?? "DocUnapprovedDraft";
+    const docOnAllowlist = Boolean(doc && doc.founderApproved);
+    const warmRelationship = input.relationship === "PreExistingWarm";
+
+    if (!docOnAllowlist || docClass !== "DocApprovedInvestor") {
+      record(false, "DATA_ROOM_DOC_UNAPPROVED");
+      return {
+        ok: false,
+        code: "DATA_ROOM_DOC_UNAPPROVED",
+        reason: `Document '${docId}' is not on the explicit founder-approved investor allowlist.`,
+        founderHandoffRequired: true,
+      };
+    }
+
+    if (
+      !dataRoomCopilotAllowed(
+        input.op,
+        docClass,
+        docOnAllowlist,
+        input.offeringMode,
+        input.accreditedVerified,
+        warmRelationship,
+      )
+    ) {
+      const code =
+        input.offeringMode === "OutreachInvestor506b"
+          ? "REG_D_506B_COLD_SOLICITATION_BLOCKED"
+          : "REG_D_506C_ACCREDITATION_REQUIRED";
+      const reason =
+        code === "REG_D_506B_COLD_SOLICITATION_BLOCKED"
+          ? "Rule 506(b) forbids cold investor data-room access; human founder pre-existing relationship is required."
+          : "Rule 506(c) investor data-room access requires verified accredited-investor status.";
+      record(false, code);
+      return { ok: false, code, reason, founderHandoffRequired: true };
+    }
+
+    const leakReasons = this.leakGuard.check(doc!.content);
+    if (leakReasons.length > 0) {
+      record(false, "LEAK_BLOCKED");
+      return {
+        ok: false,
+        code: "LEAK_BLOCKED",
+        reason: "Data-room document excerpt failed LeakGuard screening.",
+        founderHandoffRequired: true,
+      };
+    }
+
+    record(true);
+    return {
+      ok: true,
+      readOnly: true,
+      founderHandoffRequired: true,
+      docId: doc!.docId,
+      title: doc!.title,
+      contentHash: doc!.contentHash,
+      verbatimExcerpt: doc!.content,
+      approvedBy: doc!.approvedBy,
+      retrievedAtMs: nowMs,
+    };
+  }
 }
 
 function normalizeSuppressionKey(value: string): string {
@@ -80,6 +409,20 @@ export interface VideoToolCallEntry {
   atMs: number;
 }
 
+export interface DeliverDisclosureOptions {
+  c2pa?: Partial<C2paProvenanceMetadata> | null;
+  disableC2pa?: boolean;
+  badgeLabel?: string;
+}
+
+export interface MeterVideoCostOptions {
+  costCategory?: VideoOutreachCostCategory;
+  /** Optional split for Recall.ai / meeting-bot joiner portion inside deltaCents (remainder billed as video_avatar). */
+  meetingBotCents?: number;
+  provider?: VideoAvatarProvider;
+  durationMinutes?: number;
+}
+
 export interface ManagedVideoCall {
   callId: string;
   provider: VideoAvatarProvider;
@@ -87,9 +430,12 @@ export interface ManagedVideoCall {
   counterpartyId?: string;
   counterpartyContact?: string;
   disclosureText?: string;
+  c2paProvenance?: C2paProvenanceMetadata;
+  recordingC2paProvenance?: C2paProvenanceMetadata;
   state: VideoCallSession;
   transcript: VideoTranscriptEntry[];
   toolCalls: VideoToolCallEntry[];
+  emittedCostRows: CostRow[];
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -114,6 +460,10 @@ export interface VideoOutreachEngineOptions {
   clock?: Clock;
   ageAuthority?: AgeAuthority;
   leakGuard?: LeakGuard;
+  costSink?: CostSink;
+  costLedger?: CostLedger;
+  costApp?: CostApp;
+  city?: string;
 }
 
 export type VideoOutreachResult<T> =
@@ -124,14 +474,101 @@ export class VideoOutreachEngine {
   private readonly clock: Clock;
   private readonly ageAuthority: AgeAuthority;
   private readonly leakGuard: LeakGuard;
+  private readonly costSink?: CostSink;
+  private readonly costLedger?: CostLedger;
+  private readonly costApp: CostApp;
+  private readonly city: string;
+  readonly dataRoomCopilot: ApprovedDocumentDataRoomCopilot;
   private readonly calls = new Map<string, ManagedVideoCall>();
   private readonly suppressionKeys = new Set<string>();
+  private readonly pendingCostWrites = new Set<Promise<void>>();
   private seq = 0;
 
   constructor(opts: VideoOutreachEngineOptions = {}) {
     this.clock = opts.clock ?? new RealClock();
     this.ageAuthority = opts.ageAuthority ?? new AgeAuthority({ clock: this.clock });
     this.leakGuard = opts.leakGuard ?? new LeakGuard({ canaryShapes: true });
+    this.costSink = opts.costSink;
+    this.costLedger = opts.costLedger;
+    this.costApp = opts.costApp ?? "shared";
+    this.city = opts.city ?? "nyc";
+    this.dataRoomCopilot = new ApprovedDocumentDataRoomCopilot({
+      clock: this.clock,
+      ageAuthority: this.ageAuthority,
+      leakGuard: this.leakGuard,
+    });
+  }
+
+  /** Wait for any async CostSink / CostLedger writes emitted by outreach sessions. */
+  async flushCosts(): Promise<void> {
+    if (this.pendingCostWrites.size === 0) return;
+    await Promise.allSettled([...this.pendingCostWrites]);
+  }
+
+  private defaultCostCategoryFor(provider: VideoAvatarProvider): VideoOutreachCostCategory {
+    return provider === "recall" ? "meeting_bot" : "video_avatar";
+  }
+
+  private emitCostEntry(
+    call: ManagedVideoCall,
+    cents: number,
+    category: VideoOutreachCostCategory,
+    provider: VideoAvatarProvider,
+    durationMinutes?: number,
+  ): void {
+    if (cents <= 0) return;
+    const at = this.clock.now();
+    const costUsd = Math.round(cents) / 100;
+    const quantity = durationMinutes !== undefined && durationMinutes > 0 ? durationMinutes : 1;
+    const unitCostUsd = Math.round((costUsd / quantity) * 1_000_000) / 1_000_000;
+    const detail: CostRow["detail"] = {
+      purpose: category,
+      costCategory: category,
+      callId: call.callId,
+      outreachKind: call.state.kind,
+      phase: call.state.phase,
+      costCents: cents,
+      city: this.city,
+    };
+    const row: CostRow = {
+      id: this.nextId(`vid_cost_${category}`),
+      app: this.costApp,
+      day: new Date(at).toISOString().slice(0, 10),
+      at,
+      kind: "other",
+      provider,
+      quantity,
+      unitCostUsd,
+      costUsd,
+      estimated: false,
+      detail,
+    };
+    call.emittedCostRows.push(row);
+
+    const track = (p: Promise<void>) => {
+      const safe = p.catch(() => {}).finally(() => {
+        this.pendingCostWrites.delete(safe);
+      });
+      this.pendingCostWrites.add(safe);
+    };
+
+    if (this.costSink) {
+      track(this.costSink.write([row]));
+    }
+    if (this.costLedger) {
+      track(
+        this.costLedger.record({
+          app: row.app,
+          kind: row.kind,
+          provider: row.provider,
+          costUsd: row.costUsd,
+          quantity: row.quantity,
+          unitCostUsd: row.unitCostUsd ?? row.costUsd,
+          estimated: row.estimated,
+          detail: row.detail,
+        }),
+      );
+    }
   }
 
   private nextId(prefix: string): string {
@@ -174,8 +611,11 @@ export class VideoOutreachEngine {
       ? {
           ...c,
           state: { ...c.state },
+          ...(c.c2paProvenance ? { c2paProvenance: { ...c.c2paProvenance } } : {}),
+          ...(c.recordingC2paProvenance ? { recordingC2paProvenance: { ...c.recordingC2paProvenance } } : {}),
           transcript: [...c.transcript],
           toolCalls: [...c.toolCalls],
+          emittedCostRows: [...c.emittedCostRows],
         }
       : undefined;
   }
@@ -276,6 +716,7 @@ export class VideoOutreachEngine {
       state: stepVideoOutreach(initialVideoCallSession, ev),
       transcript: [],
       toolCalls: [],
+      emittedCostRows: [],
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
     };
@@ -286,6 +727,7 @@ export class VideoOutreachEngine {
   deliverDisclosure(
     callId: string,
     disclosureText = DEFAULT_AI_DISCLOSURE_TEXT,
+    opts: DeliverDisclosureOptions = {},
   ): VideoOutreachResult<{ call: ManagedVideoCall }> {
     const call = this.calls.get(callId);
     if (!call) {
@@ -307,21 +749,54 @@ export class VideoOutreachEngine {
       return {
         ok: false,
         code: "INVALID_AI_DISCLOSURE",
-        reason: "EU AI Act Art. 50 / CA SB 1001 disclosure must be non-empty and explicitly identify the AI representative.",
+        reason: "EU AI Act Art. 50 / CA SB 1001 disclosure must be non-empty, non-negated, and explicitly identify the AI representative.",
       };
     }
 
-    const ev: VideoOutreachEvent = { type: "deliverAiDisclosure", disclosureNoticeValid };
-    if (!canDeliverAiDisclosure(call.state, disclosureNoticeValid) || !videoOutreachEnabled(call.state, ev)) {
+    const nowMs = this.clock.now();
+    let c2paMeta: C2paProvenanceMetadata | null = null;
+    if (opts.disableC2pa === true || opts.c2pa === null) {
+      c2paMeta = null;
+    } else if (opts.c2pa !== undefined) {
+      c2paMeta = isValidC2paProvenance(opts.c2pa) ? { ...opts.c2pa } : null;
+    } else {
+      c2paMeta = buildC2paProvenance({
+        callId: call.callId,
+        provider: call.provider,
+        disclosureText,
+        atMs: nowMs,
+        streamBinding: "live_avatar_stream",
+        badgeLabel: opts.badgeLabel,
+      });
+    }
+
+    const c2paProvenanceValid = isValidC2paProvenance(c2paMeta);
+    if (!c2paProvenanceValid) {
+      return {
+        ok: false,
+        code: "C2PA_PROVENANCE_REQUIRED",
+        reason: "EU AI Act Art. 50 / CA SB 942 requires valid C2PA Content Credentials provenance metadata before disclosure completes.",
+      };
+    }
+
+    const ev: VideoOutreachEvent = {
+      type: "deliverAiDisclosure",
+      disclosureNoticeValid,
+      c2paProvenanceValid,
+    };
+    if (
+      !canDeliverAiDisclosure(call.state, disclosureNoticeValid, c2paProvenanceValid) ||
+      !videoOutreachEnabled(call.state, ev)
+    ) {
       return {
         ok: false,
         code: "DISCLOSURE_NOT_ALLOWED",
         reason: `Cannot deliver upfront AI disclosure in phase '${call.state.phase}'.`,
       };
     }
-    const nowMs = this.clock.now();
     call.state = stepVideoOutreach(call.state, ev);
     call.disclosureText = disclosureText;
+    call.c2paProvenance = c2paMeta!;
     call.transcript.push({
       id: this.nextId("trn"),
       speaker: "avatar",
@@ -332,16 +807,20 @@ export class VideoOutreachEngine {
     return { ok: true, call: this.getCall(callId)! };
   }
 
-  connectCall(callId: string, initialCostCents = 0): VideoOutreachResult<{ call: ManagedVideoCall }> {
+  connectCall(
+    callId: string,
+    initialCostCents = 0,
+    costOpts: MeterVideoCostOptions = {},
+  ): VideoOutreachResult<{ call: ManagedVideoCall }> {
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
     }
-    if (!call.state.aiDisclosed) {
+    if (!call.state.aiDisclosed || !call.state.c2paProvenanceAttached) {
       return {
         ok: false,
-        code: "AI_DISCLOSURE_REQUIRED",
-        reason: "Upfront EU AI Act Art. 50 / CA SB 1001 disclosure must be delivered before connecting.",
+        code: !call.state.aiDisclosed ? "AI_DISCLOSURE_REQUIRED" : "C2PA_PROVENANCE_REQUIRED",
+        reason: "Upfront EU AI Act Art. 50 / CA SB 1001 disclosure and C2PA provenance metadata must be delivered before connecting.",
       };
     }
     const cost = Math.trunc(initialCostCents);
@@ -357,8 +836,29 @@ export class VideoOutreachEngine {
       };
     }
     call.state = stepVideoOutreach(call.state, ev);
+    if (cost > 0) {
+      this.emitSplitCost(call, cost, costOpts);
+    }
     call.updatedAtMs = this.clock.now();
     return { ok: true, call: this.getCall(callId)! };
+  }
+
+  private emitSplitCost(call: ManagedVideoCall, totalCents: number, opts: MeterVideoCostOptions): void {
+    const botCents =
+      opts.meetingBotCents !== undefined && Number.isFinite(opts.meetingBotCents)
+        ? Math.max(0, Math.min(totalCents, Math.trunc(opts.meetingBotCents)))
+        : 0;
+    if (botCents > 0) {
+      const avatarCents = totalCents - botCents;
+      if (avatarCents > 0) {
+        this.emitCostEntry(call, avatarCents, "video_avatar", opts.provider ?? call.provider, opts.durationMinutes);
+      }
+      this.emitCostEntry(call, botCents, "meeting_bot", "recall", opts.durationMinutes);
+      return;
+    }
+    const provider = opts.provider ?? call.provider;
+    const category = opts.costCategory ?? this.defaultCostCategoryFor(provider);
+    this.emitCostEntry(call, totalCents, category, provider, opts.durationMinutes);
   }
 
   startRecording(
@@ -388,8 +888,17 @@ export class VideoOutreachEngine {
         reason: `Recording cannot start in phase '${call.state.phase}'.`,
       };
     }
+    const nowMs = this.clock.now();
     call.state = stepVideoOutreach(call.state, ev);
-    call.updatedAtMs = this.clock.now();
+    call.recordingC2paProvenance = buildC2paProvenance({
+      callId: call.callId,
+      provider: call.provider,
+      disclosureText: call.disclosureText ?? DEFAULT_AI_DISCLOSURE_TEXT,
+      atMs: nowMs,
+      streamBinding: "consented_recording",
+      badgeLabel: call.c2paProvenance?.badgeLabel,
+    });
+    call.updatedAtMs = nowMs;
     return { ok: true, call: this.getCall(callId)! };
   }
 
@@ -474,7 +983,11 @@ export class VideoOutreachEngine {
     return { ok: true, toolCall };
   }
 
-  meterCost(callId: string, deltaCents: number): VideoOutreachResult<{ call: ManagedVideoCall }> {
+  meterCost(
+    callId: string,
+    deltaCents: number,
+    costOpts: MeterVideoCostOptions = {},
+  ): VideoOutreachResult<{ call: ManagedVideoCall }> {
     const call = this.calls.get(callId);
     if (!call) {
       return { ok: false, code: "CALL_NOT_FOUND", reason: `Unknown call '${callId}'.` };
@@ -489,6 +1002,7 @@ export class VideoOutreachEngine {
       };
     }
     call.state = stepVideoOutreach(call.state, ev);
+    this.emitSplitCost(call, delta, costOpts);
     call.updatedAtMs = this.clock.now();
     return { ok: true, call: this.getCall(callId)! };
   }
