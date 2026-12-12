@@ -27,8 +27,12 @@ export type SignatureResult =
   | { ok: false; reason: "missing" | "malformed" | "stale" | "mismatch" };
 
 export function signBlooioPayload(secret: string, rawBody: string, timestampSeconds: number): string {
-  const sig = createHmac("sha256", secret).update(`${timestampSeconds}.${rawBody}`).digest("hex");
-  return `t=${timestampSeconds},v1=${sig}`;
+  // The verifier only accepts a canonical whole-second t=; floor here so a
+  // fractional clock reading cannot produce a header that always reads malformed.
+  const ts = Math.floor(timestampSeconds);
+  if (!Number.isSafeInteger(ts) || ts < 0) throw new RangeError("Blooio signature timestamp must be a non-negative whole second");
+  const sig = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+  return `t=${ts},v1=${sig}`;
 }
 
 const CANONICAL_UNIX_SECONDS_RE = /^(?:0|[1-9]\d*)$/;
