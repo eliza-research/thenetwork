@@ -27,6 +27,12 @@ test("a new graduate mentioned as a colleague or excluded applicant does not set
     expect(postingFromDraft(step!.draft!, "manager", 1)?.seniority, detail).toBe(4);
   }
   expect(parsePosting("Hiring an analyst, no new grads").seniority).toBeUndefined();
+  expect(parsePosting("Hiring a manager for new grads, $90k-$120k, remote").seniority).toBeUndefined();
+  expect(parsePosting("Hiring a supervisor for new grads, $90k-$120k, remote").seniority).toBeUndefined();
+  expect(parsePosting("No longer hiring new grads, hiring a data analyst, $90k-$120k, remote").seniority).toBeUndefined();
+  expect(parsePosting("Hiring a data analyst, no longer seeking new grads, $90k-$120k, remote").seniority).toBeUndefined();
+  expect(parsePosting("Hiring new grads, $90k-$120k, remote").seniority).toBe(1);
+  expect(parsePosting("Hiring a lead to manage new grads, $90k-$120k, remote").seniority).toBe(4);
   expect(parsePosting("Hiring an analyst, recent graduates not eligible").seniority).toBeUndefined();
   expect(parsePosting("Hiring an analyst mentoring recent grads").seniority).toBeUndefined();
   expect(postingReplyQualified("yes, non-new-grad", { seniority: 1 })).toBe(true);
