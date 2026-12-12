@@ -117,9 +117,12 @@ function memberSlotMask(w: World, id: MemberId): number {
 }
 
 export function slotOverlapScore(w: World, ids: readonly MemberId[]): number | undefined {
-  if (ids.length < 2 || isBusinessDomain(w.pack.id)) return undefined;
+  // A duplicated id scored a perfect self-overlap pair and double-weighted that member:
+  // [a, a] returned 1 and [a, a, b] averaged a self-pair into the group score.
+  const distinct = [...new Set(ids)];
+  if (distinct.length < 2 || isBusinessDomain(w.pack.id)) return undefined;
   const masks: number[] = [];
-  for (const id of ids) {
+  for (const id of distinct) {
     const m = memberSlotMask(w, id);
     if (m === 0) return undefined;
     masks.push(m);
