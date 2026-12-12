@@ -96,7 +96,8 @@ const retried = new WeakMap<AppearanceRater, { inner: AppearanceRater; options: 
 export const retryParts = (r: AppearanceRater) => retried.get(r);
 
 export function withRetry(r: AppearanceRater, o: RetryOptions = {}): AppearanceRater {
-  const attempts = Math.max(1, o.attempts ?? 3), base = o.baseMs ?? 500, sleep = o.sleep ?? (ms => waitForMs(ms));
+  const attempts = o.attempts === undefined ? 3 : Number.isFinite(o.attempts) ? Math.max(1, Math.floor(o.attempts)) : 1;
+  const base = o.baseMs !== undefined && Number.isFinite(o.baseMs) ? Math.max(0, o.baseMs) : 500, sleep = o.sleep ?? (ms => waitForMs(ms));
   const wrapped: AppearanceRater = {
     id: r.id,
     async rate(subject, photos) {
