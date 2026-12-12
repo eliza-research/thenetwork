@@ -199,7 +199,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     phase: 1,
     requiresEnv: [LLM_KEY],
     optionalEnv: ["SURPLUS_BASE_URL", "OPENAI_API_KEY", "DEFAULT_LLM_MODEL"],
-    estimatedMaxRequests: 2,
+    estimatedMaxRequests: 3,
     estimatedMaxUsd: 0.03,
     cleanupNote: "Stateless LLM probe; no persistent records created.",
     probeKey: "llm_live_roundtrip",
