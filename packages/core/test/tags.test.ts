@@ -164,6 +164,23 @@ describe("Canonicalization & 2-tier tag extraction", () => {
   });
 });
 
+describe("deterministic extraction dealbreaker dedupe", () => {
+  test("a later dealbreaker mention upgrades an earlier soft want, in either order", () => {
+    for (const text of [
+      "I want monogamy. I want monogamy, it's a dealbreaker",
+      "I want monogamy, it's a dealbreaker. I want monogamy",
+    ]) {
+      const tags = extractTagsDeterministic(text, {
+        lane: "Date",
+        isMinor: false,
+      }).filter((tag) => tag.tagId === "dating_preference:monogamous");
+      expect(tags).toHaveLength(1);
+      expect(tags[0].polarity).toBe("wants");
+      expect(tags[0].filterMode).toBe("hard");
+    }
+  });
+});
+
 describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", () => {
   test("buildTagBitmasks returns fixed-length 2-word masks and is a sound superset of evaluateTagHardFilters", () => {
     const scenarios: { lane: TagLaneContext; a: StructuredTagRecord[]; b: StructuredTagRecord[] }[] = [
