@@ -670,3 +670,12 @@
 {"text": "borra esta foto", "label": "not_stop", "lang": "es"}
 {"text": "como borro esta cuenta?", "label": "not_stop", "lang": "es"}
 {"text": "ella dijo borra esta cuenta", "label": "not_stop", "lang": "es"}
+{"text": "I no longer want these texts", "label": "stop", "lang": "en"}
+{"text": "I no longer want your messages", "label": "stop", "lang": "en"}
+{"text": "i no longer want any more texts", "label": "stop", "lang": "en"}
+{"text": "I no longer want to receive these messages", "label": "stop", "lang": "en"}
+{"text": "I no longer want texts anymore", "label": "stop", "lang": "en"}
+{"text": "I no longer want these texts at night", "label": "not_stop", "lang": "en"}
+{"text": "I no longer want these texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "my friend said I no longer want these texts", "label": "not_stop", "lang": "en"}
+{"text": "I no longer want these shoes", "label": "not_stop", "lang": "en"}

@@ -237,3 +237,7 @@
 {"text": "no borra mi numero", "match": "none"}
 {"text": "como borro mi numero?", "match": "none"}
 {"text": "ella dijo borra mi numero", "match": "none"}
+{"text": "I no longer want these texts", "match": "likely"}
+{"text": "I no longer want to receive these messages", "match": "likely"}
+{"text": "I no longer want these texts at night", "match": "none"}
+{"text": "I no longer want these shoes", "match": "none"}
