@@ -234,6 +234,7 @@ function hasCurrentFirstPersonArrival(text: string): boolean {
 }
 
 const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3}(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?|half\s+an?|an?)(?:\s*-\s*(\d{1,3}))?\s*(min|mins|minutes?|hours?|hrs?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
+const COUPLE_ETA_RX = /\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi;
 const STANDALONE_ETA_RX = /^\s*(?:in\s+)?(?:about\s+|like\s+)?(?:\d{1,3}\s*(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)(?:\s+(?:out|away))?[.!]*\s*$/;
 const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
 const ETA_HALF_TAIL_RX = /^\s+and\s+(?:a\s+)?half\b/i;
@@ -266,7 +267,8 @@ const ARRIVAL_WORD_NUMBERS: Record<string, number> = (() => {
 const ARRIVAL_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?(?:half|quarter)))/gi;
 
 function normalizeArrivalWords(text: string): string {
-  return text.replace(ARRIVAL_WORD_NUMBER_RX, word => String(ARRIVAL_WORD_NUMBERS[word.toLowerCase()] ?? word));
+  return text.replace(COUPLE_ETA_RX, "2")
+    .replace(ARRIVAL_WORD_NUMBER_RX, word => String(ARRIVAL_WORD_NUMBERS[word.toLowerCase()] ?? word));
 }
 
 function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | undefined {
@@ -399,13 +401,13 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
     etaCue = late ?? STANDALONE_ETA_RX.exec(t) ??
       arrivalCueMatch(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|(?:\d+\s*(?:min|mins|minutes?|m)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?(?:\d{1,3}\s*(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/);
     if (late && /\bdelayed$/.test(late[0]) && !isLateArrivalReport(raw)) return undefined;
-    if (etaCue && /\band\s+(?:a\s+)?quarter\b/.test(t)) {
+    if (etaCue && (/\band\s+(?:a\s+)?quarter\b/.test(t) || raw.search(COUPLE_ETA_RX) >= 0)) {
       if (late && !isLateArrivalReport(raw)) return undefined;
       if (!late) {
         const before = t.slice(0, etaCue.index);
         const after = t.slice(etaCue.index + etaCue[0].length).replace(/(?:,\s*|\s+)thanks[.!]*$/, "");
         if (!/^(?:sorry[,!\s]+)?(?:(?:i'm|im|i am|i'll|i will)\s+)?$/.test(before)) return undefined;
-        const direct = etaCue[0].includes("quarter")
+        const direct = etaCue[0].search(ETA_RX) >= 0
           ? /^[.!]*$/.test(after)
           : STANDALONE_ETA_RX.test(after.replace(/^[\s,.;:!-]*/, ""));
         if (!direct) return undefined;

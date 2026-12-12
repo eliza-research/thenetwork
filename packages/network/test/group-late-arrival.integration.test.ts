@@ -116,6 +116,9 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
   }
 
+  expect(parseLateArrivalReport("running a couple minutes late")).toEqual({ isLate: true, etaMinutes: 2 });
+  expect(parseLateArrivalReport("sorry, a couple of minutes late")).toEqual({ isLate: true, etaMinutes: 2 });
+  expect(parseLateArrivalReport("I’m a couple minutes behind schedule")).toEqual({ isLate: true, etaMinutes: 2 });
   expect(parseLateArrivalReport("I’m running a bit late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("running a little late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’m running 10 minutes behind schedule")).toEqual({ isLate: true, etaMinutes: 10 });
@@ -414,11 +417,16 @@ test.each([
   expect(parseLateArrivalReport(body)).toEqual({ isLate: true, etaMinutes });
 });
 
-test("a question, history or third-person quarter-hour estimate cannot trigger a named relay", async () => {
+test("a question, history or third-person estimate cannot trigger a named relay", async () => {
   const { world, meetingAt } = await booked(["a", "b"]);
   world.clock.set(meetingAt - 10 * MINUTE);
   const mark = world.mark();
   for (const [index, body] of [
+    "Do not tell them I am running a couple of minutes late",
+    "Are you running a couple of minutes late?",
+    "She is running a couple of minutes late",
+    "I was running a couple of minutes late yesterday",
+    "Will you be there in a couple minutes?",
     "Are you running one and a quarter hours late?",
     "I was running an hour and a quarter late yesterday",
     "She is running one and a quarter hours late",

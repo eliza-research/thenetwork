@@ -66,6 +66,26 @@ describe("parseArrivalText reads an hour and a quarter", () => {
   });
 });
 
+describe("parseArrivalText reads a couple of minutes", () => {
+  test("late reports keep the couple as two minutes", () => {
+    expect(parseArrivalText("running a couple minutes late")).toEqual({ state: "late", etaMinutes: 2 });
+    expect(parseArrivalText("running a couple of minutes late")).toEqual({ state: "late", etaMinutes: 2 });
+    expect(parseArrivalText("a couple of minutes late, sorry")).toEqual({ state: "late", etaMinutes: 2 });
+    expect(parseArrivalText("I'll be a couple minutes late")).toEqual({ state: "late", etaMinutes: 2 });
+    expect(parseArrivalText("late by a couple of minutes")).toEqual({ state: "late", etaMinutes: 2 });
+  });
+
+  test("a couple of minutes can be part of a direct en-route update", () => {
+    expect(parseArrivalText("I will be there in a couple of minutes, thanks")).toEqual({ state: "en_route", etaMinutes: 2 });
+    expect(parseArrivalText("I'm on my way, a couple minutes out")).toEqual({ state: "en_route", etaMinutes: 2 });
+    expect(parseArrivalText("Are you on the way in a couple of minutes?")).toBeUndefined();
+  });
+
+  test("a couple of hours caps like any stated ETA", () => {
+    expect(parseArrivalText("running a couple of hours late")).toEqual({ state: "late", etaMinutes: 90 });
+  });
+});
+
 describe("sanitizeArrivalCue handles", () => {
   test("strips handles glued to punctuation, not only after whitespace", () => {
     expect(sanitizeArrivalCue("by the door (@john_doe)")).not.toContain("john_doe");
