@@ -294,7 +294,9 @@ export function parsePosting(body: string): PostingDraft {
     d.payMin = undefined;
     d.payMax = undefined;
   }
-  const levelText = roleText.replace(AREA_TEXT, " ");
+  const levelText = roleText.replace(AREA_TEXT, " ")
+    .replace(/\b(?:senior|junior|staff|principal) (?:leadership|management|executives?)\b/gi, " ")
+    .replace(/\b(?:reports? to|reporting to|mentor(?:ing)?|train(?:ing)?|manag(?:e|ing)|supervis(?:e|ing)|coach(?:ing)?|work(?:s|ing)? (?:with|alongside)) (?:a |an |the )?(?:senior|junior|staff|principal|lead|mid[- ]level|entry[- ]level|sr|jr)(?: \w+){0,2}/gi, " ");
   // The first stated level is the role's; a later mention ("mentor junior
   // analysts", "lead a team") describes other people, not this posting.
   let levelAt = Infinity;

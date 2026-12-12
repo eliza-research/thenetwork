@@ -14,3 +14,10 @@ test("existing seniority readings are unchanged", () => {
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, senior role, level 4").seniority).toBe(4);
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").seniority).toBeUndefined();
 });
+
+test("a subordinate seniority mention is not the posting seniority", () => {
+  expect(parsePosting("hiring a data analyst, $90k-$120k, remote, reports to a senior manager").seniority).toBeUndefined();
+  expect(parsePosting("hiring a data analyst, $90k-$120k, remote, senior leadership team").seniority).toBeUndefined();
+  expect(parsePosting("hiring a data analyst, $90k-$120k, remote, mentor junior analysts").seniority).toBeUndefined();
+  expect(parsePosting("hiring a senior data analyst, $90k-$120k, remote, reports to a VP").seniority).toBe(3);
+});
