@@ -54,16 +54,17 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
   return undefined;
 }
 
-// Spelled amounts run past twelve ("fifteen years", "twenty-five years"): a long
+// Spelled amounts run past twelve ("fifteen years", "twenty-five years"), and a
+// decade is a duration unit like a year ("a decade", "half a decade"): a long
 // friendship stated in words is the same evidence as its digits, and a compound
 // must read whole rather than as its unit ("twenty-five" is 25, never "five").
 const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
 const inviteDuration = new RegExp(
-  String.raw`(?<![\d.])\b(half\s+an?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?)(?:\s+and\s+a\s+half)?)\s*(day|week|month|year)s?(\s+and\s+a\s+half)?\b`,
+  String.raw`(?<![\d.])\b(half\s+an?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?)(?:\s+and\s+a\s+half)?)\s*(day|week|month|year|decade)s?(\s+and\s+a\s+half)?\b`,
   "i",
 );
 const secondDurationWithUnit = new RegExp(
-  String.raw`^\s*,?\s*and\s+(\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount})\s+(day|week|month|year)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)`,
+  String.raw`^\s*,?\s*and\s+(\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount})\s+(day|week|month|year|decade)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)`,
   "i",
 );
 const durationWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
@@ -72,7 +73,7 @@ function spelledAmountValue(text: string): number {
   const parts = text.split(/[- ]+/);
   return parts.length === 2 ? durationTens[parts[0]!]! + durationWords.indexOf(parts[1]!) : durationTens[text] ?? durationWords.indexOf(text);
 }
-const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12 };
+const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12, decade: 120 };
 const recurringAfterOnce = String.raw`\s+(?:(?:per|every)\s+(?:(?:\d+|two|three|four|few|couple(?:\s+of)?|other)\s+)?(?:day|week|weekend|fortnight|month|quarter|semester|year)s?\b|a\s+(?:day|week|weekend|fortnight|month|quarter|semester|year)\b(?![^.!?;,\n]{0,30}\b(?:ago|back|earlier|before|prior|previously)\b)|or\s+twice\b)`;
 const singleMeetingDepth = new RegExp(
   String.raw`\b(?:(?<!not )(?<!not just )(?<!not only )(?:met|spoken|talked|hung out)\b[^.!?;,\n]{0,30}(?<!more than )\bonce\b(?!${recurringAfterOnce})|(?:met|spoken|talked|hung out)(?: (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}))? (?:just |only )?(?<!\bat\s)(?:one|a single) time(?!\s+or\s+another\b))\b`,
@@ -104,8 +105,8 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const rest = text.slice(duration.index! + duration[0].length);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
   const secondBare = secondWithUnit === null
-    ? (/^\s*,?\s*and\s+(a\s+quarter)(?:\s+(day|week|month|year)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
-      ?? /^\s*,?\s*and\s+(a\s+couple(?:\s+of)?)\s+(day|week|month|year)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest))
+    ? (/^\s*,?\s*and\s+(a\s+quarter)(?:\s+(day|week|month|year|decade)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
+      ?? /^\s*,?\s*and\s+(a\s+couple(?:\s+of)?)\s+(day|week|month|year|decade)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest))
     : null;
   const second = secondWithUnit ?? secondBare;
   if (second) {
