@@ -18,4 +18,33 @@ describe("minor age reading folds Unicode look-alikes", () => {
     expect(relayMinorAge('she said "i\'m 15"', true)).toBeUndefined();
     expect(relayMinorEstimate('she said "i\'m fift\u0435en"')).toBe(false);
   });
+
+  test("other-script digits, spaced, leet and hyphen-split ages still flag a minor", () => {
+    expect(relayMinorAge("i'm \u0661\u0665", true)).toBe(15);
+    expect(relayMinorAge("i'm \u0967\u096B", true)).toBe(15);
+    expect(relayMinorAge("i'm 1 5", true)).toBe(15);
+    expect(relayMinorEstimate("i'm f i f t e e n")).toBe(true);
+    expect(relayMinorEstimate("i'm f1fteen")).toBe(true);
+    expect(relayMinorEstimate("i'm fift33n")).toBe(true);
+    expect(relayMinorEstimate("i'm fif-teen")).toBe(true);
+    expect(parseAdult18PlusAnswer("yes, i'm \u0661\u0665")).toBe(false);
+    expect(parseAdult18PlusAnswer("yes, i'm 1 5")).toBe(false);
+    expect(parseAdult18PlusAnswer("yes, i'm f i f t e e n")).toBe(false);
+    expect(parseAdult18PlusAnswer("yes, i'm f1fteen")).toBe(false);
+    expect(parseAdult18PlusAnswer("yes, i'm fift33n")).toBe(false);
+    expect(parseAdult18PlusAnswer("yes, i'm fif-teen")).toBe(false);
+  });
+
+  test("uppercase evasions flag a minor and adult or quoted controls stay clean", () => {
+    expect(relayMinorAge("I'M 15", true)).toBe(15);
+    expect(relayMinorEstimate("I'M FIFTEEN")).toBe(true);
+    expect(relayMinorAge("i'm twenty-five", true)).toBeUndefined();
+    expect(relayMinorEstimate("i'm twenty-five")).toBe(false);
+    expect(parseAdult18PlusAnswer("yes, i'm twenty-five")).toBe(true);
+    expect(relayMinorAge('she said "i\'m \u0661\u0665"', true)).toBeUndefined();
+    expect(relayMinorAge('she said "i\'m 1 5"', true)).toBeUndefined();
+    expect(relayMinorEstimate('she said "i\'m f i f t e e n"')).toBe(false);
+    expect(relayMinorEstimate('she said "i\'m f1fteen"')).toBe(false);
+    expect(relayMinorEstimate('she said "I\'M FIFTEEN"')).toBe(false);
+  });
 });

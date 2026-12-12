@@ -1,6 +1,6 @@
 import type { AgeSide } from "./generated/friendIntroAge.ts";
 import { adultAge, ageConjunctionAllowed, ageInRange, ageQualifierFollows, fractionalAgeEvidence, joinableAge, matchableAge, maxAge, minMemberAge, ownAgeEvidenceAllowed, ownYouthCueAllowed, precedingBirthdayAge } from "./generated/memberAge.ts";
-import { plainVariants } from "./guard.ts";
+import { asciiDigits, textVariants } from "./guard.ts";
 import type { Member } from "./types.ts";
 
 export type { AgeSide } from "./generated/friendIntroAge.ts";
@@ -259,8 +259,15 @@ function ownsRelayEstimate(text: string, start: number, end: number): boolean {
 }
 
 function relayAgeReadings(text: string): string[] {
-  return [...new Set(plainVariants(text).map(variant =>
-    normalizeAgeInitialism(variant.trim().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"'))))];
+  const readings = new Set<string>();
+  for (const variant of textVariants(text)) {
+    const folded = asciiDigits(variant);
+    readings.add(folded);
+    readings.add(folded.replace(/\b\d(?:[ \t]\d)+\b/g, spaced => spaced.replace(/[ \t]/g, "")));
+    readings.add(folded.replace(/(?<![a-z0-9'])(?:[a-z][ \t]){2,}[a-z](?![a-z0-9])/g, spaced => spaced.replace(/[ \t]/g, "")));
+  }
+  return [...readings].map(variant =>
+    normalizeAgeInitialism(variant.trim().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"')));
 }
 
 /** Read an age or school estimate for relay moderation without projecting a member age. */
