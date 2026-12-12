@@ -380,6 +380,7 @@ export class MultiSignalCircuitBreaker {
         this.state = "closed";
         this.openedAtMs = null;
         this.cooldownUntilMs = null;
+        this.tripCount = 0;
         this.tripReason = null;
         this.tripSignal = null;
         this.throttled = false;
