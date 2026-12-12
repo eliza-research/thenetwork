@@ -511,8 +511,10 @@ export function screenExternalRecommendation(
   opts: ExternalScreenOptions = {},
 ): ExternalScreenResult {
   const now = clock.now();
-  const title = raw.title.trim();
-  const summary = raw.summary.trim();
+  // Collapse internal whitespace too: provider copy arrives with newlines and double
+  // spaces, and the near-duplicate SimHash below is taken over title and summary.
+  const title = raw.title.replace(/\s+/g, " ").trim();
+  const summary = raw.summary.replace(/\s+/g, " ").trim();
   if (!raw.id.trim() || !title) {
     return { ok: false, stage: 1, reason: "empty_candidate" };
   }
@@ -604,7 +606,7 @@ export function screenExternalRecommendation(
       title,
       summary,
       url: urlCheck.url,
-      ...(raw.venue ? { venue: raw.venue.trim() } : {}),
+      ...(raw.venue?.trim() ? { venue: raw.venue.replace(/\s+/g, " ").trim() } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
       ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),
