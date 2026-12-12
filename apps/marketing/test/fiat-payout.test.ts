@@ -47,6 +47,19 @@ const tremendousClaim: FiatPayoutClaim = {
   correlation: "fiat-task:task-trm-1:proof-trm-1",
 };
 
+const tremendousOrder = {
+  id: "ORD_LIVE_999",
+  external_id: tremendousClaim.correlation,
+  status: "EXECUTED",
+  rewards: [
+    {
+      id: "RWD_LIVE_999",
+      value: { denomination: 30, currency_code: "USD" },
+      recipient: { email: tremendousClaim.destinationRef, name: tremendousClaim.workerId },
+    },
+  ],
+};
+
 describe("createLiveFiatPayoutTransport", () => {
   test("Stripe Transfers dispatch sends idempotency key, metadata, and settles; cold lookup reconciles via transfer_group", async () => {
     const calls: Array<{ url: string; method: string; headers: Headers; body: string | null }> = [];
@@ -100,12 +113,12 @@ describe("createLiveFiatPayoutTransport", () => {
       calls.push({ url, method, headers, body });
 
       if (method === "POST" && url === "https://api.tremendous.com/api/v2/orders") {
-        return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_LIVE_999", status: "EXECUTED" } }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({ order: tremendousOrder }), { status: 200 }));
       }
       if (method === "GET" && url.startsWith("https://api.tremendous.com/api/v2/orders?external_id=")) {
         return Promise.resolve(
           new Response(
-            JSON.stringify({ orders: [{ id: "ORD_LIVE_999", external_id: tremendousClaim.correlation, status: "EXECUTED" }] }),
+            JSON.stringify({ orders: [tremendousOrder] }),
             { status: 200 },
           ),
         );
@@ -161,10 +174,10 @@ describe("createLiveFiatPayoutTransport", () => {
         fetchFn: (input, init) => {
           const method = init?.method ?? "GET";
           if (method === "POST") {
-            return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_DEAD_1", status } }), { status: 200 }));
+            return Promise.resolve(new Response(JSON.stringify({ order: { ...tremendousOrder, id: "ORD_DEAD_1", status } }), { status: 200 }));
           }
           return Promise.resolve(new Response(
-            JSON.stringify({ orders: [{ id: "ORD_DEAD_1", external_id: tremendousClaim.correlation, status }] }),
+            JSON.stringify({ orders: [{ ...tremendousOrder, id: "ORD_DEAD_1", status }] }),
             { status: 200 },
           ));
         },
@@ -181,10 +194,10 @@ describe("createLiveFiatPayoutTransport", () => {
       fetchFn: (input, init) => {
         const method = init?.method ?? "GET";
         if (method === "POST") {
-          return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_LIVE_999", status } }), { status: 200 }));
+          return Promise.resolve(new Response(JSON.stringify({ order: { ...tremendousOrder, status } }), { status: 200 }));
         }
         return Promise.resolve(new Response(
-          JSON.stringify({ orders: [{ id: "ORD_LIVE_999", external_id: tremendousClaim.correlation, status }] }),
+          JSON.stringify({ orders: [{ ...tremendousOrder, status }] }),
           { status: 200 },
         ));
       },
@@ -194,6 +207,67 @@ describe("createLiveFiatPayoutTransport", () => {
     status = "CANCELLED";
     expect((await transport.lookup(tremendousClaim)).kind).toBe("unknown");
     expect((await transport.dispatch(tremendousClaim)).kind).toBe("unknown");
+  });
+
+  test.each([
+    { name: "mismatched external_id", order: { ...tremendousOrder, external_id: "fiat-task:other:proof" } },
+    {
+      name: "mismatched amount",
+      order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], value: { denomination: 25, currency_code: "USD" } }] },
+    },
+    {
+      name: "mismatched recipient",
+      order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], recipient: { email: "other@example.test", name: "worker-9" } }] },
+    },
+    {
+      name: "mismatched currency",
+      order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], value: { denomination: 30, currency_code: "EUR" } }] },
+    },
+    { name: "missing rewards", order: { ...tremendousOrder, rewards: [] } },
+    { name: "two rewards", order: { ...tremendousOrder, rewards: [tremendousOrder.rewards[0], tremendousOrder.rewards[0]] } },
+  ])("Tremendous EXECUTED order with $name cannot settle on dispatch or readback", async ({ order }) => {
+    const transport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: (_input, init) =>
+        Promise.resolve(Response.json(init?.method === "POST" ? { order } : { orders: [order] })),
+    });
+    expect(await transport.dispatch(tremendousClaim)).toEqual({ kind: "unknown" });
+    expect(await transport.lookup(tremendousClaim)).toEqual({ kind: "unknown" });
+  });
+
+  test("Tremendous readback with two orders for one correlation cannot settle", async () => {
+    const transport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: () =>
+        Promise.resolve(Response.json({ orders: [tremendousOrder, { ...tremendousOrder, id: "ORD_LIVE_1000" }] })),
+    });
+    expect(await transport.lookup(tremendousClaim)).toEqual({ kind: "unknown" });
+  });
+
+  test("Tremendous readback cannot settle a claim with a different amount and recipient", async () => {
+    const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
+    try {
+      const env = {
+        NODE_ENV: "test",
+        TREMENDOUS_API_KEY: "trm_test_twin",
+        TREMENDOUS_API_BASE_URL: `${twins.url}/ops/tremendous`,
+      };
+      const first = await createLiveFiatPayoutTransport({ env }).dispatch(tremendousClaim);
+      expect(first.kind).toBe("settled");
+      const replayedClaim: FiatPayoutClaim = {
+        ...tremendousClaim,
+        taskId: "task-trm-2",
+        proofId: "proof-trm-2",
+        workerId: "worker-9",
+        destinationRef: "worker9@example.test",
+        amountCents: 5_000,
+      };
+      const cold = createLiveFiatPayoutTransport({ env });
+      expect(await cold.lookup(replayedClaim)).toEqual({ kind: "unknown" });
+      expect(await cold.lookup(tremendousClaim)).toEqual(first);
+    } finally {
+      await twins.stop(true);
+    }
   });
 
   test("Stripe readback sees partial and full reversals after dispatch on the same transport", async () => {

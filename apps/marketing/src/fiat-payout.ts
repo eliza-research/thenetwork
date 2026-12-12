@@ -137,6 +137,36 @@ function stripeTransferOutcome(value: unknown, claim: FiatPayoutClaim): FiatPayo
   return { kind: "settled", claim, externalRef: value.id.trim() };
 }
 
+function tremendousOrderOutcome(value: unknown, claim: FiatPayoutClaim): FiatPayoutOutcome {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" || !value.id.trim() ||
+    value.external_id !== claim.correlation
+  ) return { kind: "unknown" };
+  if (value.status === "FAILED" || value.status === "CANCELLED") {
+    return {
+      kind: "no_effect",
+      claim,
+      externalRef: `rejected:fiat_tremendous:order_${value.status.toLowerCase()}`,
+    };
+  }
+  if (value.status !== "EXECUTED" || !Array.isArray(value.rewards) || value.rewards.length !== 1) {
+    return { kind: "unknown" };
+  }
+  const reward: unknown = value.rewards[0];
+  if (!isRecord(reward) || !isRecord(reward.value) || !isRecord(reward.recipient)) {
+    return { kind: "unknown" };
+  }
+  const denomination = reward.value.denomination;
+  if (
+    typeof denomination !== "number" || !Number.isFinite(denomination) ||
+    Math.round(denomination * 100) !== claim.amountCents ||
+    reward.value.currency_code !== claim.currency.toUpperCase() ||
+    reward.recipient.email !== claim.destinationRef
+  ) return { kind: "unknown" };
+  return { kind: "settled", claim, externalRef: value.id.trim() };
+}
+
 /**
  * Live fiat payout transport for Stripe Transfers and Tremendous Orders.
  * Uses idempotency keys on every dispatch and provider readback on lookup so
@@ -231,15 +261,10 @@ export function createLiveFiatPayoutTransport(
           return { kind: "unknown" };
         }
         if (!res.ok) return classifyLiveHttpFailure(claim, res.status);
-        const body = (await res.json().catch(() => ({}))) as { id?: string; status?: string; order?: { id?: string; status?: string } };
-        const ref = (typeof body.order?.id === "string" ? body.order.id : typeof body.id === "string" ? body.id : "").trim();
-        const orderStatus = typeof body.order?.status === "string" ? body.order.status : body.status;
-        if (orderStatus === "FAILED" || orderStatus === "CANCELLED") {
-          return { kind: "no_effect", claim, externalRef: `rejected:fiat_tremendous:order_${orderStatus.toLowerCase()}` };
-        }
-        if (!ref || orderStatus !== "EXECUTED") return { kind: "unknown" };
-        rememberSettled(claim.correlation, ref);
-        return { kind: "settled", claim, externalRef: ref };
+        const body: unknown = await res.json().catch(() => null);
+        const outcome = tremendousOrderOutcome(isRecord(body) && isRecord(body.order) ? body.order : body, claim);
+        if (outcome.kind === "settled") rememberSettled(claim.correlation, outcome.externalRef);
+        return outcome;
       }
 
       if (!stripeKey) {
@@ -300,16 +325,16 @@ export function createLiveFiatPayoutTransport(
           return { kind: "unknown" };
         }
         if (!res.ok) return { kind: "unknown" };
-        const body = (await res.json().catch(() => ({}))) as {
-          orders?: Array<{ id?: string; external_id?: string; status?: string }>;
-        };
-        const match = Array.isArray(body.orders)
-          ? body.orders.find((o) => o.external_id === claim.correlation && o.status === "EXECUTED" && typeof o.id === "string" && o.id.trim().length > 0)
-          : undefined;
-        if (!match?.id || (cached && cached !== match.id.trim())) return { kind: "unknown" };
-        const ref = match.id.trim();
-        rememberSettled(claim.correlation, ref);
-        return { kind: "settled", claim, externalRef: ref };
+        const body: unknown = await res.json().catch(() => null);
+        if (!isRecord(body) || !Array.isArray(body.orders)) return { kind: "unknown" };
+        const matches = body.orders.filter(
+          (item: unknown) => isRecord(item) && item.external_id === claim.correlation,
+        );
+        if (matches.length !== 1) return { kind: "unknown" };
+        const outcome = tremendousOrderOutcome(matches[0], claim);
+        if (outcome.kind !== "settled" || (cached && cached !== outcome.externalRef)) return { kind: "unknown" };
+        rememberSettled(claim.correlation, outcome.externalRef);
+        return outcome;
       }
 
       if (!stripeKey) return { kind: "unknown" };
