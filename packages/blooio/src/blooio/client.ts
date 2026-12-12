@@ -98,9 +98,34 @@ export function classifyFailure(status: number, code: string | undefined, retryA
   return "invalid"; // 400, 404, 409 (idempotency key reused with a different body), 422
 }
 
+async function readBodyCapped(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > BLOOIO_MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`Blooio response body exceeded ${BLOOIO_MAX_RESPONSE_BYTES} bytes`);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 async function readErrorBody(res: Response): Promise<{ code?: string; message?: string }> {
   let text = "";
-  try { text = await res.text(); } catch { return {}; }
+  try { text = await readBodyCapped(res); } catch { return {}; }
   try {
     const body = JSON.parse(text) as Record<string, unknown>;
     // v4: { error: { code, message } }   v2: { error: "code", message, code? }
@@ -193,7 +218,11 @@ export class BlooioClient {
       const { code, message } = await readErrorBody(res);
       throw new BlooioApiError(`Blooio GET ${path} -> ${res.status}${code ? ` ${code}` : ""}${message ? `: ${message}` : ""}`, res.status, code);
     }
-    return (await res.json()) as T;
+    try {
+      return JSON.parse(await readBodyCapped(res)) as T;
+    } catch {
+      throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, res.status);
+    }
   }
 
   // ---------------- Read-only endpoints (safe for verification) ----------------
@@ -252,7 +281,7 @@ export class BlooioClient {
     }
     let receipt: unknown;
     try {
-      receipt = await res.json();
+      receipt = JSON.parse(await readBodyCapped(res));
     } catch {
       // Accepted without a parseable receipt: treat as retryable; the idempotency key prevents a double send.
       throw new ChannelSendError("Blooio accepted send without a JSON receipt", "retryable", res.status);
@@ -285,13 +314,14 @@ export class BlooioClient {
   async #bestEffort(path: string, method: string, body?: unknown): Promise<void> {
     // Typing/read are presentation-only; failures must never break delivery.
     try {
-      await this.#fetch(`${this.baseUrl}${path}`, {
+      const res = await this.#fetch(`${this.baseUrl}${path}`, {
         method,
         headers: this.#headers(body ? { "Content-Type": "application/json" } : {}),
         body: body ? JSON.stringify(body) : undefined,
         redirect: "error",
         signal: AbortSignal.timeout(this.timeoutMs),
       });
+      await res.body?.cancel().catch(() => {});
     } catch { /* ignored by design */ }
   }
 }
