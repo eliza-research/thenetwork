@@ -209,6 +209,17 @@ describe("parseNaturalReschedule relative duration shifts", () => {
     "move it one hundred and twenty hours and thirteen minutes later",
     "move it 120 hours and thirteen minutes later",
     "push it back an hour and one hundred twenty-five minutes",
+    "push it back an hour and thirty",
+    "push it back thirty minutes and five",
+    "delay it by an hour and fifteen",
+    "push it back 2 hours and 30",
+    "push it back an hour and a quarter",
+    "push it back an hour and thirty, please",
+    "push it back an hour and thirty later",
+    "push it back one hour and 15 please!",
+    "push it back an hour and a quarter please",
+    "push it back an hour and quarter",
+    "push it back one hour, and 15",
   ])("does not propose a partial duration for %s", text => {
     expect(parseNaturalReschedule(text, { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT })).toBeUndefined();
   });
@@ -216,6 +227,11 @@ describe("parseNaturalReschedule relative duration shifts", () => {
   it("keeps an unrelated hundred separate from the requested duration", () => {
     expect(parseNaturalReschedule("I have a hundred emails, move it twenty five minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 25 * MINUTE });
+  });
+
+  it("keeps a unit-less amount that is not the shift tail separate", () => {
+    expect(parseNaturalReschedule("push it back an hour and five people are coming", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + HOUR });
   });
 
   it("reads delay/postpone by-amount shifts as later shifts", () => {

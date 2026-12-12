@@ -287,7 +287,11 @@ const WORD_SHIFT_NUMBER =
   "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
 const SHIFT_NUMBER_PART = String.raw`(?:${Object.keys(WORD_SHIFT_NUMBERS).filter(word => !/[ -]/.test(word) && word !== "a" && word !== "an").join("|")}|hundred|thousand|\d+(?:\.\d+)?)`;
 const PARTIAL_SHIFT_START_RX = new RegExp(String.raw`\b(?:${SHIFT_NUMBER_PART}|\d*(?:hours?|hrs?))[ -](?:and[ -])?$`, "i");
-const PARTIAL_SHIFT_END_RX = new RegExp(String.raw`^ (?:and )?(?:an? )?${SHIFT_NUMBER_PART}(?:[ -](?:and[ -])?${SHIFT_NUMBER_PART})*\s*(?:hours?|hrs?|minutes?|mins?|m)\b`, "i");
+const SHIFT_TAIL_END = String.raw`(?:\s*(?:[,;.!?]|$)| (?:please|thanks|earlier|later|back|up)\b)`;
+const PARTIAL_SHIFT_END_RX = new RegExp(
+  String.raw`^,? (?:(?:and )?(?:an? )?${SHIFT_NUMBER_PART}(?:[ -](?:and[ -])?${SHIFT_NUMBER_PART})*(?:\s*(?:hours?|hrs?|minutes?|mins?|m)\b|${SHIFT_TAIL_END})|and (?:a )?(?:half|quarter)${SHIFT_TAIL_END})`,
+  "i",
+);
 const WORD_SHIFT_MINUTES = `((?<![\\d.])\\d{1,2}|${WORD_SHIFT_NUMBER})`;
 const wordShiftNumber = (token: string | undefined): number | undefined => {
   if (token === undefined) return undefined;

@@ -28,6 +28,17 @@ async function bookedFixture() {
   return { w, booking };
 }
 
+test("a booking gets no partial time offer when the trailing amount has no unit", async () => {
+  const { w, booking } = await bookedFixture();
+  await w.say("a", "push it back an hour and thirty, please");
+  await w.run(HOUR);
+  expect(booking().meetingAt).toBe(originalAt);
+  expect(booking().reschedule).toBeUndefined();
+  await w.say("a", "push it back an hour and thirty minutes, please");
+  await w.run(HOUR);
+  expect(booking()).toMatchObject({ meetingAt: originalAt, reschedule: { proposedAt: originalAt + 1.5 * HOUR, accepted: ["a"], roster: ids } });
+});
+
 test("a change-form reschedule text starts an offer for the named day and time", async () => {
   const { w, booking } = await bookedFixture();
   await w.say("a", "change it to Sunday at 2pm");
