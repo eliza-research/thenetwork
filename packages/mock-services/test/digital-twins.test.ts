@@ -90,6 +90,13 @@ describe("Digital Twin wire contracts", () => {
     const lookup = await fetch(api + "/orders?external_id=" + external_id);
     assert.deepEqual(await lookup.json(), { orders: [original.order] });
     assert.equal(await balance(), initial - 3000);
+    const unkeyed = await post({ reward });
+    assert.equal(unkeyed.status, 200);
+    const { order: unkeyedOrder } = await unkeyed.json() as { order: { id: string; external_id?: string } };
+    assert.ok(unkeyedOrder.id);
+    assert.equal(unkeyedOrder.external_id, undefined);
+    const byGeneratedId = await fetch(api + "/orders?external_id=" + unkeyedOrder.id);
+    assert.deepEqual(await byGeneratedId.json(), { orders: [] });
   });
 
   it("serves Gmail Web DOM twin with multi-account slots, sent persistence, row injection, and takeover faults", async () => {

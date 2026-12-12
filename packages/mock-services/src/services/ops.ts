@@ -1307,7 +1307,7 @@ export async function handleOpsRequest(
     const rewardPayload = {
       id: rewardId,
       order_id: id,
-      external_id: orderExternalId || id,
+      external_id: orderExternalId || undefined,
       created_at: new Date(nowMs).toISOString(),
       value: {
         denomination: Number((amountCents / 100).toFixed(2)),
@@ -1319,7 +1319,7 @@ export async function handleOpsRequest(
     };
     const orderPayload = {
       id,
-      external_id: orderExternalId || id,
+      external_id: orderExternalId || undefined,
       status: orderStatus,
       amount_cents: amountCents,
       rewards: [rewardPayload],
