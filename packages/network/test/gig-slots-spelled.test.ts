@@ -32,3 +32,12 @@ test("spelled mover counts reach the same gig intake as numeric counts", () => {
   expect(parseGigPosting("post a gig in Brooklyn, 2.5 slots, $50/hr").slots).toBeUndefined();
   expect(parseGigPosting("post a gig in Brooklyn, 2,5 slots, $50/hr").slots).toBeUndefined();
 });
+
+test("dozen counts preserve the whole gig quantity", () => {
+  expect(parseGigPosting("need 1.5 dozen movers in Brooklyn").slots).toBe(18);
+  expect(parseGigPosting("need two and a half dozen movers in Brooklyn").slots).toBe(30);
+  expect(parseGigPosting("need 2-3 dozen movers in Brooklyn").slots).toBe(0);
+  expect(parseGigPosting("need -2 dozen movers in Brooklyn").slots).toBe(0);
+  expect(parseGigPosting("need a couple dozen movers in Brooklyn").slots).toBe(24);
+  expect(parseGigPosting("need several dozen movers in Brooklyn").slots).toBeUndefined();
+});

@@ -1,8 +1,8 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
 import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
-import { readOpeningCount, SPELLED_COUNT } from "./jobs.ts";
-import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
+import { MULTIPLIER_COUNT, SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
+import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
 import {
   GIG_CATEGORIES,
   GIG_INTENT,
@@ -15,7 +15,6 @@ import {
   type GigTurnaround,
 } from "../../engine/src/packs/business/schema.ts";
 import { knownAreaTerms, resolveKnownArea } from "./extract.ts";
-import { readWorkMode } from "./jobs.ts";
 
 export interface GigPosting {
   id: string;
@@ -172,11 +171,19 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 }
 
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
-const SPELLED_GIG_SLOTS = new RegExp(String.raw`\b(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
+const WRITTEN_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$+/–—-]|\d,|\$\s*)(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT}|${MULTIPLIER_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
 
+const COUNTED_GIG_TITLE = new RegExp(String.raw`\bgig(?:\s+post(?:ing)?)?\s*:\s*(?=\d+\s+${COUNTED_GIG_ROLE}\b)`, "i");
+
 function normalizeGigSlots(text: string): string {
-  return text.replace(SPELLED_GIG_SLOTS, count => String(readOpeningCount(count)));
+  return text.replace(WRITTEN_GIG_SLOTS, count => String(readOpeningCount(count))).replace(COUNTED_GIG_TITLE, "gig: need ");
+}
+
+export function gigSlotAnswer(body: string): number | undefined {
+  const text = normalizeGigSlots(body.trim().replace(/[.!]$/, "") + " slots");
+  const hit = GIG_SLOTS.exec(text);
+  return hit?.index === 0 ? Number(hit[1]) : undefined;
 }
 
 export function isGigCommand(body: string): boolean {
@@ -279,7 +286,7 @@ function gigPrivateHome(text: string): boolean | undefined {
 }
 
 export function parseGigPosting(body: string): GigPostingDraft {
-  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim());
+  const t = normalizeWorkMode(normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim()));
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
   if (rate && "conflict" in rate) {
@@ -332,7 +339,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
   if (skills.length) d.skills = skills;
 
-  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t);
+  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t.replace(GIG_REFUSED_MODE, ","));
   if (titleHit) {
     const raw = titleHit[1]!.trim();
     if (raw.length >= 2) d.title = raw.toLowerCase();
@@ -399,14 +406,13 @@ export function gigFacts(p: GigPosting): { intent: Intent; facets: Facet[] } {
   });
   const market: City = p.city ?? "nyc";
   const rateLabel = p.rateUnit === "hourly" ? "/hr" : p.rateUnit === "daily" ? "/day" : " fixed";
-  const lo = Math.round(p.rateMinCents / 100), hi = Math.round(p.rateMaxCents / 100);
   const facets: Facet[] = [
     f("revision", "fact", "Gig revision", [
       `${T.postingUpdatedAt}${p.updatedAt}`,
       ...(p.status === "closed" && p.closedReason ? [`${T.postingClosedReason}${p.closedReason}`] : []),
     ], "agent_private"),
     f("cat", "fact", `${p.title} gig`, [`${T.gigCategory}${p.category}`]),
-    f("rate", "fact", `Rate $${lo}${hi > lo ? `-$${hi}` : ""}${rateLabel}`, [`${T.gigRate}${p.rateUnit}:${p.rateMinCents}-${p.rateMaxCents}`]),
+    f("rate", "fact", `Rate ${gigRateAmount(p.rateMinCents, p.rateMaxCents)}${rateLabel}`, [`${T.gigRate}${p.rateUnit}:${p.rateMinCents}-${p.rateMaxCents}`]),
     f("mode", "fact", p.mode === "remote" ? "remote" : `${p.mode}${p.area ? ` in ${human(p.area)}` : ""}`, [
       `${T.mode}${p.mode}`,
       `${T.market}${market}`,
