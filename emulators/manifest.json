@@ -82,7 +82,7 @@
         "packages/mock-services/src/services/citizens.ts"
       ],
       "status": "unverified",
-      "contractHash": "0c3d0e5851a9c840516d168944313954db43032ee71d4100bc71a4c4fc8bcfe0"
+      "contractHash": "77f86b7867c6813d86deb3d83f2584cbd20532276b4dcb5391824c50cc795055"
     },
     {
       "service": "arxiv",
