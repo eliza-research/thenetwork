@@ -130,6 +130,42 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     expect(Boolean(await delegation.exchange("friends", expired, verifier))).toBe(false);
   });
 
+  test("Cloud sign-in in another namespace cannot consume a local code or validate a foreign proof", async () => {
+    const verifier = "a".repeat(64);
+    const challenge = createHash("sha256").update(verifier).digest("hex");
+    const env = { PLATFORM_ENV: "dev" };
+    async function signIn(namespace: string, phone: string) {
+      const request = createTwinFetch({ namespace, mockBaseUrl: server.url, strict: true, env });
+      const url = new URL("/network/sign-in", server.url);
+      url.search = new URLSearchParams({
+        auto: "1", app: "friends", realm: "canonical", state: "b".repeat(64), challenge, phone,
+      }).toString();
+      const response = await request(url, { redirect: "manual" });
+      expect(response.status).toBe(303);
+      const code = new URL(response.headers.get("location")!).searchParams.get("code")!;
+      const client = productionCloudDelegation({
+        secret: DEFAULT_CLOUD_SERVICE_SECRET,
+        now: () => server.registry.clock.now(),
+        apiOrigin: server.url,
+        fetch: request,
+        env,
+      });
+      return { code, client };
+    }
+
+    const alpha = await signIn("alpha", "+12125550172");
+    const beta = await signIn("beta", "+12125550173");
+    expect(Boolean(await beta.client.exchange("friends", alpha.code, verifier))).toBe(false);
+    const first = await alpha.client.exchange("friends", alpha.code, verifier);
+    const second = await beta.client.exchange("friends", beta.code, verifier);
+    if (!first || !second) throw new Error("Expected both local grants to remain usable");
+    expect(first.e164).toBe("+12125550172");
+    expect(second.e164).toBe("+12125550173");
+    const { proof, ...identity } = second;
+    expect(await beta.client.validate("friends", { proof: first.proof, identity })).toBe("invalid");
+    expect(await beta.client.validate("friends", { proof, identity })).toBe("valid");
+  });
+
   test("Additive Layer-1 services: Venues, Workers AI, Stripe Treasury + Issuing 404, RentAHuman, Cloud Auth PKCE, Devices", async () => {
     const session = "l1-additive";
     const headers = {

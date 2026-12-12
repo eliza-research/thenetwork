@@ -478,7 +478,8 @@ export async function handleCloudAuthRequest(
     };
   }
 
-  const login = await handleCloudLogin(req, url, { state: st, path: p, nowMs, seed: String(ctx.state.seed) });
+  const seed = JSON.stringify([ctx.state.seed, ctx.state.sessionId]);
+  const login = await handleCloudLogin(req, url, { state: st, path: p, nowMs, seed });
   if (login) return login;
 
   return {
