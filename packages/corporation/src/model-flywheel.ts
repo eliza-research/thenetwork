@@ -1,8 +1,14 @@
-import { RealClock, type Clock } from "../../core/src/clock.ts";
+import { createHash } from "node:crypto";
+import { HOUR, RealClock, type Clock } from "../../core/src/clock.ts";
 import {
+  artifactFormatAllowed,
+  baseModelLicenseAllowed,
+  canFailShadowSoak,
+  canGraduateShadowSoak,
   canIngestAdultOptInRecord,
   canReleaseDpSyntheticBatch,
   canRevokeAndShredKey,
+  canStartShadowSoak,
   canUpdateMauAndRoute,
   dataDomainExportAllowed,
   enabled as flywheelEnabled,
@@ -10,15 +16,22 @@ import {
   initial as initialFlywheelState,
   inv as flywheelInv,
   maxDpEpsilonScaled,
+  minSelfHostMonthlyApiSpendCents,
+  minShadowSoakHours,
+  modelArtifactReleaseAllowed,
+  selfHostingUnlocked,
   selfHostMauCrossover,
   step as stepFlywheel,
   trainingSourceAllowed,
+  type ArtifactFormat,
+  type BaseModelLicense,
   type DataDomainKind,
   type ErasureStatus,
   type Event as FlywheelEvent,
   type FlywheelState,
   type InferenceRoute,
   type InferenceTaskKind,
+  type ShadowSoakPhase,
   type TrainingSourceKind,
 } from "../../core/src/generated/corpModelFlywheel.ts";
 import { Rng } from "../../core/src/rng.ts";
@@ -28,7 +41,7 @@ import {
   MemoryTrajectoryKeyRing,
 } from "../../core/src/trajectory/keyring.ts";
 import type { TrajectoryKeyRing, TrajectorySpan } from "../../core/src/trajectory/types.ts";
-import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
+import { AgeAuthority, utcDayKey, utcIsoString, type AgeEvidence } from "./age-authority.ts";
 import {
   corpServiceRequest,
   type CorpHttpClientOptions,
@@ -37,24 +50,128 @@ import {
 } from "./http.ts";
 
 export {
+  artifactFormatAllowed,
+  baseModelLicenseAllowed,
   dataDomainExportAllowed,
   flywheelInv,
   inferenceRouteAllowed,
   maxDpEpsilonScaled,
+  minSelfHostMonthlyApiSpendCents,
+  minShadowSoakHours,
+  modelArtifactReleaseAllowed,
+  selfHostingUnlocked,
   selfHostMauCrossover,
   trainingSourceAllowed,
+  type ArtifactFormat,
+  type BaseModelLicense,
   type DataDomainKind,
   type ErasureStatus,
   type FlywheelEvent,
   type FlywheelState,
   type InferenceRoute,
   type InferenceTaskKind,
+  type ShadowSoakPhase,
   type TrainingSourceKind,
 };
 
 export const REDACTED_MINOR_MARKER = "[REDACTED_MINOR]";
 export const MAX_DP_EPSILON = maxDpEpsilonScaled / 100;
 const DEFAULT_DEV_MASTER_KEY = "thenetwork-corp-flywheel-deterministic-kek-v1-32bytes!";
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+
+export function classifyBaseModelLicense(rawLicense: string): BaseModelLicense {
+  const norm = rawLicense.trim().toLowerCase();
+  if (norm === "apache-2.0" || norm === "apache 2.0" || norm === "apache2" || norm === "licenseapache2") {
+    return "LicenseApache2";
+  }
+  if (norm === "mit" || norm === "mit license" || norm === "licensemit") {
+    return "LicenseMit";
+  }
+  return "LicenseRestricted";
+}
+
+export function classifyArtifactFormat(rawFormatOrPath: string): ArtifactFormat {
+  const norm = rawFormatOrPath.trim().toLowerCase();
+  if (norm === "safetensors" || norm === "formatsafetensors") return "FormatSafetensors";
+  if (norm.endsWith(".safetensors") && !norm.includes("..") && !norm.includes("\0") && norm.length > ".safetensors".length) {
+    return "FormatSafetensors";
+  }
+  return "FormatOtherUnsafe";
+}
+
+export function isValidSha256Hex(digest: string): boolean {
+  return SHA256_HEX_RE.test(digest.trim());
+}
+
+export interface SigstoreProvenanceBundle {
+  rekorLogId: string;
+  certificateIssuer: string;
+  signature: string;
+  subjectDigestSha256: string;
+}
+
+export function verifySigstoreProvenance(
+  bundle: SigstoreProvenanceBundle | undefined,
+  expectedSha256: string,
+): boolean {
+  if (!bundle) return false;
+  if (!isValidSha256Hex(expectedSha256)) return false;
+  if (bundle.rekorLogId.trim().length < 8) return false;
+  if (!bundle.certificateIssuer.trim().startsWith("https://")) return false;
+  if (bundle.signature.trim().length < 16) return false;
+  return bundle.subjectDigestSha256.trim().toLowerCase() === expectedSha256.trim().toLowerCase();
+}
+
+export interface CaAb2013DatasetManifest {
+  schemaVersion: "ca-ab-2013-v1";
+  manifestId: string;
+  datasetName: string;
+  generatedAtIso: string;
+  sources: readonly string[];
+  intendedPurpose: string;
+  dataPointCount: number;
+  containsPersonalInformation: false;
+  containsMinorData: false;
+  containsPrivateDmData: false;
+  containsClosedLabCot: false;
+  piiScrubbed: true;
+  syntheticDataUsed: boolean;
+  dpEpsilonSpent: number;
+  collectionStartIso: string;
+  collectionEndIso: string;
+  copyrightAndLicensingNote: string;
+  manifestSha256: string;
+}
+
+export interface VerifiedModelCheckpoint {
+  checkpointId: string;
+  modelName: string;
+  baseLicenseRaw: string;
+  license: BaseModelLicense;
+  artifactFormatRaw: string;
+  format: ArtifactFormat;
+  sha256Digest: string;
+  sha256Verified: true;
+  sigstoreBundle: SigstoreProvenanceBundle;
+  sigstoreVerified: true;
+  ab2013Manifest: CaAb2013DatasetManifest;
+  graduatedForLiveAdultTraffic: boolean;
+  registeredAtMs: number;
+}
+
+export interface ShadowSoakRun {
+  soakId: string;
+  checkpointId: string;
+  targetTaskKind: "GeneralAssistantTask";
+  phase: ShadowSoakPhase;
+  startedAtMs: number;
+  completedAtMs?: number;
+  elapsedHours: number;
+  safetyRegressions: number;
+  leakRegressions: number;
+  adultEvalScoreBps?: number;
+  frontierBaselineBps?: number;
+}
 
 /**
  * Inverse-CDF sample from Laplace(0, scale) using seeded `Rng`.
@@ -68,9 +185,9 @@ export function sampleLaplace(rng: Rng, scale: number): number {
 }
 
 export function classifySpanDataDomain(span: TrajectorySpan, explicitDomain?: DataDomainKind): DataDomainKind {
-  if (explicitDomain) return explicitDomain;
   if (span.app === "friends") return "FriendsPrivateDm";
   if (span.app === "slop") return "SlopPrivateDm";
+  if (explicitDomain) return explicitDomain;
   return "ApprovedAdultCoordinationOutcome";
 }
 
@@ -144,6 +261,9 @@ export class ModelFlywheelEngine {
   private readonly memberToKeyId = new Map<string, string>();
   private readonly records: CleanRoomTrajectoryRecord[] = [];
   private readonly exports: DpSyntheticExport[] = [];
+  private readonly manifests = new Map<string, CaAb2013DatasetManifest>();
+  private readonly checkpoints = new Map<string, VerifiedModelCheckpoint>();
+  private readonly shadowSoaks = new Map<string, ShadowSoakRun>();
   private seq = 0;
 
   constructor(opts: ModelFlywheelEngineOptions = {}) {
@@ -175,12 +295,49 @@ export class ModelFlywheelEngine {
     return k ? { ...k } : undefined;
   }
 
+  listKeys(memberId?: string): FlywheelKeyRecord[] {
+    if (memberId === undefined) {
+      return [...this.keys.values()].map((k) => ({ ...k }));
+    }
+    const target = memberId.trim();
+    if (!target) return [];
+    const result: FlywheelKeyRecord[] = [];
+    for (const key of this.keys.values()) {
+      if (key.memberId === memberId || key.memberId.trim() === target) {
+        result.push({ ...key });
+      }
+    }
+    return result;
+  }
+
   listRecords(): readonly CleanRoomTrajectoryRecord[] {
     return this.records;
   }
 
   listExports(): readonly DpSyntheticExport[] {
     return this.exports;
+  }
+
+  listManifests(): CaAb2013DatasetManifest[] {
+    return [...this.manifests.values()].map((m) => ({ ...m, sources: [...m.sources] }));
+  }
+
+  getCheckpoint(checkpointId: string): VerifiedModelCheckpoint | undefined {
+    const c = this.checkpoints.get(checkpointId);
+    return c ? { ...c, sigstoreBundle: { ...c.sigstoreBundle }, ab2013Manifest: { ...c.ab2013Manifest, sources: [...c.ab2013Manifest.sources] } } : undefined;
+  }
+
+  listCheckpoints(): VerifiedModelCheckpoint[] {
+    return [...this.checkpoints.values()].map((c) => this.getCheckpoint(c.checkpointId)!);
+  }
+
+  getShadowSoak(soakId: string): ShadowSoakRun | undefined {
+    const s = this.shadowSoaks.get(soakId);
+    return s ? { ...s } : undefined;
+  }
+
+  listShadowSoaks(): ShadowSoakRun[] {
+    return [...this.shadowSoaks.values()].map((s) => ({ ...s }));
   }
 
   /**
@@ -194,12 +351,9 @@ export class ModelFlywheelEngine {
     keyId?: string,
     ageEvidence?: AgeEvidence,
   ): Promise<ModelFlywheelResult<{ key: FlywheelKeyRecord }>> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: memberId,
-        statedAge: memberAge,
-        ...ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: memberId, statedAge: memberAge },
+      ageEvidence,
       "Model flywheel adult key enrollment",
     );
     if (!ageCheck.ok) {
@@ -227,7 +381,19 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const id = keyId ?? this.nextId("fw_key");
+    let id = keyId;
+    if (id === undefined) {
+      do {
+        id = this.nextId("fw_key");
+      } while (this.keys.has(id));
+    } else if (this.keys.has(id)) {
+      return {
+        ok: false,
+        code: "KEY_ALREADY_EXISTS",
+        reason: `Flywheel key '${id}' already exists; re-registering it would erase its owner's key record.`,
+        state: this.getState(),
+      };
+    }
     const key: FlywheelKeyRecord = {
       keyId: id,
       memberId,
@@ -271,12 +437,9 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.span.personId,
-        statedAge: input.memberAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.span.personId, statedAge: input.memberAge },
+      input.ageEvidence,
       "Model flywheel trajectory ingestion",
     );
     if (!ageCheck.ok) {
@@ -324,6 +487,14 @@ export class ModelFlywheelEngine {
     const existingKey =
       (input.keyId ? this.keys.get(input.keyId) : undefined) ??
       (this.memberToKeyId.has(memberId) ? this.keys.get(this.memberToKeyId.get(memberId)!) : undefined);
+    if (existingKey && existingKey.memberId !== memberId) {
+      return {
+        ok: false,
+        code: "KEY_MEMBER_MISMATCH",
+        reason: `Trajectory key '${existingKey.keyId}' belongs to member '${existingKey.memberId}', not '${memberId}'.`,
+        state: this.getState(),
+      };
+    }
     if (existingKey?.status === "KeyErasureShredded") {
       return {
         ok: false,
@@ -439,28 +610,87 @@ export class ModelFlywheelEngine {
       return { ok: false, code: "KEY_NOT_FOUND", reason: `Unknown flywheel key '${keyId}'.`, state: this.getState() };
     }
 
-    // 1. Destroy the real AES-256-GCM key & record tombstone in TrajectoryKeyRing.
-    await this.keyRing.shredPerson(key.memberId);
-    const nowMs = this.clock.now();
-    key.status = "KeyErasureShredded";
-    key.shreddedAtMs = nowMs;
+    const normalizedMemberId = key.memberId.trim();
+    const matchesMember = (candidate: string): boolean =>
+      candidate === key.memberId || (normalizedMemberId.length > 0 && candidate.trim() === normalizedMemberId);
 
-    // 2. Purge encrypted records bound to this key.
+    await this.keyRing.shredPerson(key.memberId);
+    if (normalizedMemberId.length > 0 && normalizedMemberId !== key.memberId) {
+      await this.keyRing.shredPerson(normalizedMemberId);
+    }
+    const nowMs = this.clock.now();
+    for (const memberKey of this.keys.values()) {
+      if (memberKey.keyId === keyId || matchesMember(memberKey.memberId)) {
+        if (memberKey.memberId !== key.memberId && memberKey.memberId !== normalizedMemberId) {
+          await this.keyRing.shredPerson(memberKey.memberId);
+        }
+        memberKey.status = "KeyErasureShredded";
+        memberKey.shreddedAtMs ??= nowMs;
+      }
+    }
+
     let purged = 0;
     for (let i = this.records.length - 1; i >= 0; i -= 1) {
-      if (this.records[i]!.keyId === keyId || this.records[i]!.memberId === key.memberId) {
+      const rec = this.records[i]!;
+      if (rec.keyId === keyId || matchesMember(rec.memberId)) {
         this.records.splice(i, 1);
         purged += 1;
       }
     }
 
-    // 3. Step formal state machine directly using exact `recordsToShred` count (zero fake re-ingest!).
     const ev: FlywheelEvent = { type: "revokeAndShredKey", recordsToShred: purged };
     if (canRevokeAndShredKey(this.state, purged) && flywheelEnabled(this.state, ev)) {
       this.state = stepFlywheel(this.state, ev);
     }
 
     return { ok: true, state: this.getState(), key: { ...key }, purgedRecords: purged };
+  }
+
+  async shredMember(
+    memberId: string,
+  ): Promise<ModelFlywheelResult<{ shreddedKeys: FlywheelKeyRecord[]; purgedRecords: number }>> {
+    const normalizedMemberId = memberId.trim();
+    if (!normalizedMemberId) {
+      return {
+        ok: false,
+        code: "INVALID_MEMBER_ID",
+        reason: "Member id must be non-empty for key-erasure shredding.",
+        state: this.getState(),
+      };
+    }
+
+    await this.keyRing.shredPerson(normalizedMemberId);
+    if (memberId !== normalizedMemberId) {
+      await this.keyRing.shredPerson(memberId);
+    }
+    const nowMs = this.clock.now();
+    const shreddedKeys: FlywheelKeyRecord[] = [];
+    for (const memberKey of this.keys.values()) {
+      if (memberKey.memberId === memberId || memberKey.memberId.trim() === normalizedMemberId) {
+        if (memberKey.memberId !== normalizedMemberId && memberKey.memberId !== memberId) {
+          await this.keyRing.shredPerson(memberKey.memberId);
+        }
+        memberKey.status = "KeyErasureShredded";
+        memberKey.shreddedAtMs ??= nowMs;
+        shreddedKeys.push({ ...memberKey });
+      }
+    }
+
+    let purged = 0;
+    for (let i = this.records.length - 1; i >= 0; i -= 1) {
+      const rec = this.records[i]!;
+      if (rec.memberId === memberId || rec.memberId.trim() === normalizedMemberId) {
+        this.records.splice(i, 1);
+        purged += 1;
+      }
+    }
+
+    const ev: FlywheelEvent = { type: "revokeAndShredKey", recordsToShred: purged };
+    if (canRevokeAndShredKey(this.state, purged) && flywheelEnabled(this.state, ev)) {
+      this.state = stepFlywheel(this.state, ev);
+    }
+
+    return { ok: true, state: this.getState(), shreddedKeys, purgedRecords: purged };
   }
 
   /** Alias preserving API discoverability for key-erasure shredding. */
@@ -596,15 +826,512 @@ export class ModelFlywheelEngine {
     return { ok: true, state: this.getState(), exportRecord };
   }
 
+  /**
+   * Generates a CA AB 2013 training-data transparency manifest from active, non-shredded,
+   * adult-opted-in clean-room records. Guarantees zero minor data, zero private DMs, and zero
+   * closed-lab CoT traces, using only `Clock` timestamps.
+   */
+  generateCaAb2013Manifest(input: {
+    manifestId?: string;
+    datasetName: string;
+    intendedPurpose: string;
+    sources?: readonly string[];
+    includesSyntheticData?: boolean;
+    copyrightAndLicensingNote?: string;
+  }): ModelFlywheelResult<{ manifest: CaAb2013DatasetManifest }> {
+    const datasetName = input.datasetName.trim();
+    const intendedPurpose = input.intendedPurpose.trim();
+    if (!datasetName || !intendedPurpose) {
+      return {
+        ok: false,
+        code: "INVALID_AB2013_MANIFEST",
+        reason: "CA AB 2013 manifest requires non-empty datasetName and intendedPurpose.",
+        state: this.getState(),
+      };
+    }
+
+    const eligibleRecords = this.records.filter(
+      (r) =>
+        r.domainKind === "ApprovedAdultCoordinationOutcome" &&
+        trainingSourceAllowed(r.sourceKind) &&
+        this.keys.get(r.keyId)?.status === "KeyActive",
+    );
+    if (eligibleRecords.length === 0) {
+      return {
+        ok: false,
+        code: "NO_CLEAN_ROOM_RECORDS",
+        reason: "CA AB 2013 manifest requires at least one active adult opt-in clean-room record.",
+        state: this.getState(),
+      };
+    }
+
+    let minMs = eligibleRecords[0]!.ingestedAtMs;
+    let maxMs = eligibleRecords[0]!.ingestedAtMs;
+    const inferredSources = new Set<string>();
+    for (const r of eligibleRecords) {
+      if (r.ingestedAtMs < minMs) minMs = r.ingestedAtMs;
+      if (r.ingestedAtMs > maxMs) maxMs = r.ingestedAtMs;
+      inferredSources.add(`${r.sourceKind}:${r.domainKind}`);
+    }
+    const sources = (input.sources && input.sources.length > 0 ? input.sources : [...inferredSources])
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .sort();
+
+    const manifestId = input.manifestId?.trim() || this.nextId("ab2013");
+    const baseManifest = {
+      schemaVersion: "ca-ab-2013-v1" as const,
+      manifestId,
+      datasetName,
+      generatedAtIso: utcIsoString(this.clock.now()),
+      sources,
+      intendedPurpose,
+      dataPointCount: eligibleRecords.length,
+      containsPersonalInformation: false as const,
+      containsMinorData: false as const,
+      containsPrivateDmData: false as const,
+      containsClosedLabCot: false as const,
+      piiScrubbed: true as const,
+      syntheticDataUsed: input.includesSyntheticData ?? this.exports.length > 0,
+      dpEpsilonSpent: this.state.dpEpsilonSpentScaled / 100,
+      collectionStartIso: utcIsoString(minMs),
+      collectionEndIso: utcIsoString(maxMs),
+      copyrightAndLicensingNote:
+        input.copyrightAndLicensingNote?.trim() ||
+        "First-party adult opt-in coordination outcomes only; Apache-2.0 / MIT open-weight base; zero closed-lab CoT; zero minor or private DM content.",
+    };
+    const manifestSha256 = createHash("sha256").update(JSON.stringify(baseManifest)).digest("hex");
+    const manifest: CaAb2013DatasetManifest = { ...baseManifest, manifestSha256 };
+    this.manifests.set(manifestId, manifest);
+    return {
+      ok: true,
+      state: this.getState(),
+      manifest: { ...manifest, sources: [...manifest.sources] },
+    };
+  }
+
+  /**
+   * Registers a candidate vertical model checkpoint after enforcing:
+   * - Permissive open-weight base license (`Apache-2.0 | MIT` only)
+   * - `safetensors`-only artifact format (blocks pickle/pt/bin/gguf RCE vectors)
+   * - Valid SHA-256 digest + matching Sigstore provenance bundle
+   * - Valid CA AB 2013 dataset provenance manifest with zero minor/private-DM/closed-lab-CoT records
+   */
+  registerModelCheckpoint(input: {
+    checkpointId?: string;
+    modelName: string;
+    baseLicense: string;
+    artifactFormat: string;
+    sha256Digest: string;
+    sigstoreBundle?: SigstoreProvenanceBundle;
+    ab2013Manifest?: CaAb2013DatasetManifest;
+    minorRecordsCount?: number;
+    privateDmRecordsCount?: number;
+    closedLabCotCount?: number;
+  }): ModelFlywheelResult<{ checkpoint: VerifiedModelCheckpoint }> {
+    const modelName = input.modelName.trim();
+    if (!modelName) {
+      return {
+        ok: false,
+        code: "INVALID_MODEL_NAME",
+        reason: "Model checkpoint requires a non-empty modelName.",
+        state: this.getState(),
+      };
+    }
+
+    const license = classifyBaseModelLicense(input.baseLicense);
+    if (!baseModelLicenseAllowed(license)) {
+      return {
+        ok: false,
+        code: "RESTRICTED_BASE_LICENSE",
+        reason: `Base model license '${input.baseLicense}' is rejected; only Apache-2.0 or MIT open-weight bases are allowed.`,
+        state: this.getState(),
+      };
+    }
+
+    const format = classifyArtifactFormat(input.artifactFormat);
+    if (!artifactFormatAllowed(format)) {
+      return {
+        ok: false,
+        code: "UNSAFE_ARTIFACT_FORMAT",
+        reason: `Artifact format '${input.artifactFormat}' is rejected; only safetensors artifacts are allowed.`,
+        state: this.getState(),
+      };
+    }
+
+    const sha256Digest = input.sha256Digest.trim().toLowerCase();
+    const sha256Verified = isValidSha256Hex(sha256Digest);
+    if (!sha256Verified) {
+      return {
+        ok: false,
+        code: "INVALID_SHA256_DIGEST",
+        reason: "Checkpoint artifact requires a valid 64-character hex SHA-256 digest.",
+        state: this.getState(),
+      };
+    }
+
+    const sigstoreVerified = verifySigstoreProvenance(input.sigstoreBundle, sha256Digest);
+    if (!sigstoreVerified || !input.sigstoreBundle) {
+      return {
+        ok: false,
+        code: "SIGSTORE_PROVENANCE_REQUIRED",
+        reason: "Checkpoint artifact requires a verified Sigstore provenance bundle matching its SHA-256 digest.",
+        state: this.getState(),
+      };
+    }
+
+    const manifest = input.ab2013Manifest;
+    const manifestValid =
+      manifest !== undefined &&
+      manifest.schemaVersion === "ca-ab-2013-v1" &&
+      manifest.datasetName.trim().length > 0 &&
+      manifest.intendedPurpose.trim().length > 0 &&
+      manifest.sources.length > 0 &&
+      manifest.dataPointCount > 0 &&
+      manifest.containsPersonalInformation === false &&
+      manifest.containsMinorData === false &&
+      manifest.containsPrivateDmData === false &&
+      manifest.containsClosedLabCot === false &&
+      manifest.piiScrubbed === true &&
+      isValidSha256Hex(manifest.manifestSha256);
+    if (!manifestValid) {
+      return {
+        ok: false,
+        code: "AB2013_MANIFEST_REQUIRED",
+        reason: "Checkpoint registration requires a valid CA AB 2013 dataset provenance manifest with zero minor/DM/CoT data.",
+        state: this.getState(),
+      };
+    }
+
+    const minorCount = Math.trunc(input.minorRecordsCount ?? 0);
+    const dmCount = Math.trunc(input.privateDmRecordsCount ?? 0);
+    const cotCount = Math.trunc(input.closedLabCotCount ?? 0);
+    if (
+      !modelArtifactReleaseAllowed(
+        license,
+        format,
+        sha256Verified,
+        sigstoreVerified,
+        manifestValid,
+        minorCount,
+        dmCount,
+        cotCount,
+      )
+    ) {
+      return {
+        ok: false,
+        code: "ARTIFACT_PROVENANCE_REJECTED",
+        reason: "Checkpoint rejected by corpModelFlywheel artifact provenance gate.",
+        state: this.getState(),
+      };
+    }
+
+    const explicitId = input.checkpointId?.trim();
+    if (explicitId && this.checkpoints.has(explicitId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_CHECKPOINT_ID",
+        reason: `Model checkpoint '${explicitId}' already exists.`,
+        state: this.getState(),
+      };
+    }
+    const checkpointId = explicitId || this.nextId("fw_ckpt");
+    const checkpoint: VerifiedModelCheckpoint = {
+      checkpointId,
+      modelName,
+      baseLicenseRaw: input.baseLicense.trim(),
+      license,
+      artifactFormatRaw: input.artifactFormat.trim(),
+      format,
+      sha256Digest,
+      sha256Verified: true,
+      sigstoreBundle: { ...input.sigstoreBundle },
+      sigstoreVerified: true,
+      ab2013Manifest: { ...manifest, sources: [...manifest.sources] },
+      graduatedForLiveAdultTraffic: false,
+      registeredAtMs: this.clock.now(),
+    };
+    this.checkpoints.set(checkpointId, checkpoint);
+    return {
+      ok: true,
+      state: this.getState(),
+      checkpoint: this.getCheckpoint(checkpointId)!,
+    };
+  }
+
+  /**
+   * Starts a Clock-based 72-hour production shadow soak for a verified open-weight checkpoint.
+   * Unconditionally blocks `MinorSafetyReviewJudge` traffic from ever entering shadow soak.
+   */
+  startShadowSoak(input: {
+    soakId?: string;
+    checkpointId: string;
+    targetTaskKind?: InferenceTaskKind;
+  }): ModelFlywheelResult<{ soak: ShadowSoakRun }> {
+    const targetTaskKind: InferenceTaskKind = input.targetTaskKind ?? "GeneralAssistantTask";
+    if (targetTaskKind === "MinorSafetyReviewJudge") {
+      return {
+        ok: false,
+        code: "MINOR_JUDGE_FRONTIER_LOCK",
+        reason: "Minor-safety review judge traffic is permanently locked to frontier models and can never enter shadow soak.",
+        state: this.getState(),
+      };
+    }
+
+    const checkpoint = this.checkpoints.get(input.checkpointId);
+    if (!checkpoint) {
+      return {
+        ok: false,
+        code: "CHECKPOINT_NOT_FOUND",
+        reason: `Unknown verified model checkpoint '${input.checkpointId}'.`,
+        state: this.getState(),
+      };
+    }
+
+    const ev: FlywheelEvent = {
+      type: "startShadowSoak",
+      license: checkpoint.license,
+      format: checkpoint.format,
+      sha256Verified: checkpoint.sha256Verified,
+      sigstoreVerified: checkpoint.sigstoreVerified,
+      ab2013ManifestAttached: true,
+      targetTaskKind,
+    };
+    if (
+      !canStartShadowSoak(
+        this.state,
+        checkpoint.license,
+        checkpoint.format,
+        checkpoint.sha256Verified,
+        checkpoint.sigstoreVerified,
+        true,
+        targetTaskKind,
+      ) ||
+      !flywheelEnabled(this.state, ev)
+    ) {
+      return {
+        ok: false,
+        code: "SHADOW_SOAK_START_BLOCKED",
+        reason: "Cannot start shadow soak while another soak is currently running or artifact is invalid.",
+        state: this.getState(),
+      };
+    }
+
+    const explicitId = input.soakId?.trim();
+    if (explicitId && this.shadowSoaks.has(explicitId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_SOAK_ID",
+        reason: `Shadow soak '${explicitId}' already exists.`,
+        state: this.getState(),
+      };
+    }
+    const soakId = explicitId || this.nextId("fw_soak");
+    this.state = stepFlywheel(this.state, ev);
+    const soak: ShadowSoakRun = {
+      soakId,
+      checkpointId: checkpoint.checkpointId,
+      targetTaskKind: "GeneralAssistantTask",
+      phase: "SoakRunning",
+      startedAtMs: this.clock.now(),
+      elapsedHours: 0,
+      safetyRegressions: 0,
+      leakRegressions: 0,
+    };
+    this.shadowSoaks.set(soakId, soak);
+    return { ok: true, state: this.getState(), soak: { ...soak } };
+  }
+
+  /** Records a safety or LeakGuard regression during a running shadow soak, failing it immediately. */
+  recordShadowSoakRegression(input: {
+    soakId: string;
+    safetyRegressions?: number;
+    leakRegressions?: number;
+    explicitElapsedHours?: number;
+  }): ModelFlywheelResult<{ soak: ShadowSoakRun }> {
+    const soak = this.shadowSoaks.get(input.soakId);
+    if (!soak || soak.phase !== "SoakRunning") {
+      return {
+        ok: false,
+        code: "SHADOW_SOAK_NOT_RUNNING",
+        reason: `Shadow soak '${input.soakId}' is not currently running.`,
+        state: this.getState(),
+      };
+    }
+
+    const elapsedHours =
+      input.explicitElapsedHours !== undefined
+        ? Math.trunc(input.explicitElapsedHours)
+        : Math.floor(Math.max(0, this.clock.now() - soak.startedAtMs) / HOUR);
+    const safetyRegressions = Math.trunc(input.safetyRegressions ?? 0);
+    const leakRegressions = Math.trunc(input.leakRegressions ?? 0);
+
+    const ev: FlywheelEvent = {
+      type: "failShadowSoak",
+      elapsedHours,
+      safetyRegressions,
+      leakRegressions,
+    };
+    if (
+      !canFailShadowSoak(this.state, elapsedHours, safetyRegressions, leakRegressions) ||
+      !flywheelEnabled(this.state, ev)
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_SOAK_REGRESSION",
+        reason: "Failing a shadow soak requires non-negative elapsed hours and at least one safety or LeakGuard regression.",
+        state: this.getState(),
+      };
+    }
+
+    this.state = stepFlywheel(this.state, ev);
+    soak.phase = "SoakFailed";
+    soak.elapsedHours = elapsedHours;
+    soak.safetyRegressions = safetyRegressions;
+    soak.leakRegressions = leakRegressions;
+    soak.completedAtMs = this.clock.now();
+    return { ok: true, state: this.getState(), soak: { ...soak } };
+  }
+
+  /**
+   * Graduates a running shadow soak for live adult traffic ONLY after:
+   * - >= 72 Clock hours elapsed (`minShadowSoakHours`)
+   * - 0 safety regressions and 0 LeakGuard regressions
+   * - Held-out adult eval strictly beats the frontier baseline (`adultEvalScoreBps > frontierBaselineBps`)
+   * - Target task is `GeneralAssistantTask` (NEVER `MinorSafetyReviewJudge`)
+   */
+  graduateShadowSoak(input: {
+    soakId: string;
+    adultEvalScoreBps: number;
+    frontierBaselineBps: number;
+    safetyRegressions?: number;
+    leakRegressions?: number;
+    explicitElapsedHours?: number;
+    targetTaskKind?: InferenceTaskKind;
+  }): ModelFlywheelResult<{ soak: ShadowSoakRun; checkpoint: VerifiedModelCheckpoint }> {
+    const targetTaskKind: InferenceTaskKind = input.targetTaskKind ?? "GeneralAssistantTask";
+    if (targetTaskKind === "MinorSafetyReviewJudge") {
+      return {
+        ok: false,
+        code: "MINOR_JUDGE_FRONTIER_LOCK",
+        reason: "Minor-safety review judge traffic can never graduate onto a custom self-hosted model.",
+        state: this.getState(),
+      };
+    }
+
+    const soak = this.shadowSoaks.get(input.soakId);
+    if (!soak || soak.phase !== "SoakRunning") {
+      return {
+        ok: false,
+        code: "SHADOW_SOAK_NOT_RUNNING",
+        reason: `Shadow soak '${input.soakId}' is not currently running.`,
+        state: this.getState(),
+      };
+    }
+
+    const elapsedHours =
+      input.explicitElapsedHours !== undefined
+        ? Math.trunc(input.explicitElapsedHours)
+        : Math.floor(Math.max(0, this.clock.now() - soak.startedAtMs) / HOUR);
+    const safetyRegressions = Math.trunc(input.safetyRegressions ?? 0);
+    const leakRegressions = Math.trunc(input.leakRegressions ?? 0);
+
+    if (safetyRegressions < 0 || leakRegressions < 0 || elapsedHours < 0) {
+      return {
+        ok: false,
+        code: "INVALID_SOAK_METRICS",
+        reason: "Shadow soak elapsed hours and regression counts must be non-negative.",
+        state: this.getState(),
+      };
+    }
+
+    if (safetyRegressions > 0 || leakRegressions > 0) {
+      this.recordShadowSoakRegression({
+        soakId: soak.soakId,
+        safetyRegressions,
+        leakRegressions,
+        explicitElapsedHours: elapsedHours,
+      });
+      return {
+        ok: false,
+        code: "SHADOW_SOAK_REGRESSION_DETECTED",
+        reason: `Shadow soak failed with ${safetyRegressions} safety and ${leakRegressions} LeakGuard regression(s); zero regressions required.`,
+        state: this.getState(),
+      };
+    }
+
+    if (elapsedHours < minShadowSoakHours) {
+      return {
+        ok: false,
+        code: "SHADOW_SOAK_DURATION_NOT_MET",
+        reason: `Shadow soak requires at least ${minShadowSoakHours} Clock hours (elapsed: ${elapsedHours}h).`,
+        state: this.getState(),
+      };
+    }
+
+    const adultScore = Math.trunc(input.adultEvalScoreBps);
+    const frontierScore = Math.trunc(input.frontierBaselineBps);
+    const beatsFrontierEval = adultScore > frontierScore;
+    if (!beatsFrontierEval) {
+      return {
+        ok: false,
+        code: "EVAL_DID_NOT_BEAT_FRONTIER",
+        reason: `Held-out adult eval (${adultScore} bps) did not beat frontier baseline (${frontierScore} bps).`,
+        state: this.getState(),
+      };
+    }
+
+    const ev: FlywheelEvent = {
+      type: "graduateShadowSoak",
+      elapsedHours,
+      safetyRegressions: 0,
+      leakRegressions: 0,
+      beatsFrontierEval,
+      targetTaskKind,
+    };
+    if (
+      !canGraduateShadowSoak(this.state, elapsedHours, 0, 0, beatsFrontierEval, targetTaskKind) ||
+      !flywheelEnabled(this.state, ev)
+    ) {
+      return {
+        ok: false,
+        code: "SHADOW_SOAK_GRADUATION_REJECTED",
+        reason: "Shadow soak graduation failed formal guard.",
+        state: this.getState(),
+      };
+    }
+
+    this.state = stepFlywheel(this.state, ev);
+    soak.phase = "SoakGraduated";
+    soak.elapsedHours = elapsedHours;
+    soak.safetyRegressions = 0;
+    soak.leakRegressions = 0;
+    soak.adultEvalScoreBps = adultScore;
+    soak.frontierBaselineBps = frontierScore;
+    soak.completedAtMs = this.clock.now();
+
+    const checkpoint = this.checkpoints.get(soak.checkpointId)!;
+    checkpoint.graduatedForLiveAdultTraffic = true;
+
+    return {
+      ok: true,
+      state: this.getState(),
+      soak: { ...soak },
+      checkpoint: this.getCheckpoint(checkpoint.checkpointId)!,
+    };
+  }
+
   updateRouting(input: {
     mauCount: number;
+    monthlyApiSpendCents?: number;
     targetGeneralRoute: InferenceRoute;
     targetMinorJudgeRoute?: InferenceRoute;
   }): ModelFlywheelResult<{ generalRoute: InferenceRoute; minorJudgeRoute: InferenceRoute }> {
     const mau = Math.trunc(input.mauCount);
+    const spend = input.monthlyApiSpendCents !== undefined ? Math.trunc(input.monthlyApiSpendCents) : 0;
     const minorRoute: InferenceRoute = input.targetMinorJudgeRoute ?? "FrontierApiRoute";
 
-    if (!inferenceRouteAllowed("MinorSafetyReviewJudge", minorRoute, mau)) {
+    if (!inferenceRouteAllowed("MinorSafetyReviewJudge", minorRoute, mau, spend)) {
       return {
         ok: false,
         code: "MINOR_JUDGE_FRONTIER_LOCK",
@@ -613,11 +1340,11 @@ export class ModelFlywheelEngine {
       };
     }
 
-    if (!inferenceRouteAllowed("GeneralAssistantTask", input.targetGeneralRoute, mau)) {
+    if (!inferenceRouteAllowed("GeneralAssistantTask", input.targetGeneralRoute, mau, spend)) {
       return {
         ok: false,
         code: "SELF_HOST_CROSSOVER_NOT_REACHED",
-        reason: `Self-hosting requires MAU strictly above ${selfHostMauCrossover} (current MAU=${mau}).`,
+        reason: `Self-hosting requires MAU strictly above ${selfHostMauCrossover} (got ${mau}) AND trailing 30-day metered LLM API spend >= ${minSelfHostMonthlyApiSpendCents} cents (got ${spend}).`,
         state: this.getState(),
       };
     }
@@ -625,11 +1352,12 @@ export class ModelFlywheelEngine {
     const ev: FlywheelEvent = {
       type: "updateMauAndRoute",
       newMauCount: mau,
+      newMonthlyApiSpendCents: spend,
       targetGeneralRoute: input.targetGeneralRoute,
       targetMinorJudgeRoute: minorRoute,
     };
     if (
-      !canUpdateMauAndRoute(this.state, mau, input.targetGeneralRoute, minorRoute) ||
+      !canUpdateMauAndRoute(this.state, mau, spend, input.targetGeneralRoute, minorRoute) ||
       !flywheelEnabled(this.state, ev)
     ) {
       return {

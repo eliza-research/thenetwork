@@ -197,6 +197,10 @@ describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", 
     expect(findNeighborhood("nyc", "SoHo!")?.name).toBe("SoHo / Nolita");
     expect(findNeighborhood("nyc", "(Williamsburg)")?.name).toBe("Williamsburg");
     expect(findNeighborhood("nyc", "!!!")).toBeUndefined();
+    // Phrase form resolves like the exact form: the longest alias wins over a
+    // shorter alias contained in it ("loop" in "west loop", "mission" in "mission bay").
+    expect(findNeighborhood("chicago", "near west loop")?.name).toBe(findNeighborhood("chicago", "west loop")?.name);
+    expect(findNeighborhood("sf", "near mission bay")?.name).toBe(findNeighborhood("sf", "mission bay")?.name);
     expect(resolveCity("NYC!")).toBe("nyc");
     expect(resolveCity("SF?")).toBe("sf");
     expect(resolveCity("!!!")).toBeUndefined();

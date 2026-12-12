@@ -104,7 +104,8 @@ function matchesPath(pattern: string | undefined, path: string): boolean {
   if (pattern.endsWith("*")) {
     return path.startsWith(pattern.slice(0, -1));
   }
-  return path === pattern || path.startsWith(pattern);
+  const base = pattern.endsWith("/") ? pattern.slice(0, -1) : pattern;
+  return path === base || path.startsWith(`${base}/`);
 }
 
 export class ChaosEngine {
@@ -178,7 +179,7 @@ export class ChaosEngine {
     let chaosRuleId: string | undefined;
 
     for (const r of rules) {
-      if (r.fault.kind === "rate_limit_spike") {
+      if (r.fault.kind === "rate_limit_spike" && r.probability > 0) {
         effectiveLimit = Math.max(1, Math.floor(baseConfig.limit / Math.max(1, r.fault.multiplier)));
         overrideRetryAfter = r.fault.retryAfterSec;
         chaosRuleId = r.id;
@@ -242,7 +243,8 @@ export class ChaosEngine {
   ): { rule: ChaosRule; fault: Extract<ChaosFaultKind, { kind: K }> } | null {
     const rules = this.activeRulesFor(service, path, nowMs, namespace);
     for (const rule of rules) {
-      if (rule.fault.kind === kind) {
+      // A zero-probability rule is turned off: it must not apply its domain fault.
+      if (rule.fault.kind === kind && rule.probability > 0) {
         return { rule, fault: rule.fault as Extract<ChaosFaultKind, { kind: K }> };
       }
     }

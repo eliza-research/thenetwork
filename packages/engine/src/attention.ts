@@ -1063,7 +1063,7 @@ export function candidateSlots(tz: string, now: number, o: { window?: TimeSlot }
       const start = fromLocal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), h, tz);
       const slot = { start, end: start + A.slotHours * HOUR };
       if (start < now + A.minLeadHours * HOUR || start > now + A.horizonDays * DAY) continue;
-      if (o.window && (start < o.window.start || slot.end > o.window.end + A.slotHours * HOUR)) continue;
+      if (o.window && (start < o.window.start || slot.end > o.window.end)) continue;
       out.push(slot);
     }
   }
@@ -1089,7 +1089,9 @@ export function chooseTimeOptions(members: readonly AvailabilityEvidence[], now:
   };
   const calendarAllows = (slot: TimeSlot) => members.every(m => calendarAvailability(m.calendar, slot, now) !== "busy");
   if (o.fixed && o.window) {
-    const slot = { start: o.window.start, end: Math.max(o.window.end, o.window.start + A.slotHours * HOUR) };
+    // The event's own time only: do not extend a short event to the
+    // template slot length for the calendar/availability checks.
+    const slot = { start: o.window.start, end: o.window.end };
     if (!calendarAllows(slot)) return { slots: [], pAny: 0 };
     const one = score(slot);
     return { slots: [one], pAny: one.joint };

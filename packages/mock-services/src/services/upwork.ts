@@ -92,7 +92,7 @@ export async function handleUpworkRequest(
     const openJobs = [...l2.upworkJobs.values()].filter((j) => j.status === "open");
     const byCity = openJobs.filter((j) => !city || j.city === city || j.remote);
     const matched = byCity.filter((j) => matchesQuery(`${j.title} ${j.description} ${j.category} ${j.skills.join(" ")}`, q));
-    const chosen = (matched.length > 0 ? matched : byCity).slice(0, limit);
+    const chosen = matched.slice(0, limit);
 
     const edges = chosen.map((j) => {
       const amountDollars = Number((j.budgetCents / 100).toFixed(2));
@@ -115,7 +115,7 @@ export async function handleUpworkRequest(
       };
     });
 
-    const connection = { totalCount: edges.length, edges };
+    const connection = { totalCount: matched.length, edges };
     const usesSearchAlias = queryStr.includes("marketplaceJobPostingsSearch");
     return {
       service: "upwork",
@@ -134,18 +134,20 @@ export async function handleUpworkRequest(
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("skills") ?? "").trim();
     const category = (url.searchParams.get("category") ?? "").trim().toLowerCase();
     const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
+    const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
 
-    const jobs = [...l2.upworkJobs.values()]
+    const matched = [...l2.upworkJobs.values()]
       .filter((j) => j.status === "open")
       .filter((j) => (!city || j.city === city || j.remote))
       .filter((j) => (!category || j.category.toLowerCase() === category))
-      .filter((j) => matchesQuery(`${j.title} ${j.description} ${j.category} ${j.skills.join(" ")}`, q))
-      .slice(0, limit)
+      .filter((j) => matchesQuery(`${j.title} ${j.description} ${j.category} ${j.skills.join(" ")}`, q));
+    const jobs = matched
+      .slice((page - 1) * limit, page * limit)
       .map((j) => ({ ...j, summary: j.description }));
 
     return {
       service: "upwork",
-      response: jsonResponse({ platform: "upwork", jobs, total: jobs.length }),
+      response: jsonResponse({ platform: "upwork", jobs, total: matched.length, page }),
       requestSummary: { op: "list_jobs", city, q },
       responseSummary: { count: jobs.length },
     };
@@ -186,6 +188,15 @@ export async function handleUpworkRequest(
       return {
         service: "upwork",
         response: jsonResponse({ ok: false, error: "job_not_found", jobId }, 404),
+      };
+    }
+    if (job.status !== "open") {
+      return {
+        service: "upwork",
+        response: jsonResponse(
+          { ok: false, error: "job_not_open", jobId, status: job.status },
+          409,
+        ),
       };
     }
     const proposal: SeedUpworkProposal = {

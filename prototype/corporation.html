@@ -949,16 +949,18 @@
           ],
         },
 
-        // F71: Self-Evolving & Self-Healing Pipeline (All 6 Tier-2 Immutable Protected Path Classes)
+        // F71: Self-Evolving & Self-Healing Pipeline (All 6 Tier-2 Immutable Protected Path Classes, k >= 25, Human Scope Gate, Bountied 18+ QA)
         evolution: {
           clusters: [
-            { id: "cal-sync", title: "Recurring Circle Calendar Sync", k: 14, status: "SYNTHESIZED", spec: "spec/circleCalendarSync.md", qaRecruited: 6 },
-            { id: "midpoint", title: "Multi-Stop Transit Meetup Midpoint", k: 7, status: "COLLECTING", spec: "spec/midpointMeetup.md", qaRecruited: 0 },
+            { id: "cal-sync", title: "Recurring Circle Calendar Sync", k: 31, status: "SCOPE_APPROVED", spec: "spec/circleCalendarSync.md", qaRecruited: 6, humanScopeApproved: true, alternatives: 2, threatModelPhaseA: true, qaReceiptsPassed: true },
+            { id: "midpoint", title: "Multi-Stop Transit Meetup Midpoint", k: 22, status: "COLLECTING", spec: "spec/midpointMeetup.md", qaRecruited: 0, humanScopeApproved: false, alternatives: 2, threatModelPhaseA: true, qaReceiptsPassed: false },
           ],
+          halfYearApproved: 1,
+          halfYearCap: 2,
           qaChatInput: "",
           qaChat: [
-            { who: "agent", label: "Evolution QA Recruiter", time: "11:20", text: "Cluster 'Recurring Circle Calendar Sync' reached k=14 (>=10). Generated spec/circleCalendarSync.md. Inviting 6 opted-in adult members to preview." },
-            { who: "peer", label: "Member #418 (Adult QA)", time: "11:24", text: "Tested the ICS invite flow on friends.help — timezone offset handled cleanly, RSVP synced in 2s." },
+            { who: "agent", label: "Evolution QA Recruiter", time: "11:20", text: "Cluster 'Recurring Circle Calendar Sync' reached k=31 (>=25 verified adults, 0 minors, 0 PII). CEO/CTO + Compliance approved spec/lock.json (1/2 half-year cap) after Phase A threat model + 2 alternative designs. Recruited 6 verified 18+ QA testers (USD fiat via Stripe Connect Express)." },
+            { who: "peer", label: "Tester #418 (18+ Adult QA)", time: "11:24", text: "Completed spec:qa receipt for ICS invite flow on friends.help — timezone offset clean, 0 critical UX/safety defects." },
           ],
           selectedFile: "packages/corporation/src/venue-cache.ts",
           files: [
@@ -1060,6 +1062,7 @@
         } catch (_e) {
           // Opaque-origin safe fallback
         }
+        window.scrollTo({ top: 0, behavior: "instant" });
         render();
       }
 
@@ -2327,9 +2330,9 @@
           <div class="stack" data-proto-id="corp-view-evolution">
             <div class="view-header" data-proto-id="corp-evolution-header">
               <div>
-                <div class="eyebrow">Story F71 · Unmet-Want Discovery &amp; 6-Class Tier-2 Immutable Safety Locks</div>
+                <div class="eyebrow">Story F71 · Unmet-Want Discovery (k &ge; 25), Human Scope Gate &amp; 6-Class Tier-2 Locks</div>
                 <h1 class="view-title">Self-Evolving &amp; Self-Healing Engineering Pipeline</h1>
-                <p class="view-sub">Track A synthesizes Quint specs from k &ge; 10 unmet-want clusters with adult member QA. Track B enforces prompt-injection fencing, 4 hard gates, progressive canary with &lt;120s rollback, and permanent Tier-2 human sign-off locks across all 6 immutable path classes (<span class="mono">AgePolicy</span>, <span class="mono">ConsentOrLeak</span>, <span class="mono">BillingOrTreasury</span>, <span class="mono">SelfEvolutionSpec</span>, <span class="mono">CiOrLockfile</span>, <span class="mono">PromptOrWeights</span>).</p>
+                <p class="view-sub">Track A mines k &ge; 25 adult-only clusters (0 minors, 0 PII) into <span class="mono">PROPOSED_MEMO</span> with a Phase A threat model &amp; &ge;2 alternatives, requiring CEO/CTO + Compliance <span class="mono">spec/lock.json</span> scope sign-off (&le;2/half-year) and bountied 18+ adult <span class="mono">spec:qa</span> receipts (Stripe Connect Express USD). Track B enforces zero unsupervised auto-merge, prompt-injection fencing, 4 hard gates, 3-window hysteresis canary rollback (&lt;120s), and 2-of-N Tier-2 locks across all 6 immutable path classes (<span class="mono">AgePolicy</span>, <span class="mono">ConsentOrLeak</span>, <span class="mono">BillingOrTreasury</span>, <span class="mono">SelfEvolutionSpec</span>, <span class="mono">CiOrLockfile</span>, <span class="mono">PromptOrWeights</span>).</p>
               </div>
               <span class="corp-pill ${ev.injectionTested ? "ok" : "info"}" data-proto-id="corp-evo-fence-badge">
                 ${P.statusMarkHtml("ok", ev.injectionTested ? "Prompt-Injection Fence: Tested & Verified" : "Prompt-Injection Fence: Active")}
@@ -2340,21 +2343,21 @@
               <!-- TRACK A -->
               <section class="card stack" data-proto-id="corp-evo-track-a">
                 <div>
-                  <div class="eyebrow">Track A · Unmet-Want Discovery (k &ge; 10)</div>
-                  <h2 class="section-title">Demand Clusters &rarr; Spec Synthesis &rarr; Adult Member QA</h2>
+                  <div class="eyebrow">Track A · Unmet-Want Discovery (k &ge; 25 · ${ev.halfYearApproved}/${ev.halfYearCap} Half-Year Scope Cap)</div>
+                  <h2 class="section-title">PROPOSED_MEMO &rarr; Human spec/lock.json Gate &rarr; Bountied 18+ QA</h2>
                 </div>
                 <div class="stack-sm">
                   ${ev.clusters.map((cl) => `
-                    <div class="pick-card${cl.k >= 10 ? " active" : ""}" style="cursor:default" data-proto-id="corp-evo-cluster-${cl.id}">
+                    <div class="pick-card${cl.k >= 25 ? " active" : ""}" style="cursor:default" data-proto-id="corp-evo-cluster-${cl.id}">
                       <div class="row-between">
                         <strong>${P.escapeHtml(cl.title)}</strong>
-                        ${cl.k >= 10 ? P.statusMarkHtml("ok", `k=${cl.k} · ${cl.status}`) : P.statusMarkHtml("warn", `k=${cl.k} (< 10 threshold)`)}
+                        ${cl.k >= 25 ? P.statusMarkHtml("ok", `k=${cl.k} · ${cl.status}`) : P.statusMarkHtml("warn", `k=${cl.k} (< 25 threshold)`)}
                       </div>
                       <div class="row-between" style="font-size:0.75rem">
                         <span class="mono muted">${P.escapeHtml(cl.spec)}</span>
-                        <span class="muted">QA Adult Panel: ${cl.qaRecruited}</span>
+                        <span class="muted">Phase A TM ✓ · ${cl.alternatives} Alts · 18+ QA: ${cl.qaRecruited}</span>
                       </div>
-                      ${cl.k < 10 ? `<button type="button" class="btn btn-sm btn-primary" data-add-cluster="${cl.id}" data-proto-id="corp-evo-boost-${cl.id}">+ Add 3 Member Signals (Trigger k &ge; 10)</button>` : ""}
+                      ${cl.k < 25 ? `<button type="button" class="btn btn-sm btn-primary" data-add-cluster="${cl.id}" data-proto-id="corp-evo-boost-${cl.id}">+ Add 3 Adult Signals (Trigger k &ge; 25)</button>` : ""}
                     </div>
                   `).join("")}
                 </div>
@@ -3391,11 +3394,10 @@
               const cl = ev.clusters.find((x) => x.id === btn.getAttribute("data-add-cluster"));
               if (cl) {
                 cl.k += 3;
-                if (cl.k >= 10) {
-                  cl.status = "SYNTHESIZED";
-                  cl.qaRecruited = 5;
-                  ev.qaChat.push({ who: "agent", label: "Evolution QA Recruiter", time: "Now", text: `Cluster '${cl.title}' reached k=${cl.k} (>=10). Synthesized ${cl.spec} and recruited 5 consenting adult QA members.` });
-                  showToast(`Spec synthesized for ${cl.title} (k=${cl.k})`, "ok");
+                if (cl.k >= 25) {
+                  cl.status = "PROPOSED_MEMO";
+                  ev.qaChat.push({ who: "agent", label: "Evolution Demand Miner", time: "Now", text: `Cluster '${cl.title}' reached k=${cl.k} (>=25 verified adults, 0 minors, 0 PII). Emitted PROPOSED_MEMO with Phase A threat model + 2 alternatives; paused pending CEO/CTO + Compliance spec/lock.json scope approval.` });
+                  showToast(`PROPOSED_MEMO queued for ${cl.title} (k=${cl.k}, awaiting human scope gate)`, "ok");
                 }
               }
               render();
@@ -3640,7 +3642,9 @@
       });
 
       window.addEventListener("hashchange", () => {
+        const prevTab = state.tab;
         readTabFromHash();
+        if (state.tab === prevTab) return;
         window.scrollTo({ top: 0, behavior: "instant" });
         render();
       });

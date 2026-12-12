@@ -56,6 +56,49 @@ describe("Digital Twin wire contracts", () => {
     return { url: srv.url.toString().replace(/\/$/, ""), received };
   }
 
+  it("Tremendous binds order retries to external_id and the original reward", async () => {
+    const mock = await spawnMock();
+    const api = mock.url + "/ops/tremendous/api/v2";
+    const balance = async () => {
+      const body = await (await fetch(api + "/funding_sources")).json() as {
+        funding_sources: [{ meta: { available_cents: number } }];
+      };
+      return body.funding_sources[0].meta.available_cents;
+    };
+    const post = (body: unknown, key?: string) => fetch(api + "/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) },
+      body: JSON.stringify(body),
+    });
+    const external_id = "reward-21";
+    const value = { denomination: 30, currency_code: "USD" };
+    const recipient = { email: "worker@example.test", name: "Worker" };
+    const reward = { value, recipient, delivery: { method: "EMAIL" }, campaign_id: "test" };
+    const order = { external_id, reward };
+    const initial = await balance();
+    const created = await post(order, "first");
+    assert.equal(created.status, 200);
+    const retries = await Promise.all([
+      post(order, "first"),
+      post({ reward: { ...reward, value: { currency_code: "USD", denomination: 30 } }, external_id }),
+      post({ external_id, reward: { ...reward, value: { ...value, denomination: 50 } } }),
+      post({ external_id, reward: { ...reward, recipient: { ...recipient, email: "other@example.test" } } }, "next"),
+    ]);
+    assert.deepEqual(retries.map(r => r.status), [201, 201, 409, 409]);
+    const original = await created.json() as { order: { id: string } };
+    for (const r of retries.slice(0, 2)) assert.deepEqual(await r.json(), original);
+    const lookup = await fetch(api + "/orders?external_id=" + external_id);
+    assert.deepEqual(await lookup.json(), { orders: [original.order] });
+    assert.equal(await balance(), initial - 3000);
+    const unkeyed = await post({ reward });
+    assert.equal(unkeyed.status, 200);
+    const { order: unkeyedOrder } = await unkeyed.json() as { order: { id: string; external_id?: string } };
+    assert.ok(unkeyedOrder.id);
+    assert.equal(unkeyedOrder.external_id, undefined);
+    const byGeneratedId = await fetch(api + "/orders?external_id=" + unkeyedOrder.id);
+    assert.deepEqual(await byGeneratedId.json(), { orders: [] });
+  });
+
   it("serves Gmail Web DOM twin with multi-account slots, sent persistence, row injection, and takeover faults", async () => {
     const mock = await spawnMock(11);
     const gm = createMockGmailClient(mock);
@@ -335,6 +378,34 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(parsedContent.ok, true);
   });
 
+  it("caps LLM twin completion usage at max_completion_tokens", async () => {
+    const mock = await spawnMock(34);
+    const chat = async (extra: Record<string, unknown>) => {
+      const res = await fetch(mock.url + "/llm/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer openai-test" },
+        body: JSON.stringify({
+          model: "gpt-6-luna",
+          messages: [{ role: "user", content: "hi" }],
+          ...extra,
+        }),
+      });
+      assert.equal(res.status, 200);
+      return (await res.json()) as {
+        usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+      };
+    };
+    const capped = await chat({ max_completion_tokens: 1 });
+    assert.equal(capped.usage.completion_tokens, 1);
+    assert.equal(capped.usage.total_tokens, capped.usage.prompt_tokens + 1);
+    const uncapped = await chat({});
+    assert.ok(uncapped.usage.completion_tokens > 1);
+    assert.equal(
+      uncapped.usage.total_tokens,
+      uncapped.usage.prompt_tokens + uncapped.usage.completion_tokens,
+    );
+  });
+
   it("serves all Discovery routes including Meetup GraphQL, 7-city Socrata, YouTube Atom, Partiful JSON-LD, and rate-limits", async () => {
     const mock = await spawnMock(44);
 
@@ -361,7 +432,7 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(ytRes.status, 200);
     assert.ok((await ytRes.text()).includes("<yt:channelId>UCtest99</yt:channelId>"));
 
-    const partifulRes = await fetch(`${mock.url}/discovery/partiful/west-village-walk`);
+    const partifulRes = await fetch(`${mock.url}/discovery/partiful/nyc-supper-1`);
     assert.equal(partifulRes.status, 200);
     assert.ok((await partifulRes.text()).includes('type="application/ld+json"'));
 

@@ -272,6 +272,8 @@ export class AccessVerifier {
     if (parts.length !== 3) return { error: "malformed token" };
     let header: { alg?: string; kid?: string }, claims: Record<string, unknown>;
     try { header = JSON.parse(b64url(parts[0]!).toString("utf8")); claims = JSON.parse(b64url(parts[1]!).toString("utf8")); } catch { return { error: "malformed token" }; }
+    const record = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+    if (!record(header) || !record(claims)) return { error: "malformed token" };
     if (header.alg !== "RS256" || typeof header.kid !== "string") return { error: "not an RS256 token with a key id" };
     let key: CryptoKey | undefined;
     try { key = await this.key(header.kid); } catch (e) { return { error: `signing keys unavailable (${(e as Error).message})` }; }
@@ -298,6 +300,10 @@ export interface AuditSink {
   list(q?: { limit?: number; actor?: string; targetType?: string; targetId?: string; actions?: string[]; apps?: string[] }): Promise<AuditEntry[]>;
   close(force?: boolean): Promise<void>;
 }
+
+/** A usable audit page size: a negative limit must not become slice(0, -1) (almost the whole file) or a SQL LIMIT error. */
+const auditLimit = (limit: number | undefined): number =>
+  limit === undefined || !Number.isFinite(limit) ? 200 : Math.min(1000, Math.max(1, Math.floor(limit)));
 
 export class FileAudit implements AuditSink {
   readonly kind = "file" as const;
@@ -333,7 +339,7 @@ export class FileAudit implements AuditSink {
       if (e && typeof e === "object" && typeof e.action === "string") rows.push({ ...e, id: i + 1 });
       else this.warnLine(i + 1, "not an audit row");
     });
-    return rows.filter(e => match(e, q)).reverse().slice(0, q.limit ?? 200);
+    return rows.filter(e => match(e, q)).reverse().slice(0, auditLimit(q.limit));
   }
   async close() { await this.chain; }
 }
@@ -373,7 +379,7 @@ export class PgAudit implements AuditSink {
         and (${q.targetType ?? null}::text is null or target_type = ${q.targetType ?? null})
         and (${q.targetId ?? null}::text is null or target_id = ${q.targetId ?? null})
         and (${q.actions ? `{${q.actions.join(",")}}` : null}::text[] is null or action = any(${q.actions ? `{${q.actions.join(",")}}` : null}::text[]))
-      order by id desc limit ${q.limit ?? 200}`;
+      order by id desc limit ${auditLimit(q.limit)}`;
     return (rows as any[]).map(r => ({
       id: Number(r.id), at: new Date(r.at).getTime(), actor: r.actor, roles: r.roles ?? [], action: r.action,
       ...(r.target_type ? { targetType: r.target_type } : {}), ...(r.target_id ? { targetId: r.target_id } : {}), ...(r.reason ? { reason: r.reason } : {}),

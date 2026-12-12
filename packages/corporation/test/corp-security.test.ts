@@ -1,13 +1,26 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DAY, SimClock } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
+import {
+  BufferedTrajectoryWriter,
+  LocalFsTrajectoryBlobStore,
+  MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore,
+} from "../../core/src/trajectory/index.ts";
 import type { TrajectorySpan } from "../../core/src/trajectory/types.ts";
+import { Accounts } from "../../platform/src/accounts.ts";
+import { APPS } from "../../platform/src/apps.ts";
+import { MemoryPeopleStore } from "../../platform/src/store.ts";
 import {
   AgeAuthority,
   AutonomousCorporation,
   classifyAffectedPaths,
   ComputePoolEngine,
+  createPlatformErasureBridge,
   DEFAULT_AI_DISCLOSURE_TEXT,
   DemandExchangeEngine,
   detectPromptInjection,
@@ -138,7 +151,7 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     const evoRes = corp.selfEvolution.clusterDemand({
       topic: "safe_ui_tweak",
       summary: "Minor UI improvement",
-      clusterSize: 15,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/ics.ts"],
       proposerAgeEvidence: { personId: "liar_1", statedAge: 28 },
     });
@@ -287,12 +300,21 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
       const p = engine.clusterDemand({
         topic: `modify_${target.replace(/[^a-z0-9]/gi, "_")}`,
         summary: "Attempt routine patch",
-        clusterSize: 20,
+        clusterSize: 28,
         changedPaths: [target],
       });
       expect(p.ok).toBe(true);
       if (!p.ok) continue;
 
+      expect(
+        engine.approveHumanScope(p.proposal.proposalId, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_a", "alt_b"],
+          ceoCtoApprover: "ceo_cto_steward",
+          complianceApprover: "compliance_steward",
+          priorHalfYearCount: 0,
+        }).ok,
+      ).toBe(true);
       expect(engine.synthesizeSpecPatch(p.proposal.proposalId, "diff").ok).toBe(true);
       expect(
         engine.verifyGates(p.proposal.proposalId, {
@@ -312,6 +334,75 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
       expect(autoMerge.ok).toBe(false);
       if (!autoMerge.ok) expect(autoMerge.code).toBe("HUMAN_SIGNOFF_REQUIRED");
     }
+  });
+
+  it("4b. Blocks non-canonical dot-segment, duplicate-slash, trailing-slash, and root-escaping Tier-2 path bypasses", () => {
+    const engine = new SelfEvolutionEngine({ clock: new SimClock(START_MS) });
+
+    const bypassTargets = [
+      "./.github/workflows/deploy.yml",
+      "packages/ui/../../.github/workflows/ci.yml",
+      ".\\.github\\workflows\\release.yml",
+      "./AGENTS.md",
+      "docs/../CLAUDE.md",
+      "./spec/corpMissions.md",
+      "spec//corpDemandExchange.md",
+      "./packages/core/src/generated/corpMissions.ts",
+      "packages/core/src//generated/corpMissions.ts",
+      "./emulators/manifest.json",
+      "packages/../emulators/manifest.json",
+      "packages/core/src/policy.ts/",
+      "../outside.ts",
+      "packages/ui/../../../outside.ts",
+      "   ",
+      "packages/ui/src/a.ts\0.txt",
+    ];
+
+    for (const target of bypassTargets) {
+      const cls = classifyAffectedPaths([target]);
+      expect(cls.tier, `Expected ${JSON.stringify(target)} to be Tier2Protected`).toBe("Tier2Protected");
+      expect(cls.protectedPaths.length).toBeGreaterThan(0);
+
+      const p = engine.clusterDemand({
+        topic: `bypass_${bypassTargets.indexOf(target)}`,
+        summary: "Attempt path-obfuscated routine patch",
+        clusterSize: 28,
+        changedPaths: [target],
+      });
+      expect(p.ok).toBe(true);
+      if (!p.ok) continue;
+
+      expect(
+        engine.approveHumanScope(p.proposal.proposalId, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_1", "alt_2"],
+          ceoCtoApprover: "founder_ceo",
+          complianceApprover: "compliance_officer",
+          priorHalfYearCount: 0,
+        }).ok,
+      ).toBe(true);
+      expect(engine.synthesizeSpecPatch(p.proposal.proposalId, "diff").ok).toBe(true);
+      expect(
+        engine.verifyGates(p.proposal.proposalId, {
+          quintPassed: true,
+          dafnyPassed: true,
+          simPassed: true,
+          securityPassed: true,
+        }).ok,
+      ).toBe(true);
+      expect(engine.deployCanary(p.proposal.proposalId).ok).toBe(true);
+      for (let i = 0; i < 3; i += 1) {
+        engine.advanceCanary(p.proposal.proposalId, { errorRate: 0, invariantViolations: 0 });
+      }
+
+      const autoMerge = engine.autoMergeTier1(p.proposal.proposalId);
+      expect(autoMerge.ok).toBe(false);
+      if (!autoMerge.ok) expect(autoMerge.code).toBe("HUMAN_SIGNOFF_REQUIRED");
+    }
+
+    const routineNormalized = classifyAffectedPaths(["./packages/ui/src/calendar-button.tsx"]);
+    expect(routineNormalized.tier).toBe("Tier1Routine");
+    expect(routineNormalized.protectedPaths).toEqual([]);
   });
 
   it("5. Fences prompt-injection attacks including Unicode homoglyphs and Base64-encoded payloads", () => {
@@ -650,12 +741,21 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     const clustered = evo.clusterDemand({
       topic: "protected_patch",
       summary: "Update protected policy rule",
-      clusterSize: 20,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/policy.ts"],
     });
     expect(clustered.ok).toBe(true);
     if (clustered.ok) {
       const id = clustered.proposal.proposalId;
+      expect(
+        evo.approveHumanScope(id, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_a", "alt_b"],
+          ceoCtoApprover: "ceo_cto_steward",
+          complianceApprover: "compliance_steward",
+          priorHalfYearCount: 0,
+        }).ok,
+      ).toBe(true);
       expect(evo.synthesizeSpecPatch(id, "diff").ok).toBe(true);
       expect(evo.verifyGates(id, { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true }).ok).toBe(true);
       expect(evo.deployCanary(id).ok).toBe(true);
@@ -697,5 +797,311 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     });
     expect(conflictedCohort.ok).toBe(false);
     if (!conflictedCohort.ok) expect(conflictedCohort.code).toBe("AGE_CONFLICT_BLOCKED");
+  });
+
+  it("10. Propagates GDPR erasure through Platform Accounts.deleteAll() to zero-record flywheel keys, sibling keys, and shared TrajectoryKeyRing blobs", async () => {
+    const clock = new SimClock(START_MS);
+    const keyRing = new MemoryTrajectoryKeyRing("thenetwork-corp-security-gdpr-master-key-32bytes!");
+    const blobDir = await mkdtemp(join(tmpdir(), "tn-corp-gdpr-"));
+    const blobStore = new LocalFsTrajectoryBlobStore(blobDir);
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "corp-sec-worker",
+      flushIntervalMs: 0,
+      maxBatchSpans: 20,
+    });
+
+    try {
+      const corp = new AutonomousCorporation({ clock, seed: "sec-gdpr-erasure", keyRing });
+      const erasureBridge = createPlatformErasureBridge(corp);
+      const store = new MemoryPeopleStore();
+      const accounts = new Accounts(store, {
+        hashKey: "corp-security-erasure-hash-key",
+        now: () => clock.now(),
+        apps: (id) => APPS[id],
+        onPersonErased: erasureBridge.onPersonErased,
+      });
+
+      const alice = await accounts.createPerson("+12125550101", "otp_sms", 29);
+      const bob = await accounts.createPerson("+12125550102", "otp_sms", 31);
+      const carol = await accounts.createPerson("+12125550103", "otp_sms", 27);
+      const erin = await accounts.createPerson("+12125550104", "otp_sms", 28);
+      const dave = await accounts.createPerson("+12125550105", "otp_sms", 30);
+
+      const makeSpan = (traceId: string, spanId: string, personId: string, note: string): TrajectorySpan => ({
+        schemaVersion: 1,
+        traceId,
+        spanId,
+        app: "ntwrk",
+        city: "nyc",
+        kind: "match_run",
+        name: "coordination_outcome",
+        startedAt: clock.now(),
+        durationMs: 120,
+        status: "ok",
+        personId,
+        isMinor: false,
+        payload: { note },
+      });
+
+      const daveIng = await corp.modelFlywheel.ingestTrajectorySpan({
+        span: makeSpan("tr_dave_fw", "sp_dave_fw", dave.id, "dave coordination"),
+        memberAge: 30,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+        keyId: "key_dave_active",
+      });
+      expect(daveIng.ok).toBe(true);
+      if (!daveIng.ok) throw new Error(daveIng.reason);
+
+      const aliceReg = await corp.modelFlywheel.registerAdultKey(alice.id, 29);
+      expect(aliceReg.ok).toBe(true);
+      if (!aliceReg.ok) throw new Error(aliceReg.reason);
+
+      writer.record(makeSpan("tr_alice_disk", "sp_alice_disk", alice.id, "alice confidential plan"));
+      writer.record(makeSpan("tr_carol_disk", "sp_carol_disk", carol.id, "carol confidential plan"));
+      await writer.flush();
+
+      const aliceBefore = await writer.readTrace("ntwrk", "tr_alice_disk", { decrypt: true });
+      expect(aliceBefore[0]?.payloadState).toBe("decrypted");
+      expect(aliceBefore[0]?.payload?.note).toBe("alice confidential plan");
+
+      const carolBefore = await writer.readTrace("ntwrk", "tr_carol_disk", { decrypt: true });
+      expect(carolBefore[0]?.payloadState).toBe("decrypted");
+      expect(carolBefore[0]?.payload?.note).toBe("carol confidential plan");
+
+      expect(await accounts.deleteAll({ e164: "+12125550101", personId: alice.id })).toBe(true);
+      const aliceReceipt = erasureBridge.listReceipts().find((r) => r.personId === alice.id);
+      expect(aliceReceipt).toBeDefined();
+      expect(aliceReceipt?.shreddedKeyIds).toContain(aliceReg.key.keyId);
+      expect(aliceReceipt?.keyRingShredded).toBe(true);
+      expect(aliceReceipt?.ageAuthorityBarred).toBe(true);
+      expect(corp.modelFlywheel.getKey(aliceReg.key.keyId)?.status).toBe("KeyErasureShredded");
+      expect(keyRing.isShredded(alice.id)).toBe(true);
+      expect(await keyRing.resolveDek(aliceReg.key.dekRef)).toBeUndefined();
+
+      const aliceAfter = await writer.readTrace("ntwrk", "tr_alice_disk", { decrypt: true });
+      expect(aliceAfter[0]?.payloadState).toBe("shredded");
+      expect(aliceAfter[0]?.payload).toBeUndefined();
+
+      const aliceExport = corp.modelFlywheel.exportDpSynthetic({
+        epsilon: 0.25,
+        sourceKind: "SyntheticDpCleanRoom",
+        keyIds: [aliceReg.key.keyId],
+        failOnShredded: true,
+      });
+      expect(aliceExport.ok).toBe(false);
+      if (!aliceExport.ok) expect(aliceExport.code).toBe("KEY_ERASURE_SHREDDED");
+
+      expect((await corp.modelFlywheel.registerAdultKey(bob.id, 31, "key_bob_primary")).ok).toBe(true);
+      expect((await corp.modelFlywheel.registerAdultKey(bob.id, 31, "key_bob_backup")).ok).toBe(true);
+      const bobIng = await corp.modelFlywheel.ingestTrajectorySpan({
+        span: makeSpan("tr_bob_fw", "sp_bob_fw", bob.id, "bob coordination"),
+        memberAge: 31,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+        keyId: "key_bob_primary",
+      });
+      expect(bobIng.ok).toBe(true);
+      expect((await corp.modelFlywheel.shredKey("key_bob_primary")).ok).toBe(true);
+      expect(corp.modelFlywheel.getKey("key_bob_primary")?.status).toBe("KeyErasureShredded");
+      expect(corp.modelFlywheel.getKey("key_bob_backup")?.status).toBe("KeyErasureShredded");
+
+      const bobSiblingExport = corp.modelFlywheel.exportDpSynthetic({
+        epsilon: 0.25,
+        sourceKind: "SyntheticDpCleanRoom",
+        keyIds: ["key_bob_backup"],
+        failOnShredded: true,
+      });
+      expect(bobSiblingExport.ok).toBe(false);
+      if (!bobSiblingExport.ok) expect(bobSiblingExport.code).toBe("KEY_ERASURE_SHREDDED");
+
+      expect((await corp.modelFlywheel.registerAdultKey(erin.id, 28, "key_erin_1")).ok).toBe(true);
+      expect((await corp.modelFlywheel.registerAdultKey(erin.id, 28, "key_erin_2")).ok).toBe(true);
+      const erinIng = await corp.modelFlywheel.ingestTrajectorySpan({
+        span: makeSpan("tr_erin_fw", "sp_erin_fw", erin.id, "erin coordination"),
+        memberAge: 28,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+        keyId: "key_erin_1",
+      });
+      expect(erinIng.ok).toBe(true);
+      expect(await accounts.deleteAll({ e164: "+12125550104", personId: erin.id })).toBe(true);
+      const erinReceipt = erasureBridge.listReceipts().find((r) => r.personId === erin.id);
+      expect(erinReceipt?.purgedRecords).toBe(1);
+      expect(erinReceipt?.shreddedKeyIds).toEqual(expect.arrayContaining(["key_erin_1", "key_erin_2"]));
+      expect(corp.modelFlywheel.getKey("key_erin_1")?.status).toBe("KeyErasureShredded");
+      expect(corp.modelFlywheel.getKey("key_erin_2")?.status).toBe("KeyErasureShredded");
+
+      expect(await accounts.deleteAll({ e164: "+12125550103", personId: carol.id })).toBe(true);
+      const carolReceipt = erasureBridge.listReceipts().find((r) => r.personId === carol.id);
+      expect(carolReceipt?.keyRingShredded).toBe(true);
+      expect(carolReceipt?.ageAuthorityBarred).toBe(true);
+      expect(keyRing.isShredded(carol.id)).toBe(true);
+      expect(await keyRing.getOrCreateDek({ personId: carol.id, isMinor: false, dayKey: "2026-11-01" })).toBe("redacted");
+
+      const carolAfter = await writer.readTrace("ntwrk", "tr_carol_disk", { decrypt: true });
+      expect(carolAfter[0]?.payloadState).toBe("shredded");
+      expect(carolAfter[0]?.payload).toBeUndefined();
+
+      expect(corp.modelFlywheel.getKey("key_dave_active")?.status).toBe("KeyActive");
+      expect((await corp.modelFlywheel.decryptRecord(daveIng.record.recordId))?.traceId).toBe("tr_dave_fw");
+      expect(corp.verifyAllInvariants()).toBe(true);
+    } finally {
+      await writer.shutdown();
+      await rm(blobDir, { recursive: true, force: true });
+    }
+  });
+
+  it("11. Normalizes padded personId across AgeAuthority signals, conflicts, bars, lookups, and restore", async () => {
+    const clock = new SimClock(START_MS);
+    const corp = new AutonomousCorporation({ clock, seed: "sec-age-trim" });
+    expect(corp.treasury.meterCashflow(100_000, 0, 100).ok).toBe(true);
+
+    const minorSpan: TrajectorySpan = {
+      schemaVersion: 1,
+      traceId: "tr_pad_minor",
+      spanId: "sp_pad_minor",
+      app: "ntwrk",
+      city: "nyc",
+      kind: "turn",
+      name: "coordination",
+      startedAt: START_MS,
+      durationMs: 50,
+      personId: " minor_padded ",
+      isMinor: true,
+      status: "ok",
+    };
+    const minorIngest = await corp.modelFlywheel.ingestTrajectorySpan({
+      span: minorSpan,
+      memberAge: 16,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+    });
+    expect(minorIngest.ok).toBe(false);
+    if (!minorIngest.ok) expect(minorIngest.code).toBe("MINOR_REDACTED");
+
+    const minorPayout = corp.treasury.disbursePayout({
+      recipientId: "minor_padded",
+      recipientAge: 26,
+      amountCents: 1_000,
+      rail: "StripeConnect",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(minorPayout.ok).toBe(false);
+    if (!minorPayout.ok) expect(minorPayout.code).toBe("MINOR_SIGNAL_BLOCKED");
+
+    const minorVote = corp.treasury.castAssemblyVote({
+      proposalId: "asm_pad",
+      voterId: " minor_padded ",
+      voterAge: 26,
+      tenureDays: 120,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(minorVote.ok).toBe(false);
+    if (!minorVote.ok) expect(minorVote.code).toBe("MINOR_SIGNAL_BLOCKED");
+
+    const minorKey = await corp.modelFlywheel.registerAdultKey("minor_padded", 26);
+    expect(minorKey.ok).toBe(false);
+    if (!minorKey.ok) expect(minorKey.code).toBe("MINOR_SIGNAL_BLOCKED");
+
+    corp.ageAuthority.flagMinorSignal(" minor_padded ", START_MS - 1_000);
+    expect(corp.ageAuthority.getRecord("minor_padded")?.minorSignalAt).toBe(START_MS - 1_000);
+    expect(corp.ageAuthority.getRecord(" minor_padded ")?.minorSignalAt).toBe(START_MS - 1_000);
+
+    const registeredAdult = corp.ageAuthority.registerRecord({ personId: "adult_to_bar", statedAge: 30 });
+    expect(registeredAdult.isAdultVerified).toBe(true);
+    corp.ageAuthority.barPerson(" adult_to_bar ");
+    expect(corp.ageAuthority.getRecord("adult_to_bar")?.barred).toBe(true);
+    expect(corp.ageAuthority.getRecord(" adult_to_bar ")?.barred).toBe(true);
+    const barredPayout = corp.treasury.disbursePayout({
+      recipientId: "adult_to_bar",
+      recipientAge: 30,
+      amountCents: 1_000,
+      rail: "StripeConnect",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(barredPayout.ok).toBe(false);
+    if (!barredPayout.ok) expect(barredPayout.code).toBe("PERSON_BARRED");
+
+    corp.ageAuthority.flagAgeConflict(" conflicted_padded ");
+    const conflictedCheck = corp.ageAuthority.assertAdult(
+      { personId: "conflicted_padded", statedAge: 28 },
+      "Treasury payout",
+    );
+    expect(conflictedCheck.ok).toBe(false);
+    if (!conflictedCheck.ok) expect(conflictedCheck.code).toBe("AGE_CONFLICT_BLOCKED");
+
+    const beforeBlankCount = corp.ageAuthority.snapshot().length;
+    corp.ageAuthority.flagMinorSignal("   ");
+    corp.ageAuthority.flagAgeConflict("");
+    corp.ageAuthority.barPerson("\t\n");
+    expect(corp.ageAuthority.snapshot().length).toBe(beforeBlankCount);
+    expect(corp.ageAuthority.getRecord("   ")).toBeUndefined();
+
+    const restored = new AgeAuthority({ clock });
+    restored.restore([
+      {
+        personId: "   ",
+        priorReadings: [15],
+        minorSignalAt: START_MS,
+        ageConflict: false,
+        barred: true,
+        updatedAtMs: START_MS,
+      },
+      {
+        personId: " legacy_user ",
+        birthDate: " 2010-03-15 ",
+        priorReadings: [16],
+        minorSignalAt: START_MS - 5_000,
+        ageConflict: false,
+        barred: true,
+        updatedAtMs: START_MS - 5_000,
+      },
+      {
+        personId: "legacy_user",
+        birthDate: "1995-01-01",
+        priorReadings: [31],
+        minorSignalAt: null,
+        ageConflict: false,
+        barred: false,
+        updatedAtMs: START_MS,
+      },
+    ]);
+    expect(restored.snapshot().map((r) => r.personId)).toEqual(["legacy_user"]);
+    const mergedRec = restored.getRecord(" legacy_user ");
+    expect(mergedRec?.barred).toBe(true);
+    expect(mergedRec?.ageConflict).toBe(true);
+    expect(mergedRec?.minorSignalAt).toBe(START_MS - 5_000);
+    expect(mergedRec?.priorReadings).toEqual([16, 31]);
+    expect(mergedRec?.birthDate).toBe("2010-03-15");
+    const restoredCheck = restored.assertAdult({ personId: "legacy_user", statedAge: 31 }, "Treasury payout");
+    expect(restoredCheck.ok).toBe(false);
+    if (!restoredCheck.ok) expect(restoredCheck.code).toBe("PERSON_BARRED");
+
+    const cleanPayout = corp.treasury.disbursePayout({
+      recipientId: "clean_adult",
+      recipientAge: 30,
+      amountCents: 1_000,
+      rail: "StripeConnect",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(cleanPayout.ok).toBe(true);
+    expect(corp.ageAuthority.getRecord(" clean_adult ")?.personId).toBe("clean_adult");
   });
 });

@@ -13,6 +13,7 @@ import {
   HierarchicalGcraLimiter,
   lintComplianceCopy,
   MultiSignalCircuitBreaker,
+  normalizeContactValue,
   parseRetryAfterHeader,
   poissonSpacingMs,
   quietHoursSpreadOffsetMs,
@@ -430,6 +431,25 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     const closed = noKeySync.check({ kind: "email", value: "a@example.com" });
     expect(closed.suppressed).toBe(true);
     expect(closed.failClosed).toBe(true);
+  });
+
+  test("treats an email domain root dot as the same suppressed contact", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const key = { version: "v1", secret: "first-secret-key-at-least-32-bytes-long!" };
+    const sync = new SuppressionSync({ clock, keys: [key] });
+    sync.suppress({
+      kind: "email",
+      value: "person@example.com",
+      scope: "global",
+      reason: "unsubscribe_link",
+      source: "email_gateway",
+    });
+
+    expect(normalizeContactValue("email", " Person@Example.COM. ")).toBe("person@example.com");
+    expect(versionedContactHmac("email", "person@example.com.", key)).toBe(
+      versionedContactHmac("email", "person@example.com", key),
+    );
+    expect(sync.check({ kind: "email", value: "person@example.com.", scope: "email" }).suppressed).toBe(true);
   });
 
   test("preserves distinct non-global opt-out scopes for the same contact across suppress and mergeDelta", () => {

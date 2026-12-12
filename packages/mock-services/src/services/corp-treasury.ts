@@ -135,7 +135,13 @@ export async function handleCorpTreasuryRequest(
         : "contractor";
     const recipientCountry = strField(body, "recipientCountry", "US").trim().toUpperCase();
     const amountCents = Math.round(numField(body, "amountCents", 0));
-    const recipientAge = typeof body.recipientAge === "number" ? body.recipientAge : ADULT_AGE;
+    const hasExplicitAge = body.recipientAge !== undefined;
+    const recipientAge =
+      hasExplicitAge && typeof body.recipientAge === "number"
+        ? body.recipientAge
+        : hasExplicitAge
+          ? Number.NaN
+          : ADULT_AGE;
 
     if (!recipientId) {
       const errBody = { ok: false, code: "RECIPIENT_REQUIRED", error: "recipientId is required." };
@@ -147,7 +153,8 @@ export async function handleCorpTreasuryRequest(
       idem.save(400, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
     }
-    if (body.isMinor === true || recipientAge < ADULT_AGE) {
+    const invalidIsMinor = body.isMinor !== undefined && body.isMinor !== false;
+    if (invalidIsMinor || !Number.isFinite(recipientAge) || recipientAge < ADULT_AGE) {
       const reason = "Treasury payouts strictly exclude minors.";
       st.rejectedAttempts.push({ code: "MINOR_PAYOUT_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_PAYOUT_PROHIBITED", error: reason };
@@ -336,6 +343,14 @@ export async function handleCorpTreasuryRequest(
         { account: "patron_pool", debitCents: 0, creditCents: patronShareCents },
         { account: "capital_pool", debitCents: 0, creditCents: capitalShareCents },
       ];
+    }
+
+    if (st.patronPoolBalanceCents + patronShareCents < 0 || st.capitalPoolBalanceCents + capitalShareCents < 0) {
+      const reason = "Ledger entry cannot drive patron_pool or capital_pool balance below zero.";
+      st.rejectedAttempts.push({ code: "INSUFFICIENT_POOL_BALANCE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INSUFFICIENT_POOL_BALANCE", error: reason };
+      idem.save(400, errBody);
+      return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
     }
 
     st.patronPoolBalanceCents += patronShareCents;

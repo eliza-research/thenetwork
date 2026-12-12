@@ -16,10 +16,28 @@ function parse(line: string): Partial<Result & Verdict> | undefined {
   }
 }
 
+const isResult = (r: unknown): r is Result =>
+  typeof r === "object" && r !== null &&
+  typeof (r as Result).ok === "boolean" &&
+  typeof (r as Result).stage === "string" && (r as Result).stage.length > 0 &&
+  typeof (r as Result).summary === "string" &&
+  typeof (r as Result).detail === "string";
+
+// Only a well-formed verdict counts: a non-empty result list whose `ok`
+// agrees with its stages. Anything else (an empty `results`, a stage row
+// missing its fields, a stray JSON line from a tool the check ran) must not
+// replace a real verdict or stand in for one, so the gate fails closed
+// below exactly as it does when no verdict arrives at all.
+const isVerdict = (value: Partial<Result & Verdict> | undefined): value is Verdict =>
+  typeof value?.ok === "boolean" &&
+  Array.isArray(value.results) && value.results.length > 0 &&
+  value.results.every(isResult) &&
+  value.ok === value.results.every((r) => r.ok);
+
 let verdict: Verdict | undefined;
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   const value = parse(line);
-  if (Array.isArray(value?.results)) verdict = value as Verdict;
+  if (isVerdict(value)) verdict = value;
   else if (typeof value?.stage === "string") console.log(show(value as Result));
   else console.log(line);
 }

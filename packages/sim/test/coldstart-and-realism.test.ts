@@ -162,6 +162,27 @@ describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modul
     expect(minorOut.blockedReason).toBe("minor_friends_lane_only");
   });
 
+  it("computeTemporalActivityFactor reads the weekday in the Sun=0 contract of its return type", () => {
+    // Monday 2026-12-07 12:00 EST = 17:00 UTC; Saturday 2026-12-05 12:00 EST = 17:00 UTC.
+    const monNoon = computeTemporalActivityFactor(Date.UTC(2026, 11, 7, 17, 0, 0), "nyc", "email");
+    expect(monNoon.localWeekday).toBe(1);
+    expect(monNoon.isWeekend).toBe(false);
+    expect(monNoon.activityMultiplier).toBe(1.2);
+    const satNoon = computeTemporalActivityFactor(Date.UTC(2026, 11, 5, 17, 0, 0), "nyc", "email");
+    expect(satNoon.localWeekday).toBe(6);
+    expect(satNoon.isWeekend).toBe(true);
+    expect(satNoon.activityMultiplier).toBe(0.35);
+    // Sunday 2026-12-06 19:00 EST = 2026-12-07 00:00 UTC; Monday 2026-12-07 19:00 EST = 2026-12-08 00:00 UTC.
+    const sunEve = computeTemporalActivityFactor(Date.UTC(2026, 11, 7, 0, 0, 0), "nyc", "dating");
+    expect(sunEve.localWeekday).toBe(0);
+    expect(sunEve.isWeekend).toBe(true);
+    expect(sunEve.activityMultiplier).toBe(1.55);
+    const monEve = computeTemporalActivityFactor(Date.UTC(2026, 11, 8, 0, 0, 0), "nyc", "dating");
+    expect(monEve.localWeekday).toBe(1);
+    expect(monEve.isWeekend).toBe(false);
+    expect(monEve.activityMultiplier).toBe(1.25);
+  });
+
   it("runs deterministic multi-week Gig, Cofounder, and 13-subcategory Local Exchange lifecycles", () => {
     const gcA = runMultiWeekGigCofounderLifecycle({ seed: 13, weeks: 5, city: "nyc" });
     const gcB = runMultiWeekGigCofounderLifecycle({ seed: 13, weeks: 5, city: "nyc" });

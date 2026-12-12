@@ -140,6 +140,19 @@ describe("metadata strip: an allowlist", () => {
     for (const b of empty) { expect(sniffType(b)).toBe("image/webp"); expect(() => stripMetadata(b, "image/webp")).toThrow(BadImage); }
     expect(() => stripMetadata(riff(cat(enc("WEBP"), rchunk("VP8L", Uint8Array.of(0x2f)))), "image/webp")).not.toThrow();
   });
+  test("a PNG whose IHDR is not one 13-byte chunk, or whose IEND carries data, is refused", () => {
+    const sig = png().subarray(0, 8);
+    const bad = [
+      // IHDR must carry exactly 13 bytes; a short or long one is not a decodable header.
+      cat(sig, chunk("IHDR", new Uint8Array(0)), chunk("IDAT", enc("PIXELS")), chunk("IEND", new Uint8Array(0))),
+      cat(sig, chunk("IHDR", new Uint8Array(14)), chunk("IDAT", enc("PIXELS")), chunk("IEND", new Uint8Array(0))),
+      // A second IHDR (here after the image data) makes the stored file undecodable.
+      cat(sig, chunk("IHDR", new Uint8Array(13)), chunk("IDAT", enc("PIXELS")), chunk("IHDR", new Uint8Array(13)), chunk("IEND", new Uint8Array(0))),
+      // IEND is an empty chunk by definition.
+      cat(sig, chunk("IHDR", new Uint8Array(13)), chunk("IDAT", enc("PIXELS")), chunk("IEND", enc("X"))),
+    ];
+    for (const b of bad) { expect(sniffType(b)).toBe("image/png"); expect(() => stripMetadata(b, "image/png")).toThrow(BadImage); }
+  });
 });
 
 describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {

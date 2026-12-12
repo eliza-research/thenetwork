@@ -1028,19 +1028,20 @@ Acceptance:
 
 Models: [AI video outreach](../corpVideoOutreach.md), [member age rules](../memberAge.md).
 
-## Story F71 — Run self-evolving demand discovery and self-healing auto-fix pipelines with immutable Tier-2 protection
+## Story F71 — Run self-evolving demand discovery and zero-trust self-healing CI spine with immutable Tier-2 protection
 
-> As a platform and safety engineer, I want self-evolving proposals to synthesize only from prompt-fenced `k >= 10` unmet-demand clusters, pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) before canary, protect all 6 `Tier2Protected` immutable categories from auto-merge, and roll back failing canaries immediately.
+> As a platform and safety engineer, I want self-evolving proposals to aggregate only k-anonymous adult demand clusters (`k >= 25`, zero minor signals, zero PII), pause at `EvoProposedMemo` until CEO/CTO and Compliance Officer approve scope in `spec/lock.json` (with a completed `make-it-secure` Phase A threat model, at least 2 alternative designs, and at most 2 adjacent capabilities per half-year), pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) and open verified Draft PRs only (zero unsupervised production auto-merge), require bountied 18+ adult human QA (`spec:qa` receipts via Stripe Connect USD fiat with 0 critical defects) before production merge, protect all 6 `Tier2Protected` immutable categories with 2-of-N Maintainer + T&S/Compliance Officer sign-off, and roll back failing canaries after 3 consecutive breach windows (`<120s` SLA) without flapping on transient 429s.
 
-### Self-evolution requires k >= 10 clustering, injection fencing, all 4 mandatory gates, Tier-2 human sign-off across 6 protected categories, and immediate canary rollback
+### Self-evolution enforces k>=25 adult demand discovery, human scope gating, bountied 18+ adult QA, zero unsupervised auto-merge, 6 Tier-2 locks, and 3-window hysteresis canary rollback
 
-Demand clustering requires at least 10 unmet wants and prompt-injection fencing before spec synthesis. Every change must pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) before canary deployment. Every `Tier2Protected` immutable category (`AgePolicy`, `ConsentOrLeak`, `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`) never auto-merges without explicit human sign-off. Any unhealthy canary rolls back immediately.
+Demand clustering requires prompt-injection fencing, at least 25 unique verified adult signals (`minClusterWantK = 25`), zero minor signals, and zero PII before opening a proposal memo (`EvoProposedMemo`). No proposal can advance past `EvoProposedMemo` into synthesis without explicit CEO/CTO and Compliance Officer approval recorded in `spec/lock.json` (`humanScopeApproved`), a complete `make-it-secure` Phase A threat model, at least 2 alternative designs, and room within the 2-capability half-year cap. Every change must pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) and open a verified Draft PR before canary deployment. Production merges always require bountied 18+ adult human QA (`spec:qa` receipts paid in USD fiat via Stripe Connect with 0 critical UX or safety defects) plus explicit human approval (1-of-N for Tier 0/1; 2-of-N Maintainer + T&S/Compliance Officer for all 6 `Tier2Protected` immutable categories: `AgePolicy`, `ConsentOrLeak`, `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`). Canary evaluation uses 3-window hysteresis so a single transient breach window does not flap while 3 consecutive breach windows roll back traffic automatically.
 
 Acceptance:
 
-- Unfenced inputs and clusters smaller than 10 cannot start synthesis.
-- None of the 6 `Tier2Protected` categories (`AgePolicy`, `ConsentOrLeak`, `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`) can ever transition to auto-merged state.
-- An unhealthy canary evaluation transitions immediately to rolled-back state.
+- Unfenced inputs, sub-threshold clusters (`k < 25`), minor signals, and PII-bearing clusters cannot open a proposal memo.
+- Unapproved proposals cannot advance past `EvoProposedMemo`; missing Phase A threat models, fewer than 2 alternative designs, or a 3rd capability in the same half-year are blocked.
+- Zero unsupervised production auto-merge holds across every tier; none of the 6 `Tier2Protected` categories can merge without 2-of-N Maintainer + T&S/Compliance Officer sign-off, and no proposal can merge without passing bountied 18+ adult QA (`0` critical defects, `0` minor testers, USD fiat only).
+- A single transient canary breach window does not roll back; 3 consecutive unhealthy windows transition to rolled-back state.
 
 Models: [self-evolution pipeline](../corpSelfEvolution.md), [automated review](../automatedReview.md).
 

@@ -543,9 +543,54 @@ export async function runMarketingSim(
     antifraudViolations += 1;
   }
 
+  // Adversarial 1-RSVP Sybil ring & postpaid SIM-farm burst checks (Issue #1683)
+  const oneRsvpRing: SybilClaimNode[] = Array.from({ length: 4 }, (_, i) => ({
+    id: `sim-rsvp-ring-${i}`,
+    personKey: `sim-rsvp-person-${i}`,
+    workerId: "worker-rsvp-ring",
+    mediaHash: `rsvp-unique-media-${i}`,
+    subnetPrefix: "203.0.113",
+    paidReferred: true,
+    organicAnchorVerified: true,
+    bilateralOrganicInteractionCount: 1,
+    verifiedIrlEventAttendance: false,
+  }));
+  if (detectSybilCluster(oneRsvpRing).quarantinedClaimIds.length < 4) {
+    antifraudViolations += 1;
+  }
+
+  const simFarmBurstNodes: SybilClaimNode[] = Array.from({ length: 4 }, (_, i) => ({
+    id: `sim-burst-${i}`,
+    personKey: `sim-burst-person-${i}`,
+    workerId: `worker-sim-burst-${i}`,
+    mediaHash: `burst-unique-media-${i}`,
+    subnetPrefix: `10.20.${i}`,
+    phoneLineType: "postpaid",
+    carrierBucket: "sim-postpaid-batch-1",
+    paidReferred: true,
+    bilateralOrganicInteractionCount: 0,
+    createdAtIso: new Date(clock.now() + i * 2 * 60_000).toISOString(),
+  }));
+  if (detectSybilCluster(simFarmBurstNodes).quarantinedClaimIds.length < 4) {
+    antifraudViolations += 1;
+  }
+
   const nowIso = new Date(clock.now()).toISOString();
   const knownMedia = new Set<string>(["dup-media-hash-999"]);
   const fraudAttempts = [
+    antiFraud.evaluateClaim({
+      campaignId: primaryCampaignId,
+      personKey: "fraud-tier1-unvested",
+      workerId: "w-t1",
+      taskId: "t-t1",
+      vestingTier: 1,
+      amountCents: 500,
+      phoneLineType: "postpaid",
+      priorLifetimeCents: 0,
+      annualWorkerCents: 0,
+      hasW9: true,
+      createdAtIso: nowIso,
+    }),
     antiFraud.evaluateClaim({
       campaignId: primaryCampaignId,
       personKey: "fraud-voip",

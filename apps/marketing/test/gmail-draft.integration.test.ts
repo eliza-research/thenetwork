@@ -151,6 +151,37 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     await rm(tmpDir, { recursive: true, force: true });
   });
 
+  test.each(["captcha", "session_expired"] as const)("a late %s refuses Gmail send after compose opens (spec/marketingPolicy.md)", async (fault) => {
+    await mock.configure({ fault: "none", clearSent: true });
+    const mailbox = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        if (new URL(request.url).pathname === "/gmail/api/mock-sent") await mock.setFault(fault);
+        return mockServices.fetch(request);
+      },
+    });
+    try {
+      const driver = createPlaywrightGmailDriver({ headless: true, env: {} });
+      const result = await driver.run({
+        action: "send",
+        account: "operator@example.test",
+        accountIndex: 1,
+        baseUrl: `${mailbox.url.origin}/gmail`,
+        to: "fixture@example.test",
+        subject: "Delivery check",
+        text: "Local fixture.",
+      });
+      expect(result.status).toBe("needs_takeover");
+      expect(result.reason).toBe(fault === "captcha" ? "captcha_or_2fa_challenge_detected" : "session_expired");
+      expect(result.threadId).toBeFalsy();
+      expect((await mock.state()).sent).toEqual([]);
+    } finally {
+      await mock.setFault("none");
+      await mailbox.stop(true);
+    }
+  }, 30_000);
+
   test("probes multi-account slot, opens signature-safe draft with attachment, and sends with Message sent toast + thread ID without RESEND_API_KEY", async () => {
     await mock.setFault("none");
     const clock = new SimClock(Date.parse("2026-11-29T18:00:00Z"));

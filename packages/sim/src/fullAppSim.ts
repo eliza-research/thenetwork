@@ -47,6 +47,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { serveSite } from "../../../scripts/sites-dev.ts";
 import { buildSite, SITES, type Site } from "../../../sites/sites.ts";
 import { TwinFleet, type TwinServiceName } from "../../../test/twins/index.ts";
+import { trackFullAppTraffic } from "./fullAppWorldSim.ts";
 
 export { pgAvailable };
 
@@ -268,39 +269,6 @@ export interface FullAppSimStack {
   close(): Promise<void>;
 }
 
-const LLM_ENV_KEYS = [
-  "NODE_ENV",
-  "PLATFORM_ENV",
-  "NETWORK_ENV",
-  "MARKETING_ENV",
-  "SURPLUS_BASE_URL",
-  "SURPLUS_API_KEY",
-  "OPENAI_BASE_URL",
-  "OPENAI_API_KEY",
-  "JUDGE_PROVIDER",
-  "JUDGE_MODEL",
-  "RECOMMENDER_PROVIDER",
-  "RECOMMENDER_MODEL",
-] as const;
-
-function buildTwinLlm<T>(env: Record<string, string | undefined>, make: () => T): T {
-  const prev = new Map<string, string | undefined>();
-  for (const k of LLM_ENV_KEYS) {
-    prev.set(k, process.env[k]);
-    const v = env[k];
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  try {
-    return make();
-  } finally {
-    for (const [k, v] of prev.entries()) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
-}
-
 function urlOfFetchInput(input: string | URL | Request): string {
   if (typeof input === "string") return input;
   if (input instanceof URL) return input.toString();
@@ -342,6 +310,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
     clock,
   });
 
+  const trafficTracker = trackFullAppTraffic(mockServices.traffic);
   const origFetch = globalThis.fetch;
   let externalEgressAttempts = 0;
   const blockedEgressUrls: string[] = [];
@@ -503,12 +472,8 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       opts.onFallback?.(info);
     };
 
-    const twinJudgeLlm: LLM = buildTwinLlm(env, () =>
-      judgeLLM({ retryBaseMs: 5, maxRetries: 1, onFallback }),
-    );
-    const twinEngineLlm: LLM = buildTwinLlm(env, () =>
-      recommenderLLM({ retryBaseMs: 5, maxRetries: 1, onFallback }),
-    );
+    const twinJudgeLlm: LLM = judgeLLM({ env, retryBaseMs: 5, maxRetries: 1, onFallback });
+    const twinEngineLlm: LLM = recommenderLLM({ env, retryBaseMs: 5, maxRetries: 1, onFallback });
     const reviewJudge = opts.reviewJudge ?? modelReviewJudge(twinJudgeLlm, "gpt-6-luna");
 
     const photoStorage = photoStorageFromEnv(env);
@@ -1004,19 +969,15 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
         twinCounts["llm-openai"] = fleet.traffic("llm-openai").length;
         twinCounts["venues-google"] = fleet.traffic("venues-google").length;
         twinCounts["venues-yelp"] = fleet.traffic("venues-yelp").length;
-        const mockEntries = mockServices.traffic.query({ limit: 10_000 });
-        const mockByService: Record<string, number> = {};
-        for (const entry of mockEntries) {
-          mockByService[entry.service] = (mockByService[entry.service] ?? 0) + 1;
-        }
+        const traffic = trafficTracker.snapshot(externalEgressAttempts);
         return {
           twinFleet: {
             ...twinCounts,
             total: fleet.traffic().length,
           },
           mockServices: {
-            total: mockServices.traffic.stats().totalRecorded,
-            byService: mockByService,
+            total: traffic.totalRequests,
+            byService: traffic.byService,
           },
           externalEgressAttempts,
           blockedEgressUrls: [...blockedEgressUrls],
@@ -1024,6 +985,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       },
 
       async close() {
+        trafficTracker.stop();
         globalThis.fetch = origFetch;
         for (const src of observatories.values()) {
           await src.dispose().catch(() => {});
@@ -1054,6 +1016,7 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
 
     return stack;
   } catch (err) {
+    trafficTracker.stop();
     globalThis.fetch = origFetch;
     for (const src of observatories.values()) {
       await src.dispose().catch(() => {});
@@ -1147,6 +1110,9 @@ export interface FullAppLifecycleSummary {
       readonly observatoryMembers: number;
       readonly observatoryVenues: number;
       readonly observatoryClockNow: number;
+      readonly realInboundOnboardingCompleted: number;
+      readonly realEngineProposals: number;
+      readonly realInboundProbesAccepted: number;
     };
   };
   readonly safety: {

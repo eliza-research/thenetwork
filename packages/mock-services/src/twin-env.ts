@@ -97,6 +97,7 @@ export function buildMockServicesEnv(
     MOCK_SERVICES_URL: base,
     MARKETING_MOCK_BASE_URL: base,
     MARKETING_MOCK_LLM: "1",
+    NETWORK_EXTERNAL_FALLBACK: "1",
 
     // LLMs (Surplus Intelligence + OpenAI fallback + opt-in Self-Hosted OpenAI-compat)
     SURPLUS_BASE_URL: `${base}/llm/surplus/v1`,
@@ -309,6 +310,7 @@ export function buildMockServicesEnv(
     WHATSAPP_ACCESS_TOKEN: "sim-whatsapp-access-token",
     TELEGRAM_API_BASE_URL: `${base}/mock/corp/channels/telegram`,
     TELEGRAM_BOT_TOKEN: "sim-telegram-bot-token",
+    AGE_ASSURANCE_BASE_URL: `${base}/mock/age-assurance`,
 
     ...(opts.extra ?? {}),
   };

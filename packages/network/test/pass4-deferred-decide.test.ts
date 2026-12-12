@@ -51,6 +51,21 @@ describe("Pass 4 [DECIDE-4]: 1-slot friends partner plan bare yes", () => {
     }
   });
 
+  test("a whole-offer rejection declines a multi-slot partner plan", () => {
+    for (const offered of [[slotA, slotB], [slotA, slotB, slotC]]) {
+      for (const reply of ["neither", "Neither works, sorry.", "sorry, neither works for me",
+        "neither of those works", "none work", "those times don't work", "both days don't work",
+        "interested but neither works"]) {
+        expect(parseFriendsPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "no", picks: [] });
+      }
+      for (const reply of ["any other times", "neither, how about Sunday?", "he said neither works"]) {
+        expect(parseFriendsPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "unclear", picks: [] });
+      }
+    }
+    expect(parseFriendsPlanTimeReply("neither Thursday nor Saturday works", [slotA, slotB, slotC]))
+      .toEqual({ answer: "unclear", picks: [] });
+  });
+
   test("a relative day names the one offered window on that day", () => {
     const wednesday = Date.UTC(2026, 9, 7, 17);
     expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({
@@ -283,6 +298,10 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     expect(memberAfterAvail.quietHours).toEqual([22.5, 8]);
     expect(memberAfterAvail.stated?.windows.length).toBeGreaterThan(0);
 
+    // MCP accepts any HH:MM minute; the handler must not reject the whole save.
+    const quarter = w.net.setMemberAvailability("a", { days: ["Tue"], windows: ["evening"], quietHours: { start: "22:15", end: "07:45" } }, w.clock.now());
+    expect(quarter.ok).toBe(true);
+    expect(quarter.quietHours).toEqual([22.25, 7.75]);
     expect(w.net.setMemberAvailability("a", { quietHours: { start: "99:00", end: "08:00" } }, w.clock.now()).ok).toBe(false);
     expect(w.net.setMemberAvailability("a", { days: ["Tue"], timezone: "Mars/Olympus" }, w.clock.now()).ok).toBe(false);
 

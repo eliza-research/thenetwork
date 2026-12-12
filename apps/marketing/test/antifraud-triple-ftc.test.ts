@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
-import { AntiFraudEngine } from "../src/antifraud.ts";
+import { AntiFraudEngine, evaluateTripleFtc } from "../src/antifraud.ts";
+import { tryDeterministicRoute } from "../src/llm-cache.ts";
+import { lintVideoScript, STARTER_COMEDY_SCRIPTS } from "../src/video-factory.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 import type { Clock } from "../src/types.ts";
@@ -153,5 +155,59 @@ describe("AntiFraudEngine Triple-FTC quarantine & Lookup risk gating", () => {
     expect(res.payoutAuthorized).toBe(false);
     expect(res.payoutError).toContain("voip");
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  test("a negated FTC tag is not a disclosure on any marketing surface", () => {
+    const negatedCaptions = [
+      "Unsponsored by anyone, just my honest take.",
+      "This isn't sponsored by The Network.",
+      "No paid partnership here, I bought it myself.",
+      "This isn't an #ad, honest review.",
+      "Never sponsored by anyone.",
+    ];
+    for (const captionOrTranscript of negatedCaptions) {
+      const result = evaluateTripleFtc({
+        nativeCommercialToggle: true,
+        visualOverlayAdTag: true,
+        spokenDisclosure: true,
+        captionOrTranscript,
+      });
+      expect(result.passed, captionOrTranscript).toBe(false);
+      expect(result.missingSignals).toContain(
+        "transcript_missing_explicit_ad_or_sponsored_tag",
+      );
+    }
+    expect(
+      evaluateTripleFtc({
+        nativeCommercialToggle: true,
+        visualOverlayAdTag: true,
+        spokenDisclosure: true,
+        captionOrTranscript: "Sponsored by The Network. #ad",
+      }).passed,
+    ).toBe(true);
+
+    const lint = tryDeterministicRoute({
+      prompt:
+        "LINT_SCRIPT: Sponsored content ahead. This isn't sponsored by anyone, honest clip.",
+    });
+    expect(lint?.data.pass).toBe(false);
+    expect(lint?.data.errors).toContain("missing_ftc_disclosure");
+
+    const firstScript = STARTER_COMEDY_SCRIPTS[0];
+    const negatedScript = lintVideoScript({
+      ...firstScript,
+      sponsored: true,
+      ftcDisclosureText: "Unsponsored by anyone",
+      spokenFtcDisclosure: "This isn't sponsored by anyone",
+      visualFtcOverlay: "No paid partnership",
+      nativePaidToggle: true,
+    });
+    expect(negatedScript.errors.some((e) => e.includes("missing_ftc_disclosure"))).toBe(true);
+    expect(
+      negatedScript.errors.some((e) => e.includes("missing_spoken_ftc_disclosure")),
+    ).toBe(true);
+    expect(
+      negatedScript.errors.some((e) => e.includes("missing_visual_ftc_overlay")),
+    ).toBe(true);
   });
 });

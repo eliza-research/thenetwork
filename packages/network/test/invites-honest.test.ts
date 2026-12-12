@@ -21,6 +21,24 @@ describe("no invite link: an unmet request does not wait for a friend's name", (
   });
 });
 
+test("inviteVouchEvidence reads a fraction of a unit at its stated length", () => {
+  expect(inviteVouchEvidence("half of a year, know her well")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("half of a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("a quarter of a year, know her well")).toEqual({ durationMonths: 3, depth: "well" });
+  expect(inviteVouchEvidence("a quarter of a month, know her well")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("three quarters of a year, know her well")).toEqual({ durationMonths: 9, depth: "well" });
+  expect(inviteVouchEvidence("three quarters of a decade, know her well")).toEqual({ durationMonths: 90, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and half a year, close")).toEqual({ durationMonths: 30, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter of a year, close")).toEqual({ durationMonths: 27, depth: "well" });
+  expect(inviteVouchEvidence("known him for 2 and a quarter years, somewhat")).toEqual({ durationMonths: 27, depth: "somewhat" });
+  expect(inviteVouchEvidence("one and a quarter months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("one and three quarters of a year, close")).toEqual({ durationMonths: 21, depth: "well" });
+  expect(inviteVouchEvidence("one year and three quarters, close")).toEqual({ durationMonths: 21, depth: "well" });
+  expect(inviteVouchEvidence("a  quarter of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("three  quarters of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
+});
+
 test("a withheld join receipt rides the next real reply once, after restart and a fresh consent check", async () => {
   const w = new Mini([{ id: "r", name: "Rae Kim", age: 30, area: "Greenpoint" }], { growth: true });
   w.net.init({ ...w.ctx(), invite: (_inviter, first) => first.toLowerCase() });
@@ -356,6 +374,28 @@ test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("2 years and 3 kids, close friends")).toEqual({ durationMonths: 24, depth: "well" });
 });
 
+test("inviteVouchEvidence reads spelled amounts past twelve at their stated length", () => {
+  expect(inviteVouchEvidence("fifteen years, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("twenty years, close friends")).toEqual({ durationMonths: 240, depth: "well" });
+  // A compound reads whole, never as its unit alone.
+  expect(inviteVouchEvidence("twenty-five years, know her well")).toEqual({ durationMonths: 300, depth: "well" });
+  expect(inviteVouchEvidence("twenty five and a half years, close friends")).toEqual({ durationMonths: 306, depth: "well" });
+  expect(inviteVouchEvidence("thirty years and six months, know her well")).toEqual({ durationMonths: 366, depth: "well" });
+  expect(inviteVouchEvidence("twelve years, know her well")).toEqual({ durationMonths: 144, depth: "well" });
+});
+
+test("inviteVouchEvidence reads decades as ten-year durations", () => {
+  expect(inviteVouchEvidence("a decade, know her well")).toEqual({ durationMonths: 120, depth: "well" });
+  expect(inviteVouchEvidence("two decades, close friends")).toEqual({ durationMonths: 240, depth: "well" });
+  expect(inviteVouchEvidence("half a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("a decade and a half, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("one and a half decades, close friends")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("a couple of decades, know her well")).toEqual({ durationMonths: 240, depth: "well" });
+  expect(inviteVouchEvidence("a decade and 6 months, know her well")).toEqual({ durationMonths: 126, depth: "well" });
+  expect(inviteVouchEvidence("a decade and a quarter, know her well")).toEqual({ durationMonths: 150, depth: "well" });
+  expect(inviteVouchEvidence("fifteen years, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+});
+
 test("inviteVouchEvidence does not count a bare couple tail or a past-time tail as a second duration", () => {
   expect(inviteVouchEvidence("known her 2 years and a couple of times she helped me move, close")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("known her 3 years and a couple of us hike every week, close")).toEqual({ durationMonths: 36, depth: "well" });
@@ -434,6 +474,30 @@ describe("invite vouch confirm and cancel accept a final mark", () => {
     expect(requests).toHaveLength(0);
   });
 
+  test("a cancel after the link is issued does not claim the request was cleared", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(1);
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(false);
+    expect(w.to("rae", from).some(message => message.body === "There's no pending invitation request to clear.")).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("a cancel with no pending draft does not claim the request was cleared", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(false);
+    expect(w.to("rae", from).some(message => message.body === "There's no pending invitation request to clear.")).toBe(true);
+    expect(requests).toHaveLength(0);
+  });
+
   test("two final marks and a question stay unconfirmed", async () => {
     const { w, requests } = inviteWorld();
     await w.onboard("rae");
@@ -488,4 +552,26 @@ test("directInviteVouch reads coworker and roommate synonyms as the same relatio
   expect(directInviteVouch("Don't invite my colleague Alex.")).toBeUndefined();
   expect(directInviteVouch("My colleague Alex would love this.")).toBeUndefined();
   expect(directInviteVouch("Should I invite my colleague Alex?")).toBeUndefined();
+});
+
+test("directInviteVouch reads a qualified friend as a friend", () => {
+  expect(directInviteVouch("Invite my close friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my old friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my childhood friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my good friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my longtime friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my long-time friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Don't invite my close friend Anna.")).toBeUndefined();
+  expect(directInviteVouch("My close friend Anna would love this.")).toBeUndefined();
+});
+
+test("directInviteVouch reads a partner and an in-law as family", () => {
+  expect(directInviteVouch("Invite my partner Sam")).toEqual({ firstName: "Sam", relationship: "family" });
+  expect(directInviteVouch("Invite my girlfriend Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my boyfriend Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my fiancée Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my sister-in-law Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my brother-in-law Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Don't invite my partner Sam.")).toBeUndefined();
+  expect(directInviteVouch("My partner Sam would love this.")).toBeUndefined();
 });

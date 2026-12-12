@@ -144,6 +144,9 @@ describe("staff roles, audit and PII reveal", () => {
     expect(afterCounts.review?.reviewer).toBeUndefined();
     expect(afterCounts.review?.note).toBeUndefined();
     expect(afterCounts.review?.judgeExplanation).toBeUndefined();
+    const { entries } = await (await as(TOK.admin, "/api/audit?limit=500")).json() as { entries: AuditEntry[] };
+    expect(entries.some(e => e.action === "review" && e.ok && e.detail?.phase === "result")).toBe(true);
+    expect(entries.some(e => e.action === "review" && !e.ok && e.detail?.refused === "forbidden")).toBe(true);
   }, T);
 
   test("an analyst's members carry no age band: no age, minor flag, under-13 decline, weekly or calendar opt-in or community", async () => {
@@ -174,6 +177,8 @@ describe("staff roles, audit and PII reveal", () => {
     expect((await control(TOK.admin, { type: "matching", on: true })).status).toBe(200);
     const cfg = (await (await as(TOK.analyst, "/api/config")).json()) as ConfigInfo;
     expect(cfg.history.map(h => [h.key, h.to, h.actor])).toEqual([["matching", false, admin], ["matching", true, admin]]);
+    const { entries } = await (await as(TOK.admin, "/api/audit?limit=500")).json() as { entries: AuditEntry[] };
+    expect(entries.some(e => e.action === "matching" && e.targetType === "config")).toBe(true);
   }, T);
 
   test("PII reveal: safety or admin, with a reason, for 5, 10 or 15 minutes only; audited before data; staff access shown on the member", async () => {
@@ -205,9 +210,6 @@ describe("staff roles, audit and PII reveal", () => {
     expect(mine.slice(0, 3).map(e => e.action)).toEqual(["read_timeline", "read_member", "reveal"]);
     expect(mine.find(e => e.action === "reveal")).toMatchObject({ reason: "checking a safety report", ok: true, detail: { minutes: 15 } });
     expect(mine.filter(e => e.action === "reveal" && !e.ok).map(e => e.detail)).toEqual(Array(5).fill({ refused: "bad_minutes" }));
-    expect(entries.some(e => e.action === "review" && e.ok && (e.detail as any)?.phase === "result")).toBe(true);
-    expect(entries.some(e => e.action === "matching" && e.targetType === "config")).toBe(true);
-    expect(entries.some(e => e.action === "review" && !e.ok && (e.detail as any)?.refused === "forbidden")).toBe(true);
     const file = await readFile(join(dir, "audit", "audit.jsonl"), "utf8");
     for (const t of Object.values(TOK)) expect(file.includes(t)).toBe(false);
   }, T);
@@ -317,6 +319,9 @@ describe("SSO and the production switch", () => {
     expect(await v.verify(await k.sign(claims("rev@example.org", { email: undefined, common_name: "svc" })))).toEqual({ error: "no email in the token" });
     expect(await v.verify(await k.forge(claims("rev@example.org")))).toEqual({ error: "bad signature" });
     expect(await v.verify("x.y.z")).toEqual({ error: "malformed token" });
+    const seg = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    expect(await v.verify(`${seg(null)}.${seg({})}.sig`)).toEqual({ error: "malformed token" });
+    expect(await v.verify(`${seg({ alg: "RS256", kid: "k1" })}.${seg(null)}.sig`)).toEqual({ error: "malformed token" });
     expect(k.calls()).toBe(1);
     // An unknown key id fetches the keys again (rotation), at most every 30 s.
     expect(await v.verify(await k.sign(claims("rev@example.org"), "k2"))).toEqual({ error: "unknown signing key" });

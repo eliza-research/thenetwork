@@ -208,3 +208,64 @@ test("explicit repeat requests with a soon or sometime tail read as repeat reque
     "thanks again soon",
   ]) expect(explicitRepeatRequest(reply), reply).toBe(false);
 });
+
+// spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt": the prompt asks
+// "would you want to see them again?", so a bare yes or no is the member's feedback answer.
+test.each(["Yes", "Yeah", "Definitely", "Yes please", "Yeah, definitely"])(
+  "a bare yes to the feedback question records would-meet-again: %s", async reply => {
+    const { feedback, post } = await feedbackWorld(reply);
+    expect(feedback?.wouldMeetAgain).toBe(true);
+    expect(feedback?.repeatConsent).not.toBe(true);
+    expect(post?.came).toBe(true);
+    expect(post?.worthwhile).toBe(true);
+  });
+
+test.each(["No", "Not really", "No thanks"])(
+  "a bare no to the feedback question records feedback without would-meet-again: %s", async reply => {
+    const { feedback, post } = await feedbackWorld(reply);
+    expect(feedback).toBeDefined();
+    expect(feedback?.wouldMeetAgain).toBe(false);
+    expect(post?.came).toBe(true);
+    expect(post?.worthwhile).not.toBe(true);
+  });
+
+test.each(["Thanks", "Got it", "Ok"])(
+  "a bare acknowledgement to the feedback question records no feedback: %s", async reply => {
+    const { feedback, post } = await feedbackWorld(reply);
+    expect(feedback).toBeUndefined();
+    expect(post).toBeUndefined();
+  });
+
+test("a standalone commitment answers the post-plan again question as yes", () => {
+  for (const reply of [
+    "sure",
+    "Sure thing!",
+    "sounds good",
+    "Sounds great!",
+    "sign me up",
+    "Sign me up!",
+    "I'm in",
+    "im in",
+    "I'm down",
+    "love to",
+    "I'd love to",
+    "let's do it",
+    "sure, sign me up",
+    "it was great, sure",
+    "we clicked, sign me up",
+    "no worries, sure",
+  ]) expect(planAgainOf(reply), reply).toBe("yes");
+  for (const reply of [
+    "not sure",
+    "I'm not in",
+    "sure, it was fine",
+    "okay, the venue was loud",
+    "that was great",
+    "sign me up for a different group",
+    "sure, but only with a different group",
+  ]) expect(planAgainOf(reply), reply).toBe("unclear");
+  for (const reply of [
+    "don't sign me up",
+    "sounds good, but not with them",
+  ]) expect(planAgainOf(reply), reply).toBe("no");
+});

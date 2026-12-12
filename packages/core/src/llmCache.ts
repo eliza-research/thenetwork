@@ -79,8 +79,12 @@ export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: Chat
     messages.map(m => [m.role, m.content]),
     opts?.json === true,
     opts?.maxTokens ?? null,
+    opts?.temperature ?? null,
     opts?.reasoningEffort ?? null,
     opts?.promptCacheKey ?? null,
+    // fallback permission changes the answer, so it is part of the key
+    opts?.fallback ?? null,
+    opts?.singleRequest === true,
   ]);
   return sha256Hex(payload);
 }
@@ -118,6 +122,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
   let hits = 0;
   let misses = 0;
   let coalesced = 0;
+  let generation = 0;
 
   const pruneExpired = (now: number) => {
     for (const [k, entry] of entries) {
@@ -154,10 +159,11 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
       const forwardOpts = chatOpts ? { ...chatOpts } : undefined;
       if (forwardOpts) delete forwardOpts.signal;
 
+      const runGeneration = generation;
       const run = Promise.resolve()
         .then(() => llm.chat(messages, forwardOpts))
         .then(value => {
-          if (value.trim().length > 0) {
+          if (runGeneration === generation && value.trim().length > 0) {
             const doneAt = clock.now();
             if (entries.has(key)) {
               entries.delete(key);
@@ -191,7 +197,9 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
     },
 
     clearCache(): void {
+      generation += 1;
       entries.clear();
+      inFlight.clear();
     },
   };
 }

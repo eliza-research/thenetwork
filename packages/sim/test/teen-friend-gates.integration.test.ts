@@ -11,6 +11,7 @@ import { FRIENDS_START_DAY_KEY, SLOTS, generateFriendsPersonas, type FriendsPers
 import { TEEN_WORLD } from "../src/generator.ts";
 import { cuesOf, slotTime, type FriendsSnapshot } from "../src/apps/friends/snapshot.ts";
 import { VENUES, runFriendsWorld, runFriendsWorldAsync, type FriendsMatcher, type FriendsProposal, type FriendsWorld } from "../src/apps/friends/world.ts";
+import { teenWindowAllowed } from "../src/teen.ts";
 
 type Cast = Record<"a16" | "b17" | "c18" | "d19" | "e15" | "poser" | "adult", string>;
 
@@ -258,4 +259,11 @@ test("friends world, the stopped arm equals the reference arm (no member teen re
     expect(JSON.stringify({ metrics: friendsMetrics(reference), outbound: friendsOutboundLog(reference) }))
       .toBe(JSON.stringify({ metrics: friendsMetrics(stopped), outbound: friendsOutboundLog(stopped) }));
   }
+});
+
+test("teenWindowAllowed: a window ending seconds past 19:00 local is refused", () => {
+  const tz = "America/New_York"; // EDT (UTC-4) on 2026-06-15
+  expect(teenWindowAllowed(tz, Date.UTC(2026, 5, 15, 22, 59, 30), Date.UTC(2026, 5, 15, 23, 0, 30))).toBe(false);
+  expect(teenWindowAllowed(tz, Date.UTC(2026, 5, 15, 22, 0), Date.UTC(2026, 5, 15, 21, 0))).toBe(false);
+  expect(teenWindowAllowed(tz, Date.UTC(2026, 5, 15, 14, 0), Date.UTC(2026, 5, 15, 23, 0))).toBe(true);
 });

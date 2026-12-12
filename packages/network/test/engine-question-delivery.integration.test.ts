@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HOUR, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { EngineAsk } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -8,8 +8,37 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
+import { appWiring } from "../service/packs.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
+
+test("Slop reserves a question only on a daily run with an open question slot", async () => {
+  const wiring = appWiring("slop");
+  const planned: (number | undefined)[] = [];
+  const fixture = new Mini([
+    { id: "a", name: "Alex", age: 30, interests: ["hiking"], romance: { is: "man", seeks: ["woman"] } },
+  ], {
+    app: "slop", pack: wiring.pack, hooks: wiring.hooks, engine: wiring.engine,
+    plans: false, growth: false, matchingEnabled: true, maxNewPerDay: 2,
+    onEngineRun: log => planned.push(log.funnel.asks),
+  });
+  await fixture.say("a", "Hi");
+  await fixture.say("a", "I'm a man looking for women, aged 30. Ages 25-40, within 10 miles of 11211. Looking for a long-term relationship. I love cooking and reading, and no smokers. For a first date I want a hike. Usually free Saturday afternoons.");
+  await fixture.say("a", "Yes, that's right.");
+  await fixture.say("a", "Rather not say.");
+  const questions = fixture.log("ask_sent").length;
+  fixture.clock.advance(7 * DAY - HOUR);
+  await fixture.net.tick(fixture.clock.now(), undefined, { matching: true });
+  expect(planned).toEqual([0]);
+  fixture.clock.advance(HOUR);
+  fixture.intents.push({ id: "find", memberId: "a", objective: "find a date", category: "romance", horizonDays: 30, status: "active", createdAt: fixture.clock.now() });
+  await fixture.net.tick(fixture.clock.now());
+  expect(planned).toEqual([0, 0]);
+  await fixture.net.tick(fixture.clock.now(), undefined, { matching: true });
+  expect(planned).toEqual([0, 0, 1]);
+  await fixture.run(2 * HOUR);
+  expect(fixture.log("ask_sent").slice(questions).map(row => row.detail.reason)).toEqual(["slop_widen"]);
+});
 
 test.skipIf(!pgAvailable)("a queued profiling question reaches only the member whose exact turn is still open", async () => {
   const url = await migratedDb("engine_question_delivery");

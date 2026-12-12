@@ -94,6 +94,9 @@ describe("5-city platform & MCP validation (offline)", () => {
     expect(homeCityOf("Chicago")).toBe("chicago");
     expect(homeCityOf("Miami")).toBe("miami");
     expect(homeCityOf("Seattle")).toBeUndefined();
+    expect(homeCityOf("constructor")).toBeUndefined();
+    expect(homeCityOf("__proto__")).toBeUndefined();
+    expect(parseHome({ homeCity: "constructor" })).toBeUndefined();
     expect(parseHome({ homeCity: "chicago", neighborhood: "Miami" })).toBeUndefined();
 
     const apps = defaultApps();

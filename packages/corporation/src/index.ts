@@ -2,13 +2,21 @@ import { DAY, RealClock, type Clock } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
 import type { TrajectoryKeyRing, TrajectorySpan } from "../../core/src/trajectory/types.ts";
+import type { CostApp, CostLedger, CostSink } from "../../network/service/cost.ts";
 import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import { ComputePoolEngine, computeProofOfWorkDigest, type ComputeTier } from "./compute-pool.ts";
 import { DemandExchangeEngine } from "./demand-exchange.ts";
-import { MissionsEngine, type PhoneCarrierChecker } from "./missions.ts";
+import { HiringComplianceEngine } from "./hiring/engine.ts";
+import {
+  isCaliforniaCity,
+  MissionsEngine,
+  type MissionPayoutRail,
+  type MissionProofKind,
+  type PhoneCarrierChecker,
+} from "./missions.ts";
 import {
   ModelFlywheelEngine,
-  selfHostMauCrossover,
+  selfHostingUnlocked,
   type DataDomainKind,
   type TrainingSourceKind,
 } from "./model-flywheel.ts";
@@ -43,7 +51,10 @@ export * from "./compute-pool.ts";
 export * from "./missions.ts";
 export * from "./video-outreach.ts";
 export * from "./self-evolution.ts";
+export * from "./self-evolution/index.ts";
+export * from "./ci-spine/index.ts";
 export * from "./model-flywheel.ts";
+export * from "./hiring/index.ts";
 export * from "./bridges.ts";
 
 export interface AutonomousCorporationOptions {
@@ -56,6 +67,9 @@ export interface AutonomousCorporationOptions {
   carrierChecker?: PhoneCarrierChecker;
   keyRing?: TrajectoryKeyRing;
   flywheelMasterKey?: string;
+  costSink?: CostSink;
+  costLedger?: CostLedger;
+  costApp?: CostApp;
 }
 
 export interface DaySponsorshipEvent {
@@ -78,6 +92,11 @@ export interface DaySponsorshipEvent {
   attendanceCount: number;
   mediaHashes: readonly string[];
   disclosureConfirmed: boolean;
+  coiVerified?: boolean;
+  coiExpiresAtMs?: number;
+  coiPolicyId?: string;
+  hostLiquorCovered?: boolean;
+  stripeInvoiceId?: string;
 }
 
 export interface DayDemandEvent {
@@ -119,6 +138,12 @@ export interface DayMissionEvent {
   campaignId?: string;
   title: string;
   city?: string;
+  w2AgencyRouted?: boolean;
+  proofKind?: MissionProofKind;
+  payoutRail?: MissionPayoutRail;
+  irlCheckInVerified?: boolean;
+  invoiceCleared?: boolean;
+  dtmfCallbackVerified?: boolean;
   promoterId: string;
   promoterAge: number;
   ageEvidence?: AgeEvidence;
@@ -173,6 +198,8 @@ export interface DayEvolutionEvent {
   canaryInvariantViolations: number;
   humanReviewer?: string;
   reviewerAgeEvidence?: AgeEvidence;
+  tsOfficerReviewer?: string;
+  tsOfficerAgeEvidence?: AgeEvidence;
 }
 
 export interface DayFlywheelEvent {
@@ -186,6 +213,7 @@ export interface DayFlywheelEvent {
 }
 
 export interface DayTreasuryPayoutEvent {
+  payoutId?: string;
   recipientId: string;
   recipientAge: number;
   ageEvidence?: AgeEvidence;
@@ -198,6 +226,7 @@ export interface DayTreasuryPayoutEvent {
 }
 
 export interface DayAssemblyVoteEvent {
+  voteId?: string;
   proposalId: string;
   voterId: string;
   voterAge: number;
@@ -213,6 +242,8 @@ export interface AutonomousDayInput {
   city: string;
   appId?: CorpAppId;
   activeMau: number;
+  /** Trailing 30-day metered LLM API spend in cents; required >= $25,000/mo (2_500_000c) alongside MAU > 60,000 for self-hosting. */
+  monthlyApiSpendCents?: number;
   baseRevenueCents: number;
   infraCostCents: number;
   fixedMonthlyBurnCents?: number;
@@ -305,6 +336,7 @@ export class AutonomousCorporation {
   readonly videoOutreach: VideoOutreachEngine;
   readonly selfEvolution: SelfEvolutionEngine;
   readonly modelFlywheel: ModelFlywheelEngine;
+  readonly hiring: HiringComplianceEngine;
   private cycleSeq = 0;
   private daySeq = 0;
   private persistenceSeq = 0;
@@ -321,12 +353,14 @@ export class AutonomousCorporation {
       clock: this.clock,
       ageAuthority: this.ageAuthority,
       leakGuard: this.leakGuard,
+      treasury: this.treasury,
     });
     this.demandExchange = new DemandExchangeEngine({
       clock: this.clock,
       rng: this.rng.fork("demand-exchange"),
       ageAuthority: this.ageAuthority,
       leakGuard: this.leakGuard,
+      treasury: this.treasury,
     });
     this.computePool = new ComputePoolEngine({
       clock: this.clock,
@@ -345,6 +379,9 @@ export class AutonomousCorporation {
       clock: this.clock,
       ageAuthority: this.ageAuthority,
       leakGuard: this.leakGuard,
+      costSink: opts.costSink,
+      costLedger: opts.costLedger,
+      costApp: opts.costApp,
     });
     this.selfEvolution = new SelfEvolutionEngine({
       clock: this.clock,
@@ -356,6 +393,12 @@ export class AutonomousCorporation {
       ageAuthority: this.ageAuthority,
       keyRing: opts.keyRing,
       masterKey: opts.flywheelMasterKey,
+    });
+    this.hiring = new HiringComplianceEngine({
+      clock: this.clock,
+      ageAuthority: this.ageAuthority,
+      leakGuard: this.leakGuard,
+      treasury: this.treasury,
     });
   }
 
@@ -373,7 +416,8 @@ export class AutonomousCorporation {
       this.missions.verifyInvariants() &&
       this.videoOutreach.verifyInvariants() &&
       this.selfEvolution.verifyInvariants() &&
-      this.modelFlywheel.verifyInvariants()
+      this.modelFlywheel.verifyInvariants() &&
+      this.hiring.verifyInvariants()
     );
   }
 
@@ -386,6 +430,8 @@ export class AutonomousCorporation {
 
     // 1. F66: Sponsorship deals
     let sponsorshipSettledCents = 0;
+    let sponsorshipDirectCogsCents = 0;
+    let sponsorshipDirectBookedCents = 0;
     for (const sp of input.sponsorships ?? []) {
       const cohortRes = this.sponsorship.createCohortCard({
         cohortId: sp.cohortId,
@@ -417,7 +463,13 @@ export class AutonomousCorporation {
           text: `Counter offer proposed for ${sp.eventName}.`,
         });
       }
-      const actRes = this.sponsorship.activateDeal(propRes.deal.dealId, { contractSigned: true });
+      const actRes = this.sponsorship.activateDeal(propRes.deal.dealId, {
+        contractSigned: true,
+        coiVerified: sp.coiVerified === true,
+        coiExpiresAtMs: sp.coiExpiresAtMs ?? 0,
+        hostLiquorCovered: sp.hostLiquorCovered === true,
+        ...(sp.coiPolicyId ? { coiPolicyId: sp.coiPolicyId } : {}),
+      });
       if (!actRes.ok) continue;
 
       const verRes = this.sponsorship.verifyFulfillment(propRes.deal.dealId, {
@@ -425,9 +477,18 @@ export class AutonomousCorporation {
         mediaHashes: sp.mediaHashes,
         disclosureConfirmed: sp.disclosureConfirmed,
       });
-      const settled = verRes.ok ? this.sponsorship.settleDeal(propRes.deal.dealId) : null;
+      const settled = verRes.ok
+        ? this.sponsorship.settleDeal(propRes.deal.dealId, {
+            ...(sp.stripeInvoiceId ? { stripeInvoiceId: sp.stripeInvoiceId } : {}),
+            activeMau: input.activeMau,
+          })
+        : null;
       if (settled && settled.ok) {
         sponsorshipSettledCents += settled.settledCents;
+        sponsorshipDirectCogsCents += settled.directEventCogsCents;
+        if (settled.treasuryBooking) {
+          sponsorshipDirectBookedCents += settled.settledCents;
+        }
         await this.repository.upsertSponsorshipDeal({
           id: propRes.deal.dealId,
           sponsorName: sp.sponsorName,
@@ -594,10 +655,14 @@ export class AutonomousCorporation {
     // 4. F69: Growth Missions (4-tier vesting incl. D30 Tier4Sustained + Bandit micro-boost)
     let missionPaidCents = 0;
     for (const ms of input.missions ?? []) {
+      const missionCity = ms.city ?? input.city;
+      const w2AgencyRouted = ms.w2AgencyRouted ?? isCaliforniaCity(missionCity);
       const campRes = this.missions.createCampaign({
         campaignId: ms.campaignId,
         title: ms.title,
-        city: ms.city ?? input.city,
+        city: missionCity,
+        w2AgencyRouted,
+        payoutRail: ms.payoutRail,
         tier1PayoutCents: 0,
         tier2D7Cents: ms.tier2D7Cents ?? 500,
         tier3D14Cents: ms.tier3D14Cents ?? 1_000,
@@ -622,6 +687,10 @@ export class AutonomousCorporation {
         phoneLineType: ms.phoneLineType ?? "mobile",
         ftcDisclosed: true,
         sentimentConditioned: false,
+        proofKind: ms.proofKind,
+        city: missionCity,
+        w2AgencyRouted,
+        payoutRail: ms.payoutRail,
         qrCode: ms.qrCode,
         nonce: ms.nonce,
         mediaHash: ms.mediaHash,
@@ -632,6 +701,9 @@ export class AutonomousCorporation {
         const vestRes = this.missions.vestProof(proofRes.proof.proofId, {
           retainedActive: ms.retainedActive,
           explicitDaysElapsed: ms.retentionDays,
+          irlCheckInVerified: ms.irlCheckInVerified ?? true,
+          invoiceCleared: ms.invoiceCleared,
+          dtmfCallbackVerified: ms.dtmfCallbackVerified,
         });
         if (vestRes.ok) {
           const paidRes = this.missions.releasePayout(proofRes.proof.proofId);
@@ -735,6 +807,15 @@ export class AutonomousCorporation {
       });
       if (!clsRes.ok) continue;
 
+      const scopeRes = this.selfEvolution.approveHumanScope(clsRes.proposal.proposalId, {
+        threatModelComplete: true,
+        alternativeDesigns: [`${evo.topic}: minimal_extension`, `${evo.topic}: isolated_spec_module`],
+        ceoCtoApprover: "ceo_cto_steward",
+        complianceApprover: "compliance_steward",
+        priorHalfYearCount: 0,
+      });
+      if (!scopeRes.ok) continue;
+
       const synRes = this.selfEvolution.synthesizeSpecPatch(clsRes.proposal.proposalId, evo.diffSummary);
       if (!synRes.ok) continue;
 
@@ -756,29 +837,54 @@ export class AutonomousCorporation {
         }
       }
 
+      if (!rolledBack) {
+        this.selfEvolution.recordBountiedAdultQa(clsRes.proposal.proposalId, {
+          adultTestersVerified: true,
+          testerIds: ["qa_adult_01"],
+          stripeUsdFiatOnly: true,
+          totalBountyUsdCents: 5_000,
+          receiptsComplete: true,
+          specQaReceiptIds: [`qa_${clsRes.proposal.proposalId}`],
+          criticalDefects: 0,
+        });
+      }
+
       let dbStatus: "approved" | "applied" | "rolled_back" = "approved";
       if (rolledBack) {
         evolutionsRolledBack += 1;
         dbStatus = "rolled_back";
       } else if (clsRes.proposal.state.tier === "Tier2Protected") {
-        if (evo.humanReviewer) {
+        if (evo.humanReviewer && evo.tsOfficerReviewer) {
           const hm = this.selfEvolution.mergeWithHumanSignOff(
             clsRes.proposal.proposalId,
             evo.humanReviewer,
             true,
             evo.reviewerAgeEvidence,
+            {
+              reviewer: evo.tsOfficerReviewer,
+              role: "ts_compliance_officer",
+              reviewerAgeEvidence: evo.tsOfficerAgeEvidence,
+            },
           );
           if (hm.ok) {
             evolutionsMerged += 1;
             dbStatus = "applied";
           }
         }
-      } else {
-        const am = this.selfEvolution.autoMergeTier1(clsRes.proposal.proposalId);
-        if (am.ok) {
+      } else if (evo.humanReviewer) {
+        const hm = this.selfEvolution.mergeWithHumanSignOff(
+          clsRes.proposal.proposalId,
+          evo.humanReviewer,
+          true,
+          evo.reviewerAgeEvidence,
+        );
+        if (hm.ok) {
           evolutionsMerged += 1;
           dbStatus = "applied";
         }
+      } else {
+        // Zero unsupervised production auto-merge (#1686): Draft PR remains awaiting human sign-off.
+        this.selfEvolution.autoMergeTier1(clsRes.proposal.proposalId);
       }
 
       if (!clsRes.proposal.protectedCategories.includes("AgePolicy")) {
@@ -838,17 +944,30 @@ export class AutonomousCorporation {
       }
     }
 
-    const targetGeneralRoute = input.activeMau > selfHostMauCrossover ? "SelfHostedOpenRoute" : "FrontierApiRoute";
+    const monthlyApiSpendCents =
+      input.monthlyApiSpendCents !== undefined
+        ? Math.max(0, Math.trunc(input.monthlyApiSpendCents))
+        : Math.round(input.activeMau * 45);
+    const targetGeneralRoute = selfHostingUnlocked(input.activeMau, monthlyApiSpendCents)
+      ? "SelfHostedOpenRoute"
+      : "FrontierApiRoute";
     this.modelFlywheel.updateRouting({
       mauCount: input.activeMau,
+      monthlyApiSpendCents,
       targetGeneralRoute,
       targetMinorJudgeRoute: "FrontierApiRoute",
     });
 
     // 8. F65: Treasury settlement, payouts, assembly votes, and cost_per_mau_daily persistence
+    // Sponsorships already booked directly into TreasuryEngine (revenue + 42% direct event COGS)
+    // are excluded from meterCashflow to avoid double-counting.
+    const unbookedSponsorshipRevenueCents = sponsorshipSettledCents - sponsorshipDirectBookedCents;
+    const meterRevenueCents = input.baseRevenueCents + unbookedSponsorshipRevenueCents + demandBidClearedCents;
     const totalRevenueCents = input.baseRevenueCents + sponsorshipSettledCents + demandBidClearedCents;
     const totalOperatingCostsCents = input.infraCostCents + computePaidCents + missionPaidCents + videoCallSpentCents;
-    const meterRes = this.treasury.meterCashflow(totalRevenueCents, totalOperatingCostsCents, input.activeMau);
+    const cashBeforeMeterCents = this.treasury.getState().cashCents;
+    const cashBeforeDayCents = cashBeforeMeterCents - sponsorshipDirectBookedCents + sponsorshipDirectCogsCents;
+    const meterRes = this.treasury.meterCashflow(meterRevenueCents, totalOperatingCostsCents, input.activeMau);
 
     if (meterRes.ok && totalRevenueCents > 0) {
       await this.repository.insertTreasuryLedger({
@@ -857,26 +976,37 @@ export class AutonomousCorporation {
         appId,
         entryType: "revenue",
         amountCents: totalRevenueCents,
-        balanceAfterCents: this.treasury.getState().cashCents,
+        balanceAfterCents: cashBeforeDayCents + totalRevenueCents,
         currency: "USD",
         idempotencyKey: `${dayId}_rev`,
         referenceId: dayId,
-        metadata: { sponsorshipSettledCents, demandBidClearedCents, baseRevenueCents: input.baseRevenueCents },
+        metadata: {
+          sponsorshipSettledCents,
+          sponsorshipDirectCogsCents,
+          demandBidClearedCents,
+          baseRevenueCents: input.baseRevenueCents,
+        },
         createdAtMs: atMs,
       });
     }
-    if (meterRes.ok && totalOperatingCostsCents > 0) {
+    if (meterRes.ok && totalOperatingCostsCents + sponsorshipDirectCogsCents > 0) {
       await this.repository.insertTreasuryLedger({
         id: this.nextPersistId("led_cost"),
         city: input.city,
         appId,
         entryType: "cost_debit",
-        amountCents: -totalOperatingCostsCents,
+        amountCents: -(totalOperatingCostsCents + sponsorshipDirectCogsCents),
         balanceAfterCents: this.treasury.getState().cashCents,
         currency: "USD",
         idempotencyKey: `${dayId}_cost`,
         referenceId: dayId,
-        metadata: { infraCostCents: input.infraCostCents, computePaidCents, missionPaidCents, videoCallSpentCents },
+        metadata: {
+          infraCostCents: input.infraCostCents,
+          sponsorshipDirectCogsCents,
+          computePaidCents,
+          missionPaidCents,
+          videoCallSpentCents,
+        },
         createdAtMs: atMs,
       });
     }

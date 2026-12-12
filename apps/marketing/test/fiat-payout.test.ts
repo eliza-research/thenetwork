@@ -22,6 +22,16 @@ const stripeClaim: FiatPayoutClaim = {
   correlation: "fiat-task:task-stripe-1:proof-stripe-1",
 };
 
+const stripeTransfer = {
+  id: "tr_live_abc123",
+  destination: stripeClaim.destinationRef,
+  amount: stripeClaim.amountCents,
+  currency: stripeClaim.currency,
+  metadata: { correlation: stripeClaim.correlation, taskId: stripeClaim.taskId },
+  amount_reversed: 0,
+  reversed: false,
+};
+
 const tremendousClaim: FiatPayoutClaim = {
   taskId: "task-trm-1",
   proofId: "proof-trm-1",
@@ -37,6 +47,19 @@ const tremendousClaim: FiatPayoutClaim = {
   correlation: "fiat-task:task-trm-1:proof-trm-1",
 };
 
+const tremendousOrder = {
+  id: "ORD_LIVE_999",
+  external_id: tremendousClaim.correlation,
+  status: "EXECUTED",
+  rewards: [
+    {
+      id: "RWD_LIVE_999",
+      value: { denomination: 30, currency_code: "USD" },
+      recipient: { email: tremendousClaim.destinationRef, name: tremendousClaim.workerId },
+    },
+  ],
+};
+
 describe("createLiveFiatPayoutTransport", () => {
   test("Stripe Transfers dispatch sends idempotency key, metadata, and settles; cold lookup reconciles via transfer_group", async () => {
     const calls: Array<{ url: string; method: string; headers: Headers; body: string | null }> = [];
@@ -48,25 +71,10 @@ describe("createLiveFiatPayoutTransport", () => {
       calls.push({ url, method, headers, body });
 
       if (method === "POST" && url === "https://api.stripe.com/v1/transfers") {
-        return Promise.resolve(new Response(JSON.stringify({ id: "tr_live_abc123" }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify(stripeTransfer), { status: 200 }));
       }
       if (method === "GET" && url.startsWith("https://api.stripe.com/v1/transfers?transfer_group=")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              data: [
-                {
-                  id: "tr_live_abc123",
-                  destination: stripeClaim.destinationRef,
-                  amount: stripeClaim.amountCents,
-                  currency: "usd",
-                  metadata: { correlation: stripeClaim.correlation, taskId: stripeClaim.taskId },
-                },
-              ],
-            }),
-            { status: 200 },
-          ),
-        );
+        return Promise.resolve(Response.json({ data: [stripeTransfer] }));
       }
       return Promise.resolve(new Response("not found", { status: 404 }));
     };
@@ -105,12 +113,12 @@ describe("createLiveFiatPayoutTransport", () => {
       calls.push({ url, method, headers, body });
 
       if (method === "POST" && url === "https://api.tremendous.com/api/v2/orders") {
-        return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_LIVE_999" } }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({ order: tremendousOrder }), { status: 200 }));
       }
       if (method === "GET" && url.startsWith("https://api.tremendous.com/api/v2/orders?external_id=")) {
         return Promise.resolve(
           new Response(
-            JSON.stringify({ orders: [{ id: "ORD_LIVE_999", external_id: tremendousClaim.correlation }] }),
+            JSON.stringify({ orders: [tremendousOrder] }),
             { status: 200 },
           ),
         );
@@ -142,6 +150,7 @@ describe("createLiveFiatPayoutTransport", () => {
     const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
     try {
       const env = {
+        NODE_ENV: "test",
         STRIPE_SECRET_KEY: "sk_test_twin",
         TREMENDOUS_API_KEY: "trm_test_twin",
         STRIPE_API_BASE_URL: `${twins.url}/ops/stripe`,
@@ -156,6 +165,209 @@ describe("createLiveFiatPayoutTransport", () => {
     } finally {
       await twins.stop(true);
     }
+  });
+
+  test("a FAILED or CANCELLED Tremendous order never settles on dispatch or lookup", async () => {
+    for (const status of ["FAILED", "CANCELLED"]) {
+      const transport = createLiveFiatPayoutTransport({
+        env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+        fetchFn: (input, init) => {
+          const method = init?.method ?? "GET";
+          if (method === "POST") {
+            return Promise.resolve(new Response(JSON.stringify({ order: { ...tremendousOrder, id: "ORD_DEAD_1", status } }), { status: 200 }));
+          }
+          return Promise.resolve(new Response(
+            JSON.stringify({ orders: [{ ...tremendousOrder, id: "ORD_DEAD_1", status }] }),
+            { status: 200 },
+          ));
+        },
+      });
+      expect((await transport.dispatch(tremendousClaim)).kind).toBe("no_effect");
+      expect((await transport.lookup(tremendousClaim)).kind).toBe("unknown");
+    }
+  });
+
+  test("Tremendous readback sees a cancellation after dispatch on the same transport", async () => {
+    let status = "EXECUTED";
+    const transport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: (input, init) => {
+        const method = init?.method ?? "GET";
+        if (method === "POST") {
+          return Promise.resolve(new Response(JSON.stringify({ order: { ...tremendousOrder, status } }), { status: 200 }));
+        }
+        return Promise.resolve(new Response(
+          JSON.stringify({ orders: [{ ...tremendousOrder, status }] }),
+          { status: 200 },
+        ));
+      },
+    });
+    expect(await transport.dispatch(tremendousClaim)).toMatchObject({ kind: "settled", externalRef: "ORD_LIVE_999" });
+    expect((await transport.lookup(tremendousClaim)).kind).toBe("settled");
+    status = "CANCELLED";
+    expect((await transport.lookup(tremendousClaim)).kind).toBe("unknown");
+    expect((await transport.dispatch(tremendousClaim)).kind).toBe("unknown");
+  });
+
+  test.each([
+    { name: "mismatched external_id", order: { ...tremendousOrder, external_id: "fiat-task:other:proof" } },
+    {
+      name: "mismatched amount",
+      order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], value: { denomination: 25, currency_code: "USD" } }] },
+    },
+    {
+      name: "mismatched recipient",
+      order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], recipient: { email: "other@example.test", name: "worker-9" } }] },
+    },
+    {
+      name: "mismatched currency",
+      order: { ...tremendousOrder, rewards: [{ ...tremendousOrder.rewards[0], value: { denomination: 30, currency_code: "EUR" } }] },
+    },
+    { name: "missing rewards", order: { ...tremendousOrder, rewards: [] } },
+    { name: "two rewards", order: { ...tremendousOrder, rewards: [tremendousOrder.rewards[0], tremendousOrder.rewards[0]] } },
+  ])("Tremendous EXECUTED order with $name cannot settle on dispatch or readback", async ({ order }) => {
+    const transport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: (_input, init) =>
+        Promise.resolve(Response.json(init?.method === "POST" ? { order } : { orders: [order] })),
+    });
+    expect(await transport.dispatch(tremendousClaim)).toEqual({ kind: "unknown" });
+    expect(await transport.lookup(tremendousClaim)).toEqual({ kind: "unknown" });
+  });
+
+  test("Tremendous readback with two orders for one correlation cannot settle", async () => {
+    const transport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: () =>
+        Promise.resolve(Response.json({ orders: [tremendousOrder, { ...tremendousOrder, id: "ORD_LIVE_1000" }] })),
+    });
+    expect(await transport.lookup(tremendousClaim)).toEqual({ kind: "unknown" });
+  });
+
+  test("Tremendous readback cannot settle a claim with a different amount and recipient", async () => {
+    const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
+    try {
+      const env = {
+        NODE_ENV: "test",
+        TREMENDOUS_API_KEY: "trm_test_twin",
+        TREMENDOUS_API_BASE_URL: `${twins.url}/ops/tremendous`,
+      };
+      const first = await createLiveFiatPayoutTransport({ env }).dispatch(tremendousClaim);
+      expect(first.kind).toBe("settled");
+      const replayedClaim: FiatPayoutClaim = {
+        ...tremendousClaim,
+        taskId: "task-trm-2",
+        proofId: "proof-trm-2",
+        workerId: "worker-9",
+        destinationRef: "worker9@example.test",
+        amountCents: 5_000,
+      };
+      const cold = createLiveFiatPayoutTransport({ env });
+      expect(await cold.lookup(replayedClaim)).toEqual({ kind: "unknown" });
+      expect(await cold.lookup(tremendousClaim)).toEqual(first);
+    } finally {
+      await twins.stop(true);
+    }
+  });
+
+  test("Stripe readback sees partial and full reversals after dispatch on the same transport", async () => {
+    const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
+    try {
+      const base = `${twins.url}/ops/stripe`;
+      const env = { NODE_ENV: "test", STRIPE_SECRET_KEY: "sk_test_twin", STRIPE_API_BASE_URL: base };
+      const transport = createLiveFiatPayoutTransport({ env });
+      const sent = await transport.dispatch(stripeClaim);
+      if (sent.kind !== "settled") throw new Error("Expected the initial transfer to settle");
+      expect(await transport.lookup(stripeClaim)).toEqual(sent);
+      for (const amount of [1000, 1500]) {
+        const reversal = await fetch(`${base}/v1/transfers/${encodeURIComponent(sent.externalRef)}/reversals`, {
+          method: "POST",
+          headers: { authorization: "Bearer sk_test_twin" },
+          body: new URLSearchParams({ amount: String(amount) }),
+        });
+        expect(reversal.ok).toBe(true);
+        expect(await reversal.json()).toMatchObject({ transfer: sent.externalRef, amount });
+        expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+        expect(await transport.dispatch(stripeClaim)).toEqual({ kind: "unknown" });
+        expect(await createLiveFiatPayoutTransport({ env }).lookup(stripeClaim)).toEqual({ kind: "unknown" });
+      }
+    } finally {
+      await twins.stop(true);
+    }
+  });
+
+  test.each([
+    { name: "fully reversed", fields: { reversed: true, amount_reversed: 2500 }, dispatch: "no_effect" },
+    { name: "partially reversed", fields: { amount_reversed: 1000 }, dispatch: "unknown" },
+    { name: "mismatched amount", fields: { amount: 3000, amount_reversed: 2500 }, dispatch: "unknown" },
+    { name: "contradictory flag", fields: { reversed: true, amount_reversed: 1000 }, dispatch: "unknown" },
+    { name: "excess reversal", fields: { amount_reversed: 2501, reversed: true }, dispatch: "unknown" },
+    { name: "negative reversal", fields: { amount_reversed: -1 }, dispatch: "unknown" },
+    { name: "invalid reversal", fields: { amount_reversed: "2500" }, dispatch: "unknown" },
+    { name: "missing reversal", fields: { amount_reversed: undefined }, dispatch: "unknown" },
+    { name: "invalid flag", fields: { reversed: "false" }, dispatch: "unknown" },
+  ])("Stripe $name cannot settle on dispatch or readback", async ({ fields, dispatch }) => {
+    const transfer = { ...stripeTransfer, ...fields };
+    const transport = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_test_twin" },
+      fetchFn: (_input, init) => Promise.resolve(Response.json(init?.method === "POST" ? transfer : { data: [transfer] })),
+    });
+    expect((await transport.dispatch(stripeClaim)).kind).toBe(dispatch);
+    expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+  });
+
+  test("rejects non-provider base URL overrides so live keys are never sent to an arbitrary host", async () => {
+    const neverFetch: typeof fetch = () => Promise.reject(new Error("fetch must not be called"));
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "https://evil.example" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/STRIPE_API_BASE_URL/);
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "http://api.stripe.com" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/STRIPE_API_BASE_URL/);
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { TREMENDOUS_API_KEY: "trm_live_x", TREMENDOUS_API_BASE_URL: "https://evil.example" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/TREMENDOUS_API_BASE_URL/);
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "http://127.0.0.1:9999/ops/stripe" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/STRIPE_API_BASE_URL/);
+
+    const providerCalls: string[] = [];
+    const providerTransport = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "https://api.stripe.com/" },
+      fetchFn: (input) => {
+        providerCalls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        return Promise.resolve(new Response(JSON.stringify({ ...stripeTransfer, id: "tr_live_ok" }), { status: 200 }));
+      },
+    });
+    expect((await providerTransport.dispatch(stripeClaim)).kind).toBe("settled");
+    expect(providerCalls).toEqual(["https://api.stripe.com/v1/transfers"]);
+
+    const twinCalls: string[] = [];
+    const twinTransport = createLiveFiatPayoutTransport({
+      env: {
+        NODE_ENV: "test",
+        STRIPE_SECRET_KEY: "sk_test_twin",
+        STRIPE_API_BASE_URL: "http://127.0.0.1:9999/ops/stripe",
+      },
+      fetchFn: (input) => {
+        twinCalls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        return Promise.resolve(new Response(JSON.stringify({ ...stripeTransfer, id: "tr_twin_ok" }), { status: 200 }));
+      },
+    });
+    expect((await twinTransport.dispatch(stripeClaim)).kind).toBe("settled");
+    expect(twinCalls).toEqual(["http://127.0.0.1:9999/ops/stripe/v1/transfers"]);
   });
 
   test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {

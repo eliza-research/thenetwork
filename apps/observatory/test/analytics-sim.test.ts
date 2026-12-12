@@ -17,7 +17,7 @@ import {
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { buildAnalyticsEngineFromState, computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import type { ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
@@ -132,6 +132,36 @@ describe("SQL analytics guard", () => {
     const keepsLiteral = scopeAnalyticsSqlToApp("SELECT 'analytics.funnel_daily' AS tbl, day FROM analytics.funnel_daily", "ntwrk");
     expect(keepsLiteral).toContain("'analytics.funnel_daily'");
     expect(keepsLiteral).toContain("FROM _obs_funnel_daily");
+  });
+});
+
+describe("outreach heatmap local time", () => {
+  it("buckets feed outreach by the member city's local Mon=0 day and hour, not UTC", () => {
+    // 2026-12-08T03:00Z is Monday 19:00 in San Francisco and Monday 22:00 in New York.
+    const t = Date.UTC(2026, 11, 8, 3, 0, 0);
+    const member = (id: string, city: string) => ({
+      id,
+      city,
+      joined: true,
+      joinedAt: t - 40 * DAY,
+      minor: false,
+      state: "active",
+      counters: { msgsIn: 0, msgsOut: 0, proactive: 0, proposals: 0, accepted: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
+    });
+    const state = {
+      clock: { now: t, start: t - 40 * DAY },
+      members: [member("sf-1", "sf"), member("nyc-1", "nyc")],
+      opportunities: [],
+      feed: [
+        { t, kind: "message", members: ["sf-1"] },
+        { t, kind: "message", members: ["nyc-1"] },
+      ],
+      stats: {},
+      requests: [],
+    } as unknown as ObsState;
+    const { engine } = buildAnalyticsEngineFromState(state, "ntwrk", { nowMs: t });
+    const cells = engine.computeOutreachHeatmap({ appId: "ntwrk" }).cells.filter(c => c.sent > 0);
+    expect(cells.map(c => [c.dayOfWeek, c.hour, c.sent]).sort()).toEqual([[0, 19, 1], [0, 22, 1]]);
   });
 });
 
@@ -618,7 +648,7 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const state = {
       clock: { now: at },
       members: [
-        { id: "nyc-adult", city: "nyc", minor: false },
+        { id: "nyc-adult", city: "nyc", minor: false, invitedBy: "friend-1" },
         { id: "sf-minor", city: "sf", minor: true },
       ],
       feed: [
@@ -633,6 +663,38 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(stops({ city: "sf" })).toBe(1);
     expect(stops({ ageBand: "13-17" })).toBe(1);
     expect(stops({ city: "nyc", ageBand: "18+" })).toBe(1);
+    expect(stops({ channel: "referral" })).toBe(1);
+    expect(stops({ channel: "organic" })).toBe(1);
+    expect(stops({ desireLane: "nonexistent_lane" })).toBe(0);
+    expect(stops({ campaignId: "camp-1" })).toBe(0);
+    expect(stops({ entrySurface: "sms" })).toBe(0);
     expect(stops({})).toBe(4);
+  });
+
+  it("counts only attended participants as first IRL meetings", () => {
+    const at = Date.UTC(2026, 11, 1, 12);
+    const attended = Array.from({ length: 6 }, (_, i) => `attended-${i}`);
+    const absent = Array.from({ length: 6 }, (_, i) => `absent-${i}`);
+    const status: Record<string, string> = {};
+    for (const id of attended) status[id] = "attended";
+    absent.forEach((id, i) => { status[id] = i % 2 ? "no_show" : "cancelled_with_notice"; });
+    const state = {
+      clock: { now: at, start: at - 30 * DAY },
+      members: [...attended, ...absent].map(id => ({
+        id, city: "nyc", minor: false, joinedAt: at - 30 * DAY,
+        counters: { msgsIn: 1, proactive: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
+      })),
+      opportunities: [{
+        id: "opp-1", participants: [...attended, ...absent], status, enjoyment: {},
+        state: "COMPLETED", category: "social", objective: "Meet", city: "nyc",
+        createdAt: at - DAY, meetingAt: at - HOUR, updatedAt: at,
+      }],
+      feed: [],
+      requests: [],
+      stats: {},
+    } as unknown as ObsState;
+    const { engine } = buildAnalyticsEngineFromState(state, "friends" as never);
+    const funnel = engine.computeFunnel({ appId: "friends" as never });
+    expect(funnel.steps.find(s => s.stage === "first_irl_meeting")?.count).toBe(6);
   });
 });

@@ -84,3 +84,7 @@
 {"text":"my sister is about 30","asked":"ageRange","unset":["ageRange"]}
 {"text":"I am around 30 and want someone older","asked":"ageRange","unset":["ageRange"]}
 {"text":"late to early thirties","asked":"ageRange","unset":["ageRange"]}
+{"text":"I'm a girl dad looking for women","unset":["gender"]}
+{"text":"I'm a boy mom, 34, looking for a man","unset":["gender"]}
+{"text":"I'm a girl scout dad","unset":["gender"]}
+{"text":"I'm a boy band fan","unset":["gender"]}

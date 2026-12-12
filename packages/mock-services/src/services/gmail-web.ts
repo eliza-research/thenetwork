@@ -623,6 +623,10 @@ ${preexistingOpenHtml}
         sendBtn.setAttribute("aria-label", "Send (Ctrl-Enter)");
         sendBtn.textContent = "Send";
         sendBtn.addEventListener("click", async () => {
+          const toastHost = document.getElementById("toast-host");
+          toastHost.replaceChildren();
+          delete dlg.dataset.ntwrkTakeover;
+          delete dlg.dataset.ntwrkReason;
           commitChip();
           const toList = Array.from(chips.querySelectorAll(":scope > [data-hovercard-id]"))
             .map((el) => el.getAttribute("data-hovercard-id"))
@@ -645,9 +649,17 @@ ${preexistingOpenHtml}
               bodyHtml: body.innerHTML,
               attachments: attachedNames.slice(),
             }),
-          });
-          const data = await resp.json();
-          const finalThreadId = data.threadId || clientThreadId;
+          }).catch(() => null);
+          if (!resp) return;
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok || data?.ok !== true || typeof data.threadId !== "string" || !data.threadId.trim()) {
+            if (data?.challenge_required === true || data?.error === "session_expired") {
+              dlg.dataset.ntwrkTakeover = "needs_takeover";
+              dlg.dataset.ntwrkReason = data.challenge_required ? "captcha_or_2fa_challenge_detected" : "session_expired";
+            }
+            return;
+          }
+          const finalThreadId = data.threadId;
           window.__MOCK_GMAIL_ROWS__.push({
             id: "sent_" + finalThreadId,
             bucket: "sent",
@@ -659,7 +671,6 @@ ${preexistingOpenHtml}
             receivedLabel: "Just now",
           });
           dlg.remove();
-          const toastHost = document.getElementById("toast-host");
           toastHost.innerHTML =
             '<div class="toast" role="alert" data-ntwrk-sent-toast="1" data-ntwrk-thread-id="' +
             finalThreadId +

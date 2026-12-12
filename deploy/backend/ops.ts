@@ -197,18 +197,23 @@ export async function collectNetwork(p: NetworkProbe, now: number): Promise<Netw
 }
 
 export function runtimeProbe(rt: {
-  id: string; app: { id: string };
+  id: string; app: { id: string }; cities?: readonly string[];
   health(): Promise<{ lastTick: { stored: number | null; savedAt: number | null }; backlog: NetworkMetrics["backlog"] }>;
   scoped<T>(fn: (tx: SQL) => Promise<T>): Promise<T>;
 }): NetworkProbe {
   const { city } = splitNetworkId(rt.id);
+  // Per-network counts: a member's rows belong to the network whose cities hold
+  // their home city, so sibling city probes of one app never recount them.
+  const cities = rt.cities?.length ? [...rt.cities] : [city];
   return {
     id: rt.id, app: rt.app.id,
     health: () => rt.health(),
     since: (t, dayStart) => rt.scoped(async tx => {
       const at = new Date(t);
-      const statuses = Object.fromEntries((await tx`select status, count(*)::int as n from network.messages
-        where app_id = ${rt.app.id} and direction = 'outbound' and ts > ${at} group by status` as { status: string; n: number }[]).map(r => [r.status, r.n]));
+      const statuses = Object.fromEntries((await tx`select m.status, count(*)::int as n from network.messages m
+        join network.members mb on mb.app_id = m.app_id and mb.id = m.member_id
+        where m.app_id = ${rt.app.id} and m.direction = 'outbound' and m.ts > ${at}
+          and mb.home_city = any(${tx.array(cities, "TEXT")}) group by m.status` as { status: string; n: number }[]).map(r => [r.status, r.n]));
       const events = (await tx`select type, payload->>'action' as action, count(*)::int as n from network.events
         where app_id = ${rt.app.id} and at > ${at} and type in ('review_expired', 'minor_after_contact', 'safety_action') group by 1, 2`) as { type: string; action: string | null; n: number }[];
       const reports = (await tx`select r->>'kind' as kind from network.network_state s, jsonb_array_elements(coalesce(s.state->'reports', '[]'::jsonb)) r
@@ -217,27 +222,33 @@ export function runtimeProbe(rt: {
       const [sms] = (await tx`with sms as (
           select o.sent_at as accepted_at
           from platform.outbound o join network.messages m on m.app_id = o.app_id and m.id = o.id
+          join network.members mb on mb.app_id = m.app_id and mb.id = m.member_id
           where o.app_id = ${rt.app.id} and o.transport = 'sms' and o.sent_at >= ${costWindow}
-            and m.direction = 'outbound'
+            and m.direction = 'outbound' and mb.home_city = any(${tx.array(cities, "TEXT")})
           union all
           select coalesce(o.sent_at, m.ts) as accepted_at
           from network.messages m left join platform.outbound o on o.app_id = m.app_id and o.id = m.id
+          join network.members mb on mb.app_id = m.app_id and mb.id = m.member_id
           where m.app_id = ${rt.app.id} and m.direction = 'outbound' and m.status = 'fell_back'
             and (o.sent_at is null or o.transport is null) and coalesce(o.sent_at, m.ts) >= ${costWindow}
+            and mb.home_city = any(${tx.array(cities, "TEXT")})
         ) select count(*) filter (where accepted_at >= ${new Date(dayStart)})::int as today,
           count(*) filter (where accepted_at < ${new Date(dayStart)})::int as yesterday,
           count(*) filter (where accepted_at > ${at})::int as last24h
         from sms`) as { today: number; yesterday: number; last24h: number }[];
       // Counts only: a signal's evidence and a report's groups never leave the database here.
-      const [sig] = (await tx`select count(*)::int as n from network.facets where app_id = ${rt.app.id} and status = 'proposed'
-        and tags && ${tx.array(["signal:safety_concern"], "TEXT")}`) as { n: number }[];
+      const [sig] = (await tx`select count(*)::int as n from network.facets f
+        join network.members mb on mb.app_id = f.app_id and mb.id = f.member_id
+        where f.app_id = ${rt.app.id} and f.status = 'proposed'
+        and mb.home_city = any(${tx.array(cities, "TEXT")})
+        and f.tags && ${tx.array(["signal:safety_concern"], "TEXT")}`) as { n: number }[];
       const [bias] = (await tx`select coalesce(sum(alerts) filter (where at > ${at}), 0)::int as n, max(at) as last
         from network.bias_reports where app_id = ${rt.app.id} and network_id = ${rt.id}`) as { n: number; last: Date | null }[];
       const biasLastAt = PHOTO_APPS.includes(rt.app.id as AppId) ? (bias?.last ? new Date(bias.last).getTime() : null) : undefined;
       const [prec] = (await tx`select count(*)::int as decided,
           count(*) filter (where r.decision = 'approve' and coalesce(jsonb_array_length(case when jsonb_typeof(r.edits) = 'array' then r.edits end), 0) = 0)::int as clean
         from network.review_items r join network.opportunities o on o.app_id = r.app_id and o.id = r.opportunity_id
-        where r.app_id = ${rt.app.id} and o.city = ${city} and o.source = 'engine' and r.decision in ('approve', 'reject') and r.decided_at > ${new Date(t - 6 * DAY)}
+        where r.app_id = ${rt.app.id} and o.city = any(${tx.array(cities, "TEXT")}) and o.source = 'engine' and r.decision in ('approve', 'reject') and r.decided_at > ${new Date(t - 6 * DAY)}
           and r.reviewer is not null and ((r.decision = 'approve' and r.approver = 'staff') or r.decision = 'reject')`) as { decided: number; clean: number }[];
       const judged = (await tx`select e.at > ${at} as day,
           count(*) filter (where e.type = 'review_decision')::int as approved,
@@ -246,7 +257,7 @@ export function runtimeProbe(rt: {
           count(*) filter (where e.type = 'review_exception')::int as held,
           count(*) filter (where e.type = 'review_exception' and e.payload->>'verdict' = 'cannot_run')::int as cannot_run
         from network.events e join network.opportunities o on o.app_id = e.app_id and o.id = e.object_id
-        where e.app_id = ${rt.app.id} and o.city = ${city} and e.at > ${new Date(t - 6 * DAY)}
+        where e.app_id = ${rt.app.id} and o.city = any(${tx.array(cities, "TEXT")}) and e.at > ${new Date(t - 6 * DAY)}
           and (e.type = 'review_exception' or (e.type = 'review_decision' and e.payload->>'decision' = 'approve' and e.payload->>'approver' = 'judge')) group by 1`) as { day: boolean; approved: number; minor_approved: number; held: number; cannot_run: number }[];
       const counts = (rows: typeof judged): JudgeCounts => ({ approved: rows.reduce((x, r) => x + r.approved, 0), held: rows.reduce((x, r) => x + r.held, 0),
         cannotRun: rows.reduce((x, r) => x + r.cannot_run, 0), minorApproved: rows.reduce((x, r) => x + r.minor_approved, 0) });

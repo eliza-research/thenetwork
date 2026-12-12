@@ -318,3 +318,122 @@ pure def lawStandInIsSilentSometimes(withExceptions: bool): bool =
 pure val ticketValues = Set(0, 3, 4, 5, 6, 7, 8, 9, 99)
 pure val withExceptionsValues = Set(false, true)
 ```
+
+### Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds
+
+Whenever a roster includes a minor, the review judge must run on an approved frontier model and frontier provider; any non-frontier or self-hosted route is refused and fails closed into staff review. Daily request ceilings scale with active monthly users per city and divide across horizontal city shards so multi-city volume avoids single-lock bottlenecks while respecting per-shard request and budget caps. Every held decision is classified as a `SafetyHold` (suspect packet, prior flag, model flag, undecided reply, or frontier safety lock block) or a `CapacityHold` (budget reached, request limit reached, missing provider, or deadline too close), so Trust and Safety monitors safety escalation rates against the 10% target and 15% kill threshold separately from quota saturation.
+
+```quint
+type ModelTier = FrontierModel | NonFrontierModel
+type HoldCategory = NoHold | SafetyHold | CapacityHold
+
+pure val defaultShardsPerCity: int = 16
+pure val minCityRequestCeiling: int = 400
+pure val defaultRequestsPerThousandMau: int = 300
+pure val maxCityRequestCeiling: int = 100000
+pure val safetyHoldTargetBps: int = 1000
+pure val safetyHoldKillBps: int = 1500
+
+pure def minorRubricRequiresFrontierModel(rosterHasMinor: bool, modelTier: ModelTier, providerIsFrontier: bool): bool =
+  not(rosterHasMinor) or (modelTier == FrontierModel and providerIsFrontier)
+
+pure def cityDailyRequestCeiling(activeMau: int, baseRequests: int): int =
+  val safeBase = if (baseRequests > minCityRequestCeiling) baseRequests else minCityRequestCeiling
+  val mauScaled = if (activeMau <= 0) safeBase else (activeMau * defaultRequestsPerThousandMau) / 1000
+  val candidate = if (mauScaled > safeBase) mauScaled else safeBase
+  if (candidate > maxCityRequestCeiling) maxCityRequestCeiling else candidate
+
+pure def shardRequestQuota(cityRequestCeiling: int, shardCount: int): int =
+  val safeShards = if (shardCount > 0) shardCount else 1
+  if (cityRequestCeiling <= 0) 0
+  else (cityRequestCeiling + safeShards - 1) / safeShards
+
+pure def shardBudgetMicros(cityBudgetMicros: int, shardCount: int): int =
+  val safeShards = if (shardCount > 0) shardCount else 1
+  if (cityBudgetMicros <= 0) 0
+  else (cityBudgetMicros + safeShards - 1) / safeShards
+
+pure def shardCanReserve(
+  shardRequestsUsed: int,
+  shardRequestCap: int,
+  shardSpentMicros: int,
+  reserveMicros: int,
+  shardBudgetCapMicros: int
+): bool =
+  reserveMicros > 0
+    and shardRequestCap > 0
+    and shardBudgetCapMicros > 0
+    and shardRequestsUsed >= 0
+    and shardSpentMicros >= 0
+    and shardRequestsUsed < shardRequestCap
+    and shardSpentMicros + reserveMicros <= shardBudgetCapMicros
+
+pure def holdCategoryForCall(call: JudgeCall): HoldCategory = match call {
+  | PacketSuspect => SafetyHold
+  | PriorFlag => SafetyHold
+  | BudgetReached => CapacityHold
+  | RequestLimitReached => CapacityHold
+  | DeadlineTooClose => CapacityHold
+  | NoProvider => CapacityHold
+  | CallJudge => NoHold
+}
+
+pure def holdCategoryForVerdict(verdict: JudgeVerdict, isCapacityReason: bool): HoldCategory =
+  if (verdict == JudgeApproves) NoHold
+  else if (verdict == JudgeCannotRun and isCapacityReason) CapacityHold
+  else SafetyHold
+
+pure def safetyHoldKillTripped(safetyHolds: int, totalJudged: int): bool =
+  totalJudged > 0 and safetyHolds * 10000 > totalJudged * safetyHoldKillBps
+
+pure def lawMinorRubricRequiresFrontierModel(modelTier: ModelTier, providerIsFrontier: bool): bool =
+  (modelTier != FrontierModel or not(providerIsFrontier))
+    implies not(minorRubricRequiresFrontierModel(true, modelTier, providerIsFrontier))
+
+pure def lawAdultRubricMayUseApprovedTier(modelTier: ModelTier, providerIsFrontier: bool): bool =
+  minorRubricRequiresFrontierModel(false, modelTier, providerIsFrontier)
+
+pure def lawCityQuotaScalesToSixtyThousand(activeMau: int, baseRequests: int): bool =
+  activeMau >= 200000 implies cityDailyRequestCeiling(activeMau, baseRequests) >= 60000
+
+pure def lawShardQuotaCoversCityCeiling(cityRequestCeiling: int, shardCount: int): bool =
+  (cityRequestCeiling > 0 and shardCount > 0)
+    implies shardRequestQuota(cityRequestCeiling, shardCount) * shardCount >= cityRequestCeiling
+
+pure def lawShardReservationRespectsCaps(
+  shardRequestsUsed: int,
+  shardRequestCap: int,
+  shardSpentMicros: int,
+  reserveMicros: int,
+  shardBudgetCapMicros: int
+): bool =
+  (shardRequestsUsed >= shardRequestCap or shardSpentMicros + reserveMicros > shardBudgetCapMicros)
+    implies not(shardCanReserve(shardRequestsUsed, shardRequestCap, shardSpentMicros, reserveMicros, shardBudgetCapMicros))
+
+pure def lawSafetyFlagsAlwaysSafetyHold(isCapacityReason: bool): bool =
+  holdCategoryForCall(PacketSuspect) == SafetyHold
+    and holdCategoryForCall(PriorFlag) == SafetyHold
+    and holdCategoryForVerdict(JudgeFlags, isCapacityReason) == SafetyHold
+    and holdCategoryForVerdict(JudgeUndecided, isCapacityReason) == SafetyHold
+
+pure def lawQuotaExhaustionIsCapacityHold(isCapacityReason: bool): bool =
+  holdCategoryForCall(BudgetReached) == CapacityHold
+    and holdCategoryForCall(RequestLimitReached) == CapacityHold
+    and (isCapacityReason implies holdCategoryForVerdict(JudgeCannotRun, isCapacityReason) == CapacityHold)
+
+pure def lawApprovalIsNeverHeld(isCapacityReason: bool): bool =
+  holdCategoryForVerdict(JudgeApproves, isCapacityReason) == NoHold
+
+pure val modelTierValues = Set(FrontierModel, NonFrontierModel)
+pure val providerIsFrontierValues = Set(false, true)
+pure val activeMauValues = Set(0, 1000, 68000, 200000, 500000)
+pure val baseRequestsValues = Set(0, 400, 4000)
+pure val cityRequestCeilingValues = Set(0, 400, 4000, 60000)
+pure val shardCountValues = Set(0, 1, 8, 16)
+pure val shardRequestsUsedValues = Set(0, 399, 400)
+pure val shardRequestCapValues = Set(0, 400)
+pure val shardSpentMicrosValues = Set(0, 4999999, 5000000)
+pure val reserveMicrosValues = Set(0, 1000, 12500)
+pure val shardBudgetCapMicrosValues = Set(0, 5000000)
+pure val isCapacityReasonValues = Set(false, true)
+```

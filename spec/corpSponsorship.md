@@ -1,10 +1,10 @@
 # Automated event and venue sponsorship pipeline
 
-This module governs privacy-preserving event and venue sponsorships. It enforces k-anonymity at cohort size 25 or more, forbids pay-to-rank boosts and PII sharing, enforces consistent adult and all-ages venue rules, updates escrow cleanly during counter-offer negotiation before activation so settlement pays the final agreed amount, and requires verified proof of fulfillment before releasing escrow. The shell runs sponsor CRM outreach, holds invoices, collects check-in evidence, and writes audit logs.
+This module governs privacy-preserving event and venue sponsorships. It enforces k-anonymity at cohort size 25 or more, forbids pay-to-rank boosts and PII sharing, enforces consistent adult and all-ages venue rules, updates escrow cleanly during counter-offer negotiation before activation, blocks activation without a verified non-expired CGL and Host Liquor Certificate of Insurance (COI), enforces an off-by-default adult-only attendee lead-share opt-in toggle, and settles the final agreed amount with 42% direct event COGS attribution only after verified fulfillment. The shell runs sponsor CRM outreach, holds invoices, collects check-in evidence, books double-entry settlement and event COGS into treasury, and writes audit logs.
 
 ## Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships
 
-> As a sponsor operations steward, I want automated event sponsorships to preserve member anonymity, prevent pay-to-rank manipulation, keep minor-accessible events strictly all-ages, update escrow cleanly on counter-offers, and settle the final agreed amount only after verified fulfillment.
+> As a sponsor operations steward, I want automated event sponsorships to preserve member anonymity, prevent pay-to-rank manipulation, keep minor-accessible events strictly all-ages, block activation without a verified non-expired COI, require explicit adult opt-in for any attendee lead sharing, update escrow cleanly on counter-offers, and settle the final agreed amount with 42% direct event COGS only after verified fulfillment.
 
 ### Sponsorship proposals enforce k >= 25 anonymity, zero pay-to-rank, zero PII, and venue age compliance
 
@@ -30,14 +30,19 @@ type SponsorshipDeal = {
   hasMinorAttendees: bool,
   venueTier: SponsorVenueTier,
   category: SponsorCategory,
+  coiVerified: bool,
+  coiActiveAtActivation: bool,
+  attendeeLeadShareOptInCount: int,
   proofVerified: bool,
   initialEscrowCents: int,
   escrowCents: int,
   settledCents: int,
+  directEventCogsCents: int,
   counterOfferCount: int
 }
 
 pure val minSponsorCohortK: int = 25
+pure val eventDirectCogsPct: int = 42
 
 pure val initial: SponsorshipDeal = {
   phase: SponsorDraft,
@@ -47,10 +52,14 @@ pure val initial: SponsorshipDeal = {
   hasMinorAttendees: false,
   venueTier: VenueAllAges,
   category: SponsorAllAgesSafe,
+  coiVerified: false,
+  coiActiveAtActivation: false,
+  attendeeLeadShareOptInCount: 0,
   proofVerified: false,
   initialEscrowCents: 0,
   escrowCents: 0,
   settledCents: 0,
+  directEventCogsCents: 0,
   counterOfferCount: 0
 }
 
@@ -102,8 +111,14 @@ pure def proposeSponsorship(
     hasMinorAttendees: hasMinorAttendees,
     venueTier: venueTier,
     category: category,
+    coiVerified: false,
+    coiActiveAtActivation: false,
+    attendeeLeadShareOptInCount: 0,
+    proofVerified: false,
     initialEscrowCents: escrowCents,
     escrowCents: escrowCents,
+    settledCents: 0,
+    directEventCogsCents: 0,
     counterOfferCount: 0
   }
 
@@ -165,9 +180,101 @@ pure val categoryValues = Set(SponsorAllAgesSafe, SponsorAdultGeneral, SponsorAl
 pure val escrowCentsValues = Set(-100, 0, 50000, 250000)
 ```
 
-### Counter-offers update agreed escrow before activation, and settlement pays the final agreed amount after proof
+### Activation requires a verified non-expired CGL and Host Liquor COI, and attendee lead sharing is off by default and adult-only
 
-While a sponsorship is in `SponsorProposed`, counter-offer negotiation updates `escrowCents` to a positive agreed amount before contract signature locks it. Counter-offers are blocked after activation. A proposed sponsorship activates only after contract signature. Escrow settles to the final agreed `escrowCents` (never a stale initial proposal amount) only after both event attendance and sponsor disclosure are verified as fulfillment proof. A proposed or active sponsorship may close unsent with zero settlement.
+A proposed sponsorship cannot activate unless the contract is signed, a verified Certificate of Insurance (COI) is on file with expiry strictly after the current Clock time (`coiVerified and coiExpiresAtMs > nowMs`), and any alcohol-restricted sponsorship also carries Host Liquor Liability coverage. Attendee lead sharing with sponsors is off by default (`attendeeLeadShareOptIn` must be explicitly `true`), and minors and minor-accessible events are never eligible for sponsor lead sharing.
+
+```quint
+pure def coiValidForActivation(
+  category: SponsorCategory,
+  coiVerified: bool,
+  coiExpiresAtMs: int,
+  nowMs: int,
+  hostLiquorCovered: bool
+): bool =
+  coiVerified
+    and coiExpiresAtMs > nowMs
+    and (category == SponsorAlcoholRestricted implies hostLiquorCovered)
+
+pure def attendeeLeadShareEligible(
+  hasMinorAttendees: bool,
+  attendeeIsMinor: bool,
+  attendeeLeadShareOptIn: bool
+): bool =
+  not(hasMinorAttendees) and not(attendeeIsMinor) and attendeeLeadShareOptIn
+
+pure def directEventCogsForCents(settledCents: int): int =
+  if (settledCents <= 0) 0 else (settledCents * eventDirectCogsPct) / 100
+
+pure def canRecordAttendeeLeadShareOptIn(
+  d: SponsorshipDeal,
+  attendeeIsMinor: bool,
+  attendeeLeadShareOptIn: bool
+): bool =
+  (d.phase == SponsorActive or d.phase == SponsorFulfilled)
+    and attendeeLeadShareEligible(d.hasMinorAttendees, attendeeIsMinor, attendeeLeadShareOptIn)
+
+pure def recordAttendeeLeadShareOptIn(
+  d: SponsorshipDeal,
+  attendeeIsMinor: bool,
+  attendeeLeadShareOptIn: bool
+): SponsorshipDeal =
+  { ...d, attendeeLeadShareOptInCount: d.attendeeLeadShareOptInCount + 1 }
+
+pure def alwaysActiveDealHasValidCoi(d: SponsorshipDeal): bool =
+  (d.phase == SponsorActive or d.phase == SponsorFulfilled or d.phase == SponsorSettled)
+    implies (d.coiVerified and d.coiActiveAtActivation)
+
+pure def alwaysLeadShareOptInExcludesMinors(d: SponsorshipDeal): bool =
+  d.attendeeLeadShareOptInCount >= 0
+    and (d.hasMinorAttendees implies d.attendeeLeadShareOptInCount == 0)
+
+pure def lawUnverifiedOrExpiredCoiBlocksActivation(
+  category: SponsorCategory,
+  coiVerified: bool,
+  coiExpiresAtMs: int,
+  nowMs: int,
+  hostLiquorCovered: bool
+): bool =
+  (not(coiVerified) or coiExpiresAtMs <= nowMs)
+    implies not(coiValidForActivation(category, coiVerified, coiExpiresAtMs, nowMs, hostLiquorCovered))
+
+pure def lawAlcoholRequiresHostLiquorCoi(
+  coiVerified: bool,
+  coiExpiresAtMs: int,
+  nowMs: int
+): bool =
+  not(coiValidForActivation(SponsorAlcoholRestricted, coiVerified, coiExpiresAtMs, nowMs, false))
+
+pure def lawDefaultOffAndMinorLeadShareBlocked(
+  hasMinorAttendees: bool,
+  attendeeIsMinor: bool,
+  attendeeLeadShareOptIn: bool
+): bool =
+  (hasMinorAttendees or attendeeIsMinor or not(attendeeLeadShareOptIn))
+    implies not(attendeeLeadShareEligible(hasMinorAttendees, attendeeIsMinor, attendeeLeadShareOptIn))
+
+pure def lawDirectEventCogsMatches42Pct(settledCents: int): bool =
+  settledCents > 0
+    implies (directEventCogsForCents(settledCents) == (settledCents * 42) / 100
+      and directEventCogsForCents(settledCents) >= 0
+      and directEventCogsForCents(settledCents) <= settledCents)
+
+pure def sometimesAdultLeadShareOptInRecorded(d: SponsorshipDeal): bool =
+  d.attendeeLeadShareOptInCount > 0 and not(d.hasMinorAttendees)
+
+pure val coiVerifiedValues = Set(false, true)
+pure val coiExpiresAtMsValues = Set(0, 1000, 2000)
+pure val nowMsValues = Set(1000, 2000)
+pure val hostLiquorCoveredValues = Set(false, true)
+pure val attendeeIsMinorValues = Set(false, true)
+pure val attendeeLeadShareOptInValues = Set(false, true)
+pure val settledCentsValues = Set(-100, 0, 50000, 250000)
+```
+
+### Counter-offers update agreed escrow before activation, and settlement pays the final agreed amount with 42% direct event COGS after proof
+
+While a sponsorship is in `SponsorProposed`, counter-offer negotiation updates `escrowCents` to a positive agreed amount before contract signature locks it. Counter-offers are blocked after activation. A proposed sponsorship activates only after contract signature and verified non-expired COI compliance. Escrow settles to the final agreed `escrowCents` (never a stale initial proposal amount) and books 42% direct event COGS (`directEventCogsCents`) only after both event attendance and sponsor disclosure are verified as fulfillment proof. A proposed or active sponsorship may close unsent with zero settlement.
 
 ```quint
 pure def canCounterOfferSponsorship(d: SponsorshipDeal, counterAmountCents: int): bool =
@@ -176,11 +283,28 @@ pure def canCounterOfferSponsorship(d: SponsorshipDeal, counterAmountCents: int)
 pure def counterOfferSponsorship(d: SponsorshipDeal, counterAmountCents: int): SponsorshipDeal =
   { ...d, escrowCents: counterAmountCents, counterOfferCount: d.counterOfferCount + 1 }
 
-pure def canActivateSponsorship(d: SponsorshipDeal, contractSigned: bool): bool =
-  d.phase == SponsorProposed and contractSigned and d.escrowCents > 0
+pure def canActivateSponsorship(
+  d: SponsorshipDeal,
+  contractSigned: bool,
+  coiVerified: bool,
+  coiExpiresAtMs: int,
+  nowMs: int,
+  hostLiquorCovered: bool
+): bool =
+  d.phase == SponsorProposed
+    and contractSigned
+    and coiValidForActivation(d.category, coiVerified, coiExpiresAtMs, nowMs, hostLiquorCovered)
+    and d.escrowCents > 0
 
-pure def activateSponsorship(d: SponsorshipDeal, contractSigned: bool): SponsorshipDeal =
-  { ...d, phase: SponsorActive }
+pure def activateSponsorship(
+  d: SponsorshipDeal,
+  contractSigned: bool,
+  coiVerified: bool,
+  coiExpiresAtMs: int,
+  nowMs: int,
+  hostLiquorCovered: bool
+): SponsorshipDeal =
+  { ...d, phase: SponsorActive, coiVerified: true, coiActiveAtActivation: true }
 
 pure def canVerifyFulfillment(d: SponsorshipDeal, attendanceConfirmed: bool, disclosureConfirmed: bool): bool =
   d.phase == SponsorActive and attendanceConfirmed and disclosureConfirmed
@@ -192,7 +316,12 @@ pure def canSettleSponsorship(d: SponsorshipDeal): bool =
   d.phase == SponsorFulfilled and d.proofVerified and d.escrowCents > 0
 
 pure def settleSponsorship(d: SponsorshipDeal): SponsorshipDeal =
-  { ...d, phase: SponsorSettled, settledCents: d.escrowCents }
+  {
+    ...d,
+    phase: SponsorSettled,
+    settledCents: d.escrowCents,
+    directEventCogsCents: directEventCogsForCents(d.escrowCents)
+  }
 
 pure def canCloseSponsorship(d: SponsorshipDeal): bool =
   d.phase == SponsorProposed or d.phase == SponsorActive
@@ -206,6 +335,14 @@ pure def alwaysProofOnlyAfterFulfillment(d: SponsorshipDeal): bool =
 pure def alwaysSettlementRequiresVerifiedProof(d: SponsorshipDeal): bool =
   (d.phase == SponsorSettled or d.settledCents > 0)
     implies (d.proofVerified and d.phase == SponsorSettled and d.settledCents == d.escrowCents)
+
+pure def alwaysDirectEventCogsBookedAt42Pct(d: SponsorshipDeal): bool =
+  if (d.phase == SponsorSettled)
+    d.directEventCogsCents == directEventCogsForCents(d.settledCents)
+      and d.directEventCogsCents >= 0
+      and d.directEventCogsCents <= d.settledCents
+  else
+    d.directEventCogsCents == 0
 
 pure def alwaysEscrowNonNegative(d: SponsorshipDeal): bool =
   d.initialEscrowCents >= 0
@@ -221,11 +358,11 @@ pure def stepCounterOfferOnlyWhileProposed(before: SponsorshipDeal, via: str, af
 
 pure def stepSettleFollowsVerifiedFulfillment(before: SponsorshipDeal, via: str, after: SponsorshipDeal): bool =
   after.phase == SponsorSettled
-    implies (before.phase == SponsorFulfilled and before.proofVerified and after.settledCents == before.escrowCents and via == "settleSponsorship")
+    implies (before.phase == SponsorFulfilled and before.proofVerified and after.settledCents == before.escrowCents and after.directEventCogsCents == directEventCogsForCents(before.escrowCents) and via == "settleSponsorship")
 
 pure def lawCounterOfferBlockedAfterActivation(counterAmountCents: int): bool =
   not(canCounterOfferSponsorship(
-    { ...initial, phase: SponsorActive, cohortSize: minSponsorCohortK, initialEscrowCents: 50000, escrowCents: 50000 },
+    { ...initial, phase: SponsorActive, cohortSize: minSponsorCohortK, coiVerified: true, coiActiveAtActivation: true, initialEscrowCents: 50000, escrowCents: 50000 },
     counterAmountCents
   ))
 
@@ -241,6 +378,7 @@ pure def sometimesAllAgesMinorSponsorSettled(d: SponsorshipDeal): bool =
 pure def sometimesSponsorClosed(d: SponsorshipDeal): bool =
   d.phase == SponsorClosed
 
+pure val weight_activateSponsorship = 6
 pure val counterAmountCentsValues = Set(-100, 0, 38000, 45000, 75000)
 pure val contractSignedValues = Set(false, true)
 pure val attendanceConfirmedValues = Set(false, true)

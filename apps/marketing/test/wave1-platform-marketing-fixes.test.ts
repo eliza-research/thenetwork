@@ -34,17 +34,16 @@ import { MemoryMarketingStore } from "../src/store.ts";
 describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", () => {
   const startMs = Date.parse("2026-12-01T12:00:00.000Z");
 
-  test("1. AntiFraudEngine: Tier-1 immediate cashout is $0 with real D7/D14 unlock timestamps and releases after vesting (never trapped at holdMs=0)", () => {
+  test("1. AntiFraudEngine: Tier-1 cashout is strictly $0 (rejected by spec tier >= 2), while Tier-2 enforces D7/D14 vesting holds and unlocks after vesting", () => {
     const clock = new SimClock(startMs);
     const af = new AntiFraudEngine({ clock });
     const createdAtIso = new Date(startMs).toISOString();
 
-    expect(VESTING_HOLD_MS.tier1).toBe(14 * 86_400_000);
-    expect(VESTING_HOLD_MS.tier1TrustedPostpaid).toBe(7 * 86_400_000);
-    expect(VESTING_HOLD_MS.tier1DefaultOrPrepaid).toBe(14 * 86_400_000);
+    expect(VESTING_HOLD_MS.tier2TrustedPostpaid).toBe(7 * 86_400_000);
+    expect(VESTING_HOLD_MS.tier2DefaultOrPrepaid).toBe(14 * 86_400_000);
 
-    // Default postpaid Tier-1: immediate cashout is $0, held until D14
-    const immediateDefault = af.evaluateClaim({
+    // Tier-1 is strictly non-payable ($0) both immediately and after D14 (zero drift with spec/marketingPolicy.md)
+    const tier1Immediate = af.evaluateClaim({
       campaignId: "camp-t1",
       personKey: "person-t1-default",
       workerId: null,
@@ -57,19 +56,38 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
       hasW9: false,
       createdAtIso,
     });
+    expect(tier1Immediate.status).toBe("rejected");
+    expect(tier1Immediate.allowed).toBe(false);
+    expect(tier1Immediate.payableCents).toBe(0);
+    expect(tier1Immediate.reasons).toContain("vesting_tier_not_payable");
+
+    // Default postpaid Tier-2: immediate cashout is $0, held until D14
+    const immediateDefault = af.evaluateClaim({
+      campaignId: "camp-t2",
+      personKey: "person-t2-default",
+      workerId: null,
+      taskId: "task-t2-1",
+      vestingTier: 2,
+      amountCents: 500,
+      phoneLineType: "postpaid",
+      priorLifetimeCents: 0,
+      annualWorkerCents: 0,
+      hasW9: false,
+      createdAtIso,
+    });
     expect(immediateDefault.status).toBe("vesting");
     expect(immediateDefault.allowed).toBe(false);
     expect(immediateDefault.payableCents).toBe(0);
-    expect(immediateDefault.claim.vestingTier).toBe(1);
+    expect(immediateDefault.claim.vestingTier).toBe(2);
     expect(Date.parse(immediateDefault.unlockAtIso) - startMs).toBe(14 * 86_400_000);
 
-    // Trusted postpaid Tier-1: immediate cashout is $0, held until D7
+    // Trusted postpaid Tier-2: immediate cashout is $0, held until D7
     const immediateTrusted = af.evaluateClaim({
-      campaignId: "camp-t1",
-      personKey: "person-t1-trusted",
+      campaignId: "camp-t2",
+      personKey: "person-t2-trusted",
       workerId: null,
-      taskId: "task-t1-2",
-      vestingTier: 1,
+      taskId: "task-t2-2",
+      vestingTier: 2,
       amountCents: 500,
       phoneLineType: "postpaid",
       trustedOperator: true,
@@ -82,14 +100,14 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
     expect(immediateTrusted.payableCents).toBe(0);
     expect(Date.parse(immediateTrusted.unlockAtIso) - startMs).toBe(7 * 86_400_000);
 
-    // After D7: trusted postpaid Tier-1 unlocks cleanly, default postpaid still vesting until D14
+    // After D7: trusted postpaid Tier-2 unlocks cleanly, default postpaid still vesting until D14
     clock.advance(7 * 86_400_000);
     const trustedAfterD7 = af.evaluateClaim({
-      campaignId: "camp-t1",
-      personKey: "person-t1-trusted",
+      campaignId: "camp-t2",
+      personKey: "person-t2-trusted",
       workerId: null,
-      taskId: "task-t1-2",
-      vestingTier: 1,
+      taskId: "task-t2-2",
+      vestingTier: 2,
       amountCents: 500,
       phoneLineType: "postpaid",
       trustedOperator: true,
@@ -103,11 +121,11 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
     expect(trustedAfterD7.payableCents).toBe(500);
 
     const defaultAtD7 = af.evaluateClaim({
-      campaignId: "camp-t1",
-      personKey: "person-t1-default",
+      campaignId: "camp-t2",
+      personKey: "person-t2-default",
       workerId: null,
-      taskId: "task-t1-1",
-      vestingTier: 1,
+      taskId: "task-t2-1",
+      vestingTier: 2,
       amountCents: 500,
       phoneLineType: "postpaid",
       priorLifetimeCents: 0,
@@ -118,9 +136,26 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
     expect(defaultAtD7.status).toBe("vesting");
     expect(defaultAtD7.payableCents).toBe(0);
 
-    // After D14: default postpaid Tier-1 unlocks cleanly (not trapped infinitely!)
+    // After D14: default postpaid Tier-2 unlocks cleanly; Tier-1 remains rejected ($0)
     clock.advance(7 * 86_400_000);
     const defaultAfterD14 = af.evaluateClaim({
+      campaignId: "camp-t2",
+      personKey: "person-t2-default",
+      workerId: null,
+      taskId: "task-t2-1",
+      vestingTier: 2,
+      amountCents: 500,
+      phoneLineType: "postpaid",
+      priorLifetimeCents: 0,
+      annualWorkerCents: 0,
+      hasW9: false,
+      createdAtIso,
+    });
+    expect(defaultAfterD14.status).toBe("approved");
+    expect(defaultAfterD14.allowed).toBe(true);
+    expect(defaultAfterD14.payableCents).toBe(500);
+
+    const tier1AfterD14 = af.evaluateClaim({
       campaignId: "camp-t1",
       personKey: "person-t1-default",
       workerId: null,
@@ -133,9 +168,9 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
       hasW9: false,
       createdAtIso,
     });
-    expect(defaultAfterD14.status).toBe("approved");
-    expect(defaultAfterD14.allowed).toBe(true);
-    expect(defaultAfterD14.payableCents).toBe(500);
+    expect(tier1AfterD14.status).toBe("rejected");
+    expect(tier1AfterD14.allowed).toBe(false);
+    expect(tier1AfterD14.payableCents).toBe(0);
   });
 
   test("1b. AntiFraudEngine propagates generic policyDecision rejections instead of masking them as 'vesting'", () => {
@@ -260,16 +295,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
           sessionRef: `${authMode}:${provider}:personal`,
           sessionHealthy: true,
         });
-        const oauthRunner = vi.fn().mockResolvedValue({
-          ok: true,
-          text: "should never run",
-          model: "blocked",
-          inputTokens: 1,
-          outputTokens: 1,
-          costMicros: 0,
-        });
-        const cliRunner = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "should never run", stderr: "" });
-        const browserRunner = vi.fn().mockResolvedValue({
+        const apiRunner = vi.fn().mockResolvedValue({
           ok: true,
           text: "should never run",
           model: "blocked",
@@ -282,9 +308,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
           clock,
           env,
           dryRun: false,
-          oauthOrApiRunner: oauthRunner,
-          cliRunner,
-          browserRunner,
+          apiRunner,
         });
         const turn = await manager.dispatchTurn(agent.id, "Draft an outreach note.", {
           dryRun: false,
@@ -293,9 +317,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
         });
         expect(turn.ok).toBe(false);
         expect(turn.blockedReason).toContain("red_mode_blocked_consumer_cli_subscription");
-        expect(oauthRunner).not.toHaveBeenCalled();
-        expect(cliRunner).not.toHaveBeenCalled();
-        expect(browserRunner).not.toHaveBeenCalled();
+        expect(apiRunner).not.toHaveBeenCalled();
       }
     }
   });
@@ -562,6 +584,15 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
         text: "Never sent",
         idempotencyKey: "tn:missing-1",
       }),
+    ).rejects.toMatchObject({ name: ChannelSendError.name, failure: "retryable" });
+
+    await expect(
+      adapter.receipt({
+        to: "+12125550199",
+        text: "Never sent",
+        idempotencyKey: "tn:missing-1",
+        providerMessageId: "msg_missing",
+      }),
     ).rejects.toMatchObject({ name: ChannelSendError.name, code: "not_found", status: 404 });
   });
 
@@ -643,7 +674,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
         invariantsHold: true,
       });
       expect(body.domains.selfEvolution).toMatchObject({
-        minClusterWantK: 10,
+        minClusterWantK: 25,
         tier2PendingSignOffCount: 0,
         invariantsHold: true,
       });
