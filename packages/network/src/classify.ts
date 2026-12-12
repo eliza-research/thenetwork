@@ -1228,19 +1228,21 @@ const TARGET_CITY_STOP = new Set([
 /** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
 export function extractTargetCity(body: string): string | undefined {
   const patterns = [
-    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/u,
-    /\b(?:new\s+to|new\s+in|visiting)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/u,
-    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/u,
+    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
+    /\b(?:new\s+to|new\s+in|visiting)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
+    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
   ];
+  const lower = body.replace(/[\s\S]/gu, ch => { const l = ch.toLowerCase(); return l.length === ch.length ? l : ch; });
   for (const rx of patterns) {
-    const m = rx.exec(body);
-    if (!m) continue;
-    const candidate = m[1]!.trim();
-    const low = candidate.toLowerCase();
-    if (TARGET_CITY_STOP.has(low)) continue;
-    if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
-    if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
-    return candidate;
+    for (const m of body.matchAll(rx)) {
+      if (negatedAt(lower, m.index, m[0].length)) continue;
+      const candidate = m[1]!.trim();
+      const low = candidate.toLowerCase();
+      if (TARGET_CITY_STOP.has(low)) continue;
+      if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
+      if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
+      return candidate;
+    }
   }
   return undefined;
 }
