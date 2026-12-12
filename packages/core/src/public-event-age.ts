@@ -1,8 +1,9 @@
 import type { NetworkEvent } from "./types.ts";
 
 const LISTING_COUNT = /\b(\d{1,3})(?:\+|[ -]+plus\b)(?=[^\S\r\n]*(?:tickets[ \t]+(?:left|remaining)\b|items[ \t]+for[ \t]+sale\b|dollars?\b|percent\b|%))/gi;
-const ADVERTISED_COUNT = /\b((?:with|featuring|expecting|and|,)[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:stalls|food[ \t]+trucks|(?:raffle[ \t]+)?prizes|pages|(?:attendees|participants|guests|people)[ \t]+expected)\b)/gi;
-const EXPECTED_ATTENDANCE = /\b(expecting[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:attendees|participants|guests|people)\b)/gi;
+const ADVERTISED_COUNT = /\b((?:with|featuring|expecting|and|,)[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:stalls|food[ \t]+trucks|(?:raffle[ \t]+)?prizes|pages)\b)/gi;
+const ATTENDANCE_FORECAST = /\b((?:with|featuring|expecting)[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:attendees|participants|guests|people)[ \t]+expected[ \t]*[.!]?[ \t]*$)/gi;
+const EXPECTED_ATTENDANCE = /\b(expecting[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:attendees|participants|guests|people)(?:[ \t]+(?:today|tonight|tomorrow|this[ \t]+weekend))?[ \t]*[.!]?[ \t]*$)/gi;
 const AGE_CONTEXT = /\b(?:ages?|aged|admission|entry|participants?|attendees?|guests?|must be|restricted to)\b[^\d.!?\r\n]*$/i;
 
 function ignoreListingCounts(field: string): string {
@@ -11,6 +12,7 @@ function ignoreListingCounts(field: string): string {
   return field
     .replace(LISTING_COUNT, keepAge)
     .replace(ADVERTISED_COUNT, keepAge)
+    .replace(ATTENDANCE_FORECAST, keepAge)
     .replace(EXPECTED_ATTENDANCE, keepAge);
 }
 

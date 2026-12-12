@@ -157,6 +157,10 @@ test("an ambiguous count cannot make a restricted event available to a minor", (
   for (const [title, age] of [
     ["Singles meetup with 25+ singles", 25],
     ["Walk with 21+ guests", 21],
+    ["Event expecting 21+ guests only", 21],
+    ["Workshop expecting 18+ participants, ID required", 18],
+    ["Lounge with 21+ guests expected to show ID", 21],
+    ["Dinner expecting 21 plus attendees only", 21],
     ["Lounge with 18+ tickets", 18],
     ["Workshop with 18+ attendees", 18],
     ["Fair with 21+members", 21],
