@@ -2187,7 +2187,14 @@ export async function handleCitizensControlRequest(
         : "nyc";
     const archetypeRaw = strField(body, "archetype", "enthusiastic_responder") as CitizenArchetype;
     const archetype = ALL_CITIZEN_ARCHETYPES.includes(archetypeRaw) ? archetypeRaw : "enthusiastic_responder";
-    const citizenId = strField(body, "citizenId") || ctx.registry.nextId(ctx.state, `cit_${city}`);
+    const explicitCitizenId = strField(body, "citizenId");
+    if (explicitCitizenId && reg.citizens.has(explicitCitizenId)) {
+      return jsonResponse(
+        { ok: false, error: "citizen_already_exists", citizenId: explicitCitizenId },
+        409,
+      );
+    }
+    const citizenId = explicitCitizenId || ctx.registry.nextId(ctx.state, `cit_${city}`);
     const liHandle = strField(body, "linkedinHandle") || `${slugifyPart(firstName)}-${slugifyPart(lastName)}-${citizenId}`;
     const company = strField(body, "company", `${lastName} Co`);
     const companyDomain = strField(body, "companyDomain") || `${slugifyPart(company)}.example`;
