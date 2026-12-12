@@ -15,7 +15,7 @@
 // ferry, +25). Venues are chosen to minimize the group's LONGEST trip, not the average (fairer to the
 // outer boroughs; domain research C4). Copied in spirit from packages/network/src/geo.ts
 // (travelMinutes, meetingSpot), which the engine cannot import.
-import { CITIES, estimateTravelMinutes, findNeighborhood, getCity, type City, type MemberId } from "@thenetwork/core";
+import { CITIES, estimateTravelMinutes, findNeighborhood, getCity, type City, type CitySpec, type MemberId } from "@thenetwork/core";
 import { preferPlanVenue } from "../../../../core/src/generated/planFormation.ts";
 import { km, type Borough } from "@thenetwork/core/src/geo.ts";
 export { km, type Borough };
@@ -104,13 +104,6 @@ const CROSS: Record<string, number> = {
   "Brooklyn|Manhattan": 0, "Manhattan|Queens": 0, "Bronx|Manhattan": 0, "Brooklyn|Queens": 6, "Bronx|Queens": 12, "Bronx|Brooklyn": 12,
 };
 
-//**
- * The core city spec groups NYC neighborhoods by planning zone, not borough,
- * and each of its seven zones belongs to exactly one borough. A neighborhood
- * resolved through a core alias (e.g. "cobble hill") must keep its real
- * borough: `transitMinutes` prices borough crossings off `borough`, and the
- * planner groups members by borough (`planner.ts` macroGroups).
- */
 const NYC_ZONE_BOROUGH: Record<string, Borough> = {
   manhattan_core: "Manhattan",
   manhattan_lower: "Manhattan",
@@ -190,30 +183,7 @@ export function nycVenues(activities: readonly { id: string; family: string; lab
 export function chooseVenue(venues: readonly Venue[], homes: ReadonlyMap<MemberId, Neighborhood>, ok: (v: Venue) => boolean = () => true,
   withinLimit: (id: MemberId, minutes: number) => boolean = () => true):
   { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined {
-  let best: { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined;
-  let bestFitsEveryone = false;
-  for (const v of venues) {
-    if (!ok(v)) continue;
-    const at = hood(v.area);
-    if (!at) continue;
-    const minutes: Record<MemberId, number> = {};
-    let worst = 0, sum = 0;
-    let fitsEveryone = true;
-    for (const [id, home] of homes) {
-      const travel = transitMinutes(home, at);
-      minutes[id] = travel;
-      worst = Math.max(worst, travel);
-      sum += travel;
-      fitsEveryone &&= withinLimit(id, travel);
-    }
-    const mean = homes.size ? sum / homes.size : 0;
-    const winsTieBreak = !best || worst < best.worst || (worst === best.worst && (mean < best.mean || (mean === best.mean && v.id < best.venue.id)));
-    if (!best || preferPlanVenue(fitsEveryone, bestFitsEveryone, winsTieBreak)) {
-      best = { venue: v, minutes, worst, mean };
-      bestFitsEveryone = fitsEveryone;
-    }
-  }
-  return best;
+  return chooseVenueForCity("nyc", venues, homes, ok, withinLimit);
 }
 
 const slugId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -224,10 +194,23 @@ function nonNycDistrictLabel(city: City, zoneId: string): string {
   return found?.name ?? zoneId;
 }
 
+const nycAreas = new WeakMap<CitySpec, readonly Neighborhood[]>();
+
 export function cityNeighborhoods(city: City): readonly Neighborhood[] {
-  if (city === "nyc") return NEIGHBORHOODS;
   const spec = getCity(city);
   if (!spec) return [];
+  if (city === "nyc") {
+    const cached = nycAreas.get(spec);
+    if (cached) return cached;
+    const areas = [...NEIGHBORHOODS];
+    for (const { name } of spec.neighborhoods) {
+      if (hood(name)) continue;
+      const area = hoodForCity(city, name);
+      if (area) areas.push(area);
+    }
+    nycAreas.set(spec, areas);
+    return areas;
+  }
   return spec.neighborhoods.map(n => ({
     id: `${city}_${slugId(n.name)}`,
     name: n.name,
@@ -254,11 +237,15 @@ export function hoodForCity(city: City, x: string | undefined): Neighborhood | u
   }
   const found = findNeighborhood(city, x);
   if (!found) return city === "nyc" ? undefined : cityNeighborhoods(city).find(n => n.id === x || n.name.toLowerCase() === x.toLowerCase());
+  if (city === "nyc") {
+    const canonical = hood(found.name);
+    if (canonical) return canonical;
+  }
   const spec = getCity(city);
   return {
     id: city === "nyc" ? slugId(found.name) : `${city}_${slugId(found.name)}`,
     name: found.name,
-    borough: city === "nyc" ? (NYC_ZONE_BOROUGH[found.zone] ?? "Manhattan") : nonNycDistrictLabel(city, found.zone),
+    borough: city === "nyc" ? (NYC_ZONE_BOROUGH[found.zone] ?? found.zone) : nonNycDistrictLabel(city, found.zone),
     lat: found.lat,
     lng: found.lng,
     zone: found.zone,
@@ -269,9 +256,7 @@ export function hoodForCity(city: City, x: string | undefined): Neighborhood | u
 }
 
 export function transitMinutesInCity(city: City, a: Neighborhood, b: Neighborhood): number {
-  if (city === "nyc" && NEIGHBORHOOD.has(a.id) && NEIGHBORHOOD.has(b.id)) {
-    return transitMinutes(a, b);
-  }
+  if (city === "nyc") return transitMinutes(a, b);
   return estimateTravelMinutes(city, a.name, b.name);
 }
 
@@ -316,7 +301,6 @@ export function chooseVenueForCity(
   ok: (v: Venue) => boolean = () => true,
   withinLimit: (id: MemberId, minutes: number) => boolean = () => true,
 ): { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined {
-  if (city === "nyc") return chooseVenue(venues, homes, ok, withinLimit);
   let best: { venue: Venue; minutes: Record<MemberId, number>; worst: number; mean: number } | undefined;
   let bestFitsEveryone = false;
   for (const v of venues) {
