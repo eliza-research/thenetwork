@@ -373,11 +373,6 @@ export function buildCircles(
       }
 
       const nextLow = Math.min(curLow, nextEdgeLow);
-      if (optimizeSize && len >= limits.circleMinimum) {
-        const nextWeight = (len + 1) * nextLow;
-        if (nextWeight < bestWeight) break;
-      }
-
       scratch[len] = nextIdx;
       len++;
       curLow = nextLow;
