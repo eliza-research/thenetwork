@@ -30,6 +30,9 @@ export function resolveConsent(last: ConsentLast): ConsentState | undefined {
   const { app, global } = last;
   if (!app) return global?.state === "opted_out" ? "opted_out" : undefined;
   if (!global || global.state === "opted_in") return app.state;
+  // With a corrupt timestamp on either side the newer-wins comparison is meaningless;
+  // a global opt-out stands until a provably newer opt-in replaces it.
+  if (!Number.isFinite(app.at) || !Number.isFinite(global.at)) return "opted_out";
   // A global opt-out. Only a newer opt-in for this app (START on its line, a new join) beats it.
   // spec/carrierConsent.md, "A global STOP beats an older or simultaneous app opt-in"
   return appMayText(app.state === "opted_in", true, app.at, global.at) ? "opted_in" : "opted_out";
@@ -39,7 +42,7 @@ export function resolveConsent(last: ConsentLast): ConsentState | undefined {
 export function lastEvents(events: readonly ConsentEvent[], e164: string, app: AppId): ConsentLast {
   const out: ConsentLast = {};
   for (const e of events) {
-    if (e.e164 !== e164) continue;
+    if (e.e164 !== e164 || !Number.isFinite(e.at)) continue;
     if (e.app === app && (!out.app || e.at >= out.app.at)) out.app = e;
     if (e.app === null && (!out.global || e.at >= out.global.at)) out.global = e;
   }
