@@ -244,7 +244,7 @@ function hasHousingOfferingCue(raw: string): boolean {
 const FREE_RE = /\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b)|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
-const PRICE_RE = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
+const PRICE_RE = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(k)?(?![\d]|[.,]\d)\b/i;
 const MAX_EXCHANGE_PRICE_CENTS = 2_147_483_647;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
