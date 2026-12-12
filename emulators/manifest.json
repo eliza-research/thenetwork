@@ -23,7 +23,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "f6c0045a8bef2780c6a6d9626353efa1ef34d4bd016c26eeba448617d3525308"
+      "contractHash": "d456f00e140baa5eda914c4ea4413a7c33f295918fe29a89550705af5ac41d73"
     },
     {
       "service": "age-assurance",
@@ -120,7 +120,7 @@
         "packages/mock-services/src/services/jobs-wire.ts"
       ],
       "status": "verified",
-      "contractHash": "6cc9e4212f72ec5bf6713fc73ea7c2cf82b5f3be84fdad09084ae2c6eafb950d",
+      "contractHash": "081368a52f22dad13a194c471f98fdb394523655d60abd8e57dcf33a0e90fe5b",
       "verifiedAt": "2026-12-12T05:22:53.999Z",
       "verifiedEndpoints": [
         "GET /ats/ashby/posting-api/job-board/all"
@@ -745,7 +745,7 @@
         "packages/mock-services/src/services/jobs-wire.ts"
       ],
       "status": "verified",
-      "contractHash": "6cc9e4212f72ec5bf6713fc73ea7c2cf82b5f3be84fdad09084ae2c6eafb950d",
+      "contractHash": "081368a52f22dad13a194c471f98fdb394523655d60abd8e57dcf33a0e90fe5b",
       "verifiedAt": "2026-12-12T05:22:54.062Z",
       "verifiedEndpoints": [
         "GET /ats/greenhouse/v1/boards/all/jobs"
@@ -804,7 +804,7 @@
         "packages/mock-services/src/services/jobs-wire.ts"
       ],
       "status": "verified",
-      "contractHash": "a4a0c919051b7f1944a1b1c524cea9609a79f4d1baa72310eb67810dcf9a2f7e",
+      "contractHash": "bf7b11340852669e1aadb5ee60c756d9148edef1c27ad3efed2f1e82a5848203",
       "verifiedAt": "2026-12-12T06:50:21.256Z",
       "verifiedEndpoints": [
         "GET /jobs/hn/api/v1/search"
@@ -825,7 +825,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "f6c0045a8bef2780c6a6d9626353efa1ef34d4bd016c26eeba448617d3525308"
+      "contractHash": "d456f00e140baa5eda914c4ea4413a7c33f295918fe29a89550705af5ac41d73"
     },
     {
       "service": "instagram",
@@ -883,7 +883,7 @@
         "packages/mock-services/src/services/jobs-wire.ts"
       ],
       "status": "verified",
-      "contractHash": "6cc9e4212f72ec5bf6713fc73ea7c2cf82b5f3be84fdad09084ae2c6eafb950d",
+      "contractHash": "081368a52f22dad13a194c471f98fdb394523655d60abd8e57dcf33a0e90fe5b",
       "verifiedAt": "2026-12-12T05:22:54.085Z",
       "verifiedEndpoints": [
         "GET /ats/lever/v0/postings/all"
@@ -1400,7 +1400,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "f6c0045a8bef2780c6a6d9626353efa1ef34d4bd016c26eeba448617d3525308"
+      "contractHash": "d456f00e140baa5eda914c4ea4413a7c33f295918fe29a89550705af5ac41d73"
     },
     {
       "service": "thumbtack",
@@ -1423,7 +1423,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "f6c0045a8bef2780c6a6d9626353efa1ef34d4bd016c26eeba448617d3525308"
+      "contractHash": "d456f00e140baa5eda914c4ea4413a7c33f295918fe29a89550705af5ac41d73"
     },
     {
       "service": "tiktok",
