@@ -331,7 +331,7 @@ export class CapitalLedger {
         const set = new Set(ev.members);
         for (const m of set) {
           for (const e of [...(this.byMember.get(m) ?? [])]) {
-            if (!isCapitalFraudCandidate(e.sign === 1, !(e.amount <= 0), this.reversed.has(e.id))) continue;
+            if (!isCapitalFraudCandidate(e.sign === 1,  this.reversed.has(e.id))) continue;
             const involved = [...e.provenance.counterparts, ...e.provenance.confirmedBy].some(x => set.has(x));
             // A credit that exists only because of a reversed credit (feedback on a staged plan) goes too.
             const dependent = e.provenance.basis !== undefined && this.reversed.has(e.provenance.basis);
