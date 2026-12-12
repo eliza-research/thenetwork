@@ -38,4 +38,6 @@ test("dozen counts preserve the whole gig quantity", () => {
   expect(parseGigPosting("need two and a half dozen movers in Brooklyn").slots).toBe(30);
   expect(parseGigPosting("need 2-3 dozen movers in Brooklyn").slots).toBe(0);
   expect(parseGigPosting("need -2 dozen movers in Brooklyn").slots).toBe(0);
+  expect(parseGigPosting("need a couple dozen movers in Brooklyn").slots).toBe(24);
+  expect(parseGigPosting("need several dozen movers in Brooklyn").slots).toBeUndefined();
 });
