@@ -613,9 +613,9 @@ export class VideoOutreachEngine {
           state: { ...c.state },
           ...(c.c2paProvenance ? { c2paProvenance: { ...c.c2paProvenance } } : {}),
           ...(c.recordingC2paProvenance ? { recordingC2paProvenance: { ...c.recordingC2paProvenance } } : {}),
-          transcript: [...c.transcript],
-          toolCalls: [...c.toolCalls],
-          emittedCostRows: [...c.emittedCostRows],
+          transcript: c.transcript.map((t) => ({ ...t })),
+          toolCalls: c.toolCalls.map((t) => ({ ...t, args: { ...t.args }, result: { ...t.result } })),
+          emittedCostRows: c.emittedCostRows.map((r) => ({ ...r, detail: { ...r.detail } })),
         }
       : undefined;
   }
@@ -935,7 +935,7 @@ export class VideoOutreachEngine {
     };
     call.transcript.push(entry);
     call.updatedAtMs = entry.atMs;
-    return { ok: true, entry };
+    return { ok: true, entry: { ...entry } };
   }
 
   executeToolCall(
@@ -980,7 +980,7 @@ export class VideoOutreachEngine {
     };
     call.toolCalls.push(toolCall);
     call.updatedAtMs = toolCall.atMs;
-    return { ok: true, toolCall };
+    return { ok: true, toolCall: { ...toolCall, args: { ...toolCall.args }, result: { ...toolCall.result } } };
   }
 
   meterCost(
