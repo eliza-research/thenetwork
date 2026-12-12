@@ -247,6 +247,14 @@ function isFiniteEpsilonScaled(value: number): boolean {
   return isFiniteTruncAtLeast(value, 1) && value <= 200 && Math.trunc(value) <= 200;
 }
 
+function cloneMetadata(metadata: Record<string, unknown>): Record<string, unknown> {
+  try {
+    return structuredClone(metadata);
+  } catch {
+    return { ...metadata };
+  }
+}
+
 function assemblyVoteKey(proposalId: string, voterId: string): string {
   return JSON.stringify([proposalId, voterId]);
 }
@@ -283,11 +291,11 @@ export class MemoryCorpRepository implements CorpRepository {
     if (row.idempotencyKey != null) {
       this.treasuryIdempotency.add(row.idempotencyKey);
     }
-    this.treasuryLedger.set(row.id, { ...row, metadata: { ...row.metadata } });
+    this.treasuryLedger.set(row.id, { ...row, metadata: cloneMetadata(row.metadata) });
   }
 
   async listTreasuryLedger(city?: string): Promise<TreasuryLedgerRow[]> {
-    const all = [...this.treasuryLedger.values()].map((r) => ({ ...r, metadata: { ...r.metadata } }));
+    const all = [...this.treasuryLedger.values()].map((r) => ({ ...r, metadata: cloneMetadata(r.metadata) }));
     return (city ? all.filter((r) => r.city === city) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
@@ -460,6 +468,7 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async restore(snap: CorpRepositorySnapshot): Promise<void> {
+    assertCheck(snap.version === 1, `unsupported snapshot version ${String(snap.version)}`);
     const staged = new MemoryCorpRepository();
     for (const r of snap.treasuryLedger) await staged.insertTreasuryLedger(r);
     for (const r of snap.ownershipUnits) await staged.upsertOwnershipUnit(r);
