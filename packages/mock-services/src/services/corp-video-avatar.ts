@@ -143,11 +143,14 @@ export async function handleCorpVideoAvatarRequest(
     }
 
     if (counterpartyAge > MAX_AGE) {
-      const errBody = { ok: false, code: "INVALID_COUNTERPARTY_AGE", error: `Video outreach requires a counterparty age of ${MAX_AGE} or less.` };
+      const reason = `Video outreach requires a counterparty age of ${MAX_AGE} or less.`;
+      st.rejectedAttempts.push({ code: "INVALID_COUNTERPARTY_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_COUNTERPARTY_AGE", error: reason };
       idem.save(403, errBody);
       return {
         service: "corp_video_avatar",
         response: jsonResponse(errBody, 403),
+        responseSummary: { code: "INVALID_COUNTERPARTY_AGE" },
       };
     }
 

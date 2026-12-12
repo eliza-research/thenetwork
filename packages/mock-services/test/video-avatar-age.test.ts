@@ -61,6 +61,10 @@ describe("corp video avatar session counterparty age range", () => {
     const res = await createSession(sessionBody("over-max", { counterpartyAge: 121 }));
     expect(res.status).toBe(403);
     expect(res.json.code).toBe("INVALID_COUNTERPARTY_AGE");
+    const state = (await (await fetch(`${mock.url}/_mock/state/corp-video-avatar`)).json()) as {
+      rejectedAttempts: Array<{ code: string }>;
+    };
+    expect(state.rejectedAttempts.map((r) => r.code)).toEqual(["INVALID_COUNTERPARTY_AGE"]);
   });
 
   it("rejects an above-maximum age sent as a string", async () => {
