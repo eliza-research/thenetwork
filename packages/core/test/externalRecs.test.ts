@@ -204,11 +204,11 @@ describe("5-stage deterministic external recommendation safety screener", () => 
   });
 
   test("Stage 3: folds Unicode look-alikes before scam, SHAFT, contraband, and Fair Housing checks", () => {
-    const housing = {
+    const housing: RawExternalCandidate = {
       ...baseCandidate,
       provider: "craigslist",
-      kind: "ExtClassifiedExchange" as const,
-      domain: "exchange" as const,
+      kind: "ExtClassifiedExchange",
+      domain: "exchange",
       url: "https://newyork.craigslist.org/mnh/apa/88888.html",
       category: "housing_apt",
       title: "Sunny 1BR East Village",
