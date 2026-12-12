@@ -700,3 +700,21 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     expect(m).toBeDefined();
   });
 });
+
+describe("funnel drop-off reasons", () => {
+  it("counts only drop-offs: retained and brand-new members are not churn", () => {
+    const start = Date.UTC(2026, 10, 1);
+    const clock = new SimClock(start + 30 * DAY);
+    const engine = new AnalyticsEngine({ clock });
+    const base = { appId: "slop" as const, city: "nyc" as const, ageBand: "18+" as const, onboardingComplete: true };
+    engine.ingestMembers([
+      { ...base, memberKey: "retained", joinedAt: start, activeDays: [1, 7, 14], firstProposalAt: start + DAY, firstMeetingAt: start + 2 * DAY, firstMeetingEnjoyment: 5 },
+      { ...base, memberKey: "new", joinedAt: start + 30 * DAY, activeDays: [0] },
+      { ...base, memberKey: "stopped", joinedAt: start, activeDays: [1], optedOutAt: start + 3 * DAY },
+    ]);
+    const funnel = engine.computeFunnel({ appId: "slop" });
+    expect(funnel.dropOffReasons).toEqual([
+      { reason: "churn_explicit_stop", count: 1, share: 1, suppressed: false },
+    ]);
+  });
+});
