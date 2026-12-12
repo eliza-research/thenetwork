@@ -416,11 +416,23 @@ export function attentionConfigHash(cfg: AttentionConfig): string {
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
 export type EngineConfigInput = DeepPartial<EngineConfig>;
 
+function cloneConfigValue<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => cloneConfigValue(v)) as T;
+  if (typeof value !== "object" || value === null) return value;
+  const out: any = {};
+  for (const k of Object.keys(value as any)) out[k] = cloneConfigValue((value as any)[k]);
+  return out;
+}
+
 function merge<T>(base: T, over: any): T {
-  if (over === undefined) return base;
-  if (Array.isArray(base) || typeof base !== "object" || base === null) return over as T;
-  const out: any = { ...base };
-  for (const k of Object.keys(over)) out[k] = merge((base as any)[k], over[k]);
+  if (over === undefined) return cloneConfigValue(base);
+  if (Array.isArray(base) || typeof base !== "object" || base === null) return cloneConfigValue(over) as T;
+  if (typeof over !== "object" || over === null) return over as T;
+  const out: any = {};
+  for (const k of Object.keys(base as any)) out[k] = merge((base as any)[k], over[k]);
+  for (const k of Object.keys(over)) {
+    if (!(k in out)) out[k] = cloneConfigValue(over[k]);
+  }
   return out;
 }
 
