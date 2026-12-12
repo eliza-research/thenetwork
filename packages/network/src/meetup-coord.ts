@@ -284,7 +284,7 @@ function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | 
   let minutes = /^h/i.test(eta[3]!) ? amount * 60 : amount;
   // "an hour and a half" / "an hour and a quarter": the fraction after the unit is part of the ETA.
   if (/^h/i.test(eta[3]!) && eta.index !== undefined && ETA_HALF_TAIL_RX.test(text.slice(eta.index + eta[0].length))) minutes += 30;
-  if (/^h/i.test(eta[3]!) && eta.index !=== undefined && ETA_QUARTER_TAIL_RX.test(text.slice(eta.index + eta[0].length))) minutes += 15;
+  if (/^h/i.test(eta[3]!) && eta.index !== undefined && ETA_QUARTER_TAIL_RX.test(text.slice(eta.index + eta[0].length))) minutes += 15;
   return Math.min(90, Math.max(1, Math.round(minutes)));
 }
 
