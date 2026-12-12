@@ -150,6 +150,29 @@ describe("slice query filter normalization", () => {
     const all = normalizeSliceQuery({ metric: "verified_signups", filter: { entrySurface: "all" } }, "ntwrk");
     expect(all.ok && all.query.filter).toEqual({ appId: "ntwrk" });
   });
+
+  it("filters the requested surface and age band before suppressing a small group", () => {
+    const engine = new AnalyticsEngine({ clock: new SimClock(DAY) });
+    const events: FunnelEvent[] = [];
+    for (let i = 0; i < 10; i++) {
+      events.push({
+        eventId: String(i), actorKey: String(i), occurredAt: HOUR, appId: "ntwrk", city: "nyc",
+        stage: "signup_verified", entrySurface: i < 5 ? "sms" : "web", ageBand: i === 9 ? "18+" : "13-17",
+      });
+    }
+    engine.ingestEvents(events);
+    const rows = (entrySurface: string) => {
+      const norm = normalizeSliceQuery({
+        metric: "verified_signups", groupBy: ["entrySurface"], granularity: "total",
+        filter: { city: " NYC ", ageBand: " 13-17 ", campaignId: "all", entrySurface },
+      }, "ntwrk");
+      if (!norm.ok) throw new Error(norm.error);
+      return engine.slice(norm.query).rows;
+    };
+    expect(rows(" sms ")).toMatchObject([{ dimensions: { entrySurface: "sms" }, value: 5, suppressed: false }]);
+    expect(rows(" web ")).toMatchObject([{ dimensions: { entrySurface: "web" }, value: 0, sampleCount: 0, suppressed: true }]);
+    expect(rows(" all ")).toHaveLength(2);
+  });
 });
 
 describe("outreach heatmap local time", () => {

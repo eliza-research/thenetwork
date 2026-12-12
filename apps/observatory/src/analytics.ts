@@ -194,21 +194,30 @@ export function normalizeTimeSeriesGranularity(raw: unknown): "hour" | "day" | "
   return "day";
 }
 
+function analyticsDimensions(appId: AppId, get: (key: string) => unknown): AnalyticsFilter {
+  const read = (key: string) => {
+    const value = get(key);
+    return typeof value === "string" ? value.trim() : undefined;
+  };
+  const filter: AnalyticsFilter = { appId };
+  const city = read("city")?.toLowerCase();
+  if (city && city !== "all") filter.city = city;
+  const desireLane = read("desireLane");
+  if (desireLane && desireLane !== "all") filter.desireLane = desireLane;
+  const channel = read("channel");
+  if (channel && channel !== "all") filter.channel = channel;
+  const campaignId = read("campaignId");
+  if (campaignId && campaignId !== "all") filter.campaignId = campaignId;
+  const entrySurface = read("entrySurface");
+  if (entrySurface && entrySurface !== "all") filter.entrySurface = entrySurface;
+  const ageBand = read("ageBand");
+  if (ageBand === "18+" || ageBand === "13-17" || ageBand === "unknown") filter.ageBand = ageBand;
+  return filter;
+}
+
 export function parseAnalyticsFilter(url: URL, appId: AppId): AnalyticsFilter {
   const sp = url.searchParams;
-  const filter: AnalyticsFilter = { appId };
-  const city = sp.get("city")?.trim().toLowerCase();
-  if (city && city !== "all") filter.city = city;
-  const desireLane = sp.get("desireLane")?.trim();
-  if (desireLane && desireLane !== "all") filter.desireLane = desireLane;
-  const channel = sp.get("channel")?.trim();
-  if (channel && channel !== "all") filter.channel = channel;
-  const campaignId = sp.get("campaignId")?.trim();
-  if (campaignId && campaignId !== "all") filter.campaignId = campaignId;
-  const entrySurface = sp.get("entrySurface")?.trim();
-  if (entrySurface && entrySurface !== "all") filter.entrySurface = entrySurface;
-  const ageBand = sp.get("ageBand")?.trim();
-  if (ageBand === "18+" || ageBand === "13-17" || ageBand === "unknown") filter.ageBand = ageBand;
+  const filter = analyticsDimensions(appId, key => sp.get(key));
   const fromMs = Number(sp.get("fromMs"));
   if (Number.isFinite(fromMs) && fromMs > 0) filter.fromMs = fromMs;
   const toMs = Number(sp.get("toMs"));
@@ -233,17 +242,9 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
     }
   }
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
-  const filter: AnalyticsFilter = {
-    appId,
-    ...(typeof rawFilter.city === "string" && rawFilter.city.trim() && rawFilter.city.trim().toLowerCase() !== "all" ? { city: rawFilter.city.trim().toLowerCase() } : {}),
-    ...(typeof rawFilter.desireLane === "string" && rawFilter.desireLane.trim() && rawFilter.desireLane.trim() !== "all" ? { desireLane: rawFilter.desireLane.trim() } : {}),
-    ...(typeof rawFilter.channel === "string" && rawFilter.channel.trim() && rawFilter.channel.trim() !== "all" ? { channel: rawFilter.channel.trim() } : {}),
-    ...(typeof rawFilter.campaignId === "string" && rawFilter.campaignId.trim() && rawFilter.campaignId.trim() !== "all" ? { campaignId: rawFilter.campaignId.trim() } : {}),
-    ...(typeof rawFilter.entrySurface === "string" && rawFilter.entrySurface.trim() && rawFilter.entrySurface.trim() !== "all" ? { entrySurface: rawFilter.entrySurface.trim() } : {}),
-    ...(rawFilter.ageBand === "18+" || rawFilter.ageBand === "13-17" || rawFilter.ageBand === "unknown" ? { ageBand: rawFilter.ageBand } : {}),
-    ...(typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs) ? { fromMs: rawFilter.fromMs } : {}),
-    ...(typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs) ? { toMs: rawFilter.toMs } : {}),
-  };
+  const filter = analyticsDimensions(appId, key => rawFilter[key]);
+  if (typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs)) filter.fromMs = rawFilter.fromMs;
+  if (typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs)) filter.toMs = rawFilter.toMs;
   return {
     ok: true,
     query: {
