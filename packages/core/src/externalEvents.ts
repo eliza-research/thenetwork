@@ -1020,8 +1020,22 @@ function decodeTelecomLeetTokens(text: string): string {
   });
 }
 
+const PARTIFUL_LEET_PHRASES: Array<[RegExp, string]> = [
+  [/\bh[a4@]ppy\s+h[o0]ur\b/gi, "happy hour"],
+  [/\b[o0]p[e3]n\s+b[a4@]r\b/gi, "open bar"],
+  [/\bb[a4@]r\s+cr[a4@]w[l1|]\b/gi, "bar crawl"],
+  [/\bpu[b8]\s+cr[a4@]w[l1|]\b/gi, "pub crawl"],
+  [/\bw[i1!]n[e3]\s+b[a4@]r\b/gi, "wine bar"],
+  [/\bb[e3][e3]r\s+(?:h[a4@][l1|][l1|]|g[a4@]rd[e3]n)\b/gi, "beer hall"],
+  [/\bc[o0]ckt[a4@][i1!][l1|]\s+[l1|][o0]ung[e3]\b/gi, "cocktail lounge"],
+  [/\bstr[i1!]p\s+c[l1|]u[b8]\b/gi, "strip club"],
+  [/\bsm[o0]k[e3]\s+s[e3]sh\b/gi, "smoke sesh"],
+];
+
 export function scrubPartifulTelecomCopy(text: string): { text: string; scrubbedTerms: string[] } {
-  let out = decodeTelecomLeetTokens(text);
+  let out = text;
+  for (const [pattern, plain] of PARTIFUL_LEET_PHRASES) out = out.replace(pattern, plain);
+  out = decodeTelecomLeetTokens(out);
   const scrubbed: string[] = [];
   for (const rule of PARTIFUL_TELECOM_REWRITES) {
     rule.pattern.lastIndex = 0;
