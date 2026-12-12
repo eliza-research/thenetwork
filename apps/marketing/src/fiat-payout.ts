@@ -142,8 +142,7 @@ export function createLiveFiatPayoutTransport(
     async dispatch(claim: FiatPayoutClaim): Promise<FiatPayoutOutcome> {
       const existing = settledByCorrelation.get(claim.correlation);
       if (existing) {
-        if (claim.rail === "fiat_stripe") return transport.lookup(claim);
-        return { kind: "settled", claim, externalRef: existing };
+        return transport.lookup(claim);
       }
 
       if (claim.rail === "fiat_tremendous") {
@@ -235,7 +234,6 @@ export function createLiveFiatPayoutTransport(
     async lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
       const cached = settledByCorrelation.get(claim.correlation);
       if (claim.rail === "fiat_tremendous") {
-        if (cached) return { kind: "settled", claim, externalRef: cached };
         if (!tremendousKey) return { kind: "unknown" };
         let res: Response;
         try {
@@ -258,7 +256,7 @@ export function createLiveFiatPayoutTransport(
         const match = Array.isArray(body.orders)
           ? body.orders.find((o) => o.external_id === claim.correlation && o.status === "EXECUTED" && typeof o.id === "string" && o.id.trim().length > 0)
           : undefined;
-        if (!match?.id) return { kind: "unknown" };
+        if (!match?.id || (cached && cached !== match.id.trim())) return { kind: "unknown" };
         const ref = match.id.trim();
         rememberSettled(claim.correlation, ref);
         return { kind: "settled", claim, externalRef: ref };

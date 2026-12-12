@@ -173,6 +173,28 @@ describe("createLiveFiatPayoutTransport", () => {
     }
   });
 
+  test("Tremendous readback sees a cancellation after dispatch on the same transport", async () => {
+    let status = "EXECUTED";
+    const transport = createLiveFiatPayoutTransport({
+      env: { TREMENDOUS_API_KEY: "trm_live_test_key" },
+      fetchFn: (input, init) => {
+        const method = init?.method ?? "GET";
+        if (method === "POST") {
+          return Promise.resolve(new Response(JSON.stringify({ order: { id: "ORD_LIVE_999", status } }), { status: 200 }));
+        }
+        return Promise.resolve(new Response(
+          JSON.stringify({ orders: [{ id: "ORD_LIVE_999", external_id: tremendousClaim.correlation, status }] }),
+          { status: 200 },
+        ));
+      },
+    });
+    expect(await transport.dispatch(tremendousClaim)).toMatchObject({ kind: "settled", externalRef: "ORD_LIVE_999" });
+    expect((await transport.lookup(tremendousClaim)).kind).toBe("settled");
+    status = "CANCELLED";
+    expect((await transport.lookup(tremendousClaim)).kind).toBe("unknown");
+    expect((await transport.dispatch(tremendousClaim)).kind).toBe("unknown");
+  });
+
   test("Stripe readback sees partial and full reversals after dispatch on the same transport", async () => {
     const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
     try {
