@@ -367,8 +367,12 @@ export type AttentionConfigInput = DeepPartial<AttentionConfig>;
 export function resolveAttention(input: AttentionConfigInput = {}): AttentionConfig {
   const cfg = merge(DEFAULT_ATTENTION, input);
   for (const s of Object.keys(cfg.caps) as ParticipationState[]) {
-    if (cfg.breakIns[s].limit > cfg.caps[s].limit) throw new Error(`attention.breakIns.${s} must be within the cap (D4)`);
-    if (cfg.maxItems[s] > 3) throw new Error("attention.maxItems is at most 3 (D1)");
+    const cap = cfg.caps[s], breakIn = cfg.breakIns[s];
+    if (!Number.isFinite(cap.limit) || cap.limit < 0 || !Number.isFinite(cap.periodDays) || cap.periodDays <= 0
+      || !Number.isFinite(breakIn.limit) || breakIn.limit < 0 || !Number.isFinite(breakIn.periodDays) || breakIn.periodDays <= 0)
+      throw new Error(`attention caps/breakIns for ${s} must be finite, non-negative limits over a positive period`);
+    if (!Number.isFinite(cfg.maxItems[s]) || cfg.maxItems[s] < 0 || cfg.maxItems[s] > 3) throw new Error("attention.maxItems is at most 3 (D1)");
+    if (breakIn.limit > cap.limit) throw new Error(`attention.breakIns.${s} must be within the cap (D4)`);
   }
   return cfg;
 }
@@ -450,9 +454,11 @@ export function withPostSelectionJudge(
 
 export function resolveConfig(input: EngineConfigInput = {}): EngineConfig {
   const cfg = merge(DEFAULT_CONFIG, input);
-  if (cfg.exploration.rate < 0 || cfg.exploration.rate > cfg.exploration.maxShare)
+  if (!Number.isFinite(cfg.exploration.rate) || !Number.isFinite(cfg.exploration.maxShare)
+    || cfg.exploration.rate < 0 || cfg.exploration.rate > cfg.exploration.maxShare)
     throw new Error(`exploration.rate must be within [0, maxShare=${cfg.exploration.maxShare}]`);
-  if (cfg.group.minSize < 3 || cfg.group.maxSize > 6 || cfg.group.minSize > cfg.group.maxSize)
+  if (!Number.isInteger(cfg.group.minSize) || !Number.isInteger(cfg.group.maxSize)
+    || cfg.group.minSize < 3 || cfg.group.maxSize > 6 || cfg.group.minSize > cfg.group.maxSize)
     throw new Error("group size must be within 3..6 (Section 33.4)");
   if (cfg.judge.postSelection && typeof cfg.judge.postSelection === "object") {
     const { minConfidence, maxConfidence, backups } = cfg.judge.postSelection;
@@ -561,10 +567,11 @@ export const DEFAULT_PLANS: PlansConfig = {
 export type PlansConfigInput = DeepPartial<PlansConfig>;
 export function resolvePlans(input: PlansConfigInput = {}): PlansConfig {
   const cfg = merge(DEFAULT_PLANS, input);
-  if (cfg.size.min < 3 || cfg.size.max > 6 || cfg.size.min > cfg.size.max) throw new Error("plans.size must be within 3..6 (D15, PRD 33.4)");
+  if (!Number.isInteger(cfg.size.min) || !Number.isInteger(cfg.size.max)
+    || cfg.size.min < 3 || cfg.size.max > 6 || cfg.size.min > cfg.size.max) throw new Error("plans.size must be within 3..6 (D15, PRD 33.4)");
   if (cfg.size.partner !== 2) throw new Error("plans.size.partner is 2 (D15)");
-  if (cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
-  if (cfg.quorum.group < cfg.size.min || cfg.quorum.group > cfg.size.max) throw new Error("plans.quorum.group must be within the group size");
+  if (!Number.isInteger(cfg.crews.minPlans) || cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
+  if (!Number.isFinite(cfg.quorum.group) || cfg.quorum.group < cfg.size.min || cfg.quorum.group > cfg.size.max) throw new Error("plans.quorum.group must be within the group size");
   return cfg;
 }
 export function plansConfigHash(cfg: PlansConfig): string {
