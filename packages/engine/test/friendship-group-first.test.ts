@@ -16,7 +16,7 @@ function worldWith(interactions: InteractionRecord[]): World {
   for (const id of ["a", "b", "c", "d", "x", "y"]) {
     input.members.push(baseMember(id, { homeCity: "nyc" }));
   }
-  input.interactions.push(...interactions);
+  input.interactions = interactions;
   return new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
 }
 
