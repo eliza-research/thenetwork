@@ -892,6 +892,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
     const partifulBase = resolveDevLoopbackUrl(ctx.env.PARTIFUL_WEB_BASE_URL, defaultPartifulBase, ctx.env);
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
+    let firstFailure: ExternalRecProviderResult | undefined;
     for (const url of verified) {
       const slugForFetch = url.split("/e/")[1] ?? "";
       const fetchUrl = partifulBase === "https://partiful.com"
@@ -911,15 +912,20 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
         }
         const html = new TextDecoder("utf-8").decode(bytes);
         if (!res.ok || looksLikeCaptchaOrBlock(res.status, html)) {
-          return {
+          const failure: ExternalRecProviderResult = {
             ok: false,
             provider: this.id,
-            candidates,
+            candidates: [],
             status: res.status,
             retryAfterHeader: res.headers.get("retry-after"),
             captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, html),
             errorReason: `partiful_http_${res.status}`,
           };
+          // A captcha/block stops the whole provider; one dead submitted
+          // event (e.g. deleted, 404) must not lose the live ones after it.
+          if (failure.captchaOrBlockDetected) return { ...failure, candidates };
+          firstFailure ??= failure;
+          continue;
         }
         const ld = extractJsonLdEvents(html)[0];
         const title = stripInlineContacts(
@@ -958,9 +964,11 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           ttlMs: this.pacing.cacheTtlMs,
         });
       } catch (err) {
-        return { ok: false, provider: this.id, candidates, status: 0, errorReason: err instanceof Error ? err.message : String(err) };
+        firstFailure ??= { ok: false, provider: this.id, candidates: [], status: 0, errorReason: err instanceof Error ? err.message : String(err) };
+        continue;
       }
     }
+    if (candidates.length === 0 && firstFailure) return firstFailure;
     return { ok: true, provider: this.id, candidates, status: 200 };
   }
 }
