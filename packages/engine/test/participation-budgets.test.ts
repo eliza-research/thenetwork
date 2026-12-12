@@ -15,7 +15,14 @@ import {
   unsolicitedStateBudget,
 } from "../../core/src/generated/participationBudgets.ts";
 import { capFor, defaultCadence, type MemberAttention } from "../src/attention.ts";
-import { DEFAULT_PLANS, resolveConfig } from "../src/config.ts";
+import {
+  DEFAULT_ATTENTION,
+  DEFAULT_CONFIG,
+  DEFAULT_PLANS,
+  resolveAttention,
+  resolveConfig,
+  resolvePlans,
+} from "../src/config.ts";
 
 const memberAttention = (
   state: MemberAttention["state"],
@@ -96,4 +103,19 @@ describe("participationBudgets separate plan and check-in lanes", () => {
     expect(availabilityCheckInBudget).toEqual({ limit: 1, periodDays: 7 });
     expect(DEFAULT_PLANS.allowance).toMatchObject({ enabled: true, limit: 1, periodDays: 7 });
   });
+});
+
+test("resolved configs do not share nested defaults with DEFAULT_*", () => {
+  const cfg = resolveConfig();
+  cfg.exploration.rate = 0.99;
+  cfg.cities.push("la" as never);
+  expect(DEFAULT_CONFIG.exploration.rate).not.toBe(0.99);
+  expect(DEFAULT_CONFIG.cities).not.toContain("la");
+  expect(resolveConfig().exploration.rate).toBe(DEFAULT_CONFIG.exploration.rate);
+  const att = resolveAttention();
+  att.digest.hour = 3;
+  expect(DEFAULT_ATTENTION.digest.hour).toBe(12);
+  const plans = resolvePlans();
+  plans.size.min = 6;
+  expect(DEFAULT_PLANS.size.min).toBe(3);
 });
