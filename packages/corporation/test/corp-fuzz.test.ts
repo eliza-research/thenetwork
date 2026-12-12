@@ -463,7 +463,12 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                     text: "Updated budget offer.",
                   })
                 : op === 3
-                  ? corp.sponsorship.activateDeal(dealId, { contractSigned: rng.bool(0.8) })
+                  ? corp.sponsorship.activateDeal(dealId, {
+                      contractSigned: rng.bool(0.8),
+                      coiVerified: rng.bool(0.85),
+                      coiExpiresAtMs: rng.bool(0.85) ? clock.now() + 60 * DAY : clock.now() - DAY,
+                      hostLiquorCovered: rng.bool(0.85),
+                    })
                   : op === 4
                     ? corp.sponsorship.verifyFulfillment(dealId, {
                         attendanceCount: rng.bool(0.8) ? 30 : 0,
@@ -1277,6 +1282,8 @@ describe("Autonomous Corporation — 90-Day Cycle Determinism & Hot-Path Latency
                     attendanceCount: 30,
                     mediaHashes: [`mh_b_${d}`],
                     disclosureConfirmed: true,
+                    coiVerified: true,
+                    coiExpiresAtMs: START_MS + 180 * DAY,
                   },
                 ]
               : [],

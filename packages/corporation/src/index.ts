@@ -78,6 +78,11 @@ export interface DaySponsorshipEvent {
   attendanceCount: number;
   mediaHashes: readonly string[];
   disclosureConfirmed: boolean;
+  coiVerified?: boolean;
+  coiExpiresAtMs?: number;
+  coiPolicyId?: string;
+  hostLiquorCovered?: boolean;
+  stripeInvoiceId?: string;
 }
 
 export interface DayDemandEvent {
@@ -325,6 +330,7 @@ export class AutonomousCorporation {
       clock: this.clock,
       ageAuthority: this.ageAuthority,
       leakGuard: this.leakGuard,
+      treasury: this.treasury,
     });
     this.demandExchange = new DemandExchangeEngine({
       clock: this.clock,
@@ -391,6 +397,8 @@ export class AutonomousCorporation {
 
     // 1. F66: Sponsorship deals
     let sponsorshipSettledCents = 0;
+    let sponsorshipDirectCogsCents = 0;
+    let sponsorshipDirectBookedCents = 0;
     for (const sp of input.sponsorships ?? []) {
       const cohortRes = this.sponsorship.createCohortCard({
         cohortId: sp.cohortId,
@@ -422,7 +430,13 @@ export class AutonomousCorporation {
           text: `Counter offer proposed for ${sp.eventName}.`,
         });
       }
-      const actRes = this.sponsorship.activateDeal(propRes.deal.dealId, { contractSigned: true });
+      const actRes = this.sponsorship.activateDeal(propRes.deal.dealId, {
+        contractSigned: true,
+        coiVerified: sp.coiVerified === true,
+        coiExpiresAtMs: sp.coiExpiresAtMs ?? 0,
+        hostLiquorCovered: sp.hostLiquorCovered === true,
+        ...(sp.coiPolicyId ? { coiPolicyId: sp.coiPolicyId } : {}),
+      });
       if (!actRes.ok) continue;
 
       const verRes = this.sponsorship.verifyFulfillment(propRes.deal.dealId, {
@@ -430,9 +444,18 @@ export class AutonomousCorporation {
         mediaHashes: sp.mediaHashes,
         disclosureConfirmed: sp.disclosureConfirmed,
       });
-      const settled = verRes.ok ? this.sponsorship.settleDeal(propRes.deal.dealId) : null;
+      const settled = verRes.ok
+        ? this.sponsorship.settleDeal(propRes.deal.dealId, {
+            ...(sp.stripeInvoiceId ? { stripeInvoiceId: sp.stripeInvoiceId } : {}),
+            activeMau: input.activeMau,
+          })
+        : null;
       if (settled && settled.ok) {
         sponsorshipSettledCents += settled.settledCents;
+        sponsorshipDirectCogsCents += settled.directEventCogsCents;
+        if (settled.treasuryBooking) {
+          sponsorshipDirectBookedCents += settled.settledCents;
+        }
         await this.repository.upsertSponsorshipDeal({
           id: propRes.deal.dealId,
           sponsorName: sp.sponsorName,
@@ -858,10 +881,15 @@ export class AutonomousCorporation {
     });
 
     // 8. F65: Treasury settlement, payouts, assembly votes, and cost_per_mau_daily persistence
+    // Sponsorships already booked directly into TreasuryEngine (revenue + 42% direct event COGS)
+    // are excluded from meterCashflow to avoid double-counting.
+    const unbookedSponsorshipRevenueCents = sponsorshipSettledCents - sponsorshipDirectBookedCents;
+    const meterRevenueCents = input.baseRevenueCents + unbookedSponsorshipRevenueCents + demandBidClearedCents;
     const totalRevenueCents = input.baseRevenueCents + sponsorshipSettledCents + demandBidClearedCents;
     const totalOperatingCostsCents = input.infraCostCents + computePaidCents + missionPaidCents + videoCallSpentCents;
     const cashBeforeMeterCents = this.treasury.getState().cashCents;
-    const meterRes = this.treasury.meterCashflow(totalRevenueCents, totalOperatingCostsCents, input.activeMau);
+    const cashBeforeDayCents = cashBeforeMeterCents - sponsorshipDirectBookedCents + sponsorshipDirectCogsCents;
+    const meterRes = this.treasury.meterCashflow(meterRevenueCents, totalOperatingCostsCents, input.activeMau);
 
     if (meterRes.ok && totalRevenueCents > 0) {
       await this.repository.insertTreasuryLedger({
@@ -870,26 +898,37 @@ export class AutonomousCorporation {
         appId,
         entryType: "revenue",
         amountCents: totalRevenueCents,
-        balanceAfterCents: cashBeforeMeterCents + totalRevenueCents,
+        balanceAfterCents: cashBeforeDayCents + totalRevenueCents,
         currency: "USD",
         idempotencyKey: `${dayId}_rev`,
         referenceId: dayId,
-        metadata: { sponsorshipSettledCents, demandBidClearedCents, baseRevenueCents: input.baseRevenueCents },
+        metadata: {
+          sponsorshipSettledCents,
+          sponsorshipDirectCogsCents,
+          demandBidClearedCents,
+          baseRevenueCents: input.baseRevenueCents,
+        },
         createdAtMs: atMs,
       });
     }
-    if (meterRes.ok && totalOperatingCostsCents > 0) {
+    if (meterRes.ok && totalOperatingCostsCents + sponsorshipDirectCogsCents > 0) {
       await this.repository.insertTreasuryLedger({
         id: this.nextPersistId("led_cost"),
         city: input.city,
         appId,
         entryType: "cost_debit",
-        amountCents: -totalOperatingCostsCents,
+        amountCents: -(totalOperatingCostsCents + sponsorshipDirectCogsCents),
         balanceAfterCents: this.treasury.getState().cashCents,
         currency: "USD",
         idempotencyKey: `${dayId}_cost`,
         referenceId: dayId,
-        metadata: { infraCostCents: input.infraCostCents, computePaidCents, missionPaidCents, videoCallSpentCents },
+        metadata: {
+          infraCostCents: input.infraCostCents,
+          sponsorshipDirectCogsCents,
+          computePaidCents,
+          missionPaidCents,
+          videoCallSpentCents,
+        },
         createdAtMs: atMs,
       });
     }

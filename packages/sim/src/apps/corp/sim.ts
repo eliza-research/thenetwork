@@ -208,6 +208,9 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
           attendanceCount: 28,
           mediaHashes: [`sha256:ev_${opts.seed}_${day}`],
           disclosureConfirmed: true,
+          coiVerified: true,
+          coiExpiresAtMs: clock.now() + 90 * DAY,
+          hostLiquorCovered: day % 5 === 0,
         },
       ],
       demandOffers: [

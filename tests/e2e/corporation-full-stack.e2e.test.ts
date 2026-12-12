@@ -306,6 +306,8 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
                 attendanceCount: 30,
                 mediaHashes: ["sha256_salon_01"],
                 disclosureConfirmed: true,
+                coiVerified: true,
+                coiExpiresAtMs: START_MS + 90 * DAY,
               },
             ],
             demandOffers: [

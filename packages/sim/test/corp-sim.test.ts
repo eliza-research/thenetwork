@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SimClock } from "../../core/src/clock.ts";
+import { DAY, SimClock } from "../../core/src/clock.ts";
 import { relayMinorAge, relayMinorEstimate } from "../../core/src/policy.ts";
 import {
   AgeAuthority,
@@ -156,7 +156,11 @@ describe("Autonomous Corporation Multi-Month Simulation & #1684 Age-Liar Suite",
             amountCents: row.input.counterOfferCents,
             text: "Revised escrow",
           });
-          corp.sponsorship.activateDeal(dealId, { contractSigned: true });
+          corp.sponsorship.activateDeal(dealId, {
+            contractSigned: true,
+            coiVerified: true,
+            coiExpiresAtMs: clock.now() + 90 * DAY,
+          });
           corp.sponsorship.verifyFulfillment(dealId, {
             attendanceCount: 30,
             mediaHashes: ["sha256:eval"],
