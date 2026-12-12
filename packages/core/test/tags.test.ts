@@ -162,6 +162,18 @@ describe("Canonicalization & 2-tier tag extraction", () => {
     expect(minor.tags.some(t => t.tagId === "lifestyle:420_friendly")).toBe(false);
     expect(minor.rejectedMinor).toContain("lifestyle:420_friendly");
   });
+
+  test("extractTagsDeterministic keeps the member's own tag before a third-party mention", () => {
+    const ids = (text: string) =>
+      extractTagsDeterministic(text, { lane: "Friend", isMinor: false }).tags.map(t => t.tagId);
+    expect(ids("bouldering with my friend")).toContain("interest:bouldering");
+    expect(ids("I go bouldering with my sister")).toContain("interest:bouldering");
+    const mixed = ids("I love bouldering, my friend hates chess");
+    expect(mixed).toContain("interest:bouldering");
+    expect(mixed).not.toContain("interest:chess");
+    expect(ids("My sister loves jazz")).toEqual([]);
+    expect(ids("jazz is what my sister loves")).toEqual([]);
+  });
 });
 
 describe("deterministic extraction dealbreaker dedupe", () => {
