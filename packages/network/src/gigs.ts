@@ -228,7 +228,7 @@ const GIG_LEAD_DOLLAR_RATE = new RegExp(String.raw`${GIG_DOLLAR_AMOUNT}(?:\s+(${
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
-  let rateText = text;
+  let rateText = text.replace(/(\$?\s*\d[\d,.]*)\+(?=\s*(?:\/|per\b|an?\b|flat\b|daily\b|hourly\b))/gi, "$1 ");
   const dollars = /\$\s*\d/.test(text) ? null : GIG_DOLLAR_RATE.exec(text)
     ?? [...text.matchAll(GIG_LEAD_DOLLAR_RATE)].find(m => /\b(?:hourly|daily|fixed|flat)\s+rate\b\D*$/i.test(text.slice(0, m.index))) ?? null;
   if (dollars) {
