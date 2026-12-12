@@ -268,21 +268,29 @@ function resolveConsentFromRecords(
 function assertTcpaIdempotencyMatch(
   existing: TcpaConsentProofRecord,
   input: {
+    personId?: string;
     phone: string;
     channelType: TransportChannelId;
     brandFamily: BrandAppId;
     action: TcpaProofAction;
     source: string;
     text: string;
+    wordingVersion?: string;
+    revocationPhraseKind?: string;
+    atMs?: number;
   },
 ): void {
   if (
+    existing.personIdHash !== (input.personId ? hashConsentField(input.personId) : undefined) ||
     existing.phoneHash !== hashPhoneIdentifier(input.phone) ||
     existing.channelType !== input.channelType ||
     existing.brandFamily !== input.brandFamily ||
     existing.action !== input.action ||
     existing.source !== input.source ||
-    existing.optInTextHash !== hashConsentField(input.text)
+    existing.optInTextHash !== hashConsentField(input.text) ||
+    (input.wordingVersion !== undefined && (existing.wordingVersion ?? "") !== input.wordingVersion) ||
+    existing.revocationPhraseKind !== (input.revocationPhraseKind || undefined) ||
+    (input.atMs !== undefined && existing.recordedAtMs !== input.atMs)
   ) {
     throw new Error("tcpa_idempotency_conflict");
   }
@@ -315,7 +323,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
       atMs?: number;
     },
   ): TcpaConsentProofRecord {
-    if (input.idempotencyKey) {
+    if (input.idempotencyKey !== undefined) {
       const existing = this.byIdempotencyKey.get(input.idempotencyKey);
       if (existing) {
         assertTcpaIdempotencyMatch(existing, input);
@@ -344,7 +352,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
     });
     const record: TcpaConsentProofRecord = {
       id: `tcpa_${++this.seq}_${proofHash.slice(0, 12)}`,
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+      ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
       ...(personIdHash ? { personIdHash } : {}),
       phoneHash,
       channelType: input.channelType,
@@ -360,7 +368,7 @@ export class MemoryTcpaConsentStore implements TcpaConsentStore {
       recordedAtMs,
     };
     this.records.push(record);
-    if (input.idempotencyKey) {
+    if (input.idempotencyKey !== undefined) {
       this.byIdempotencyKey.set(input.idempotencyKey, record);
     }
     return record;
@@ -455,7 +463,7 @@ interface PgTcpaRow {
 function rowToRecord(r: PgTcpaRow): TcpaConsentProofRecord {
   return {
     id: r.id,
-    ...(r.idempotency_key ? { idempotencyKey: r.idempotency_key } : {}),
+    ...(r.idempotency_key !== null ? { idempotencyKey: r.idempotency_key } : {}),
     ...(r.person_id_hash ? { personIdHash: r.person_id_hash } : {}),
     phoneHash: r.phone_hash,
     channelType: r.channel_type,
@@ -501,7 +509,7 @@ export class PgTcpaConsentStore implements TcpaConsentStore {
     revocationPhraseKind?: string;
     atMs?: number;
   }): Promise<TcpaConsentProofRecord> {
-    if (input.idempotencyKey) {
+    if (input.idempotencyKey !== undefined) {
       const [existing] = await this.sql<PgTcpaRow[]>`
         select * from platform.tcpa_consent_proofs
         where idempotency_key = ${input.idempotencyKey}
