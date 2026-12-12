@@ -1,6 +1,7 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
 import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { readOpeningCount, SPELLED_COUNT } from "./jobs.ts";
 import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
 import {
   GIG_CATEGORIES,
@@ -168,8 +169,16 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
   };
 }
 
+const GIG_SLOT_NOUN = "(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)";
+const SPELLED_GIG_SLOTS = new RegExp(String.raw`\b(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
+const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
+
+function normalizeGigSlots(text: string): string {
+  return text.replace(SPELLED_GIG_SLOTS, count => String(readOpeningCount(count)));
+}
+
 export function isGigCommand(body: string): boolean {
-  const t = body.replace(/[‘’]/g, "'");
+  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'"));
   return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;
 }
 
@@ -228,7 +237,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
 }
 
 export function parseGigPosting(body: string): GigPostingDraft {
-  const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim());
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
   if (rate && "conflict" in rate) {
@@ -257,20 +266,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  const slotsHit = /\b(\d{1,2}|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s]+(?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
-  if (slotsHit) {
-    // A spelled count reads whole, like job openings: "twenty-one helpers" is 21
-    // slots as stated (gigProblem refuses it over the cap), never truncated to 20.
-    const words: Record<string, number> = {
-      one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-      eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
-      eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60,
-      seventy: 70, eighty: 80, ninety: 90,
-    };
-    d.slots = /^\d+$/.test(slotsHit[1]!)
-      ? Number(slotsHit[1])
-      : slotsHit[1]!.toLowerCase().split(/[-\s]+/).reduce((sum, w) => sum + (words[w] ?? 0), 0);
-  }
+  const slotsHit = GIG_SLOTS.exec(t);
+  if (slotsHit) d.slots = Number(slotsHit[1]);
 
   if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
     d.privateHome = true;
