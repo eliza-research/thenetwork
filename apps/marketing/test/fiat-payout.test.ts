@@ -137,6 +137,7 @@ describe("createLiveFiatPayoutTransport", () => {
     const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
     try {
       const env = {
+        NODE_ENV: "test",
         STRIPE_SECRET_KEY: "sk_test_twin",
         TREMENDOUS_API_KEY: "trm_test_twin",
         STRIPE_API_BASE_URL: `${twins.url}/ops/stripe`,
@@ -199,7 +200,7 @@ describe("createLiveFiatPayoutTransport", () => {
     const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
     try {
       const base = `${twins.url}/ops/stripe`;
-      const env = { STRIPE_SECRET_KEY: "sk_test_twin", STRIPE_API_BASE_URL: base };
+      const env = { NODE_ENV: "test", STRIPE_SECRET_KEY: "sk_test_twin", STRIPE_API_BASE_URL: base };
       const transport = createLiveFiatPayoutTransport({ env });
       const sent = await transport.dispatch(stripeClaim);
       if (sent.kind !== "settled") throw new Error("Expected the initial transfer to settle");
@@ -239,6 +240,60 @@ describe("createLiveFiatPayoutTransport", () => {
     });
     expect((await transport.dispatch(stripeClaim)).kind).toBe(dispatch);
     expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+  });
+
+  test("rejects non-provider base URL overrides so live keys are never sent to an arbitrary host", async () => {
+    const neverFetch: typeof fetch = () => Promise.reject(new Error("fetch must not be called"));
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "https://evil.example" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/STRIPE_API_BASE_URL/);
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "http://api.stripe.com" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/STRIPE_API_BASE_URL/);
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { TREMENDOUS_API_KEY: "trm_live_x", TREMENDOUS_API_BASE_URL: "https://evil.example" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/TREMENDOUS_API_BASE_URL/);
+    expect(() =>
+      createLiveFiatPayoutTransport({
+        env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "http://127.0.0.1:9999/ops/stripe" },
+        fetchFn: neverFetch,
+      }),
+    ).toThrow(/STRIPE_API_BASE_URL/);
+
+    const providerCalls: string[] = [];
+    const providerTransport = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_x", STRIPE_API_BASE_URL: "https://api.stripe.com/" },
+      fetchFn: (input) => {
+        providerCalls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        return Promise.resolve(new Response(JSON.stringify({ ...stripeTransfer, id: "tr_live_ok" }), { status: 200 }));
+      },
+    });
+    expect((await providerTransport.dispatch(stripeClaim)).kind).toBe("settled");
+    expect(providerCalls).toEqual(["https://api.stripe.com/v1/transfers"]);
+
+    const twinCalls: string[] = [];
+    const twinTransport = createLiveFiatPayoutTransport({
+      env: {
+        NODE_ENV: "test",
+        STRIPE_SECRET_KEY: "sk_test_twin",
+        STRIPE_API_BASE_URL: "http://127.0.0.1:9999/ops/stripe",
+      },
+      fetchFn: (input) => {
+        twinCalls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        return Promise.resolve(new Response(JSON.stringify({ ...stripeTransfer, id: "tr_twin_ok" }), { status: 200 }));
+      },
+    });
+    expect((await twinTransport.dispatch(stripeClaim)).kind).toBe("settled");
+    expect(twinCalls).toEqual(["http://127.0.0.1:9999/ops/stripe/v1/transfers"]);
   });
 
   test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {

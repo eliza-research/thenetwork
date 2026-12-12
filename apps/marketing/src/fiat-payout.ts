@@ -1,3 +1,4 @@
+import { isDeployedEnvironment, isLoopbackHttpUrl } from "./compliance-runtime.ts";
 import type { BudgetEntry, Campaign, MarketingTask, PayoutRail } from "./types.ts";
 
 export type FiatRail = Extract<PayoutRail, "fiat_stripe" | "fiat_tremendous">;
@@ -64,6 +65,43 @@ export interface LiveFiatPayoutTransportOptions {
 
 const DEFAULT_LIVE_FIAT_TIMEOUT_MS = 15_000;
 const MAX_TRACKED_CORRELATIONS = 2_000;
+const STRIPE_API_ORIGIN = "https://api.stripe.com";
+const TREMENDOUS_API_ORIGINS = ["https://api.tremendous.com", "https://testflight.tremendous.com"];
+
+function resolveFiatBaseUrl(
+  override: string | undefined,
+  providerOrigins: readonly string[],
+  env: Record<string, string | undefined>,
+  envName: string,
+): string | undefined {
+  const trimmed = override?.trim();
+  if (!trimmed) return undefined;
+  const cleaned = trimmed.replace(/\/+$/, "");
+  let parsed: URL | null;
+  try {
+    parsed = new URL(cleaned);
+  } catch {
+    parsed = null;
+  }
+  if (
+    parsed &&
+    !parsed.username &&
+    !parsed.password &&
+    !parsed.search &&
+    !parsed.hash &&
+    providerOrigins.includes(parsed.origin) &&
+    parsed.pathname === "/"
+  ) {
+    return parsed.origin;
+  }
+  if (parsed && !parsed.username && !parsed.password && !parsed.search && !parsed.hash &&
+    !isDeployedEnvironment(env) && isLoopbackHttpUrl(cleaned)) {
+    return cleaned;
+  }
+  throw new Error(
+    `${envName} must be ${providerOrigins.join(" or ")} or a loopback URL in dev/test.`,
+  );
+}
 
 function classifyLiveHttpFailure(claim: FiatPayoutClaim, status: number): FiatPayoutOutcome {
   if (status >= 400 && status < 500 && status !== 408) {
@@ -110,8 +148,20 @@ export function createLiveFiatPayoutTransport(
   const fetchFn = opts.fetchFn ?? fetch;
   const stripeKey = opts.env.STRIPE_SECRET_KEY?.trim() ?? "";
   const tremendousKey = opts.env.TREMENDOUS_API_KEY?.trim() ?? "";
-  const stripeBase = (opts.stripeBaseUrl ?? opts.env.STRIPE_API_BASE_URL ?? "https://api.stripe.com").replace(/\/+$/, "");
-  const explicitTremendousBase = (opts.tremendousBaseUrl ?? opts.env.TREMENDOUS_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const stripeBase =
+    resolveFiatBaseUrl(
+      opts.stripeBaseUrl ?? opts.env.STRIPE_API_BASE_URL,
+      [STRIPE_API_ORIGIN],
+      opts.env,
+      "STRIPE_API_BASE_URL",
+    ) ?? STRIPE_API_ORIGIN;
+  const explicitTremendousBase =
+    resolveFiatBaseUrl(
+      opts.tremendousBaseUrl ?? opts.env.TREMENDOUS_API_BASE_URL,
+      TREMENDOUS_API_ORIGINS,
+      opts.env,
+      "TREMENDOUS_API_BASE_URL",
+    ) ?? "";
   const resolveTremendousBase = (claim: FiatPayoutClaim): string => {
     if (explicitTremendousBase) return explicitTremendousBase;
     const isSandbox =
