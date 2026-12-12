@@ -244,7 +244,7 @@ export async function triggerSocialInbound(
 
   if (input.kind === "comment" && input.postId) {
     const post = ctx.state.socialPosts.get(input.postId);
-    if (post) {
+    if (post && post.platform === input.platform) {
       post.comments.push({ id: eventId, author: input.fromHandle, text: input.text, createdAtMs: nowMs });
       post.replies += 1;
     }
@@ -764,6 +764,9 @@ export async function handleSocialRequest(
       const text = strField(body, "message") || strField(body, "text");
       const commentId = ctx.registry.nextId(ctx.state, "ig_cmt");
       const post = ctx.state.socialPosts.get(mediaId);
+      if (post && post.platform !== "instagram") {
+        return { service: "instagram", response: jsonResponse({ error: { code: 100, message: `Object ${mediaId} does not exist` } }, 404, rateHeaders), rateLimit: rateMeta };
+      }
       if (post) {
         post.comments.push({ id: commentId, author: acc.handle, text, createdAtMs: nowMs });
         post.replies += 1;
@@ -854,6 +857,9 @@ export async function handleSocialRequest(
       const text = strField(body, "text");
       const replyId = ctx.registry.nextId(ctx.state, "tt_cmt");
       const post = ctx.state.socialPosts.get(videoId);
+      if (post && post.platform !== "tiktok") {
+        return { service: "tiktok", response: jsonResponse({ data: {}, error: { code: "not_found", message: "Video not found" } }, 404, rateHeaders), rateLimit: rateMeta };
+      }
       if (post) {
         post.comments.push({ id: replyId, author: acc.handle, text, createdAtMs: nowMs });
         post.replies += 1;
@@ -937,6 +943,9 @@ export async function handleSocialRequest(
       const text = strField(body, "text");
       const commentId = ctx.registry.nextId(ctx.state, "rd_cmt");
       const post = ctx.state.socialPosts.get(thingId);
+      if (post && post.platform !== "reddit") {
+        return { service: "reddit", response: jsonResponse({ json: { errors: [["NOT_FOUND", "that thing does not exist", "thing_id"]] } }, 404, rateHeaders), rateLimit: rateMeta };
+      }
       if (post) {
         post.comments.push({ id: commentId, author: acc.handle, text, createdAtMs: nowMs });
         post.replies += 1;
@@ -1497,6 +1506,9 @@ export async function handleSocialRequest(
       const text = (msgObj ? strField(msgObj, "text") : "") || strField(body, "text") || strField(body, "comment");
       const cmtId = ctx.registry.nextId(ctx.state, "li_cmt");
       const post = ctx.state.socialPosts.get(postId);
+      if (post && post.platform !== "linkedin") {
+        return { service: "linkedin", response: jsonResponse({ error: "post_not_found", object: targetUrn }, 404, rateHeaders), rateLimit: rateMeta };
+      }
       if (post) {
         post.comments.push({ id: cmtId, author: acc.handle, text, createdAtMs: nowMs });
         post.replies += 1;
