@@ -585,19 +585,21 @@ export async function runCorpDemoSimulation(
       if (mode === "tier1") {
         evolutions.push({
           topic: `calendar_ics_polish_${d}`,
-          summary: `Clustered ${14 + (d % 8)} adult host requests for cleaner ICS summaries`,
-          clusterSize: 14 + (d % 8),
+          summary: `Clustered ${26 + (d % 8)} adult host requests for cleaner ICS summaries`,
+          clusterSize: 26 + (d % 8),
           changedPaths: ["packages/core/src/ics.ts"],
           diffSummary: "Tighten ICS title formatting for neighborhood salons.",
           gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
           canaryErrorRate: 0.002,
           canaryInvariantViolations: 0,
+          humanReviewer: "maintainer_alex",
+          reviewerAgeEvidence: { personId: "maintainer_alex", statedAge: 34 },
         });
       } else if (mode === "rollback") {
         evolutions.push({
           topic: `ranker_tuning_regression_${d}`,
           summary: "Experimental venue distance smoothing",
-          clusterSize: 16,
+          clusterSize: 28,
           changedPaths: ["packages/core/src/ics.ts"],
           diffSummary: "Adjust locality smoothing window.",
           gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
@@ -611,10 +613,17 @@ export async function runCorpDemoSimulation(
           proposalId: probeId,
           topic: `treasury_ledger_audit_${d}`,
           summary: "Strengthen treasury audit annotations",
-          clusterSize: 18,
+          clusterSize: 28,
           changedPaths: ["spec/corpTreasury.md"],
         });
         if (cls.ok) {
+          corp.selfEvolution.approveHumanScope(probeId, {
+            threatModelComplete: true,
+            alternativeDesigns: ["audit_field_additive", "audit_table_sidecar"],
+            ceoCtoApprover: "ceo_cto_steward",
+            complianceApprover: "compliance_steward",
+            priorHalfYearCount: 0,
+          });
           corp.selfEvolution.synthesizeSpecPatch(probeId, "Add immutable audit field.");
           corp.selfEvolution.verifyGates(probeId, {
             quintPassed: true,
@@ -626,6 +635,13 @@ export async function runCorpDemoSimulation(
           for (let s = 0; s < 3; s += 1) {
             corp.selfEvolution.advanceCanary(probeId, { errorRate: 0.001, invariantViolations: 0 });
           }
+          corp.selfEvolution.recordBountiedAdultQa(probeId, {
+            adultTestersVerified: true,
+            testerIds: ["qa_adult_01"],
+            stripeUsdFiatOnly: true,
+            receiptsComplete: true,
+            criticalDefects: 0,
+          });
           const blockedAuto = corp.selfEvolution.autoMergeTier1(probeId);
           if (!blockedAuto.ok) tier2AutoMergeBlocks += 1;
           const humanMerged = corp.selfEvolution.mergeWithHumanSignOff(

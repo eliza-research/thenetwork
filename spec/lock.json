@@ -2141,22 +2141,22 @@
     },
     "spec/corpSelfEvolution.md": {
       "@document": [
-        "82503f1a47af"
+        "b89fda631cfd"
       ],
-      "## Story: Synthesize and verify changes only from fenced, clustered demand": [
-        "c40024be3330"
+      "## Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval": [
+        "936609c1e9c2"
       ],
-      "Story: Synthesize and verify changes only from fenced, clustered demand / Demand clustering requires k >= 10, prompt-injection fencing, and strict Tier 0/1/2 classification across all 6 immutable categories": [
-        "f7ca8f09f023",
-        "632fb25a4a14"
+      "Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval / Demand clustering requires k >= 25 unique adults, zero minor or PII signals, prompt-injection fencing, and Tier 0/1/2 classification": [
+        "d6edf00ce15b",
+        "2f5746575a9d"
       ],
-      "## Story: Gate canary deployment on all 4 gates, enforce zero unsupervised auto-merge, and roll back on 3-window sustained breach": [
-        "7ebea565de20"
+      "## Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback": [
+        "04148f3ae19c"
       ],
-      "Story: Gate canary deployment on all 4 gates, enforce zero unsupervised auto-merge, and roll back on 3-window sustained breach / All 4 mandatory gates precede verified Draft PR and canary, production merges always require human approval, and 3-window hysteresis prevents transient rollback oscillation": [
-        "7a2896fc77f6",
-        "04dd5ff69bff",
-        "33f05826d2cc"
+      "Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback / All 4 mandatory gates, 3-window hysteresis rollback, bountied adult human QA, and zero unsupervised auto-merge govern production graduation": [
+        "ec92c61484d8",
+        "d5c65bd2319e",
+        "d670ef1c40ee"
       ]
     },
     "spec/corpSponsorship.md": {

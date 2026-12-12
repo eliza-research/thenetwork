@@ -138,12 +138,21 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
     const t0 = engine.clusterDemand({
       topic: "telemetry_format",
       summary: "Fix structured log timestamp field.",
-      clusterSize: 12,
+      clusterSize: 26,
       changedPaths: ["packages/core/src/telemetry.ts"],
     });
     expect(t0.ok).toBe(true);
     if (!t0.ok) return;
     expect(t0.proposal.state.tier).toBe("Tier0DraftFix");
+    expect(
+      engine.approveHumanScope(t0.proposal.proposalId, {
+        threatModelComplete: true,
+        alternativeDesigns: ["log_timestamp_minimal", "log_timestamp_schema"],
+        ceoCtoApprover: "ceo_cto_dana",
+        complianceApprover: "compliance_elena",
+        priorHalfYearCount: 0,
+      }).ok,
+    ).toBe(true);
     expect(engine.synthesizeSpecPatch(t0.proposal.proposalId, "log fix").ok).toBe(true);
     expect(engine.verifyGates(t0.proposal.proposalId, { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true }).ok).toBe(true);
     expect(engine.getProposal(t0.proposal.proposalId)?.state.draftPrOpened).toBe(true);
@@ -151,6 +160,15 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
     for (let i = 0; i < 3; i += 1) {
       expect(engine.advanceCanary(t0.proposal.proposalId, { errorRate: 0, invariantViolations: 0 }).ok).toBe(true);
     }
+    expect(
+      engine.recordBountiedAdultQa(t0.proposal.proposalId, {
+        adultTestersVerified: true,
+        testerIds: ["qa_adult_01"],
+        stripeUsdFiatOnly: true,
+        receiptsComplete: true,
+        criticalDefects: 0,
+      }).ok,
+    ).toBe(true);
     expect(engine.autoMergeTier1(t0.proposal.proposalId)).toMatchObject({ ok: false, code: "HUMAN_SIGNOFF_REQUIRED" });
     const t0Merge = engine.mergeWithHumanSignOff(t0.proposal.proposalId, "eng_alice", true);
     expect(t0Merge.ok).toBe(true);
@@ -163,17 +181,35 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
     const t2 = engine.clusterDemand({
       topic: "age_policy_update",
       summary: "Tighten age validation helper.",
-      clusterSize: 14,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/policy.ts"],
     });
     expect(t2.ok).toBe(true);
     if (!t2.ok) return;
+    expect(
+      engine.approveHumanScope(t2.proposal.proposalId, {
+        threatModelComplete: true,
+        alternativeDesigns: ["age_guard_minimal", "age_guard_strict"],
+        ceoCtoApprover: "ceo_cto_dana",
+        complianceApprover: "compliance_elena",
+        priorHalfYearCount: 1,
+      }).ok,
+    ).toBe(true);
     expect(engine.synthesizeSpecPatch(t2.proposal.proposalId, "age check").ok).toBe(true);
     expect(engine.verifyGates(t2.proposal.proposalId, { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true }).ok).toBe(true);
     expect(engine.deployCanary(t2.proposal.proposalId).ok).toBe(true);
     for (let i = 0; i < 3; i += 1) {
       expect(engine.advanceCanary(t2.proposal.proposalId, { errorRate: 0, invariantViolations: 0 }).ok).toBe(true);
     }
+    expect(
+      engine.recordBountiedAdultQa(t2.proposal.proposalId, {
+        adultTestersVerified: true,
+        testerIds: ["qa_adult_02"],
+        stripeUsdFiatOnly: true,
+        receiptsComplete: true,
+        criticalDefects: 0,
+      }).ok,
+    ).toBe(true);
     expect(engine.mergeWithHumanSignOff(t2.proposal.proposalId, "eng_alice", true)).toMatchObject({
       ok: false,
       code: "TIER2_DUAL_SIGNOFF_REQUIRED",
@@ -238,7 +274,7 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
 
     // Same agent acting as both author and verifier MUST be rejected
     const sameAgent = runner.runIncidentToDraftPr({
-      incidents: [{ spanId: "sp1", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 15 }],
+      incidents: [{ spanId: "sp1", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 28 }],
       author: {
         authorAgentId: "agent_alpha",
         topic: "ics_null_fix",
@@ -259,7 +295,7 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
 
     // Separate Author and Independent Verifier opens signed Draft PR only (never auto-merged)
     const okRun = runner.runIncidentToDraftPr({
-      incidents: [{ spanId: "sp2", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 15 }],
+      incidents: [{ spanId: "sp2", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 28 }],
       author: {
         authorAgentId: "agent_author_1",
         topic: "ics_null_fix",

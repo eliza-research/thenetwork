@@ -44,6 +44,7 @@ export * from "./compute-pool.ts";
 export * from "./missions.ts";
 export * from "./video-outreach.ts";
 export * from "./self-evolution.ts";
+export * from "./self-evolution/index.ts";
 export * from "./ci-spine/index.ts";
 export * from "./model-flywheel.ts";
 export * from "./bridges.ts";
@@ -773,6 +774,15 @@ export class AutonomousCorporation {
       });
       if (!clsRes.ok) continue;
 
+      const scopeRes = this.selfEvolution.approveHumanScope(clsRes.proposal.proposalId, {
+        threatModelComplete: true,
+        alternativeDesigns: [`${evo.topic}: minimal_extension`, `${evo.topic}: isolated_spec_module`],
+        ceoCtoApprover: "ceo_cto_steward",
+        complianceApprover: "compliance_steward",
+        priorHalfYearCount: 0,
+      });
+      if (!scopeRes.ok) continue;
+
       const synRes = this.selfEvolution.synthesizeSpecPatch(clsRes.proposal.proposalId, evo.diffSummary);
       if (!synRes.ok) continue;
 
@@ -792,6 +802,18 @@ export class AutonomousCorporation {
           rolledBack = true;
           break;
         }
+      }
+
+      if (!rolledBack) {
+        this.selfEvolution.recordBountiedAdultQa(clsRes.proposal.proposalId, {
+          adultTestersVerified: true,
+          testerIds: ["qa_adult_01"],
+          stripeUsdFiatOnly: true,
+          totalBountyUsdCents: 5_000,
+          receiptsComplete: true,
+          specQaReceiptIds: [`qa_${clsRes.proposal.proposalId}`],
+          criticalDefects: 0,
+        });
       }
 
       let dbStatus: "approved" | "applied" | "rolled_back" = "approved";
