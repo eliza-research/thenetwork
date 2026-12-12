@@ -18,10 +18,11 @@ const spelledPhone = (run: string) => {
 const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
-  // 13-19 digits in groups: card numbers.
-  { re: /\b(?:\d[ -]?){12,18}\d\b|\b\d{4}(?:\.\d{4}){2,3}\b/g, label: "[card]" },
-  // 123-45-6789 (or with spaces or dots): a US social security number.
-  { re: /\b\d{3}[- .]\d{2}[- .]\d{4}\b/g, label: "[ssn]" },
+  // 13-19 digits in groups: card numbers. A single line break separates groups like a space:
+  // member text is multiline, and a card written one group per line must not show whole.
+  { re: /\b(?:\d(?:[ -]|[ \t]*(?:\r\n|\r|\n)[ \t]*)?){12,18}\d\b|\b\d{4}(?:\.\d{4}){2,3}\b/g, label: "[card]" },
+  // 123-45-6789 (or with spaces, dots, or one group per line): a US social security number.
+  { re: /\b\d{3}(?:[- .]|[ \t]*(?:\r\n|\r|\n)[ \t]*)\d{2}(?:[- .]|[ \t]*(?:\r\n|\r|\n)[ \t]*)\d{4}\b/g, label: "[ssn]" },
   // Defanged addresses the leak guard reads through contactVariants: "sam[@]gmail.com",
   // "sam[at]gmail[dot]com", "sam-at-gmail-dot-com", "sam-at-gmail".
   { re: /\b[a-z0-9._%+-]{1,64}\s{0,3}[[({<]\s{0,3}(?:@|at)\s{0,3}[\])}>]\s{0,3}[a-z0-9-]+(?:\s{0,3}(?:\.|[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>])\s{0,3}[a-z0-9-]+)+\b/gi, label: "[email]" },
