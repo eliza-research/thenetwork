@@ -171,7 +171,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 }
 
 const GIG_SLOT_NOUN = "(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)";
-const SPELLED_GIG_SLOTS = new RegExp(String.raw`\b(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
+const SPELLED_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$/–—-])(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
 
 function normalizeGigSlots(text: string): string {
