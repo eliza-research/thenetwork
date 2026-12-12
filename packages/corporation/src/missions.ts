@@ -949,7 +949,7 @@ export class MissionsEngine {
   }): MissionsResult<{ activation: AgencyActivationRecord }> {
     const totalFeeCents = Math.trunc(input.totalFeeCents);
     const scheduledAttendees = Math.trunc(input.scheduledAttendees);
-    if (totalFeeCents <= 0 || scheduledAttendees <= 0) {
+    if (!Number.isSafeInteger(totalFeeCents) || !Number.isSafeInteger(scheduledAttendees) || totalFeeCents <= 0 || scheduledAttendees <= 0) {
       return {
         ok: false,
         code: "INVALID_AGENCY_ACTIVATION",
@@ -1017,7 +1017,7 @@ export class MissionsEngine {
       };
     }
     const noShowCount = Math.trunc(input.noShowCount);
-    if (noShowCount < 0 || noShowCount > rec.scheduledAttendees) {
+    if (!Number.isFinite(noShowCount) || noShowCount < 0 || noShowCount > rec.scheduledAttendees) {
       return {
         ok: false,
         code: "INVALID_NO_SHOW_COUNT",
@@ -1025,7 +1025,7 @@ export class MissionsEngine {
       };
     }
     const daysSinceActivation =
-      input.explicitDaysSinceActivation !== undefined
+      input.explicitDaysSinceActivation !== undefined && Number.isFinite(input.explicitDaysSinceActivation)
         ? Math.trunc(input.explicitDaysSinceActivation)
         : Math.floor(Math.max(0, this.clock.now() - rec.activatedAtMs) / DAY);
     const noShowRateBps = Math.round((noShowCount / rec.scheduledAttendees) * 10_000);
