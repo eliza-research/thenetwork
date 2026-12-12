@@ -19,7 +19,7 @@ export function toE164(raw: string): string | null {
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
-  const body = s.replace(/^(\+|00)(\s*[2-9]\d{0,2}\s*)\(\s*0\s*\)/, "$1$2");
+  const body = s.replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
