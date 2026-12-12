@@ -211,8 +211,10 @@ export function teenPlanReason(w: World, plan: Pick<Plan, "invited" | "alternate
 export interface PlanMemberInput { id: MemberId; fit: number; venueFit: number; timeFit: number }
 
 /** u_i(G) = activity_fit x venue_fit x time_fit x (0.5 + 0.5 x mean_j compat(i, j)); compat clamped to [0, 1] (group.ts leastMiseryUtility). */
+const unitFit = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 export function memberUtility(m: PlanMemberInput, others: readonly MemberId[], compat: (a: MemberId, b: MemberId) => number): number {
-  return leastMiseryUtility(m.fit * m.venueFit * m.timeFit, others.map(o => compat(m.id, o)));
+  return leastMiseryUtility(unitFit(m.fit) * unitFit(m.venueFit) * unitFit(m.timeFit),
+    others.map(o => compat(m.id, o)));
 }
 
 export interface PlanScore { score: number; u: Record<MemberId, number>; min: number; mean: number; familiarity: number; familiar: Record<MemberId, MemberId[]> }
@@ -225,13 +227,20 @@ export interface PlanScore { score: number; u: Record<MemberId, number>; min: nu
  */
 export function scorePlanGroup(members: readonly PlanMemberInput[], compat: (a: MemberId, b: MemberId) => number, familiar: (a: MemberId, b: MemberId) => boolean, pcfg: PlansConfig = DEFAULT_PLANS): PlanScore | null {
   const ids = members.map(m => m.id);
-  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (compat(ids[i]!, ids[j]!) === -Infinity) return null;
+  // An empty roster scored min=Infinity/mean=NaN; a duplicated member overwrote its own
+  // utility entry while double-counting familiarity. Neither is a scorable group.
+  if (ids.length === 0 || new Set(ids).size !== ids.length) return null;
+  const safeCompat = (a: MemberId, b: MemberId) => {
+    const v = compat(a, b);
+    return v === -Infinity ? -Infinity : Number.isFinite(v) ? v : 0;
+  };
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (safeCompat(ids[i]!, ids[j]!) === -Infinity) return null;
   const u: Record<MemberId, number> = {};
   const fam: Record<MemberId, MemberId[]> = {};
   let adj = 0;
   for (const m of members) {
     const others = ids.filter(x => x !== m.id);
-    u[m.id] = memberUtility(m, others, compat);
+    u[m.id] = memberUtility(m, others, safeCompat);
     fam[m.id] = others.filter(o => familiar(m.id, o));
     const f = fam[m.id]!.length, fresh = others.length - f;
     if (f === 1 && fresh >= 1) adj += pcfg.familiarity.oneBonus;
