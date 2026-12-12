@@ -1302,14 +1302,16 @@ export class Accounts {
         referral: referral ? "VerifiedReferral" : attemptedReferral ? "InvalidReferral" : "NoReferral",
       },
     });
-    if (membershipCheck.phase === "NeedsInvite") return { ok: false, error: "invite_only" };
     const statedAge = this.statedJoinAge(input, at);
     const enteredAge = readingAge(joinReading(input), at);
     const signupBirth = input.birthDate !== undefined && verifiedBrowserBirthMayBeKept(true, enteredAge)
       ? privateSignupBirth(input.birthDate, enteredAge) : undefined;
     const profile = signupBirth ? joinProfileText(input) : undefined;
     const recordedAge = signupBirth ? lowestAge(...(profile ? this.hooks.profileAges?.(profile) ?? [] : [])) : statedAge;
+    // spec/siteEnrollment.md: every join records its age statement before the age check,
+    // also when the join then stops for an unavailable invitation.
     if (recordedAge !== undefined) await this.recordAge(who.e164, person, recordedAge);
+    if (membershipCheck.phase === "NeedsInvite") return { ok: false, error: "invite_only" };
     const known = await this.knownAges(who.e164, person);
     const age = joinAgeCheck(statedAge, known.effective, app);
     const memberMissing = membershipCheck.rejoin && age.ok && !!person && existing?.state === "active" && !!this.hooks.memberExists
