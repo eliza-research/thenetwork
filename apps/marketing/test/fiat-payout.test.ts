@@ -213,7 +213,7 @@ describe("createLiveFiatPayoutTransport", () => {
     const transfer = { ...stripeTransfer, ...fields };
     const transport = createLiveFiatPayoutTransport({
       env: { STRIPE_SECRET_KEY: "sk_test_twin" },
-      fetchFn: async (_input, init) => Response.json(init?.method === "POST" ? transfer : { data: [transfer] }),
+      fetchFn: (_input, init) => Promise.resolve(Response.json(init?.method === "POST" ? transfer : { data: [transfer] })),
     });
     expect((await transport.dispatch(stripeClaim)).kind).toBe(dispatch);
     expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
