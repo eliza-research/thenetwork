@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseArrivalText } from "../src/meetup-coord.ts";
+import { parseArrivalText, sanitizeArrivalCue } from "../src/meetup-coord.ts";
 
 describe("parseArrivalText reads an hour and a half", () => {
   test("late reports keep the half hour", () => {
@@ -21,5 +21,22 @@ describe("parseArrivalText reads an hour and a half", () => {
     expect(parseArrivalText("running an hour late")).toEqual({ state: "late", etaMinutes: 60 });
     expect(parseArrivalText("running 10 min late")).toEqual({ state: "late", etaMinutes: 10 });
     expect(parseArrivalText("in 2 hours")).toEqual({ state: "en_route", etaMinutes: 90 });
+  });
+});
+
+describe("sanitizeArrivalCue handles", () => {
+  test("strips handles glued to punctuation, not only after whitespace", () => {
+    expect(sanitizeArrivalCue("by the door (@john_doe)")).not.toContain("john_doe");
+    expect(sanitizeArrivalCue("ig:@john_doe by the bar")).not.toContain("john_doe");
+    expect(sanitizeArrivalCue('find me "@john_doe" near the bar')).not.toContain("john_doe");
+    expect(sanitizeArrivalCue("(@john-doe) by the entrance")).not.toContain("doe");
+    expect(sanitizeArrivalCue("wearing a red jacket @john_doe")).toBe("wearing a red jacket");
+  });
+
+  test("keeps non-handle cues intact", () => {
+    expect(sanitizeArrivalCue("meet @ 5 by the door")).toBe("meet @ 5 by the door");
+    expect(sanitizeArrivalCue("table @5 near the bar")).toBe("table @5 near the bar");
+    expect(sanitizeArrivalCue("wearing a red jacket")).toBe("wearing a red jacket");
+    expect(sanitizeArrivalCue("email me john@example.com by the door")).not.toContain("john@example.com");
   });
 });
