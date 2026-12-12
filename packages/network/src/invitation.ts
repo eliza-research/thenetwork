@@ -113,7 +113,11 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
     else if (duration[3]) amount += 0.5;
   }
   const unitMonths = durationPerMonth[duration[2]!.toLowerCase()]!;
+  const before = text.slice(0, duration.index!);
   const rest = text.slice(duration.index! + duration[0].length);
+  const lowered = /\b(?:less than|fewer than|under|below|almost|nearly|not quite|not even|not yet|just under|shy of|short of)\s*$/i.test(before)
+    || (/^\s+yet\b/i.test(rest) && /(?:\bnot\b|n['’]t\b)[^.!?;,]*$/i.test(before));
+  const wholeMonths = (total: number) => Math.floor(total - (lowered ? 1e-6 : 0));
   const secondWithUnit = secondDurationWithUnit.exec(rest);
   const secondBare = secondWithUnit === null
     ? (/^\s*,?\s*and\s+(a\s+quarter|three\s+quarters?|half)(?:\s+of)?(?:\s+an?)?(?:\s+(day|week|month|year|decade)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
@@ -123,9 +127,9 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   if (second) {
     const sAmount = durationAmount(second[1]!);
     amount = amount * unitMonths + sAmount * durationPerMonth[(second[2] ?? duration[2])!.toLowerCase()]!;
-    return { durationMonths: Math.floor(amount), depth };
+    return { durationMonths: wholeMonths(amount), depth };
   }
-  return { durationMonths: Math.floor(amount * unitMonths), depth };
+  return { durationMonths: wholeMonths(amount * unitMonths), depth };
 }
 
 const unusualInviteLanguage = /\b(?:strangers?|met online|underage|minors?|pay(?:ing|ment)?|paid|cash|money|deposit|investment|recruit(?:ing|ment)?|mass invit(?:e|es|ing)|promot(?:e|ion|ing)|pitch(?:ing)?)\b/i;
