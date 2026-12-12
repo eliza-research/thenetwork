@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { allQuintShardHashes, importClosure, simBlockHash } from "./ci-hash.ts";
+import { allQuintShardHashes, importClosure, simBlockHash, simBlockInputs } from "./ci-hash.ts";
 import { plan } from "./ci-plan.ts";
 import { assignShards, fileWeight, isBrowserTestFile, needsIsolation, parseVitestListOutput } from "./vitest-shard.ts";
 
@@ -111,6 +111,8 @@ describe("CI performance tooling", () => {
     expect(net1).toBe(net2);
     expect(match).toMatch(/^[0-9a-f]{24}$/);
     expect(match).not.toBe(net1);
+    expect(simBlockInputs("age-liar")).toContain("packages/sim/src/apps/corp/ageLiar.ts");
+    expect(() => simBlockHash("no-such-block")).toThrow("scripts/sim/no-such-block.ts");
 
     const tree = mkdtempSync(join(tmpdir(), "ci-hash-"));
     try {
