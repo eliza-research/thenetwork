@@ -133,6 +133,25 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand reads a $0 listing as free and a sub-dollar price as paid", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    for (const text of ["list couch $0", "list couch $0.00", "list couch $ 0"]) {
+      const result = parseExchangeCommand(text, ctx);
+      expect(result.kind).toBe("command");
+      if (result.kind === "command" && result.command.kind === "create") {
+        expect(result.command.draft.mode).toBe("free");
+        expect(result.command.draft.subCategory).toBe("items_free");
+        expect(result.command.draft.priceCents).toBe(0);
+      }
+    }
+    const stickers = parseExchangeCommand("sell stickers $0.50", ctx);
+    expect(stickers.kind).toBe("command");
+    if (stickers.kind === "command" && stickers.command.kind === "create") {
+      expect(stickers.command.draft.mode).toBe("paid_in_person");
+      expect(stickers.command.draft.priceCents).toBe(50);
+    }
+  });
+
   test("parseExchangeCommand reads selling gear as an item sale, not a rental", () => {
     const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
     const sale = parseExchangeCommand("selling my drill $40", ctx);
