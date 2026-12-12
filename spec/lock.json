@@ -2190,7 +2190,7 @@
       ],
       "Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first": [
         "395caa9e6c10",
-        "73dbcffaaeb7"
+        "2bbf1fb35de8"
       ],
       "## Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance": [
         "303f58ac0bd7"
@@ -2198,7 +2198,7 @@
       "Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance / Pool issuance and Digital Member Assembly enforce 50/50 balance, vote caps, and adult-only ownership": [
         "2cd131dfb4b2",
         "3968dc9dfd83",
-        "7d5811fdc001"
+        "f2b0009d26ad"
       ],
       "## Story: Sequence securities offerings under SEC Rule 152": [
         "b806cbcac8f1"
@@ -2206,7 +2206,15 @@
       "Story: Sequence securities offerings under SEC Rule 152 / Rule 152 sequence lock forbids concurrent offerings across 506(b), 506(c), Reg CF, and Reg A+": [
         "45e8db765519",
         "dab6cbaf050e",
-        "afd895698840"
+        "0811f12c2d74"
+      ],
+      "## Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle": [
+        "64787a63cf3e"
+      ],
+      "Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review": [
+        "7d729f6d98bd",
+        "44be2d5d33e9",
+        "0811f12c2d74"
       ]
     },
     "spec/corpVideoOutreach.md": {
