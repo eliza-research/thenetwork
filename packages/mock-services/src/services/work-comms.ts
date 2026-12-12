@@ -740,6 +740,12 @@ export async function handleWorkCommsRequest(
         response: jsonResponse({ ok: false, error: "meeting_not_found" }, 404),
       };
     }
+    if (existing.status === "cancelled") {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ ok: false, error: "meeting_cancelled" }, 409),
+      };
+    }
     const body = await parseJsonBody(req);
     const participant = typeof body?.participant === "string" ? body.participant.trim() : "";
     const rawStatus = typeof body?.status === "string" ? body.status.trim().toLowerCase() : "accepted";
@@ -792,6 +798,24 @@ export async function handleWorkCommsRequest(
           service: "work_comms",
           response: jsonResponse({ ok: false, error: "invalid_json" }, 400),
         };
+      }
+      if (existing.status === "cancelled") {
+        const wouldChange =
+          (typeof body.title === "string" && body.title.trim()) ||
+          (typeof body.topic === "string" && body.topic.trim()) ||
+          (typeof body.startAt === "number" && Number.isFinite(body.startAt)) ||
+          (typeof body.startAtMs === "number" && Number.isFinite(body.startAtMs)) ||
+          (typeof body.startTime === "string" && Number.isFinite(Date.parse(body.startTime))) ||
+          (typeof body.durationMinutes === "number" && body.durationMinutes > 0) ||
+          Array.isArray(body.participants) ||
+          body.status === "scheduled" ||
+          body.status === "rescheduled";
+        if (wouldChange) {
+          return {
+            service: "work_comms",
+            response: jsonResponse({ ok: false, error: "meeting_cancelled" }, 409),
+          };
+        }
       }
       if (typeof body.title === "string" && body.title.trim()) existing.title = body.title.trim();
       if (typeof body.topic === "string" && body.topic.trim()) existing.title = body.topic.trim();
