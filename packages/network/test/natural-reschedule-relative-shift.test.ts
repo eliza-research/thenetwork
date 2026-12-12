@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOUR, MINUTE } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE } from "@thenetwork/core";
 import { parseNaturalReschedule } from "../src/rescheduling.ts";
 
 const NOW_MS = Date.UTC(2026, 9, 5, 16, 0);
@@ -182,5 +182,44 @@ describe("parseNaturalReschedule relative duration shifts", () => {
       .toBeUndefined();
     expect(parseNaturalReschedule("move it two days later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toBeUndefined();
+  });
+
+  it("reads delay/postpone by-amount shifts as later shifts", () => {
+    expect(parseNaturalReschedule("delay it by 2 hours", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * HOUR });
+    expect(parseNaturalReschedule("can we delay it by an hour?", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + HOUR });
+    expect(parseNaturalReschedule("delay the meeting by 30 minutes", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("delay it by an hour and a half", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 90 * MINUTE });
+    expect(parseNaturalReschedule("delay it by half an hour", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("postpone it by 2 hours", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * HOUR });
+    expect(parseNaturalReschedule("postpone the meeting by 30 minutes", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 30 * MINUTE });
+    expect(parseNaturalReschedule("can we postpone it by an hour?", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + HOUR });
+    expect(parseNaturalReschedule("delay it by 2 hours later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * HOUR });
+    expect(parseNaturalReschedule("delay it 2 hours later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * HOUR });
+    // Negated, bare, and arrival forms stay silent.
+    expect(parseNaturalReschedule("don't delay it by an hour", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toBeUndefined();
+    expect(parseNaturalReschedule("do not postpone it by 2 hours", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toBeUndefined();
+    expect(parseNaturalReschedule("delay it by 2", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toBeUndefined();
+    expect(parseNaturalReschedule("delay the meeting", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toBeUndefined();
+    expect(parseNaturalReschedule("Running 10 minutes late, almost there", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toBeUndefined();
+    // The same cue lets delay/postpone name a target day.
+    expect(parseNaturalReschedule("delay it to Friday", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * DAY });
+    expect(parseNaturalReschedule("postpone it to tomorrow", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - DAY }); // "tomorrow" anchors at now (Mon), not at the original (Wed)
   });
 });
