@@ -158,6 +158,41 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(sfFallbacks.some(v => isVenueAllAges(v))).toBe(true);
   });
 
+  test.each([
+    ["then moved to Austin", "Austin"],
+    ["I just moved to Austin", "Austin"],
+    ["now I’m visiting Austin", "Austin"],
+    ["my sister is visiting Austin", undefined],
+    ["my sister and I moved to Austin", "Austin"],
+    ["I never liked it and moved to Austin", "Austin"],
+    ["we moved to Austin", "Austin"],
+    ["Alex moved to Austin", undefined],
+    ["my sister moved to Austin", undefined],
+    ["my wife moved to Austin", undefined],
+    ["she moved to Austin", undefined],
+    ["she said “I moved to Austin”", undefined],
+    ["I haven't moved to Austin", undefined],
+    ["I never moved to Austin", undefined],
+    ["I'm not moving to Austin", undefined],
+  ] as const)("routes a later move only for the member: %s", (move, targetCity) => {
+    const phrase = `I moved to Chicago and ${move} and I want cool events`;
+    expect(soloConciergeRequest(phrase, "chicago")).toEqual({
+      period: "next seven days",
+      ...(targetCity ? { targetCity } : {}),
+    });
+    expect(extractProfile(phrase, "chicago").targetCity).toBe(targetCity);
+  });
+
+  test.each([
+    "I'd like to know if there are events in Austin",
+    "my weekend plans in Austin",
+    "we want to make our weekend plans in Austin",
+    "my friends and I want events in Austin",
+  ])("keeps the requested location for %s", phrase => {
+    expect(extractTargetCity(phrase)).toBe("Austin");
+    expect(extractProfile(phrase).targetCity).toBe("Austin");
+  });
+
   test("extractTargetCity keeps non-ASCII city names whole", () => {
     expect(extractTargetCity("I just moved to São Paulo and want cool events")).toBe("São Paulo");
     expect(extractTargetCity("I just moved to Sa\u0303o Paulo")).toBe("Sa\u0303o Paulo");
