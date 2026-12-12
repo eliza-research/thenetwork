@@ -94,7 +94,9 @@ export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite =
   return fallbackOnsite ? "onsite" : undefined;
 }
 
-const NO_SPONSORSHIP = /\bno (?:visa )?sponsorship(?:\s+available)?\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/gi;
+const SPONSORING = "sponsoring(?=$|[.,;!?]| (?:visas?|candidates?|applicants?)\\b)";
+const NO_SPONSORSHIP = new RegExp(String.raw`\bno (?:visa )?sponsorship(?: available)?\b|\b(?:visa )?sponsorship (?:is )?(?:(?:not|no longer) (?:available|provided|offered)|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not|no longer|never) (?:(?:offer|provide) (?:visa )?sponsorship|sponsor)\b|\b(?:cant|wont|dont) sponsor\b|(?:\bnot|\bno longer|\bnever|n't) (?:(?:offering|providing) (?:visa )?sponsorship\b|${SPONSORING})`, "gi");
+const SPONSORSHIP_OFFER = new RegExp(String.raw`\b(?:can|will|we) sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes|provided|offered)\b|\b(?:we(?: are|'re)?|can|will) (?:now )?(?:offer|provide|offering|providing) (?:visa )?sponsorship\b|\bwe(?: are|'re) (?:now )?${SPONSORING}`, "i");
 const PAY_RANGE = /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s*(?:-|–|—|to)\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
 const PAY_BETWEEN = /\bbetween\s+(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s+and\s+(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
 const NON_YEARLY_PAY_LEAD = /\b(?:(?:hourly|daily|weekly|bi[- ]?weekly|monthly)(?:\s+(?:pay|rate|salary|compensation))?|bonus)(?:\s+(?:is|of))?\s*[:=]?\s*$/i;
@@ -115,9 +117,12 @@ function payRange(text: string): [number, number] | undefined {
     if (!amounts.some(amount => /[$k]/i.test(amount))) continue;
     if (NON_YEARLY_PAY_LEAD.test(text.slice(0, hit.index)) || NON_YEARLY_PAY_TAIL.test(text.slice(hit.index + hit[0].length))) continue;
     const sharedK = amounts.some(amount => /k$/i.test(amount.trim()));
-    const [low, high] = amounts.map(amount => {
-      const value = Number(amount.replace(/[$,\sk]/gi, ""));
-      return /k$/i.test(amount.trim()) || (sharedK && value < 1000 && !amount.includes(",")) ? value : value / 1000;
+    const values = amounts.map(amount => Number(amount.replace(/[$,\sk]/gi, "")));
+    const fullDollarHigh = values[1]! >= 10_000 && !/[+/−-]$/.test(text.slice(0, hit.index));
+    const [low, high] = amounts.map((amount, index) => {
+      const value = values[index]!;
+      const inferred = sharedK || (index === 0 && fullDollarHigh);
+      return /k$/i.test(amount.trim()) || (inferred && value < 1000 && !amount.includes(",")) ? value : value / 1000;
     }) as [number, number];
     // spec/postingPolicy.md, "The low end of the pay range comes first"
     if (payRangeAllowed(low, high)) return [low, high];
@@ -158,10 +163,19 @@ function updatePosting(t: string): RegExpExecArray | undefined {
   return hasJobField ? update : undefined;
 }
 
+const CLOSE_REFUSAL =
+  /\b(?:don'?t|do\s+not|never)(?:\s+(?:close|take\s+down|remove|cancel|delete)\b|(?:\s+do(?:\s+(?:it|that|this))?)?(?:[,\s]+(?:please|thanks|thank\s+you))?\s*[.!?]*\s*$)|\bnever\s*mind\b|\bkeep\s+(?:it|this|that|the\s+post)\s+open\b/i;
+
+function closePosting(t: string): RegExpExecArray | undefined {
+  const close = CLOSE_POSTING.exec(t);
+  if (!close || CLOSE_REFUSAL.test(t)) return undefined;
+  return close;
+}
+
 function filledPosting(t: string): RegExpExecArray | undefined {
   const filled = FILLED_POSTING.exec(t);
   if (!filled) return undefined;
-  if (/\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
+  if (CLOSE_REFUSAL.test(t) || /\?\s*$/.test(t.trim())
     || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
   return filled;
 }
@@ -180,7 +194,7 @@ function isBareHiringPost(t: string): boolean {
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
+  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || closePosting(t) !== undefined || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -238,14 +252,21 @@ export function parsePosting(body: string): PostingDraft {
     }
   }
   const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
-  const must = /\bmust(?:[- ]haves?|\s+have|\s+know)?\s*:?\s*([^.;]+?)(?=\.|;|\bnice[- ]to[- ]haves?\b|$)/i.exec(t);
-  if (must) d.must = list(must[1]!).map(x => { const m = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x); return { skill: slug(m?.[1] || x), level: m?.[2] ? Number(m[2]) : 2 }; }).filter(x => x.skill);
-  const nice = /\bnice[- ]to[- ]haves?\s*:?\s*([^.;]+)/i.exec(t);
-  if (nice) d.nice = list(nice[1]!).map(slug).filter(Boolean);
-  // Skill lists can carry levels and seniority words that do not describe the role.
+  const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
-  for (const section of [must, nice]) if (section) {
-    roleText = roleText.slice(0, section.index) + " ".repeat(section[0].length) + roleText.slice(section.index + section[0].length);
+  for (const [i, label] of labels.entries()) {
+    const start = label.index + label[0].length;
+    const section = t.slice(start, labels[i + 1]?.index).split(/[.;]/, 1)[0]!;
+    const skills = list(section);
+    if (!skills.length) continue;
+    if (label[1]) {
+      d.must = [...(d.must ?? []), ...skills.map(x => {
+        const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
+        return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
+      }).filter(x => x.skill)];
+    } else d.nice = [...(d.nice ?? []), ...skills.map(slug).filter(Boolean)];
+    const end = start + section.length;
+    roleText = roleText.slice(0, label.index) + " ".repeat(end - label.index) + roleText.slice(end);
   }
   if (!pay && STATED_PAY.test(roleText)) {
     d.payMin = undefined;
@@ -256,8 +277,8 @@ export function parsePosting(body: string): PostingDraft {
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
-  if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not (?:available|provided|offered)|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:(?:offer|provide) (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
-  else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes|provided|offered)\b|\b(?:we(?: are)?|can|will)\s+(?:offer|provide|offering|providing)\s+(?:visa\s+)?sponsorship\b/i.test(t)) d.sponsors = true;
+  if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
+  else if (SPONSORSHIP_OFFER.test(t)) d.sponsors = true;
   const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");
   if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
   else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
@@ -401,11 +422,14 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
 export function postingReplyQualified(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
   const t = commandText(body).replace(/\s+/g, " ").trim();
   if (!draft.close && refusesDraftMode(t, draft)) return true;
-  if (draft.close && namedPostings(t, open).some(p => p.id !== draft.id)) return true;
+  if (draft.close && (CLOSE_REFUSAL.test(t) || namedPostings(t, open).some(p => p.id !== draft.id))) return true;
   let stripped = t.replace(BENIGN_POSTING_CONFIRM, " ");
   if (!draft.close) {
     stripped = stripped.replace(REFUSED_MODE, " ");
-    if (draft.sponsors === false) stripped = stripped.replace(NO_SPONSORSHIP, " ");
+    if (draft.sponsors === false) {
+      stripped = stripped.replace(NO_SPONSORSHIP, " ");
+      if (SPONSORSHIP_OFFER.test(stripped)) return true;
+    }
   }
   return POSTING_REPLY_QUALIFIER.test(stripped) || /\b(?:not|no|neither|nor)\b/i.test(stripped);
 }
@@ -444,7 +468,7 @@ export function readPostingText(body: string, ctx: {
 }): IntakeStep | undefined {
   const t = commandText(body);
   const update = updatePosting(t);
-  const close = CLOSE_POSTING.exec(t);
+  const close = closePosting(t);
   let filled = filledPosting(t);
   if (filled && !close && !/^\s*we\s+/i.test(t)) {
     const open = ctx.postings.filter(p => p.active);
@@ -461,6 +485,7 @@ export function readPostingText(body: string, ctx: {
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
 
+  if (pending?.close && CLOSE_REFUSAL.test(t)) return { text: POSTING_COPY.dropped, ready: false };
   if (close || filled || pending?.close) {
     const open = ctx.postings.filter(p => p.active);
     if (!open.length) return { text: POSTING_COPY.nothingToClose, ready: false };

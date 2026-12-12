@@ -273,6 +273,122 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(person!.lowestAge).toBe(15);
   });
 
+  test("an invite_only join still records its age statement (spec/siteEnrollment.md)", async () => {
+    const c = make(store), phone = newPhone();
+    const ntwrk = await login(c, "ntwrk", phone);
+    expect((await join(c, "ntwrk", ntwrk, 15)).body.error).toBe("invite_only");
+    const slop = await login(c, "slop", phone);
+    expect((await join(c, "slop", slop, 25)).status).toBe(200);
+    expect(c.ages.at(-1)).toBe(15);
+    expect((await c.api.accounts.personFor(phone))!.lowestAge).toBe(15);
+  });
+
+  test.each([
+    { inviteToken: undefined, error: "invite_only" },
+    { inviteToken: "unavailable", error: "invalid_invitation" },
+    { inviteToken: null, error: "invalid_invitation" },
+  ])("a browser refusal keeps only the coarse age floor on $error", async ({ inviteToken, error }) => {
+    const c = make(store), phone = newPhone();
+    const cookie = await login(c, "ntwrk", phone);
+    const body = { firstName: "Sam", birthdate: "2011-03-15", consent: consentOf("ntwrk"), inviteToken };
+    const stale = await call(c, "ntwrk", "POST", "/api/join", { ...body, signupView: "stale" }, cookie);
+    expect(stale.body.error).toBe("account_changed");
+    expect(await store.ageFloorRecord(c.api.accounts.phoneHash(phone))).toBeUndefined();
+    const denied = await call(c, "ntwrk", "POST", "/api/join", body, cookie);
+    expect(denied.body.error).toBe(error);
+    expect(await store.findPhone(phone)).toBeUndefined();
+    expect(await store.lastConsent(phone, "ntwrk")).toEqual({});
+    const floor = await store.ageFloorRecord(c.api.accounts.phoneHash(phone));
+    expect(floor).toMatchObject({ age: 15, firstExact: false });
+    expect(floor!.readings!.upper - floor!.readings!.lower).toBe(10000);
+    expect(c.joined).toEqual([]);
+    expect((await join(c, "slop", await login(c, "slop", phone), 25)).status).toBe(200);
+    expect(c.ages).toEqual([15]);
+  });
+
+  test.each([
+    { inviteToken: undefined, refusal: { error: "invite_only", message: APPS.ntwrk.brand.inviteOnly } },
+    { inviteToken: null, refusal: { error: "invalid_invitation" } },
+  ])("a refused invite ($inviteToken) ends underage unbound sessions", async ({ inviteToken, refusal }) => {
+    const c = make(store), phone = newPhone();
+    const cookie = await login(c, "ntwrk", phone);
+    const other = await login(c, "slop", phone);
+    const denied = await call(c, "ntwrk", "POST", "/api/join", { firstName: "Sam", age: 12, consent: consentOf("ntwrk"), inviteToken }, cookie);
+    expect(denied.body).toEqual({ ok: false, ...refusal });
+    expect(denied.setCookie).toContain("Max-Age=0");
+    expect((await call(c, "ntwrk", "GET", "/api/me", undefined, cookie)).status).toBe(401);
+    expect((await join(c, "slop", other, 25)).status).toBe(401);
+    expect((await join(c, "slop", await login(c, "slop", phone), 25)).body.error).toBe("under_age");
+    expect(await store.findPhone(phone)).toBeUndefined();
+  });
+
+  test.each([false, true])("an invitation lost at commit keeps a numeric age only for its current owner (held=$0)", async held => {
+    const phone = newPhone();
+    const c: Ctx = make(store, {
+      findInvitation: async () => ({ tokenHash: "test-hash", inviterMemberId: "ntwrk_inviter" }),
+      commitReferredJoin: async () => {
+        if (held) await store.setPhoneHold(phone, "recycled_number", c.clock.t);
+        throw new InvitationUnavailable();
+      },
+    });
+    const body = { firstName: "Sam", birthdate: "2011-03-15", consent: consentOf("ntwrk"), inviteToken: "unavailable-at-commit" };
+    const denied = await call(c, "ntwrk", "POST", "/api/join", body, await login(c, "ntwrk", phone));
+    expect(denied.body).toEqual({ ok: false, error: "invalid_invitation" });
+    expect(await store.lastConsent(phone, "ntwrk")).toEqual({});
+    const owner = (await store.findPhone(phone))!;
+    expect(await store.getMembership(owner.personId, "ntwrk")).toBeUndefined();
+    const age = await store.ageStanding(owner.personId, c.api.accounts.phoneHash(phone));
+    expect(age.signup).toBeUndefined();
+    expect(age.person?.birth?.birthDate ?? null).toBeNull();
+    if (held) {
+      expect(age.floor).toBeUndefined();
+      expect(age.person?.lowestAge).toBeNull();
+      return;
+    }
+    expect(age.floor).toMatchObject({ age: 15, firstExact: false });
+    expect(age.person?.lowestAge).toBe(15);
+    expect((await join(c, "slop", await login(c, "slop", phone), 25)).status).toBe(200);
+    expect(c.ages).toEqual([15]);
+  });
+
+  test("an invitation lookup cannot use a session ended in the meantime to lower a phone's age", async () => {
+    const phone = newPhone();
+    let cookie: string;
+    const c: Ctx = make(store, {
+      findInvitation: async () => {
+        await call(c, "ntwrk", "POST", "/api/auth/logout", {}, cookie);
+        return undefined;
+      },
+      commitReferredJoin: async () => { throw new InvitationUnavailable(); },
+    });
+    cookie = await login(c, "ntwrk", phone);
+    const body = { firstName: "Sam", age: 12, consent: consentOf("ntwrk"), inviteToken: "unavailable" };
+    expect((await call(c, "ntwrk", "POST", "/api/join", body, cookie)).body.error).toBe("account_changed");
+    expect(await store.ageFloorRecord(c.api.accounts.phoneHash(phone))).toBeUndefined();
+  });
+
+  test("a successful birth date signup advances on the birthday without a refusal floor", async () => {
+    const c = make(store), phone = newPhone();
+    const body = { firstName: "Sam", birthdate: "2010-10-11", consent: consentOf("slop") };
+    expect((await call(c, "slop", "POST", "/api/join", body, await login(c, "slop", phone))).status).toBe(200);
+    const person = await c.api.accounts.personFor(phone);
+    expect(await store.ageFloorRecord(c.api.accounts.phoneHash(phone))).toBeUndefined();
+    expect(await c.api.accounts.lowestAge(phone, person)).toBe(15);
+    c.clock.t = Date.UTC(2026, 9, 12, 15);
+    expect(await c.api.accounts.lowestAge(phone, person)).toBe(16);
+  });
+
+  test("an underage statement at a missing invitation removes an existing membership", async () => {
+    const c = make(store), phone = newPhone();
+    expect((await join(c, "slop", await login(c, "slop", phone), 25)).status).toBe(200);
+    const person = await c.api.accounts.personFor(phone);
+    expect((await join(c, "ntwrk", await login(c, "ntwrk", phone), 12)).body.error).toBe("invite_only");
+    expect(c.forgotten).toEqual(c.joined);
+    expect((await store.getMembership(person!.id, "slop"))?.state).toBe("removed");
+    expect(await c.api.accounts.optedIn("slop", phone)).toBe(false);
+    expect(await store.getMembership(person!.id, "ntwrk")).toBeUndefined();
+  });
+
   test("a second app finds the same person; export holds only that app; leave one app keeps the other", async () => {
     const c = make(store), phone = newPhone();
     await join(c, "friends", await login(c, "friends", phone), 31, "Ben");

@@ -269,3 +269,39 @@ test("a standalone commitment answers the post-plan again question as yes", () =
     "sounds good, but not with them",
   ]) expect(planAgainOf(reply), reply).toBe("no");
 });
+
+test("opposition to another meeting declines both pair and group repeats", () => {
+  for (const reply of [
+    "I'm against meeting again", "I'm against seeing her again", "dead against doing it again",
+    "I'm against it", "I’m against another meeting", "I'd meet again. Actually I'm against meeting again.",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(false);
+    expect(planAgainOf(reply), reply).toBe("no");
+    expect(explicitRepeatRequest(reply), reply).toBe(false);
+  }
+  expect(feedbackOf("I'm against the venue").again).toBe(false);
+  for (const reply of [
+    "I was against the venue but I'd meet again",
+    "I was against the early start so I'd meet again later in the day",
+    "I was against the venue, I'd meet again elsewhere",
+    "I was against the venue and would meet again elsewhere",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(true);
+    expect(planAgainOf(reply), reply).toBe("yes");
+  }
+});
+
+test("a final refusal overrides an earlier repeat request in saved feedback", async () => {
+  const { feedback, post } = await feedbackWorld("I'd meet again. Actually I'm against meeting again.");
+  expect(feedback?.wouldMeetAgain).toBe(false);
+  expect(feedback?.repeatConsent).not.toBe(true);
+  expect(post?.again).toBe(false);
+  expect(post?.worthwhile).not.toBe(true);
+});
+
+test("an objection to the venue leaves a separate repeat request intact", async () => {
+  const { feedback, post } = await feedbackWorld("I was against the venue. I'd meet again.");
+  expect(feedback?.wouldMeetAgain).toBe(true);
+  expect(feedback?.repeatConsent).toBe(true);
+  expect(post?.again).toBe(true);
+});
