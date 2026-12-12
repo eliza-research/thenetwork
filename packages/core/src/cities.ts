@@ -1345,7 +1345,9 @@ const MIAMI_SPEC: CitySpec = {
 // ---- Registry & Pre-Indexed Lookup Tables ----
 
 function normText(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9\s/-]+/g, " ").replace(/\s+/g, " ").trim();
+  // An apostrophe inside a name joins its letters ("Hell's Kitchen" -> "hells
+  // kitchen", the alias spelling), it does not split the word in two.
+  return text.toLowerCase().replace(/['\u2019\u02bc]/g, "").replace(/[^a-z0-9\s/-]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
 interface NeighborhoodSubstringEntry {
