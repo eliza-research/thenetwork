@@ -121,6 +121,9 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
   expect(parseLateArrivalReport("I’m running 10 minutes behind schedule")).toEqual({ isLate: true, etaMinutes: 10 });
   expect(parseLateArrivalReport("running behind schedule")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’m behind schedule on rent")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("I’m behind schedule")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I am behind schedule")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("sorry, behind schedule")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’ll be a bit late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’ll be a little late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("running a little bit late")).toEqual({ isLate: true });
