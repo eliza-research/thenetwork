@@ -64,6 +64,7 @@ const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+dea
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
+const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
 const LANGUAGE_REMOVAL_RE = /\b(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)\b/i;
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
@@ -112,11 +113,23 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   const rejectedMinor = new Set<string>();
 
   let cursor = 0;
-  for (const rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
+  for (let rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
     const clauseStart = trimmed.indexOf(rawClause, cursor);
     cursor = clauseStart + rawClause.length;
     if (clauseStart >= 0 && quoteOpen[clauseStart]) continue;
-    if (THIRD_PARTY_RE.test(rawClause)) continue;
+    const thirdParty = THIRD_PARTY_RE.exec(rawClause);
+    if (thirdParty) {
+      const beforeThirdParty = rawClause.slice(0, thirdParty.index);
+      const separator = /(?:,|\bwith|\band)\s*$/i.exec(beforeThirdParty);
+      const companion = rawClause.slice(thirdParty.index).trimEnd();
+      if (!separator || /\b(?:said|says|told|wrote|asked|texted)\b/i.test(companion)) continue;
+      rawClause = beforeThirdParty.slice(0, separator.index);
+      const claim = normalizeTagPhrase(rawClause);
+      const self = SELF_TAG_RE.exec(claim);
+      if (!self && (separator[0].trim().toLowerCase() !== "with" || companion !== thirdParty[0])) continue;
+      const aliases = claim.slice(self?.[0].length ?? 0);
+      if (!aliases.split(" and ").every(phrase => TAG_ALIASES.has(phrase))) continue;
+    }
 
     const norm = normalizeTagPhrase(rawClause);
     if (!norm) continue;
