@@ -136,11 +136,16 @@ describe("SQL analytics guard", () => {
 });
 
 describe("outreach heatmap local time", () => {
-  it("buckets feed outreach by the member city's local day and hour, not UTC", () => {
+  it("buckets feed outreach by the member city's local Mon=0 day and hour, not UTC", () => {
     // 2026-12-08T03:00Z is Monday 19:00 in San Francisco and Monday 22:00 in New York.
     const t = Date.UTC(2026, 11, 8, 3, 0, 0);
     const member = (id: string, city: string) => ({
-      id, city, joined: true, joinedAt: t - 40 * DAY, minor: false, state: "active",
+      id,
+      city,
+      joined: true,
+      joinedAt: t - 40 * DAY,
+      minor: false,
+      state: "active",
       counters: { msgsIn: 0, msgsOut: 0, proactive: 0, proposals: 0, accepted: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 },
     });
     const state = {
