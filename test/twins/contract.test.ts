@@ -123,7 +123,7 @@ import {
 } from "../../packages/platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
-import { startMockServices } from "../../packages/mock-services/src/index.ts";
+import { registerS3Bucket, startMockServices } from "../../packages/mock-services/src/index.ts";
 import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "./index.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 16, 0, 0);
@@ -740,26 +740,6 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(readBack[0]).toBe(0x01);
     expect(readBack[readBack.length - 1]).toBe(0x99);
 
-    const presigned = createPresignedSigV4Url({
-      url: `${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`,
-      credentials: backupsBucket,
-      nowMs: clock.now(),
-      expiresSec: 60,
-    });
-    const presignOk = await fetch(presigned);
-    expect(presignOk.status).toBe(200);
-    expect(await presignOk.text()).toBe("A");
-
-    const tamperedPresign = `${presigned.slice(0, -4)}0000`;
-    expect((await fetch(tamperedPresign)).status).toBe(403);
-
-    clock.advance(61_000);
-    const expiredPresign = await fetch(presigned);
-    expect(expiredPresign.status).toBe(403);
-    const expiredBody = await expiredPresign.text();
-    expect(expiredBody).toContain("<Code>AccessDenied</Code>");
-    expect(expiredBody).toContain("Request has expired");
-
     const unauth = await fetch(`${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`);
     expect(unauth.status).toBe(400);
     expect(await unauth.text()).toContain("<Code>InvalidArgument</Code><Message>Authorization</Message>");
@@ -768,6 +748,38 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     fleet.r2.setPublicLeak(backupsBucket.bucket, true);
     await expect(assertBucketPrivate({ prefix: "backup-check", env: fleet.env() })).rejects.toThrow(/readable without credentials/);
+  });
+
+  test("R2 presigned reads expire with AccessDenied on the standalone and mounted servers", async () => {
+    const mock = await startMockServices({ port: 0, clock });
+    try {
+      const bucket = fleet.r2.backupsBucket;
+      registerS3Bucket(mock.registry.session("default"), bucket);
+      for (const endpoint of [fleet.r2.endpoint, `${mock.url}/s3`]) {
+        const store = new ObjectStore({ ...bucket, endpoint, region: "auto" });
+        await store.write("p/a.txt", "A", { type: "text/plain" });
+        const presigned = createPresignedSigV4Url({
+          url: `${endpoint}/${bucket.bucket}/p/a.txt`,
+          credentials: bucket,
+          nowMs: clock.now(),
+          expiresSec: 60,
+        });
+        const valid = await fetch(presigned);
+        expect(valid.status).toBe(200);
+        expect(await valid.text()).toBe("A");
+        const tampered = presigned.slice(0, -1) + (presigned.endsWith("0") ? "1" : "0");
+        expect((await fetch(tampered)).status).toBe(403);
+
+        clock.advance(61_000);
+        const expired = await fetch(presigned);
+        expect(expired.status).toBe(403);
+        const body = await expired.text();
+        expect(body).toContain("<Code>AccessDenied</Code>");
+        expect(body).toContain("Request has expired");
+      }
+    } finally {
+      await mock.stop();
+    }
   });
 
   test("Venues twin via GooglePlacesProvider and YelpFusionProvider using env base URL overrides", async () => {
