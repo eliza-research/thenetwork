@@ -16,3 +16,9 @@ test("existing opening forms are unchanged", () => {
   expect(parsePosting("We're hiring 2 data analysts, $90k-$120k, remote").openings).toBe(2);
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").openings).toBeUndefined();
 });
+
+test("a loose label does not override or invent an opening count", () => {
+  expect(parsePosting(base + "Role: 2 days a week in office, 3 openings").openings).toBe(3);
+  expect(parsePosting(base + "Position: 3 days onsite").openings).toBeUndefined();
+  expect(parsePosting(base + "Role: no degree needed").openings).toBeUndefined();
+});
