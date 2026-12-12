@@ -417,6 +417,26 @@ test.each([
   expect(parseLateArrivalReport(body)).toEqual({ isLate: true, etaMinutes });
 });
 
+test("asking about a trip cannot announce the sender’s own arrival", async () => {
+  const { world, meetingAt } = await booked(["a", "b"]);
+  world.clock.set(meetingAt - 10 * MINUTE);
+  const mark = world.mark();
+  const received = () => world.sent.slice(mark).filter(message => message.to === "b").map(message => message.body);
+  for (const [index, body] of [
+    "Are you on the way in 15 minutes?",
+    "Will you be there in fifteen minutes",
+    "Are you running 10 minutes late?",
+    "On the way?",
+    "15 minutes out?",
+  ].entries()) {
+    await report(world, `unsigned:a:trip:${index}`, body);
+    await report(world, `signed:a:trip:${index}`, body);
+    expect(received(), body).toEqual([]);
+  }
+  await report(world, "signed:a:travel", "I’m on the way in 15 minutes. Are you nearby?");
+  expect(received()).toEqual(["Ana is on the way (about 15 min out)."]);
+});
+
 test("a question, history or third-person estimate cannot trigger a named relay", async () => {
   const { world, meetingAt } = await booked(["a", "b"]);
   world.clock.set(meetingAt - 10 * MINUTE);
