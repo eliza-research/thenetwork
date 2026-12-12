@@ -1061,3 +1061,15 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     expect(sentEmails).toEqual([emailGigOppId]);
   });
 });
+
+
+test("an organic mention that only differs in punctuation keeps the existing venue record", () => {
+  const vm = new VenueManager({ seedVenues: [] });
+  const added = vm.recordOrganicMention("sf", "Blue Bottle Coffee", "Hayes Valley");
+  vm.quarantineVenue(added.id, "m1", START);
+  expect(vm.getVenue(added.id)?.status).toBe("suspect_closed");
+  const again = vm.recordOrganicMention("sf", "Blue-Bottle Coffee", "Mission");
+  expect(again.id).toBe(added.id);
+  expect(again.name).toBe("Blue Bottle Coffee");
+  expect(vm.getVenue(added.id)?.status).toBe("suspect_closed");
+});
