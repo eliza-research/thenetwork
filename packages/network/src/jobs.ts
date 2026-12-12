@@ -253,8 +253,9 @@ export function parsePosting(body: string): PostingDraft {
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not (?:available|provided|offered)|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:(?:offer|provide) (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
   else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes|provided|offered)\b|\b(?:we(?: are)?|can|will)\s+(?:offer|provide|offering|providing)\s+(?:visa\s+)?sponsorship\b/i.test(t)) d.sponsors = true;
-  if (/\bfull[- ]time\b/i.test(roleText)) d.jobType = "full_time";
-  else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
+  const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");
+  if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
+  else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
   else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
   const zoneText = t
