@@ -584,6 +584,15 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
         text: "Never sent",
         idempotencyKey: "tn:missing-1",
       }),
+    ).rejects.toMatchObject({ name: ChannelSendError.name, failure: "retryable" });
+
+    await expect(
+      adapter.receipt({
+        to: "+12125550199",
+        text: "Never sent",
+        idempotencyKey: "tn:missing-1",
+        providerMessageId: "msg_missing",
+      }),
     ).rejects.toMatchObject({ name: ChannelSendError.name, code: "not_found", status: 404 });
   });
 
