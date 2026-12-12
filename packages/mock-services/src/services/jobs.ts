@@ -901,10 +901,20 @@ export async function handleJobsRequest(
     }
     const body = await parseJsonBody(req);
     const next = verb === "accept" ? "accepted" : verb === "complete" ? "completed" : verb === "cancel" ? "cancelled" : strField(body, "status", "accepted");
-    if (next === "requested" || next === "accepted" || next === "completed" || next === "cancelled") {
-      existing.status = next;
-      existing.updatedAtMs = nowMs;
+    if (next !== "requested" && next !== "accepted" && next !== "completed" && next !== "cancelled") {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "invalid_status", status: next }, 400) };
     }
+    if ((existing.status === "completed" || existing.status === "cancelled") && next !== existing.status) {
+      return {
+        service: "jobs",
+        response: jsonResponse(
+          { ok: false, error: "task_already_finished", status: existing.status, taskId },
+          409,
+        ),
+      };
+    }
+    existing.status = next;
+    existing.updatedAtMs = nowMs;
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", `task.${existing.status}`, {
       provider: "taskrabbit",
       task: existing,
@@ -983,10 +993,20 @@ export async function handleJobsRequest(
     }
     const body = await parseJsonBody(req);
     const next = verb === "accept" ? "accepted" : verb === "complete" ? "completed" : verb === "cancel" ? "cancelled" : strField(body, "status", "accepted");
-    if (next === "sent" || next === "accepted" || next === "completed" || next === "cancelled") {
-      existing.status = next;
-      existing.updatedAtMs = nowMs;
+    if (next !== "sent" && next !== "accepted" && next !== "completed" && next !== "cancelled") {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "invalid_status", status: next }, 400) };
     }
+    if ((existing.status === "completed" || existing.status === "cancelled") && next !== existing.status) {
+      return {
+        service: "jobs",
+        response: jsonResponse(
+          { ok: false, error: "quote_already_finished", status: existing.status, quoteId },
+          409,
+        ),
+      };
+    }
+    existing.status = next;
+    existing.updatedAtMs = nowMs;
     const replyText = strField(body, "replyText", "");
     if (replyText) existing.replyText = replyText;
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", `quote.${existing.status}`, {
