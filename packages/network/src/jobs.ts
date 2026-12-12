@@ -267,14 +267,21 @@ export function parsePosting(body: string): PostingDraft {
     }
   }
   const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
-  const must = /\bmust(?:[- ]haves?|\s+have|\s+know)?\s*:?\s*([^.;]+?)(?=\.|;|\bnice[- ]to[- ]haves?\b|$)/i.exec(t);
-  if (must) d.must = list(must[1]!).map(x => { const m = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x); return { skill: slug(m?.[1] || x), level: m?.[2] ? Number(m[2]) : 2 }; }).filter(x => x.skill);
-  const nice = /\bnice[- ]to[- ]haves?\s*:?\s*([^.;]+)/i.exec(t);
-  if (nice) d.nice = list(nice[1]!).map(slug).filter(Boolean);
-  // Skill lists can carry levels and seniority words that do not describe the role.
+  const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
-  for (const section of [must, nice]) if (section) {
-    roleText = roleText.slice(0, section.index) + " ".repeat(section[0].length) + roleText.slice(section.index + section[0].length);
+  for (const [i, label] of labels.entries()) {
+    const start = label.index + label[0].length;
+    const section = t.slice(start, labels[i + 1]?.index).split(/[.;]/, 1)[0]!;
+    const skills = list(section);
+    if (!skills.length) continue;
+    if (label[1]) {
+      d.must = [...(d.must ?? []), ...skills.map(x => {
+        const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
+        return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
+      }).filter(x => x.skill)];
+    } else d.nice = [...(d.nice ?? []), ...skills.map(slug).filter(Boolean)];
+    const end = start + section.length;
+    roleText = roleText.slice(0, label.index) + " ".repeat(end - label.index) + roleText.slice(end);
   }
   if (!pay && STATED_PAY.test(roleText)) {
     d.payMin = undefined;

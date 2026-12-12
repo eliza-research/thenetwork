@@ -117,6 +117,10 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM LATERAL (SELECT * FROM analytics.funnel_daily) t").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT pg_catalog.pg_read_file('/etc/passwd') FROM analytics.funnel_daily").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM oauth.tokens").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT 'into nextval setval' AS label FROM analytics.funnel_daily").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT nextval('analytics.funnel_daily_id_seq') FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT setval('analytics.funnel_daily_id_seq', 1) FROM analytics.funnel_daily").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT day INTO copied_days FROM analytics.funnel_daily").ok).toBe(false);
     // Valid multi-CTE and explicit JOIN queries remain allowed
     expect(validateReadOnlyAnalyticsSql("WITH a AS (SELECT day, app_id, event_count FROM analytics.funnel_daily), b AS (SELECT day, sent FROM analytics.outreach_hourly) SELECT a.day, a.event_count, b.sent FROM a JOIN b ON a.day = b.day").ok).toBe(true);
     expect(validateReadOnlyAnalyticsSql("SELECT sub.day FROM (SELECT day, event_count FROM analytics.funnel_daily) sub WHERE sub.event_count > 0").ok).toBe(true);
