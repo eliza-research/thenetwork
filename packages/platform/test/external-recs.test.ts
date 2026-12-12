@@ -43,6 +43,7 @@ import {
   rankExternalRecommendations,
   scoreExternalRecommendation,
   singlesEventPassesRedLines,
+  stripInlineContacts,
   type ExternalRecFetchFn,
   type ExternalRecProvider,
 } from "../src/external-recs/index.ts";
@@ -80,6 +81,15 @@ describe("external-recs: snippet entity decoding", () => {
     expect(cleanExternalSnippet("Fish &amp;lt; Chips &amp;amp; Salsa", 260)).toBe("Fish &lt; Chips &amp; Salsa");
     expect(cleanExternalSnippet("&lt;p&gt;Build &amp; ship&lt;/p&gt;", 260)).toBe("Build & ship");
     expect(cleanExternalSnippet("bad &#xD800; and &#0; and &#x110000; refs", 260)).toBe("bad \uFFFD and \uFFFD and \uFFFD refs");
+  });
+});
+
+describe("external-recs: inline contact stripping", () => {
+  test("stripInlineContacts removes parenthesized and dotted handles", () => {
+    expect(stripInlineContacts("Gallery night (@aralie_jkt48) in Brooklyn")).toBe("Gallery night ( ) in Brooklyn");
+    expect(stripInlineContacts("Hosted by @john.doe at the park")).toBe("Hosted by at the park");
+    expect(stripInlineContacts("Meet @ noon at the park")).toBe("Meet @ noon at the park");
+    expect(stripInlineContacts("Book club (bring a friend)")).toBe("Book club (bring a friend)");
   });
 });
 
