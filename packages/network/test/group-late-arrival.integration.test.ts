@@ -146,8 +146,14 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
   expect(parseLateArrivalReport("I’m running 1 hour 30 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I’m running an hour and 5 minutes late")).toEqual({ isLate: true, etaMinutes: 65 });
   expect(parseLateArrivalReport("I’m running an hour and a quarter late")).toEqual({ isLate: true, etaMinutes: 75 });
-  expect(parseLateArrivalReport("sorry, running late by an hour and a quarter")).toEqual({ isLate: true, etaMinutes: 75 });
-  expect(parseLateArrivalReport("running 10 mins late thanks")).toEqual({ isLate: true, etaMinutes: 10 });
+    expect(parseLateArrivalReport("sorry, running late by an hour and a quarter")).toEqual({ isLate: true, etaMinutes: 75 });
+  expect(parseLateArrivalReport("I’ll be late by about 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+    expect(parseLateArrivalReport("running late by about 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+    expect(parseLateArrivalReport("running late by about an hour")).toEqual({ isLate: true, etaMinutes: 60 });
+    expect(parseLateArrivalReport("I’m delayed by about 20 minutes")).toEqual({ isLate: true, etaMinutes: 20 });
+    expect(parseLateArrivalReport("running late by like 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+    expect(parseLateArrivalReport("I’m behind schedule by about 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+    expect(parseLateArrivalReport("running 10 mins late thanks")).toEqual({ isLate: true, etaMinutes: 10 });
   expect(parseLateArrivalReport("running late, thank you")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("running 10 mins late, thanks!")).toEqual({ isLate: true, etaMinutes: 10 });
   expect(parseLateArrivalReport("running late, thanks so much")).toEqual({ isLate: true });
