@@ -232,21 +232,22 @@ export class ZeroTrustCiSpineRunner {
         reason: "Both authorAgentId and verifierAgentId must be non-empty.",
       };
     }
-    if (authorId === verifierId) {
+    if (authorId.toLowerCase() === verifierId.toLowerCase()) {
       return {
         ok: false,
         code: "SAME_AGENT_ROLE_VIOLATION",
         reason: `Author Agent ('${authorId}') and Independent Verifier Agent must be separate identities to prevent test overfitting.`,
       };
     }
-    if (!input.verifier.independentTestPath.trim() || input.verifier.independentTestPath.trim() === input.author.reproTestPath.trim()) {
+    const normTestPath = (p: string): string => p.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^(?:\.\/)+/, "");
+    if (!input.verifier.independentTestPath.trim() || normTestPath(input.verifier.independentTestPath) === normTestPath(input.author.reproTestPath)) {
       return {
         ok: false,
         code: "INDEPENDENT_VERIFIER_TEST_REQUIRED",
         reason: "Independent Verifier Agent must author its own test path distinct from the Author's repro test.",
       };
     }
-    if (input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
+    if (!Number.isSafeInteger(input.verifier.independentAssertionsCount) || input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
       return {
         ok: false,
         code: "VERIFIER_ASSERTIONS_INCOMPLETE",

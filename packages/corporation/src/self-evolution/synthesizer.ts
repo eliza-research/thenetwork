@@ -137,7 +137,7 @@ export class HumanGatedSynthesizer {
         proposal: current,
       };
     }
-    if (authorId === verifierId) {
+    if (authorId.toLowerCase() === verifierId.toLowerCase()) {
       return {
         ok: false,
         code: "SAME_AGENT_ROLE_VIOLATION",
@@ -145,9 +145,11 @@ export class HumanGatedSynthesizer {
         proposal: current,
       };
     }
+    const normTestPath = (p: string): string =>
+      p.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^(?:\.\/)+/, "");
     if (
       !input.verifier.independentTestPath.trim() ||
-      input.verifier.independentTestPath.trim() === input.author.reproTestPath.trim()
+      normTestPath(input.verifier.independentTestPath) === normTestPath(input.author.reproTestPath)
     ) {
       return {
         ok: false,
@@ -156,7 +158,7 @@ export class HumanGatedSynthesizer {
         proposal: current,
       };
     }
-    if (input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
+    if (!Number.isSafeInteger(input.verifier.independentAssertionsCount) || input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
       return {
         ok: false,
         code: "VERIFIER_ASSERTIONS_INCOMPLETE",
