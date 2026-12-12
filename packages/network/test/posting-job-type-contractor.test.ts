@@ -19,6 +19,7 @@ test("declined contractors and colleagues are not the manager's advertised emplo
   for (const clause of [
     "not an independent contractor", "no independent contractors", "contractors not allowed",
     "not looking for contractors", "working with contractors", "managing independent contractors",
+    "mentoring contractors", "who trains her contractor", "supervising interns and contractors",
   ]) {
     const step = readPostingText("Hiring an editor, $90k-$120k, remote, " + clause, {
       postings: [], newId: "editor", storedPosting: () => undefined,
@@ -27,5 +28,6 @@ test("declined contractors and colleagues are not the manager's advertised emplo
     expect(postingFromDraft(step!.draft!, "manager", 1)?.jobType, clause).toBeUndefined();
   }
   expect(parsePosting("Hiring an editor, contractor, not fulltime").jobType).toBe("contract");
+  expect(parsePosting("Hiring a contractor mentoring interns").jobType).toBe("contract");
   expect(postingReplyQualified("Yes, non-contractor", { jobType: "contract" })).toBe(true);
 });
