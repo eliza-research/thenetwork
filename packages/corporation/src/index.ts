@@ -6,7 +6,13 @@ import type { CostApp, CostLedger, CostSink } from "../../network/service/cost.t
 import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import { ComputePoolEngine, computeProofOfWorkDigest, type ComputeTier } from "./compute-pool.ts";
 import { DemandExchangeEngine } from "./demand-exchange.ts";
-import { MissionsEngine, type PhoneCarrierChecker } from "./missions.ts";
+import {
+  isCaliforniaCity,
+  MissionsEngine,
+  type MissionPayoutRail,
+  type MissionProofKind,
+  type PhoneCarrierChecker,
+} from "./missions.ts";
 import {
   ModelFlywheelEngine,
   selfHostingUnlocked,
@@ -130,6 +136,12 @@ export interface DayMissionEvent {
   campaignId?: string;
   title: string;
   city?: string;
+  w2AgencyRouted?: boolean;
+  proofKind?: MissionProofKind;
+  payoutRail?: MissionPayoutRail;
+  irlCheckInVerified?: boolean;
+  invoiceCleared?: boolean;
+  dtmfCallbackVerified?: boolean;
   promoterId: string;
   promoterAge: number;
   ageEvidence?: AgeEvidence;
@@ -633,10 +645,14 @@ export class AutonomousCorporation {
     // 4. F69: Growth Missions (4-tier vesting incl. D30 Tier4Sustained + Bandit micro-boost)
     let missionPaidCents = 0;
     for (const ms of input.missions ?? []) {
+      const missionCity = ms.city ?? input.city;
+      const w2AgencyRouted = ms.w2AgencyRouted ?? isCaliforniaCity(missionCity);
       const campRes = this.missions.createCampaign({
         campaignId: ms.campaignId,
         title: ms.title,
-        city: ms.city ?? input.city,
+        city: missionCity,
+        w2AgencyRouted,
+        payoutRail: ms.payoutRail,
         tier1PayoutCents: 0,
         tier2D7Cents: ms.tier2D7Cents ?? 500,
         tier3D14Cents: ms.tier3D14Cents ?? 1_000,
@@ -661,6 +677,10 @@ export class AutonomousCorporation {
         phoneLineType: ms.phoneLineType ?? "mobile",
         ftcDisclosed: true,
         sentimentConditioned: false,
+        proofKind: ms.proofKind,
+        city: missionCity,
+        w2AgencyRouted,
+        payoutRail: ms.payoutRail,
         qrCode: ms.qrCode,
         nonce: ms.nonce,
         mediaHash: ms.mediaHash,
@@ -671,6 +691,9 @@ export class AutonomousCorporation {
         const vestRes = this.missions.vestProof(proofRes.proof.proofId, {
           retainedActive: ms.retainedActive,
           explicitDaysElapsed: ms.retentionDays,
+          irlCheckInVerified: ms.irlCheckInVerified ?? true,
+          invoiceCleared: ms.invoiceCleared,
+          dtmfCallbackVerified: ms.dtmfCallbackVerified,
         });
         if (vestRes.ok) {
           const paidRes = this.missions.releasePayout(proofRes.proof.proofId);

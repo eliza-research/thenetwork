@@ -2094,20 +2094,20 @@
     },
     "spec/corpMissions.md": {
       "@document": [
-        "f0f1e721e3a7"
+        "7407a6306975"
       ],
-      "## Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay": [
-        "c7d6a0c0411f"
+      "## Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay": [
+        "fd42b3fb77c5"
       ],
-      "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay / Mission admission enforces adult 18+ eligibility, zero VoIP, FTC Part 465 compliance, and lifetime caps": [
-        "4927513907bc",
-        "d1a3f99acf88",
+      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Mission admission enforces adult 18+ eligibility, zero VoIP, outcome-only proof, FTC Part 465 compliance, CA AB 5, USD rail, and lifetime caps": [
+        "f9968678a8c1",
+        "4dd3756e07f3",
         "7c89a67a7dd8"
       ],
-      "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay / Retention vesting unlocks cash payout across D7, D14, and D30 tiers and respects the lifetime cap": [
-        "25db7dd3ca17",
-        "3c2cde07bdf0",
-        "a9cf8b662cec"
+      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Retention vesting unlocks cash payout across D7, D14, and D30 tiers after outcome verification, W-9 clearance, and NYLL 191-d SLA": [
+        "e66d1313846f",
+        "3204b3897287",
+        "80597b653452"
       ]
     },
     "spec/corpModelFlywheel.md": {
