@@ -696,7 +696,9 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     });
     const late = coord.handleInbound("a", "Sorry, running a bit late", startMs - 5 * MINUTE);
     expect(late).toMatchObject({ handled: true, state: "late", relayedTo: ["b"] });
-    expect(sent.find(s => s.kind === "arrival_relay" && s.to === "b")?.body).toContain("Ana");
+    expect(sent.find(s => s.kind === "arrival_relay" && s.to === "b")?.body).toBe("Ana is running a few min late.");
+    expect(coord.handleInbound("b", "Don't tell anyone I'm running a bit late", startMs - 4 * MINUTE).handled).toBe(false);
+    expect(sent.filter(s => s.kind === "arrival_relay")).toHaveLength(1);
   });
 
   test.each([

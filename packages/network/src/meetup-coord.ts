@@ -32,7 +32,7 @@ import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
 import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { copy, whenPhrase } from "./copy.ts";
-import { isLateArrivalReport } from "./group-late-arrival.ts";
+import { isLateArrivalReport, parseLateArrivalReport } from "./group-late-arrival.ts";
 import { tzForCity } from "./outreach.ts";
 import type { VenueManager } from "./venue-manager.ts";
 
@@ -404,6 +404,11 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       /\b(?:are|were|will|would|can|could)\s+you\b[^.!?,;\n]*$/.test(t.slice(0, etaCue.index)) ||
       /^[^.!?,;\n]*\?/.test(t.slice(etaCue.index))
     )) return undefined;
+    if (late && /\ba\s+(?:bit|little)\b/.test(late[0])) {
+      const { isLate, etaMinutes } = parseLateArrivalReport(raw);
+      if (!isLate) return undefined;
+      return etaMinutes === undefined ? { state: "late" } : { state: "late", etaMinutes };
+    }
     if (late && /\bdelayed$/.test(late[0]) && !isLateArrivalReport(raw)) return undefined;
     if (etaCue && (/\band\s+(?:a\s+)?quarter\b/.test(t) || raw.search(COUPLE_ETA_RX) >= 0)) {
       if (late && !isLateArrivalReport(raw)) return undefined;
