@@ -14,6 +14,7 @@ import {
   evaluateTeenLanePublicEnabled,
   HttpAgeAssuranceAdapter,
   MemoryAgeAssuranceAdapter,
+  ageBandFromBirthDate,
 } from "../src/age-assurance.ts";
 
 const START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
@@ -33,6 +34,15 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
 
   afterAll(async () => {
     await mockServer?.stop();
+  });
+
+  test("a birth date that does not exist derives no age band", () => {
+    const asOf = Date.UTC(2026, 2, 1);
+    expect(ageBandFromBirthDate("2008-02-31", asOf)).toBeNull();
+    expect(ageBandFromBirthDate("2008-04-31", asOf)).toBeNull();
+    expect(ageBandFromBirthDate("2009-02-29", asOf)).toBeNull();
+    expect(ageBandFromBirthDate("2008-02-29", asOf)).toBe("adult_18_plus");
+    expect(ageBandFromBirthDate("2008-03-01", asOf)).toBe("adult_18_plus");
   });
 
   test("rejects raw government ID scans and biometric templates locally and on the loopback twin", async () => {
