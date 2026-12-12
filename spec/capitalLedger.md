@@ -82,8 +82,8 @@ The original entry stays in the log. Append the reversal on the original owner's
 pure def mayReverseCapitalEntry(sameOwner: bool, alreadyReversed: bool): bool =
   sameOwner and not(alreadyReversed)
 
-pure def isCapitalFraudCandidate(positiveSign: bool, positiveAmount: bool, alreadyReversed: bool): bool =
-  positiveSign and positiveAmount and not(alreadyReversed)
+pure def isCapitalFraudCandidate(positiveSign: bool, alreadyReversed: bool): bool =
+  positiveSign and not(alreadyReversed)
 
 pure def capitalFraudReverses(involved: bool, basisReversed: bool): bool = involved or basisReversed
 
