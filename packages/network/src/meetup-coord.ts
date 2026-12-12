@@ -236,13 +236,30 @@ const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s
 const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
 
 /** Spelled-out amounts ("ten minutes") read as their digits, so the existing arrival grammar applies unchanged. Only a word directly before a time unit (or "and a half") is rewritten. */
-const ARRIVAL_WORD_NUMBERS: Record<string, number> = {
-  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25,
-  thirty: 30, "thirty-five": 35, "thirty five": 35, forty: 40, "forty-five": 45, "forty five": 45,
-  fifty: 50, "fifty-five": 55, "fifty five": 55,
-};
-const ARRIVAL_WORD_NUMBER_RX = /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty(?:[- ]five)?|thirty(?:[- ]five)?|forty(?:[- ]five)?|fifty(?:[- ]five)?)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?half))/gi;
+const ARRIVAL_WORD_NUMBERS: Record<string, number> = (() => {
+  const units = [
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+  ];
+  const tens: Record<string, number> = {
+    twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  };
+  const numbers: Record<string, number> = {};
+  units.forEach((word, index) => {
+    numbers[word] = index + 1;
+  });
+  for (const [word, value] of Object.entries(tens)) {
+    numbers[word] = value;
+    units.slice(0, 9).forEach((unit, index) => {
+      numbers[`${word}-${unit}`] = value + index + 1;
+      numbers[`${word} ${unit}`] = value + index + 1;
+    });
+  }
+  return numbers;
+})();
+// Compounds match whole ("twenty-one" is 21, never the suffix "one" alone), and a
+// unit after "hundred (and)" is left unparsed rather than read as the bare unit.
+const ARRIVAL_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?half))/gi;
 
 function normalizeArrivalWords(text: string): string {
   return text.replace(ARRIVAL_WORD_NUMBER_RX, word => String(ARRIVAL_WORD_NUMBERS[word.toLowerCase()] ?? word));

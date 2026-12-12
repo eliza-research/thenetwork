@@ -310,6 +310,13 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("I worked for ten minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
     expect(parseArrivalText("I'll be ten minutes late")).toEqual({ state: "late", etaMinutes: 10 });
     expect(parseArrivalText("I'm running ten minutes late")).toEqual({ state: "late", etaMinutes: 10 });
+    expect(parseArrivalText("I'll be there in twenty-one minutes")).toEqual({ state: "en_route", etaMinutes: 21 });
+    expect(parseArrivalText("I'll be there in twenty two minutes")).toEqual({ state: "en_route", etaMinutes: 22 });
+    expect(parseArrivalText("I'll be there in thirty-six minutes")).toEqual({ state: "en_route", etaMinutes: 36 });
+    expect(parseArrivalText("I'll be there in thirteen minutes")).toEqual({ state: "en_route", etaMinutes: 13 });
+    expect(parseArrivalText("I'll be there in sixty minutes")).toEqual({ state: "en_route", etaMinutes: 60 });
+    expect(parseArrivalText("I'll be there in ninety-five minutes")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I'll be there in one hundred and five minutes")).toBeUndefined();
     expect(parseArrivalText("I'll be there in ten meetings")).toBeUndefined();
     expect(parseArrivalText("One meeting is late")).toBeUndefined();
     expect(parseArrivalText("I worked for ten minutes.")).toBeUndefined();
