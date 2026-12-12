@@ -67,6 +67,12 @@ export function createDefaultExternalRecProvider(cfg: FallbackProviderConfig): C
   });
 }
 
+export function parseMemberBudgetCents(value: string): number | undefined {
+  const match = /\$\s*(\d{1,3}(?:,\d{3})+|\d{1,4})(?:\.(\d{2}))?\b/.exec(value);
+  if (!match) return undefined;
+  return Number(match[1]!.replaceAll(",", "")) * 100 + Number(match[2] ?? 0);
+}
+
 export interface ExternalFallbackTriggerInput {
   readonly inNetworkCount: number;
   readonly hoursWaited: number;
