@@ -93,6 +93,13 @@ describe("Local Exchange housing price floor", () => {
 describe("Local Exchange contraband, childcare & rideshare safe boundaries", () => {
   test("blocks weapons, controlled substances, counterfeit/stolen items, live animal sales, and payment scams", () => {
     expect(checkExchangeContraband("Selling a Glock 19 with ammo").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Gun for sale $300").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Selling my gun").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Buy a gun").reasons).toContain("weapons_firearms");
+    expect(checkExchangeContraband("Water gun for sale $10").ok).toBe(true);
+    expect(checkExchangeContraband("Glue gun for sale $15").ok).toBe(true);
+    expect(checkExchangeContraband("Selling my gun safe").ok).toBe(true);
+    expect(checkExchangeContraband("Gun safe for sale $100").ok).toBe(true);
     expect(checkExchangeContraband("Selling weed and edibles in Williamsburg").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Weed for sale $50").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("Cannabis for sale $50").reasons).toContain("controlled_substances");
