@@ -3026,7 +3026,10 @@ export class NetworkRuntime {
         and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext(${key})::bigint limit 1`;
     const [saved, statuses, capital] = await this.scoped(async tx => [
       (await tx`select saved_at from network.network_state where id = ${this.pg.id}`)[0],
-      await tx`select status, count(*)::int as n from network.messages where app_id = ${this.app.id} and direction = 'outbound' group by status`,
+      await tx`select msg.status, count(*)::int as n from network.messages msg
+        join network.members m on m.app_id = msg.app_id and m.id = msg.member_id
+        where msg.app_id = ${this.app.id} and msg.direction = 'outbound' and m.home_city = any(${tx.array([...this.cities], "TEXT")})
+        group by msg.status`,
       (await tx`select count(*)::int as n from network.capital_events where app_id = ${this.app.id}`)[0],
     ]);
     const state = await this.loadState();

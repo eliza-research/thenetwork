@@ -57,6 +57,7 @@ import {
   getAnonymizedSourcingDemand,
 } from "../../network/service/meetup-store.ts";
 import { NetworkService } from "../../network/service/service.ts";
+import { NetworkRuntime } from "../../network/service/runtime.ts";
 import type { SQL } from "../src/runtime/postgres.ts";
 import type { EngineInput } from "../../engine/src/types.ts";
 
@@ -951,5 +952,29 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(sqlText).toContain("peon_external_referrals_peon_only");
     expect(sqlText).toContain("nspname = 'marketing'");
     expect(sqlText).toContain("force row level security");
+  });
+});
+
+describe("health backlog scope", () => {
+  it("outboundWaiting counts this network's cities, not the whole app", async () => {
+    // Simulated DB: 5 queued app-wide, 2 of them for members in this runtime's cities.
+    const tx = async (strings: TemplateStringsArray) => {
+      const q = strings.join(" ");
+      if (q.includes("network.messages")) return [{ status: "queued", n: q.includes("home_city") ? 2 : 5 }];
+      if (q.includes("capital_events")) return [{ n: 0 }];
+      return [{ saved_at: new Date(0) }];
+    };
+    (tx as any).array = (values: unknown[]) => values;
+    const fakeRt = {
+      pg: { id: "slop:nyc" }, id: "slop:nyc", app: { id: "slop" }, city: "nyc", cities: ["nyc"],
+      host: { instance: "test" }, adapter: { name: "sms" }, matchingAllowed: true,
+      retry: [], capital: { rejected: () => 0 }, net: { matchingEnabled: () => true },
+      clock: new SimClock(Date.UTC(2026, 11, 2)), lastTick: null,
+      sql: async () => [],
+      scoped: async (fn: (t: typeof tx) => unknown) => fn(tx),
+      loadState: async () => null,
+    };
+    const health = await (NetworkRuntime.prototype as any).health.call(fakeRt);
+    expect(health.backlog.outboundWaiting).toBe(2);
   });
 });
