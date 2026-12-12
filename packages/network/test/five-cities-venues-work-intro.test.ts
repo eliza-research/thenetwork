@@ -680,6 +680,27 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(relays.find(s => s.to === "c")?.body).toContain("Ben");
   });
 
+  test("a hedged late text is relayed to the other person as a late update", () => {
+    const startMs = START + 2 * HOUR;
+    const { sent, coord } = makeHost({
+      a: { firstName: "Ana", age: 29 },
+      b: { firstName: "Ben", age: 31 },
+    });
+    coord.registerMeetup({
+      meetupId: "late-1",
+      app: "ntwrk",
+      city: "sf",
+      startMs,
+      participants: ["a", "b"],
+      primaryVenueId: ALL_SEED_VENUES.filter(v => v.city === "sf")[0]!.id,
+    });
+    const late = coord.handleInbound("a", "Sorry, running a bit late", startMs - 5 * MINUTE);
+    expect(late).toMatchObject({ handled: true, state: "late", relayedTo: ["b"] });
+    expect(sent.find(s => s.kind === "arrival_relay" && s.to === "b")?.body).toBe("Ana is running a few min late.");
+    expect(coord.handleInbound("b", "Don't tell anyone I'm running a bit late", startMs - 4 * MINUTE).handled).toBe(false);
+    expect(sent.filter(s => s.kind === "arrival_relay")).toHaveLength(1);
+  });
+
   test.each([
     { name: "curated venue", verified: true }, { name: "unverified venue mention", verified: false },
   ])("ConsentNetwork only briefs and pivots to verified backups ($name)", async ({ verified }) => {

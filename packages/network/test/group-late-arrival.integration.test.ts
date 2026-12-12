@@ -446,6 +446,11 @@ test("a question, history or third-person estimate cannot trigger a named relay"
   world.clock.set(meetingAt - 10 * MINUTE);
   const mark = world.mark();
   for (const [index, body] of [
+    "Don’t tell anyone I’m running a bit late",
+    "She is running a bit late",
+    "I was running a bit late",
+    "Is Ben running a bit late",
+    "My rent is going to be a bit late",
     "Do not tell them I am running a couple of minutes late",
     "Are you running a couple of minutes late?",
     "She is running a couple of minutes late",
