@@ -94,7 +94,7 @@ export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite =
   return fallbackOnsite ? "onsite" : undefined;
 }
 
-const NO_SPONSORSHIP = /\bno (?:visa )?sponsorship(?:\s+available)?\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/gi;
+const NO_SPONSORSHIP = /\bno (?:visa )?sponsorship(?:\s+available)?\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b|(?:\bnot|\bno longer|\bnever|n't)\s+(?:offering|providing)\s+(?:visa )?sponsorship\b|\bno longer (?:offer|provide)\s+(?:visa )?sponsorship\b/gi;
 const PAY_RANGE = /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s*(?:-|–|—|to)\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
 const STATED_PAY = /(?<![\w.,])(?!401\s*k\b)(?:\$\s*\d[\d,.]*\s*k?|\d+(?:\.\d+)?\s*k)\b/i;
 const BARE_PLACE_CLAUSE = /\b(?:in|near)\s+([a-z][a-z '.-]{1,32}?)(?=\s*(?:[,.;!?]|$)|\s+(?:but|where|paying|must|nice|with|for|and)\b|\$)/i;
@@ -251,7 +251,7 @@ export function parsePosting(body: string): PostingDraft {
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
-  if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not (?:available|provided|offered)|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:(?:offer|provide) (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
+  if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not (?:available|provided|offered)|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:(?:offer|provide) (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b|(?:\bnot|\bno longer|\bnever|n't)\s+(?:offering|providing)\s+(?:visa )?sponsorship\b|\bno longer (?:offer|provide)\s+(?:visa )?sponsorship\b/i.test(t)) d.sponsors = false;
   else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes|provided|offered)\b|\b(?:we(?: are)?|can|will)\s+(?:offer|provide|offering|providing)\s+(?:visa\s+)?sponsorship\b/i.test(t)) d.sponsors = true;
   if (/\bfull[- ]time\b/i.test(roleText)) d.jobType = "full_time";
   else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
