@@ -2471,6 +2471,18 @@ test("retention keeps a stuck signed turn until staff resolve it, then removes i
   expect(await sql`select id from platform.inbound where id=${id}`).toEqual([]);
 }, 60_000);
 
+// spec/signedInbox.md, "A completed signed row is later scrubbed and then removed": the same
+// sender-key rule covers a turn still 'processing' when retention runs, not only 'unresolved'.
+test("retention keeps the sender key of a signed turn left processing until staff resolve it", async () => {
+  const at = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
+  await sql`insert into platform.inbound (id, received_at, arrived_at, lease_at, status, request_hash, sender_hash)
+    values ('msg:blooio:orphan-processing', ${at}, ${at}, ${at}, 'processing', 'fixture-orphan-hash', 'fixture-orphan-sender-key')`;
+  await service.purge();
+  const [kept] = await sql`select status,sender_hash from platform.inbound where id='msg:blooio:orphan-processing'`;
+  expect(kept?.status).toBe("unresolved");expect(kept?.sender_hash).toBe("fixture-orphan-sender-key");
+  expect(await service.inbox.resolve("msg:blooio:orphan-processing")).toBe(true);
+}, 60_000);
+
 test("account erasure clears the sender key of a signed turn that staff never resolved", async () => {
   const phone = "+12125550185";
   await joinFriendsByText(phone, "erase-stuck");
