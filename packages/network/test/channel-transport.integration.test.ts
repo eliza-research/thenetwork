@@ -435,7 +435,7 @@ describe.skipIf(!pgAvailable)("PgTcpaConsentStore & Migration 0133 (Postgres)", 
       expect(optIn.optInTextHash).toHaveLength(64);
 
       // Idempotent replay returns the exact same record.
-      const replay = await store.recordOptIn({
+      const retry = {
         idempotencyKey: "pg-opt-in-1",
         personId: "person_pg_1",
         phone,
@@ -443,8 +443,14 @@ describe.skipIf(!pgAvailable)("PgTcpaConsentStore & Migration 0133 (Postgres)", 
         brandFamily: "peon",
         source: "web_double_opt_in",
         optInText: "I agree to receive peon.biz SMS updates.",
-      });
+      } as const;
+      const replay = await store.recordOptIn(retry);
       expect(replay.id).toBe(optIn.id);
+      await expect(store.recordOptIn({ ...retry, personId: "person_pg_2" }))
+        .rejects.toThrow("tcpa_idempotency_conflict");
+      await expect(store.recordOptIn({ ...retry, wordingVersion: "2026-12-v2" }))
+        .rejects.toThrow("tcpa_idempotency_conflict");
+      expect(await store.listProofs(phone)).toEqual([optIn]);
       expect((await store.evaluateConsent(phone, "twilio_sms", "peon")).allowed).toBe(true);
       expect((await store.evaluateConsent(phone, "twilio_sms", "slop")).allowed).toBe(false);
 
