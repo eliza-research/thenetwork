@@ -15,3 +15,9 @@ test("existing gig titles are unchanged", () => {
   expect(parseGigPosting("post a gig: need a senior next-gen designer in Brooklyn, $50/hr").title).toBe("senior next-gen designer");
   expect(parseGigPosting("post a gig: need a lead next.js developer in Brooklyn, $50/hr").title).toBe("lead next.js developer");
 });
+
+test("within, asap, and urgently deadlines are not part of the title", () => {
+  expect(parseGigPosting("need a photographer within 2 days in Brooklyn, $50/hr").title).toBe("photographer");
+  expect(parseGigPosting("need a photographer ASAP in Brooklyn, $50/hr").title).toBe("photographer");
+  expect(parseGigPosting("need a photographer urgently in Brooklyn, $50/hr").title).toBe("photographer");
+});
