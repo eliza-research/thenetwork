@@ -282,4 +282,76 @@ describe("Multi-Channel Transport E2E Failover against loopback corp-channels tw
     expect(optOutsJson.ok).toBe(true);
     expect(optOutsJson.optOuts).toContain(phone);
   });
+
+  test.each([
+    { phone: "+12125550203", key: "provider-1" },
+    { phone: "+12125550204", key: "" },
+  ])("a STOP with opt-in key $key suppresses delivery and respects later consent", async ({ phone, key }) => {
+    const clock = new SimClock(START_MS);
+    const consent = new MemoryTcpaConsentStore(clock);
+    const baseUrl = mockServer.url;
+    const router = new MultiChannelTransportRouter({
+      clock,
+      consentStore: consent,
+      adapters: [new TwilioSmsRcsAdapter({ baseUrl, mode: "sms" })],
+      leakGuard: new LeakGuard(),
+      channelsTwinBaseUrl: baseUrl,
+    });
+    const recipient = { phone, channelType: "twilio_sms", brandFamily: "peon" } as const;
+    const optIn = { ...recipient, source: "web_double_opt_in", optInText: "Send me work introductions" };
+    const stop = { ...recipient, text: "STOP", idempotencyKey: key };
+    const send = (step: string) => router.send({
+      idempotencyKey: `sms-${phone}-${step}`,
+      personId: "person_stop",
+      brand: "peon",
+      recipient: phone,
+      text: "A work introduction is ready.",
+      preferredChannel: "twilio_sms",
+    });
+    const optOuts = async () => {
+      const response = await fetch(`${baseUrl}/mock/corp/channels/opt-outs`);
+      const body = await response.json() as { optOuts: string[] };
+      return body.optOuts;
+    };
+    await consent.recordOptIn({ ...optIn, idempotencyKey: key });
+    expect((await router.handleInboundText(stop)).stopped).toBe(true);
+    expect(await optOuts()).toContain(phone);
+    expect(await send("blocked")).toMatchObject({ ok: false, suppressedReason: "universal_stop", attempts: [] });
+
+    clock.advance(1000);
+    await consent.recordOptIn(optIn);
+    const started = await fetch(`${baseUrl}/mock/corp/channels/opt-out`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ to: phone, action: "start" }),
+    });
+    expect(started.ok).toBe(true);
+    if (key) {
+      await router.handleInboundText(stop);
+      expect(await consent.listProofs(phone)).toHaveLength(3);
+    }
+    expect(await optOuts()).not.toContain(phone);
+    expect((await send("resumed")).ok).toBe(true);
+    clock.advance(1000);
+    await router.handleInboundText({ ...stop, idempotencyKey: key ? "provider-2" : "" });
+    expect(await optOuts()).toContain(phone);
+    expect(await send("blocked-again")).toMatchObject({ ok: false, suppressedReason: "universal_stop", attempts: [] });
+  });
+
+  test("a delayed STOP replay cannot opt out a brand that received consent later", async () => {
+    const clock = new SimClock(START_MS);
+    const consent = new MemoryTcpaConsentStore(clock);
+    const phone = "+12125550205";
+    const options = { clock, consentStore: consent, adapters: [], leakGuard: new LeakGuard() };
+    const stop = { phone, channelType: "twilio_sms", brandFamily: "slop", idempotencyKey: "old-sms", text: "STOP" } as const;
+    await new MultiChannelTransportRouter(options).handleInboundText(stop);
+    clock.advance(1000);
+    await consent.recordOptIn({ phone, channelType: "twilio_sms", brandFamily: "peon", source: "web_double_opt_in", optInText: "Send me work introductions" });
+    const connected = new MultiChannelTransportRouter({ ...options, channelsTwinBaseUrl: mockServer.url });
+    await connected.handleInboundText(stop);
+    const response = await fetch(`${mockServer.url}/mock/corp/channels/opt-outs`);
+    expect((await response.json() as { optOuts: string[] }).optOuts).not.toContain(phone);
+    expect((await consent.evaluateConsent(phone, "twilio_sms", "slop")).allowed).toBe(false);
+    expect((await consent.evaluateConsent(phone, "twilio_sms", "peon")).allowed).toBe(true);
+  });
 });
