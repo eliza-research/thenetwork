@@ -871,13 +871,18 @@ export async function handleVenuesRequest(
   if (toggleMatch && (req.method === "POST" || req.method === "PUT")) {
     const id = decodeURIComponent(toggleMatch[1]!);
     const body = await parseJsonBody(req);
-    const rawStatus = strField(body, "status", "OPERATIONAL").toUpperCase();
-    const mapped: TwinGoogleBusinessStatus =
+    const rawStatus = typeof body.status === "string" ? body.status.trim().toUpperCase() : body.status === undefined ? "OPERATIONAL" : "";
+    const mapped: TwinGoogleBusinessStatus | undefined =
       rawStatus === "CLOSED_TEMPORARILY" || rawStatus === "CLOSED_TEMPORARY"
         ? "CLOSED_TEMPORARILY"
         : rawStatus === "CLOSED_PERMANENTLY" || rawStatus === "CLOSED_PERMANENT"
           ? "CLOSED_PERMANENTLY"
-          : "OPERATIONAL";
+          : rawStatus === "OPERATIONAL"
+            ? "OPERATIONAL"
+            : undefined;
+    if (!mapped) {
+      return { service: "venues", response: jsonResponse({ ok: false, error: `Unknown venue status: ${String(body.status)}` }, 400) };
+    }
     const openNow = typeof body.openNow === "boolean" ? body.openNow : undefined;
     const updated = setTwinVenueStatus(ctx.state, id, mapped, openNow);
     if (!updated) {
