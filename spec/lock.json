@@ -411,6 +411,11 @@
         "7a247e0b398d",
         "2e9486b41f04",
         "dfe1d21e46e9"
+      ],
+      "Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds": [
+        "a1fb1bb9d36f",
+        "2f9e1d23dfb0",
+        "dfe1d21e46e9"
       ]
     },
     "spec/backendHealth.md": {
