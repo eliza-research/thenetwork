@@ -462,7 +462,10 @@ export function maxItemsFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_A
 /**
  * Pick what goes in one message. Hard gates first (paused, only-when-asked / two unanswered,
  * the Blooio conversation streak, quiet hours, cap, break-in limit), then packing:
- * - best V first, at most maxItems (3; Quiet/Receiving 2; minors 2), at most 2 member-involving
+ * - packs are seeded with each eligible item in turn and filled greedily in V order (the
+ *   best-V-seeded pack is the plain greedy pack); the highest-utility pack wins, so a costly
+ *   best-V item cannot block a cheaper same-person item that would have sent on its own.
+ *   At most maxItems (3; Quiet/Receiving 2; minors 2), at most 2 member-involving
  *   items, never two items about the same other member;
  * - an item joins only if it adds value (V_i > λ e_i (1 - Ê_i)): a confident low-effort item is
  *   nearly free to add, an uncertain high-effort one is not;
@@ -508,20 +511,28 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const maxItems = maxItemsFor(m, cfg);
   const marginal = (x: { it: AttentionItem; v: number }) => x.v - price * cfg.effortCost[x.it.effort] * (1 - x.it.enjoy);
 
-  const pack = (pool: { it: AttentionItem; v: number }[], limit: number) => {
+  // Greedy fill in V order around an unconditional seed (no seed = the plain best-V-first pack).
+  const pack = (pool: { it: AttentionItem; v: number }[], limit: number, seed?: { it: AttentionItem; v: number }) => {
     const out: { it: AttentionItem; v: number }[] = [];
+    if (limit <= 0) return out;
     const people = new Set<MemberId>();
     let memberItems = 0;
-    for (const x of pool) {
-      if (out.length >= limit) break;
-      if (x.it.involvesMember && memberItems >= cfg.maxMemberItems) continue;
-      if (x.it.others.some(o => people.has(o))) continue;
-      if (out.length > 0 && marginal(x) <= 0) continue;
+    const take = (x: { it: AttentionItem; v: number }) => {
       out.push(x);
       if (x.it.involvesMember) memberItems++;
       for (const o of x.it.others) people.add(o);
+    };
+    if (seed) take(seed);
+    for (const x of pool) {
+      if (out.length >= limit) break;
+      if (x === seed) continue;
+      if (x.it.involvesMember && memberItems >= cfg.maxMemberItems) continue;
+      if (x.it.others.some(o => people.has(o))) continue;
+      if (out.length > 0 && marginal(x) <= 0) continue;
+      take(x);
     }
-    return out;
+    // Present in V order regardless of which item seeded the pack.
+    return out.sort((a, b) => pool.indexOf(a) - pool.indexOf(b));
   };
   const evaluate = (xs: { it: AttentionItem; v: number }[]) => {
     const cost = attentionCost(xs.map(x => x.it), cfg);
@@ -539,17 +550,21 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
     const romanceAlone = lane !== undefined && !(m.prefs.romanceInDigest);
     const rom = eligible.filter(x => x.it.category === lane);
     const rest = romanceAlone ? eligible.filter(x => x.it.category !== lane) : eligible;
-    if (rest.length) options.push(evaluate(pack(rest, maxItems)));
+    // Seed the pack with each item in turn (seed = rest[0] is the plain greedy pack): the
+    // first item taken can exclude a same-person item, and taking it unconditionally can
+    // sink the whole message below send value while the excluded item would have sent.
+    for (const seed of rest) options.push(evaluate(pack(rest, maxItems, seed)));
     if (romanceAlone && rom.length) options.push(evaluate([rom[0]!]));
   }
   if (!options.length || options.every(o => !o.xs.length)) return { ...no(atCap && !eligible.length ? "cap" : eligible.length ? "no_urgent_item" : "nothing_eligible"), price };
   options.sort((a, b) => (b.utility - a.utility) || (b.xs.length - a.xs.length));
-  const best = options[0]!;
+  const bar = cfg.qualityBar[m.state];
+  // A pack that clears the quality bar beats a higher-utility pack that does not.
+  const best = options.find(o => o.xs.length && Math.max(...o.xs.map(x => x.it.enjoy)) >= bar) ?? options[0]!;
   const out = {
     ...res, price, items: best.xs.map(x => x.it), values: best.xs.map(x => x.v), value: best.value, cost: best.cost, utility: best.utility,
   };
   for (const x of eligible) if (!best.xs.includes(x)) out.skipped.push({ itemId: x.it.id, reason: "not_packed" });
-  const bar = cfg.qualityBar[m.state];
   if (Math.max(...best.xs.map(x => x.it.enjoy)) < bar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
   if (!(best.utility > 0)) return { ...out, items: [], values: [], reason: "below_send_value" };
   return { ...out, send: true, reason: "ok", kind: inp.mode === "break_in" ? "break_in" : "digest", countsAgainstCap: countsAgainstCap(best.xs.map(x => x.it), cfg) };
