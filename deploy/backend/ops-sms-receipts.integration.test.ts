@@ -48,7 +48,9 @@ test.skipIf(!pgAvailable)("SMS receipts accrue once on the acceptance day across
     const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: url, OPS_METRICS_TOKEN: token,
       COST_BUDGET_DAILY_USD_FRIENDS: "0.005", ALERT_WEBHOOK_URL: new URL("/alerts", endpoint.url).href });
     const log = jsonLogger(() => {});
-    const ops = createOps({ config: config.ops, probes: () => [runtimeProbe(rt)], store: new PgAlertStore(sql),
+    const laProbe = runtimeProbe({ id: "friends:la", app: rt.app, cities: ["la"],
+      health: () => rt.health(), scoped: fn => rt.scoped(fn) });
+    const ops = createOps({ config: config.ops, probes: () => [runtimeProbe(rt), laProbe], store: new PgAlertStore(sql),
       cost: service.cost, now: () => clock.now(), log });
     const backend = createBackend({ svc: service, config, log, ops, now: () => clock.now(), ping: async () => { await sql!`select 1`; return true; } });
     const http = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: backend.publicFetch });
@@ -65,7 +67,10 @@ test.skipIf(!pgAvailable)("SMS receipts accrue once on the acceptance day across
     const emitted = sends;
     expect((await sql`select status,transport from platform.outbound where id='sms-before-midnight'`)[0]).toEqual({ status: "sent", transport: "sms" });
     expect((await sql`select status from network.messages where id='sms-before-midnight'`)[0].status).toBe("sent");
-    expect((await read()).networks[0]!.smsByDay).toEqual({ today: 1, yesterday: 0 });
+    const firstRead = await read();
+    expect(firstRead.networks[0]!.smsByDay).toEqual({ today: 1, yesterday: 0 });
+    // The same app's other city network must not recount this SMS.
+    expect(firstRead.networks[1]!.smsByDay).toEqual({ today: 0, yesterday: 0 });
     expect((await ops.tick())?.open.find(a => a.key === "budget:friends")?.level).toBe("bad");
     expect((await service.cost.totals("2026-10-09")).friends).toBeCloseTo(0.0083, 6);
     clock.advance(MINUTE); known = true;
