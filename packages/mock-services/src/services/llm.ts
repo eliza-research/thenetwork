@@ -2,9 +2,14 @@ import { createHash } from "node:crypto";
 import { jsonResponse, numField, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { LlmScriptedReply, MockSessionState } from "../state.ts";
 
-const promptCacheHitsByState = new WeakMap<MockSessionState, Map<string, number>>();
+const promptCacheHitsByState = new WeakMap<
+  MockSessionState,
+  Map<string, { hits: number; prefixHash: string }>
+>();
 
-function promptCacheHitsOf(state: MockSessionState): Map<string, number> {
+function promptCacheHitsOf(
+  state: MockSessionState,
+): Map<string, { hits: number; prefixHash: string }> {
   let map = promptCacheHitsByState.get(state);
   if (!map) {
     map = new Map();
@@ -1610,12 +1615,16 @@ export async function handleLlmRequest(
     let computedCacheWriteTokens = 0;
     if (promptCacheKey) {
       const cacheKey = `${provider}:${promptCacheKey}`;
+      const prefixHash = createHash("sha256")
+        .update(systemPrompt ?? concatPrompt)
+        .digest("hex");
       const hits = promptCacheHitsOf(ctx.state);
-      const prev = hits.get(cacheKey) ?? 0;
-      hits.set(cacheKey, prev + 1);
-      if (prev === 0) {
+      const entry = hits.get(cacheKey);
+      if (!entry || entry.prefixHash !== prefixHash) {
+        hits.set(cacheKey, { hits: 1, prefixHash });
         computedCacheWriteTokens = Math.floor(promptTokens * 0.6);
       } else {
+        hits.set(cacheKey, { hits: entry.hits + 1, prefixHash });
         computedCachedTokens = Math.floor(promptTokens * 0.75);
       }
     }
