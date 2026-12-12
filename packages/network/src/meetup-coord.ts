@@ -402,8 +402,8 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
       if (late && !isLateArrivalReport(raw)) return undefined;
       if (!late) {
         const before = t.slice(0, etaCue.index);
-        const after = t.slice(etaCue.index + etaCue[0].length);
-        if (!/^(?:(?:i'm|im|i am|i'll|i will)\s+)?$/.test(before)) return undefined;
+        const after = t.slice(etaCue.index + etaCue[0].length).replace(/(?:,\s*|\s+)thanks[.!]*$/, "");
+        if (!/^(?:sorry[,!\s]+)?(?:(?:i'm|im|i am|i'll|i will)\s+)?$/.test(before)) return undefined;
         const direct = etaCue[0].includes("quarter")
           ? /^[.!]*$/.test(after)
           : STANDALONE_ETA_RX.test(after.replace(/^[\s,.;:!-]*/, ""));
