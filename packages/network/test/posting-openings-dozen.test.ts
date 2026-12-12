@@ -17,7 +17,7 @@ describe("posting openings stated as a dozen", () => {
     expect(parsePosting("Hiring designers, " + words + " openings").openings).toBe(openings);
     const draft = { title: "designers", payMin: 90, payMax: 120, mode: "remote", asked: "openings" } as const;
     const corrected = readPostingText(words, { postings: [], newId: "job-1", storedPosting: () => undefined, draft });
-    expect(corrected?.draft.openings).toBe(openings);
+    expect(corrected).toMatchObject({ draft: { openings } });
     expect(corrected?.ready).toBe(openings <= MAX_OPENINGS);
   });
 
