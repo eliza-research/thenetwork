@@ -85,12 +85,17 @@ const REFUSED_REMOTE =
 const REFUSED_WFH =
   /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
 
+const UNAVAILABLE_MODES = new RegExp(
+  String.raw`\b((?:${MODE})(?:\s+(?:or|nor)\s+(?:${MODE}))*)\s+(?:work\s+)?(?:is\s+)?(?:unavailable|(?:not|isn['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b`,
+  "gi",
+);
+
 export function normalizeWorkMode(text: string): string {
   return text
     .replace(/\bon site\b/gi, "onsite")
     .replace(/\b(?:can['’]?t|can ?not|couldn['’]?t|won['’]?t|will not|not allowed to)(?: be able to)? (?:(?:work )?remotely|wfh)\b/gi, "not remote")
-    .replace(/\b(?:(?:work(?:ing)? )?remotely|remote(?: work)?|wfh) (?:is )?(?:unavailable|(?:not|isn['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b/gi, "not remote")
-    .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote");
+    .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote")
+    .replace(UNAVAILABLE_MODES, "not $1");
 }
 
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {

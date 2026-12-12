@@ -36,3 +36,11 @@ test("a refused remote arrangement never counts as an offer", () => {
   expect(postingReplyQualified("yes, not remotely", { mode: "remote" })).toBe(true);
   expect(postingReplyQualified("yes, not on site", { mode: "onsite" })).toBe(true);
 });
+
+test("a refusal at the end covers all listed workplaces", () => {
+  for (const phrase of ["onsite or WFH not available", "remote or on site unavailable", "on site or remotely isn't possible"]) {
+    expect(parsePosting("Hiring a designer, " + phrase).mode, phrase).toBeUndefined();
+    expect(parseGigPosting("Need a designer, " + phrase).mode, phrase).toBeUndefined();
+    expect(postingReplyQualified("yes, " + phrase, { mode: "onsite" }), phrase).toBe(true);
+  }
+});
