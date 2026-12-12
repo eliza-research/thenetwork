@@ -3,7 +3,13 @@ import { evaluateMissions } from "../src/scoring.ts";
 import type { ObsOpportunity } from "../src/types.ts";
 
 const held = (enjoyment: Record<string, number>) =>
-  ({ source: "player", state: "COMPLETED", enjoyment }) as unknown as ObsOpportunity;
+  ({
+    source: "player",
+    state: "COMPLETED",
+    participants: Object.keys(enjoyment),
+    status: Object.fromEntries(Object.keys(enjoyment).map(id => [id, "yes"])),
+    enjoyment,
+  }) as unknown as ObsOpportunity;
 const communities: Record<string, string> = { a: "north", b: "north", c: "south" };
 const ctx = {
   now: 0,
