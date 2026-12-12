@@ -1584,6 +1584,92 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(filtered.items.map(i => i.id)).toEqual(["pub-daytime-coffee"]);
   });
 
+  test("CompositeExternalRecProvider keeps bar, pub and drinks singles events from a non-drinker", async () => {
+    const startsAt = Date.parse("2026-11-20T18:00:00Z");
+    const singles = (id: string, title: string, venue: string) => ({
+      id, provider: "luma" as const, kind: "ExtDatingSingles" as const, domain: "dating" as const,
+      title, summary: "Meet other singles", url: `https://lu.ma/${id}`, venue, startsAt, tags: ["luma"],
+    });
+    let candidates = [
+      singles("rooftop-bars", "Singles Night across Two Rooftop Bars", "Midtown Rooftop"),
+      singles("hotel-bar", "Speed Dating at a Hotel Bar", "Midtown Hotel"),
+      singles("pub-trivia", "Pub Trivia for Singles", "The Local, East Village"),
+      singles("tavern", "Singles Night at the Corner Tavern", "East Village"),
+      singles("friday-drinks", "Friday Drinks for Singles", "Flatiron"),
+      singles("wine-paint", "Wine & Paint Singles Night", "SoHo Art Studio"),
+      singles("beer-games", "Beer & Board Games for Singles", "Williamsburg"),
+      singles("juice-bar", "Juice Bar Singles Brunch", "West Village"),
+      singles("coffee-bar", "Coffee Bar Speed Dating", "Flatiron"),
+      singles("espresso-bar", "Espresso Bar Singles Meetup", "Nolita"),
+      singles("mocktail-bar", "Mocktail Bar Singles Social", "SoHo"),
+      singles("sober-bar", "Sober Bar Singles Night", "Williamsburg"),
+      singles("soft-drinks", "Singles Picnic with Soft Drinks", "Central Park"),
+      singles("na-beer", "Speed Dating with Non-Alcoholic Beer", "Chelsea"),
+      singles("board-games", "Singles Board Game Afternoon", "Flatiron Cafe"),
+    ];
+    const singlesProvider: ExternalRecProvider = {
+      id: "luma",
+      supportedDomains: ["dating"],
+      supportedKinds: ["ExtDatingSingles"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 100,
+        cityLimitPerHour: 50,
+        burst: 5,
+        maxConcurrency: 2,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async () => ({
+        ok: true,
+        provider: "luma",
+        status: 200,
+        candidates,
+      }),
+    };
+    const query = (redLines?: { nonDrinker: boolean }) => new CompositeExternalRecProvider({
+      clock: new SimClock(START_MS),
+      providers: [singlesProvider],
+      allowLiveNetwork: true,
+    }).query({
+      appId: "slop",
+      city: "nyc",
+      domain: "dating",
+      kind: "ExtDatingSingles",
+      memberAge: 29,
+      candidateTags: [],
+      ...(redLines ? { redLines } : {}),
+      limit: 20,
+    });
+
+    const open = await query();
+    expect(open.items).toHaveLength(15);
+    const nonDrinker = await query({ nonDrinker: true });
+    expect(nonDrinker.ok).toBe(true);
+    expect(nonDrinker.items.map(i => i.id).sort()).toEqual([
+      "board-games", "coffee-bar", "espresso-bar", "juice-bar", "mocktail-bar", "na-beer", "sober-bar", "soft-drinks",
+    ]);
+
+    // Hyphenated qualifiers read the same as the spaced ones.
+    candidates = [
+      singles("juice-bar-hyphen", "Juice-Bar Singles Brunch", "West Village"),
+      singles("coffee-bar-hyphen", "Coffee-Bar Speed Dating", "Flatiron"),
+      singles("mocktail-bar-hyphen", "Mocktail-Bar Social", "SoHo"),
+      singles("soft-drinks-hyphen", "Singles Picnic with Soft-Drinks", "Central Park"),
+      singles("na-drinks-hyphen", "Speed Dating with Non-Alcoholic-Drinks", "Chelsea"),
+      singles("wine-bar-hyphen", "Wine-Bar Singles Social", "West Village"),
+      singles("beer-garden-hyphen", "Beer-Garden Singles Meetup", "Williamsburg"),
+    ];
+    expect((await query()).items).toHaveLength(7);
+    expect((await query({ nonDrinker: true })).items.map(i => i.id).sort()).toEqual([
+      "coffee-bar-hyphen", "juice-bar-hyphen", "mocktail-bar-hyphen", "na-drinks-hyphen", "soft-drinks-hyphen",
+    ]);
+  });
+
   test("PublicAtsJobsProvider extracts real role/skill tags, filters unrelated roles, parses compensation into priceCents, and prefers recent postings; HnHiringProvider filters stale and non-hiring hits", async () => {
     const clock = new SimClock(START_MS);
     expect(parseCompensationCents("$210k - $250k + equity")).toBe(Math.round((230_000 * 100) / 12));
