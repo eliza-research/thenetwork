@@ -344,8 +344,18 @@ export class HiringComplianceEngine {
       };
     }
     const paymentBlindDto = sanitizeRoleForCandidateRanking(role);
-    this.roles.set(role.roleId, { ...role });
-    return { ok: true, state: this.getState(), role: { ...role }, paymentBlindDto };
+    const storedRole: EmployerRoleWithBilling = {
+      ...role,
+      requiredSkills: [...role.requiredSkills],
+      niceSkills: [...role.niceSkills],
+    };
+    this.roles.set(role.roleId, storedRole);
+    return {
+      ok: true,
+      state: this.getState(),
+      role: { ...storedRole, requiredSkills: [...storedRole.requiredSkills], niceSkills: [...storedRole.niceSkills] },
+      paymentBlindDto,
+    };
   }
 
   /**
@@ -451,10 +461,14 @@ export class HiringComplianceEngine {
       auditedAtMs: this.clock.now(),
       minImpactRatioBps: ratio,
       compliantFourFifths: disparateImpactCompliant(ratio),
-      groupRates: input.groupRates ? [...input.groupRates] : [],
+      groupRates: input.groupRates ? input.groupRates.map((g) => ({ ...g })) : [],
     };
     this.audits.push(audit);
-    return { ok: true, state: this.getState(), audit };
+    return {
+      ok: true,
+      state: this.getState(),
+      audit: { ...audit, groupRates: audit.groupRates.map((g) => ({ ...g })) },
+    };
   }
 
   /**
@@ -575,7 +589,7 @@ export class HiringComplianceEngine {
       treasuryBooked,
     };
     this.invoices.push(invoice);
-    return { ok: true, state: this.getState(), invoice };
+    return { ok: true, state: this.getState(), invoice: { ...invoice } };
   }
 
   /**
@@ -813,7 +827,7 @@ export class HiringComplianceEngine {
       matchedAtMs: this.clock.now(),
     };
     this.matches.push(match);
-    return { ok: true, state: this.getState(), match };
+    return { ok: true, state: this.getState(), match: { ...match } };
   }
 
   /**
