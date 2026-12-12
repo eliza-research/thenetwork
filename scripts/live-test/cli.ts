@@ -32,6 +32,7 @@ import {
   signedVenueBookingReceipt,
   writeCaseLog,
 } from "./state.ts";
+import { evaluateCase } from "./case-evidence.ts";
 import type { ProbeHandler, ProbeResult } from "./probes.ts";
 import {
   PHASE_NUMBERS,
@@ -566,6 +567,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
             const remainingRequests = Math.max(0, state.budget.maxRequests - state.budget.requests);
             result = await handler({
               caseDef: def,
+              ...(memoizable ? { suiteCaseIds: run.filter(c => c.probeKey === def.probeKey && preflightById.get(c.id)?.classification !== "blocked").map(c => c.id) } : {}),
               env,
               cwd,
               remainingBudgetUsd: remainingUsd,
@@ -597,6 +599,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           }
         }
 
+        result = evaluateCase(def, result);
         const finishedAt = new Date().toISOString();
         const summary = memoizedFromCaseId
           ? `${result.summary} (memoized from ${memoizedFromCaseId})`

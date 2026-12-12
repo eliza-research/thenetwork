@@ -505,6 +505,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
             status, network_vouched, safety_flag, invite_attempts, created_at, updated_at
           ) values
             ('rsvp-adult-1', ${savedEvt.id}, 'luma', 'guest-adult-1', 'ch-adult-1', 'Casey', 27, 'attended', true, false, 0, ${new Date(NOW - 3600_000)}, ${new Date(NOW - 3600_000)}),
+            ('rsvp-unvouched-1', ${savedEvt.id}, 'luma', 'guest-unvouched-1', 'ch-unvouched-1', 'Riley', 27, 'attended', false, false, 0, ${new Date(NOW - 3600_000)}, ${new Date(NOW - 3600_000)}),
             ('rsvp-flagged-1', ${savedEvt.id}, 'luma', 'guest-flagged-1', 'ch-flagged-1', 'Flagged', 29, 'attended', true, true, 0, ${new Date(NOW - 3600_000)}, ${new Date(NOW - 3600_000)})
         `;
       });
@@ -513,7 +514,8 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       expect(candidatesBefore.length).toBe(1);
       expect(candidatesBefore[0]?.firstName).toBe("Casey");
 
-      await markExternalEventRsvpInvited(sql, candidatesBefore[0]!.rsvpId, NOW);
+      expect(await markExternalEventRsvpInvited(sql, "rsvp-unvouched-1", NOW)).toBe(false);
+      expect(await markExternalEventRsvpInvited(sql, candidatesBefore[0]!.rsvpId, NOW)).toBe(true);
       const candidatesAfter = await listCompletedExternalEventPostInviteCandidates(sql, "friends", NOW);
       expect(candidatesAfter.length).toBe(0);
 
