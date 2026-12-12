@@ -176,6 +176,8 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
     );
     return tokens.every(tok =>
       words.has(tok) || words.has(`${tok}s`) || words.has(`${tok}es`)
+      || (tok.endsWith("y") && words.has(`${tok.slice(0, -1)}ies`))
+      || (tok.endsWith("ies") && words.has(`${tok.slice(0, -3)}y`))
       || (tok.endsWith("es") && words.has(tok.slice(0, -2)))
       || (tok.endsWith("s") && words.has(tok.slice(0, -1))));
   });
