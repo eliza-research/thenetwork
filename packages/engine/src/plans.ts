@@ -128,7 +128,14 @@ export function planAllowanceEligible(ev: PlanEvidence | undefined, checkInOptIn
  * only-when-asked state in the MemberAttention view, so unanswered intros still pause plan invites.
  */
 export function planAllowanceConfig(att: AttentionConfig = DEFAULT_ATTENTION, pcfg: PlansConfig = DEFAULT_PLANS): AttentionConfig {
-  const cap = { limit: pcfg.allowance.limit, periodDays: pcfg.allowance.periodDays };
+  // An Infinity allowance limit un-capped every plan invite and a NaN limit made every
+  // cap comparison false; fall back to the documented allowance for non-finite values.
+  const positive = (v: number, fallback: number) =>
+    Number.isFinite(v) && v > 0 ? v : fallback;
+  const cap = {
+    limit: positive(pcfg.allowance.limit, DEFAULT_PLANS.allowance.limit),
+    periodDays: positive(pcfg.allowance.periodDays, DEFAULT_PLANS.allowance.periodDays),
+  };
   // A state whose own cap is stricter than the allowance keeps it (Quiet: 1 per 30 days, engine-attention-plans-9).
   const stricter = (st: { limit: number; periodDays: number }) => (st.limit / st.periodDays < cap.limit / cap.periodDays ? { ...st } : cap);
   // One plan per message (the member answers one plan at a time); outside-world items (events,
