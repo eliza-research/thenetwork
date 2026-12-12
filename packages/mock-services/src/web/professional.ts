@@ -550,7 +550,7 @@ export async function handleProfessionalWeb(
     if (postDetail) {
       const id = decodeURIComponent(postDetail[1]!);
       const post = ctx.state.socialPosts.get(id);
-      if (!post) {
+    if (!post || post.platform !== "x") {
         return {
           service: "x",
           response: htmlResponse(renderPage({ title: "Post not found", brand: "X Twin", navLinks, session, body: "<h1>Post not found</h1>" }), 404),
