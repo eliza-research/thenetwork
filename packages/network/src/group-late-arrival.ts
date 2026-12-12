@@ -19,6 +19,19 @@ export function isLateArrivalAdmitted(opts: { panicTriggered?: boolean; blocked?
   return !opts.panicTriggered && !opts.blocked;
 }
 
+/** Spelled-out amounts ("ten minutes", "two hours") read as their digits, so the existing amount grammar applies unchanged. Only a word directly before a time unit (or "and a half") is rewritten. */
+const LATE_WORD_NUMBERS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25,
+  thirty: 30, "thirty-five": 35, "thirty five": 35, forty: 40, "forty-five": 45, "forty five": 45,
+  fifty: 50, "fifty-five": 55, "fifty five": 55,
+};
+const LATE_WORD_NUMBER_RX = /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty(?:[- ]five)?|thirty(?:[- ]five)?|forty(?:[- ]five)?|fifty(?:[- ]five)?)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?half))/gi;
+
+function normalizeLateArrivalWords(body: string): string {
+  return body.replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word));
+}
+
 const LATE_ARRIVAL_REPORT_RX = /^(?:(?:sorry[,!\s]+)?(?:(?:i['’]m|i am|im)\s+)?(?:running\s+(?:(?:about|like|a\s+bit|a\s+little(?:\s+bit)?)\s+)?(?:(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?half)?)\s*(?:hours?|hrs?)(?:\s+(?:and\s+)?(?:(?:a\s+)?(?:half|quarter)|\d{1,3}\s*(?:min|mins|minutes?)))?|\d{1,3}\s*(?:min|mins|minutes?))\s+)?(?:late|behind)|(?:about\s+|like\s+)?(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?half)?)\s*(?:hours?|hrs?)(?:\s+(?:and\s+)?(?:(?:a\s+)?(?:half|quarter)|\d{1,3}\s*(?:min|mins|minutes?)))?|\d{1,3}\s*(?:min|mins|minutes?))\s+(?:late|behind)|(?:(?:i['’]ll|i will)\s+be|(?:going to|gonna)\s+be)\s+(?:(?:about|like|a\s+bit|a\s+little(?:\s+bit)?)\s+)?(?:(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?half)?)\s*(?:hours?|hrs?)(?:\s+(?:and\s+)?(?:(?:a\s+)?(?:half|quarter)|\d{1,3}\s*(?:min|mins|minutes?)))?|\d{1,3}\s*(?:min|mins|minutes?))\s+)?(?:late|behind)|(?:i['’]m|i am|im)\s+(?:(?:so|really|very)\s+|a\s+(?:bit|little(?:\s+bit)?)\s+)?late)(?:\s*[,(-]?\s*(?:about\s+|like\s+|in\s+|by\s+)?(?:a\s+few\s+(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?half)?)\s*(?:hours?|hrs?)(?:\s+(?:and\s+)?(?:(?:a\s+)?(?:half|quarter)|\d{1,3}\s*(?:min|mins|minutes?)))?|\d{1,3}\s*(?:min|mins|minutes?))\s*\)?)?(?:\s*,?\s*(?:(?:(?:so|really|very)\s+)?sorry|(?:thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much|a\s+lot))?))?)[.!]*$/i;
 const LATE_ARRIVAL_ETA_RX = /\b(half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?half)?)\s*(min|mins|minutes?|hours?|hrs?)\b/i;
 
@@ -26,7 +39,8 @@ const LATE_ARRIVAL_COMPOUND_TAIL_RX = /^\s+(?:and\s+)?(?:(?:a\s+)?(quarter|half)
 
 /** Extract a bounded ETA in minutes from a direct late-arrival text, if present. */
 export function parseLateArrivalEtaMinutes(body: string): number | undefined {
-  const m = LATE_ARRIVAL_ETA_RX.exec(body.trim());
+  const text = normalizeLateArrivalWords(body.trim());
+  const m = LATE_ARRIVAL_ETA_RX.exec(text);
   if (!m) return undefined;
   const stated = m[1]!.toLowerCase();
   const halfHours = /^(\d+(?:\.\d+)?)\s+and\s+(?:a\s+)?half$/.exec(stated);
@@ -34,7 +48,7 @@ export function parseLateArrivalEtaMinutes(body: string): number | undefined {
     : halfHours ? Number(halfHours[1]) + 0.5 : Number(stated);
   let minutes = /^h/i.test(m[2]!) ? amount * 60 : amount;
   if (/^h/i.test(m[2]!)) {
-    const tail = LATE_ARRIVAL_COMPOUND_TAIL_RX.exec(body.trim().slice(m.index + m[0].length));
+    const tail = LATE_ARRIVAL_COMPOUND_TAIL_RX.exec(text.slice(m.index + m[0].length));
     if (tail) minutes += tail[2] ? Number(tail[2]) : tail[1] === "quarter" ? 15 : 30;
   }
   return Number.isFinite(minutes) ? Math.min(90, Math.max(1, Math.round(minutes))) : undefined;
@@ -42,7 +56,7 @@ export function parseLateArrivalEtaMinutes(body: string): number | undefined {
 
 /** Parse a direct late-arrival report along with its optional ETA in minutes. */
 export function parseLateArrivalReport(body: string): { isLate: boolean; etaMinutes?: number } {
-  const trimmed = body.trim();
+  const trimmed = normalizeLateArrivalWords(body.trim());
   if (!LATE_ARRIVAL_REPORT_RX.test(trimmed)) return { isLate: false };
   const etaMinutes = parseLateArrivalEtaMinutes(trimmed);
   return etaMinutes !== undefined ? { isLate: true, etaMinutes } : { isLate: true };
@@ -50,7 +64,7 @@ export function parseLateArrivalReport(body: string): { isLate: boolean; etaMinu
 
 /** Accept an explicit report, leaving named requests to the existing relay conversation. */
 export function isLateArrivalReport(body: string): boolean {
-  return LATE_ARRIVAL_REPORT_RX.test(body.trim());
+  return LATE_ARRIVAL_REPORT_RX.test(normalizeLateArrivalWords(body.trim()));
 }
 
 export function lateArrivalDeliveryId(delivery: LateArrivalDelivery): string {
