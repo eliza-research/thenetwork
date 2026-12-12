@@ -309,6 +309,14 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     ).toBe(true);
   });
 
+  test("rejects a spaced template token in an otherwise valid subject or body", () => {
+    const email = { channel: "email", subject: "Hi Sam", text: "See you tomorrow.", isCommercial: false } as const;
+    expect(lintComplianceCopy(email).ok).toBe(true);
+    for (const input of [{ ...email, subject: "Hi {{ FIRST_NAME }}" }, { ...email, text: "See you {{\tmeet.time }}." }]) {
+      expect(lintComplianceCopy(input)).toEqual({ ok: false, violations: ["unrendered_template_variable"] });
+    }
+  });
+
   test("lints CAN-SPAM, RFC 8058, AI disclosure, FTC #Ad, and unrendered tokens", () => {
     const badEmail = lintComplianceCopy({
       channel: "email",
@@ -324,17 +332,6 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(badEmail.violations).toContain("missing_unsubscribe_copy");
     expect(badEmail.violations).toContain("missing_rfc8058_headers");
     expect(badEmail.violations).toContain("missing_ai_disclosure");
-    
-    const spacedEmail = lintComplianceCopy({
-      channel: "email",
-      subject: "Hi {{ FIRST_NAME }}",
-      text: "Guaranteed date tonight! I am not an AI.",
-      isCommercial: true,
-      isAiGenerated: true,
-    });
-    expect(spacedEmail.ok).toBe(false);
-    expect(spacedEmail.violations).toContain("unrendered_template_variable");
-    expect(spacedEmail.violations).toContain("missing_ai_disclosure");
 
     const goodEmail = lintComplianceCopy({
       channel: "email",
