@@ -95,6 +95,25 @@ describe("sanitizeArrivalCue handles", () => {
     expect(sanitizeArrivalCue("wearing a red jacket @john_doe")).toBe("wearing a red jacket");
   });
 
+  test("strips bare domains, not only scheme/www URLs", () => {
+    expect(sanitizeArrivalCue("by the door instagram.com/john_doe")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door linktr.ee/john_doe")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door john.example.com")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.co.uk/john")).toBe("by the door");
+    expect(sanitizeArrivalCue("(instagram.com/john_doe) by the bar")).toBe("() by the bar");
+    for (const link of ["x.com/red", "mastodon.social/red", "t.me?start=red", "example.org#red", "example.com:8443/red"]) {
+      expect(parseArrivalText(`I'm here by the door.\n${link}\njacket is in the car.`), link)
+        .toEqual({ state: "arrived", spotLandmark: "by the door" });
+    }
+    expect(sanitizeArrivalCue("by the door harvard.edu/john_doe")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.technology/red")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.company/john")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.museum/x")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door word.completely")).toBe("by the door word.completely");
+    expect(sanitizeArrivalCue("meet at 5.30 by the door")).toBe("meet at 5.30 by the door");
+    expect(sanitizeArrivalCue("e.g. by the door")).toBe("e.g. by the door");
+  });
+
   test("an arrival relay cannot derive an outfit from a handle (spec/meetupArrival.md)", () => {
     for (const prefix of ["ig:@red", "@.red"]) {
       const text = `I'm here by the door.\n${prefix}\njacket is in the car.`;

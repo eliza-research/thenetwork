@@ -164,6 +164,49 @@ describe("Canonicalization & 2-tier tag extraction", () => {
   });
 });
 
+describe("deterministic extraction dealbreaker dedupe", () => {
+  test("a later dealbreaker mention upgrades an earlier soft want, in either order", () => {
+    for (const text of [
+      "I want monogamy. I want monogamy only",
+      "I want monogamy only. I want monogamy",
+      "I want monogamy. I want monogamy, it's a dealbreaker",
+      "I want monogamy, it's a dealbreaker. I want monogamy",
+    ]) {
+      const tags = extractTagsDeterministic(text, {
+        lane: "Date",
+        isMinor: false,
+      }).tags.filter((tag) => tag.tagId === "dating_preference:monogamous");
+      expect(tags).toMatchObject([{ polarity: "wants", filterMode: "hard" }]);
+    }
+  });
+
+  test("at capacity the hard mention supplies the evidence for the retained tag", () => {
+    for (const text of ["I want wine. I want natural wine only", "I want natural wine only. I want wine"]) {
+      const { tags } = extractTagsDeterministic(text, { lane: "Date", isMinor: false, maxTags: 1 });
+      expect(tags).toMatchObject([{ tagId: "interest:wine", polarity: "wants", filterMode: "hard", confidencePm: 930 }]);
+    }
+  });
+
+  test("a negated or quoted dealbreaker cannot strengthen a soft want", () => {
+    for (const suffix of [" - not a dealbreaker", " isn't a deal breaker", ", it's not a dealbreaker", ', "it’s a dealbreaker"']) {
+      const { tags } = extractTagsDeterministic("I want monogamy. I want monogamy" + suffix, { lane: "Date", isMinor: false });
+      expect(tags).toMatchObject([{ tagId: "dating_preference:monogamous", polarity: "wants", filterMode: "soft" }]);
+    }
+  });
+
+  test("a direct confirmation applies only to the immediately preceding preference", () => {
+    const { tags } = extractTagsDeterministic("I want monogamy, I want wine, it’s a dealbreaker, love ceramics", {
+      lane: "Date",
+      isMinor: false,
+    });
+    expect(tags).toMatchObject([
+      { tagId: "dating_preference:monogamous", filterMode: "soft" },
+      { tagId: "interest:wine", filterMode: "hard" },
+      { tagId: "interest:ceramics", filterMode: "soft" },
+    ]);
+  });
+});
+
 describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", () => {
   test("buildTagBitmasks returns fixed-length 2-word masks and is a sound superset of evaluateTagHardFilters", () => {
     const scenarios: { lane: TagLaneContext; a: StructuredTagRecord[]; b: StructuredTagRecord[] }[] = [
