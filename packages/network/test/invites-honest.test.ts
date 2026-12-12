@@ -21,6 +21,17 @@ describe("no invite link: an unmet request does not wait for a friend's name", (
   });
 });
 
+test("inviteVouchEvidence reads a fraction of a unit at its stated length", () => {
+  expect(inviteVouchEvidence("half of a year, know her well")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("half of a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("a quarter of a year, know her well")).toEqual({ durationMonths: 3, depth: "well" });
+  expect(inviteVouchEvidence("a quarter of a month, know her well")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("three quarters of a year, know her well")).toEqual({ durationMonths: 9, depth: "well" });
+  expect(inviteVouchEvidence("three quarters of a decade, know her well")).toEqual({ durationMonths: 90, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and half a year, close")).toEqual({ durationMonths: 30, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter of a year, close")).toEqual({ durationMonths: 27, depth: "well" });
+});
+
 test("a withheld join receipt rides the next real reply once, after restart and a fresh consent check", async () => {
   const w = new Mini([{ id: "r", name: "Rae Kim", age: 30, area: "Greenpoint" }], { growth: true });
   w.net.init({ ...w.ctx(), invite: (_inviter, first) => first.toLowerCase() });
