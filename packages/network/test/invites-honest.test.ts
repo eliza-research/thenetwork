@@ -355,6 +355,12 @@ test("inviteVouchEvidence reads best friends as a strong depth, negated as somew
   expect(inviteVouchEvidence("5 months, she's not my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
   expect(inviteVouchEvidence("5 months, we've never been best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
   expect(inviteVouchEvidence("5 months, wouldn't say she's my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, she is not my best friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, she isn't my best friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, she is not her best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, he isn't his best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, they are not their best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say he's her best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
   expect(inviteVouchEvidence("we’ve been best friends for 5 months")).toEqual({ durationMonths: 5, depth: "well" });
   expect(inviteVouchEvidence("5 months, my best friend's sister")).toBeUndefined();
   expect(inviteVouchEvidence("5 months, she’s his best friend")).toBeUndefined();
