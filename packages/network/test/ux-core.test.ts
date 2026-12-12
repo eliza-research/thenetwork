@@ -453,6 +453,16 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(conflict.rateMinCents).toBeUndefined();
   });
 
+  test("parseGigPosting reads next-day and within-24-hours turnarounds as 48h", () => {
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, next day").turnaround).toBe("48h");
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, within 24 hours").turnaround).toBe("48h");
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, within 24h").turnaround).toBe("48h");
+    // Controls: the existing turnaround words keep their buckets.
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, today").turnaround).toBe("same_day");
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, tomorrow").turnaround).toBe("48h");
+    expect(parseGigPosting("need a mover in Brooklyn, $50/hr, this weekend").turnaround).toBe("this_week");
+  });
+
   test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
     expect(parseGigPosting("post a gig for a mural $100000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
     expect(parseGigPosting("post a gig for a mural $500000 fixed in Williamsburg").rateMinCents).toBe(50_000_000);
