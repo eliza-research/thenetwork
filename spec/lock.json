@@ -978,6 +978,38 @@
         "0b28457505b6"
       ]
     },
+    "spec/channelTransport.md": {
+      "@document": [
+        "a7d9fb767f27"
+      ],
+      "## Story: Isolate brand sender pools across apps": [
+        "dd770b7bb806"
+      ],
+      "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
+        "0de640438d6d",
+        "c13bddf00980"
+      ],
+      "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
+        "f43011c1c0ec"
+      ],
+      "Story: Enforce channel-scoped consent and universal cross-channel STOP / Channel-scoped express consent requires opt-in and yields to universal STOP": [
+        "79faf8578d43",
+        "d5301fca29df"
+      ],
+      "## Story: Fail over deterministically while preserving single delivery and LeakGuard clearance": [
+        "6f27d5be39a6"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Deterministic failover skips disabled Blooio and selects the first healthy consented channel": [
+        "cc68a7b26ea7",
+        "05fe5f4bd988",
+        "820fd843aa92"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Each approved message delivers at most once, only after LeakGuard passes and never while stopped": [
+        "e84ed13faa79",
+        "cd6ab0c448f4",
+        "820fd843aa92"
+      ]
+    },
     "spec/chatRetry.md": {
       "@document": [
         "8b5f525f8cfd"
@@ -2090,6 +2122,23 @@
         "bd8cfa6c6034",
         "2bdeb1b70394",
         "aa9286ff9477"
+      ]
+    },
+    "spec/corpHiringCompliance.md": {
+      "@document": [
+        "97024a0c5dad"
+      ],
+      "## Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards": [
+        "a1273209017e"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / Two-phase NY GBL Art. 11 billing gate permits flat SaaS in Phase 1A and blocks contingent placement until licensed and audited": [
+        "ed22d8dc536c",
+        "ff60d40bb630"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / NYC LL 144 and CO SB 24-205 enforce 10-business-day candidate notice, human-review opt-out, and 18+ adult-only admission": [
+        "fe3d5d2eb0b6",
+        "2ff4c59cc501",
+        "c45c59178924"
       ]
     },
     "spec/corpMissions.md": {
@@ -3589,8 +3638,8 @@
         "dfa14b84adb2"
       ],
       "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters": [
-        "0f40a1c47a3c",
-        "a855aa5d9cd2"
+        "5affc2646765",
+        "94dcc95ee0ea"
       ],
       "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Automated BD venue deals stay inside venue budget bounds and require phone callback and signed contract": [
         "dbd7687c50f5",
@@ -3601,8 +3650,8 @@
         "5f820b44b85f"
       ],
       "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling": [
-        "8b3d8d49292b",
-        "ca382f315ed2"
+        "262bd69f9856",
+        "699704125aff"
       ],
       "## Story: Enforce agent subscription caps and the global STOP fence": [
         "266ae1f5cb4c"
@@ -3805,7 +3854,7 @@
         "f7f8121cf935"
       ],
       "Story: Change the time only when everyone agrees / The original booking notice belongs to the original confirmed seat": [
-        "a129c3c68938",
+        "c55b3059da31",
         "400f4c6cf7b9"
       ],
       "Story: Change the time only when everyone agrees / A named booking notice still needs every recorded seat": [
@@ -7287,14 +7336,14 @@
         "45201b9fe179"
       ],
       "Story: Text the Network to join an app / A pending join routes only a possible join answer": [
-        "e99eb7a6f8ce",
-        "52f46c0633e0",
+        "25c77d513564",
+        "f62a65178a19",
         "4824f8464361"
       ],
       "Story: Text the Network to join an app / A safety claim routes before every other fallback": [
         "36db941e9769",
-        "684f11f1b942",
-        "3527ecda0afd"
+        "29cfd6664fe8",
+        "32accd5df692"
       ],
       "Story: Text the Network to join an app / A join needs permission to enter this app": [
         "433544d82527",
@@ -7510,7 +7559,7 @@
         "0f16dc841695"
       ],
       "Story: Find the venue’s booking page for my meeting / Recheck the original confirmation before delivery": [
-        "1ab1ace49643",
+        "55d72728ddb0",
         "d819560a2bf7"
       ]
     },
@@ -7639,55 +7688,6 @@
         "abeffc417360",
         "47229bf0b287",
         "b91960d57182"
-      ]
-    },
-    "spec/channelTransport.md": {
-      "@document": [
-        "a7d9fb767f27"
-      ],
-      "## Story: Isolate brand sender pools across apps": [
-        "dd770b7bb806"
-      ],
-      "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
-        "0de640438d6d",
-        "c13bddf00980"
-      ],
-      "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
-        "f43011c1c0ec"
-      ],
-      "Story: Enforce channel-scoped consent and universal cross-channel STOP / Channel-scoped express consent requires opt-in and yields to universal STOP": [
-        "79faf8578d43",
-        "d5301fca29df"
-      ],
-      "## Story: Fail over deterministically while preserving single delivery and LeakGuard clearance": [
-        "6f27d5be39a6"
-      ],
-      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Deterministic failover skips disabled Blooio and selects the first healthy consented channel": [
-        "cc68a7b26ea7",
-        "05fe5f4bd988",
-        "820fd843aa92"
-      ],
-      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Each approved message delivers at most once, only after LeakGuard passes and never while stopped": [
-        "e84ed13faa79",
-        "cd6ab0c448f4",
-        "820fd843aa92"
-      ]
-    },
-    "spec/corpHiringCompliance.md": {
-      "@document": [
-        "97024a0c5dad"
-      ],
-      "## Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards": [
-        "a1273209017e"
-      ],
-      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / Two-phase NY GBL Art. 11 billing gate permits flat SaaS in Phase 1A and blocks contingent placement until licensed and audited": [
-        "ed22d8dc536c",
-        "ff60d40bb630"
-      ],
-      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / NYC LL 144 and CO SB 24-205 enforce 10-business-day candidate notice, human-review opt-out, and 18+ adult-only admission": [
-        "fe3d5d2eb0b6",
-        "2ff4c59cc501",
-        "c45c59178924"
       ]
     }
   },
