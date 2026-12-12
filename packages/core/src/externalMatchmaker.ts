@@ -39,7 +39,7 @@ import {
   type ReconsiderExternalProspectInput,
   type RouteMatchmakerPersonaInput,
 } from "./generated/externalMatchmaker.ts";
-import { contactVariants, findContactKinds, textVariants } from "./guard.ts";
+import { contactVariants, findContactKinds, plainVariants, textVariants } from "./guard.ts";
 import { ADULT_AGE, canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
 import { parseOptOut, parseReply, type ReplyAnswer } from "./replies.ts";
 import { clampSms, cleanPhrase, validateOutboundSms } from "./smsCopy.ts";
@@ -1282,11 +1282,15 @@ export function parseExternalProspectReply(
     };
   }
 
+  // The prospect-only patterns run on folded variants too: fullwidth or
+  // homoglyph spellings ("still in high school", "tengo 16 años",
+  // "born in 2012") must not evade this fail-closed gate.
+  const folded = plainVariants(raw);
   const underage =
     relayMinorAge(raw, true) !== undefined ||
     relayMinorEstimate(raw) ||
-    PROSPECT_UNDERAGE_RE.test(raw) ||
-    hasMinorBirthOrClassYear(raw, opts.nowYear ?? 2026);
+    folded.some(variant => PROSPECT_UNDERAGE_RE.test(variant)) ||
+    folded.some(variant => hasMinorBirthOrClassYear(variant, opts.nowYear ?? 2026));
   if (underage) {
     return {
       intent: "underage",
