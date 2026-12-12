@@ -254,7 +254,7 @@ function isFreeListing(text: string): boolean {
   // A perk noun after "free" (free delivery/parking/...) only reads as a
   // perk when the offer carries its own price; unpriced, the noun can be
   // the item itself (free parking spot, free shipping boxes).
-  return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !PRICE_RE.test(text));
+  return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !/\$\s*\d/.test(text));
 }
 
 function parsePriceCents(text: string): number | null {

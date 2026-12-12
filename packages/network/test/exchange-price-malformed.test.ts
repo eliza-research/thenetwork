@@ -1,11 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { parseExchangeCommand } from "../src/exchange.ts";
 
-const ctx = { age: 29, source: "thread" as const, defaultCity: "nyc" };
+const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
 
 function priceCents(text: string): number | null | undefined {
   const parsed = parseExchangeCommand(text, ctx);
-  if (parsed.kind !== "command" || parsed.command.action !== "create") return undefined;
+  if (parsed.kind !== "command" || parsed.command.kind !== "create") return undefined;
   return parsed.command.draft.priceCents;
 }
 
@@ -14,6 +14,8 @@ describe("malformed exchange prices", () => {
     expect(priceCents("selling bike $1,5000")).toBeNull();
     expect(priceCents("selling bike $1,50")).toBeNull();
     expect(priceCents("selling bike $20.999")).toBeNull();
+    expect(priceCents("selling bike $0,50")).toBeNull();
+    expect(priceCents("selling bike $20.999, free shipping")).toBeNull();
   });
 
   test("still parses well-formed prices", () => {
