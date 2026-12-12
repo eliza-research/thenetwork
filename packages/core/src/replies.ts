@@ -636,7 +636,9 @@ function readsTextRefusal(clause: string): boolean {
 }
 
 const BOUNDED_HEAD = `(?:${RECEIVING_REQUEST}|(?:don't|do not|dont|never|stop|quit|cease|no more|no)\\s+(?:text|message|contact|msg|sms|send|texting|messaging|contacting|sending|getting|receiving|write to|email|texts|messages|msgs)(?:\\s+(?:me|us))?(?:\\s+(?:${SEND_QUANTITY}(?: of ${SENT_SET})?(?: ${MSGS})?|(?:${MSGS}|anything)))?)`;
-const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d|(?:12\\s+)?(?:midnight|noon))";
+// A Spanish clock bound states its meridiem in words ("las nueve de la noche", "la una de la
+// tarde", "las doce del mediodia"), spelled or digit, with an optional "y media" half hour.
+const BOUNDED_TIME = "(?:(?:1[0-2]|[1-9]|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?:\\s+y\\s+media)?\\s+de\\s+la\\s+(?:manana|tarde|noche|madrugada)|doce\\s+del\\s+mediodia|(?:1[0-2]|[1-9])(?:\\s*[0-5]\\d)?\\s*(?:[ap] ?m)|(?:[01]?\\d|2[0-3])\\s+[0-5]\\d|(?:12\\s+)?(?:midnight|noon))";
 const BARE_STOP_REMAINDER = /\b(?:stop|unsubscribe)\b(?!\s+(?:by|at|in|over|for)\b)/;
 
 function clauseRefusalStops(clause: string, refuses: (value: string) => boolean, boundedText?: string): boolean {
@@ -664,7 +666,7 @@ const SECOND_BOUND = new RegExp(`^\\s*(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUES
 const CLOCK_BOUNDED_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} ${BOUNDED_TIME}\\b`);
 const ES_COURTESY_SUFFIX = "(?: (?:por favor|porfavor|gracias))*";
 const TEMPORARY_ES = new RegExp(`^(?:${BOUNDED_ES_HEAD} por ahora|por ahora ${BOUNDED_ES_HEAD})${ES_COURTESY_SUFFIX}$`);
-const AMBIGUOUS_CLOCK_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} (?:[01]?\\d|2[0-3])${ES_COURTESY_SUFFIX}$`);
+const AMBIGUOUS_CLOCK_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} (?:[01]?\\d|2[0-3]|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)${ES_COURTESY_SUFFIX}$`);
 const SPANISH_SCOPE_MARKER = new RegExp(`\\b(?:${BOUND_ES_DIRECTION}|por ahora)\\b`);
 const BOUNDED_DIRECT_REPORTER = /^i (?:already |just )?(?:said|told you)$/;
 const SPANISH_REPORTER_TAIL = /\b(?:dijo|dice|pidio|pregunto)(?: que)?$/;
@@ -712,6 +714,17 @@ function spanishRefusalScope(clause: string, previous?: string): "clock" | "temp
 function boundedHour(time: string): { hour: number; whole: boolean } {
   if (/^(?:12\s+)?midnight$/.test(time.trim())) return { hour: 0, whole: true };
   if (/^(?:12\s+)?noon$/.test(time.trim())) return { hour: 12, whole: true };
+  if (/^doce del mediodia$/.test(time.trim())) return { hour: 12, whole: true };
+  const spanish = /^(una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|1[0-2]|[1-9])(?:\s+y\s+(media))?\s+de\s+la\s+(manana|tarde|noche|madrugada)$/.exec(time.trim());
+  if (spanish) {
+    const words: Record<string, number> = { una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
+    const stated = words[spanish[1]!] ?? Number(spanish[1]);
+    const period = spanish[3]!;
+    // "las doce de la noche" is midnight; "las doce de la tarde/manana" is noon.
+    const base = stated === 12 ? (period === "noche" || period === "madrugada" ? 0 : 12)
+      : stated + (period === "tarde" || period === "noche" ? 12 : 0);
+    return { hour: base + (spanish[2] ? 0.5 : 0), whole: true };
+  }
   const meridiem = /^(1[0-2]|[1-9])(?:\s*([0-5]\d))?\s*([ap]) ?m$/.exec(time.trim());
   if (meridiem) {
     const mins = meridiem[2];
