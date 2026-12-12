@@ -8,7 +8,7 @@ import {
 } from "../src/video-factory.ts";
 
 describe("Issue #1690: Pre-render FTC Part 465, NY Civil Rights §§ 50-51 likeness, and street jurisdiction linter", () => {
-  const baseScript = STARTER_COMEDY_SCRIPTS[0]!;
+  const baseScript = STARTER_COMEDY_SCRIPTS[0];
 
   it("keeps all starter and extended comedy scripts passing the pre-render linter", () => {
     for (const script of [...STARTER_COMEDY_SCRIPTS, ...EXTENDED_COMEDY_SCRIPTS]) {
