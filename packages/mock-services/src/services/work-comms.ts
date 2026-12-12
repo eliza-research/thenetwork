@@ -743,12 +743,18 @@ export async function handleWorkCommsRequest(
     const body = await parseJsonBody(req);
     const participant = typeof body?.participant === "string" ? body.participant.trim() : "";
     const rawStatus = typeof body?.status === "string" ? body.status.trim().toLowerCase() : "accepted";
-    const status =
-      rawStatus === "declined" || rawStatus === "tentative" ? rawStatus : ("accepted" as const);
+    const status: "accepted" | "declined" | "tentative" | null =
+      rawStatus === "accepted" || rawStatus === "declined" || rawStatus === "tentative" ? rawStatus : null;
     if (!participant) {
       return {
         service: "work_comms",
         response: jsonResponse({ ok: false, error: "missing_participant" }, 400),
+      };
+    }
+    if (status === null) {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ ok: false, error: "invalid_status" }, 400),
       };
     }
     existing.rsvps = existing.rsvps ?? {};
