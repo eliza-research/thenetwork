@@ -89,21 +89,43 @@ export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: Chat
   return sha256Hex(payload);
 }
 
-function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) {
+function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal, deadlineMs?: number): Promise<T> {
+  if (!signal && deadlineMs === undefined) return promise;
+  if (signal?.aborted) {
     return Promise.reject(new LLMError("aborted", "llm cache call aborted by caller"));
   }
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new LLMError("aborted", "llm cache call aborted by caller"));
-    signal.addEventListener("abort", onAbort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new LLMError("aborted", "llm cache call aborted by caller"));
+    };
+    if (deadlineMs !== undefined) {
+      // A coalesced joiner's deadline is its own: the shared call carries the
+      // originator's options, so race the joiner's deadline here instead of
+      // waiting for the originator's call to settle.
+      timer = setTimeout(
+        () => {
+          cleanup();
+          reject(
+            new LLMError("deadline", `llm cache call exceeded its ${deadlineMs}ms deadline while coalesced`),
+          );
+        },
+        Math.max(0, deadlineMs),
+      );
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
     promise.then(
       value => {
-        signal.removeEventListener("abort", onAbort);
+        cleanup();
         resolve(value);
       },
       err => {
-        signal.removeEventListener("abort", onAbort);
+        cleanup();
         reject(err);
       },
     );
