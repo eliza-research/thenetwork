@@ -39,6 +39,7 @@ import {
 } from "../src/index.ts";
 import { parseRescheduleCommand } from "../src/rescheduling.ts";
 import { venueBookingLink } from "../src/venue-booking-link.ts";
+import { optOutPhrase } from "../../core/src/replies.ts";
 import { memberFactCommand } from "../service/member-fact-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { profileReadRequest, savedProfileText } from "../service/profile-read.ts";
@@ -641,6 +642,17 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("stop receiving texts after 10")).toEqual({ kind: "quiet", ask: "whole" });
     expect(participationCommand("no me escribas después de las 10 o antes de las 7")).toEqual({ kind: "quiet", ask: "whole" });
     expect(participationCommand("don't text me after 10 and don't text me before 7")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me after midnight")).toEqual({ kind: "quiet", start: 0 });
+    expect(participationCommand("don't text me before noon")).toEqual({ kind: "quiet", end: 12 });
+    expect(participationCommand("don't text me after 12 midnight")).toEqual({ kind: "quiet", start: 0 });
+    expect(participationCommand("don't text me before 12 noon")).toEqual({ kind: "quiet", end: 12 });
+    expect(participationCommand("don't text me after 10 pm or before noon")).toEqual({ kind: "quiet", start: 22, end: 12 });
+    expect(participationCommand("quiet hours 10 pm to midnight")).toEqual({ kind: "quiet", hours: [22, 0] });
+    expect(participationCommand("quiet hours midnight to 8 am")).toEqual({ kind: "quiet", hours: [0, 8] });
+    expect(participationCommand("quiet hours 10 pm to 12 midnight")).toEqual({ kind: "quiet", hours: [22, 0] });
+    expect(optOutPhrase("don't text me after midnight")).toBe(false);
+    expect(optOutPhrase("don't text me after 12 midnight")).toBe(false);
+    expect(optOutPhrase("don't text me before noon")).toBe(false);
     expect(participationCommand("don't text me after 10?")).toBeUndefined();
     expect(participationCommand("she said don't text me after 10")).toBeUndefined();
     expect(participationCommand("pause me for a week")).toEqual({ kind: "mode", pause: true, durationDays: 7 });
