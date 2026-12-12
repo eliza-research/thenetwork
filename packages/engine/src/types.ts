@@ -62,6 +62,7 @@ export interface EngineInput extends WorldSnapshot {
   openOpportunities?: OpenOpportunity[];
   unsentProposalIds?: string[];
   recentAsks?: AskRecord[];
+  singleQuestionRecipients?: readonly MemberId[];
 }
 
 export type Role =

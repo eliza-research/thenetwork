@@ -10238,6 +10238,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
     } else this.matchingJudgeCaches = undefined;
     const deps: EngineDeps = { llm, pack, ...this.matchingJudgeCaches?.caches };
+    if (pack?.selection.extraAsks) {
+      const singleQuestionRecipients = input.standingIntentSearch ? [] : input.members.flatMap(({ id }) => {
+        const member = this.members.get(id);
+        return member && this.canSendEngineQuestion(member, now) ? [id] : [];
+      });
+      input = { ...input, singleQuestionRecipients };
+    }
     // spec/runtimeUnit.md, "The engine runs on a snapshot outside the store lock"
     const key = `${input.standingIntentSearch ? "recheck" : "daily"}:${localDateParts(now, this.cityTz()).day}`;
     const { proposals, asks, runLog, memberStanding } = await engine({ key, input: { ...input, memberStanding: this.memberStanding }, config, deps });
@@ -10325,6 +10332,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       && this.trust.level(m.id) !== "hold" && !this.reportHeld(m.id);
   }
 
+  private canSendEngineQuestion(m: MemberState, now: number): boolean {
+    return this.engineQuestionEligible(m) && !m.awaiting && now - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY
+      && !this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "ask" && d.o.hook.engineQuestion);
+  }
+
   /**
    * Engine questions for members it cannot match well yet (EngineResult.asks). At most one per
    * member per ASK_EVERY_DAYS. An ask is not an initial invite, so it does not count on the intro
@@ -10337,8 +10349,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const done = new Set<MemberId>();
     for (const a of asks) {
       const m = this.members.get(a.memberId);
-      if (!m || done.has(m.id) || !this.engineQuestionEligible(m) || m.awaiting || now - this.lastAsk(m.id) < ASK_EVERY_DAYS * DAY
-        || this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "ask" && d.o.hook.engineQuestion)) continue;
+      if (!m || done.has(m.id) || !this.canSendEngineQuestion(m, now)) continue;
       done.add(m.id);
       // An app with an onboarding loop asks its own next question (one at a time); the engine's text when the loop has none left.
       const nx = hooks?.onboarding?.next(m.onboarding, { age: this.ageOf(m) });
