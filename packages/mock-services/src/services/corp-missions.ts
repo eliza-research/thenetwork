@@ -12,7 +12,7 @@
  * - GET  /mock/corp/missions/boosts           List recorded boosts (supports limit/cursor pagination)
  */
 
-import { ADULT_AGE } from "@thenetwork/core";
+import { ADULT_AGE, MAX_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
   emitCorpWebhook,
@@ -220,9 +220,18 @@ export async function handleCorpMissionsRequest(
     }
 
     // 2. Adult-only check.
-    const promoterAge = typeof body.promoterAge === "number" ? body.promoterAge : ADULT_AGE;
+    const promoterAge = numField(body, "promoterAge", ADULT_AGE);
     if (promoterAge < ADULT_AGE) {
       const errBody = { ok: false, code: "MINOR_MISSION_PROHIBITED", error: "Minors cannot participate in paid growth missions." };
+      idem.save(403, errBody);
+      return {
+        service: "corp_missions",
+        response: jsonResponse(errBody, 403),
+      };
+    }
+
+    if (promoterAge > MAX_AGE) {
+      const errBody = { ok: false, code: "INVALID_PROMOTER_AGE", error: `Growth missions require a promoter age of ${MAX_AGE} or less.` };
       idem.save(403, errBody);
       return {
         service: "corp_missions",
