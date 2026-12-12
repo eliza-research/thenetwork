@@ -17,7 +17,11 @@ function cutAtGrapheme(text: string, maxUnits: number): string {
 export function cityTzLabel(city?: string | null): string {
   const key = city?.trim().toLowerCase();
   if (!key || key === "nyc") return "New York time";
-  const tz = cityTimezone(key);
+  return timeZoneLabel(cityTimezone(key));
+}
+
+export function timeZoneLabel(tz?: string): string {
+  if (tz === "UTC") return "UTC";
   if (tz === "America/Los_Angeles") return "Pacific time";
   if (tz === "America/Chicago") return "Central time";
   if (tz === "America/Denver") return "Mountain time";
