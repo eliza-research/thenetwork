@@ -79,12 +79,11 @@ function airGapClass(group?: string): string {
   return "bg-chart-6";
 }
 
-function buildHeatmapGrid(cells: Array<{ dayOfWeek: number; hour: number; value: number }>): number[][] {
+export function buildHeatmapGrid(cells: Array<{ dayOfWeek: number; hour: number; value: number }>): number[][] {
   const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
   for (const cell of cells) {
     if (cell.dayOfWeek >= 0 && cell.dayOfWeek < 7 && cell.hour >= 0 && cell.hour < 24) {
-      const monFirstIdx = (cell.dayOfWeek + 6) % 7;
-      grid[monFirstIdx][cell.hour] = cell.value;
+      grid[cell.dayOfWeek][cell.hour] = cell.value;
     }
   }
   return grid;

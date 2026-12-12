@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
+import { localParts } from "../../../packages/core/src/time.ts";
 import {
   AnalyticsEngine,
   detectAnomalies,
@@ -50,6 +51,7 @@ import type {
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import type { UnifiedFunnelEvent } from "../../../packages/sim/src/unifiedWorld.ts";
 import { supplyDemandCellReportable } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import { marketingCityTimezone } from "./cities.ts";
 import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import type { AnalyticsRollupRecord, MarketingStore } from "./store.ts";
@@ -175,48 +177,23 @@ class ResilientTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 }
 
-const WEEKDAY_MAP: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-};
-
-const TZ_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
-
-function getTzFormatter(tz: string): Intl.DateTimeFormat {
-  let fmt = TZ_FORMATTER_CACHE.get(tz);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      weekday: "short",
-      hour: "2-digit",
-      hour12: false,
-    });
-    TZ_FORMATTER_CACHE.set(tz, fmt);
-  }
-  return fmt;
-}
-
-function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
-  const tz = getCity(city.trim().toLowerCase())?.tz;
-  const d = new Date(tsMs);
+/**
+ * Convert an epoch timestamp to the city's local weekday and hour using the
+ * repository-wide Mon=0..Sun=6 convention (`localParts().weekday` and `HeatmapGrid`).
+ */
+export function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
+  const normalized = city.trim().toLowerCase();
+  const tz = marketingCityTimezone(normalized) ?? getCity(normalized)?.tz;
   if (!tz) {
-    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+    const d = new Date(tsMs);
+    return { dayOfWeek: (d.getUTCDay() + 6) % 7, hour: d.getUTCHours() };
   }
   try {
-    const parts = getTzFormatter(tz).formatToParts(d);
-    const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
-    const hourStr = parts.find((p) => p.type === "hour")?.value ?? "";
-    const dayOfWeek = WEEKDAY_MAP[weekday] ?? d.getUTCDay();
-    const parsedHour = Number.parseInt(hourStr, 10);
-    const hour = Number.isFinite(parsedHour) ? parsedHour % 24 : d.getUTCHours();
-    return { dayOfWeek, hour };
+    const parts = localParts(tsMs, tz);
+    return { dayOfWeek: parts.weekday, hour: parts.hour };
   } catch {
-    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+    const d = new Date(tsMs);
+    return { dayOfWeek: (d.getUTCDay() + 6) % 7, hour: d.getUTCHours() };
   }
 }
 
@@ -580,15 +557,15 @@ export class MarketingAnalyticsRuntime {
       spendCents: ev.costCents,
     });
     if (ev.stage === "outreach_sent" || ev.stage === "prospect_reply" || ev.stage === "opt_out_stop") {
-      const d = new Date(ev.ts);
+      const { dayOfWeek, hour } = toCityLocalDayHour(ev.ts, ev.city);
       this.ingestOutreachTelemetry({
         occurredAt: ev.ts,
         appId: ev.app,
         city: ev.city,
         channel: ev.platform,
         campaignId: ev.armId,
-        localDayOfWeek: d.getUTCDay(),
-        localHour: d.getUTCHours(),
+        localDayOfWeek: dayOfWeek,
+        localHour: hour,
         sent: ev.stage === "outreach_sent" ? 1 : 0,
         delivered: ev.stage === "outreach_sent" ? 1 : 0,
         clicked: 0,

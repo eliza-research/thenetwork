@@ -8,9 +8,11 @@ import {
   evaluateSafetyInvariants,
   exportScrubbedCsv,
   exportScrubbedJson,
+  localParts,
   maskPii,
   resolveDesireLane,
   summarizeIntentDemand,
+  timeZoneOf,
   type AnalyticsFilter,
   type AnomalyAlert,
   type AppId,
@@ -328,11 +330,11 @@ export function buildAnalyticsEngineFromState(
   }
 
   for (const item of state.feed) {
-    const dt = new Date(item.t);
-    const dow = (dt.getUTCDay() + 6) % 7;
-    const hour = dt.getUTCHours();
     const firstMember = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
     const city = firstMember?.city ?? "nyc";
+    const local = localParts(item.t, timeZoneOf(city));
+    const dow = local.weekday;
+    const hour = local.hour;
     if (item.kind === "invite" || item.kind === "probe" || item.kind === "message" || item.kind === "proposal") {
       outreach.push({
         occurredAt: item.t,
