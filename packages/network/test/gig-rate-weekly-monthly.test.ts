@@ -19,3 +19,12 @@ test("supported rate units and payout cadence are unchanged", () => {
   expect(gig("$500")).toMatchObject({ rateUnit: "fixed", rateMinCents: 50000 });
   expect(gig("$50/hr, paid weekly")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
 });
+
+test("other unsupported cadences are conflicts too, not fixed rates", () => {
+  for (const rate of ["$60,000/year", "$5,000 per year", "$1,200/yr", "$500 annually", "$500 per annum", "$500 per fortnight", "$500 fortnightly", "$500 semi-monthly", "$500 quarterly", "yearly rate $60000", "quarterly rate: $500"]) {
+    const draft = gig(rate);
+    expect(draft.rateConflict, rate).toBe(true);
+    expect(draft.rateUnit, rate).toBeUndefined();
+    expect(draft.rateMinCents, rate).toBeUndefined();
+  }
+});
