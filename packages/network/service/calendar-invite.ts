@@ -207,7 +207,7 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   const isVideo = current.work_channel === "ScheduledVideo" && !!current.video_url?.trim();
   const videoUrl = isVideo ? current.video_url!.trim() : undefined;
   const location = videoUrl ?? [current.venue, current.venue_area].filter(Boolean).join(", ");
-  if (checkMeetupIcsLeaks({ summary: "The Network meeting", location, leakOptions: { contactAllow: [location] } }).length) {
+  if (checkMeetupIcsLeaks({ summary: "The Network meeting", location, ...(videoUrl ? { leakOptions: { contactAllow: [videoUrl] } } : {}) }).length) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404, headers });
   }
   const endAt = current.end_at && current.end_at > start

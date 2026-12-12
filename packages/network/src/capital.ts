@@ -71,5 +71,7 @@ export function sortCapitalEventsForReplay(events: readonly CapitalEvent[]): Cap
  * from the ledger (out of time order) while the contribution history, which sorts, keeps it.
  */
 export function replayCapitalEvents(wiring: ReturnType<typeof capitalWiring>, events: readonly CapitalEvent[]): void {
-  for (const e of sortCapitalEventsForReplay(events)) wiring.onLedger(e);
+  for (const e of sortCapitalEventsForReplay(events)) {
+    try { wiring.ledger.record(e); } catch { /* out of order: counted by the wiring only for new events */ }
+  }
 }
