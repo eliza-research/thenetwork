@@ -269,7 +269,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     || /^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year)|weekly|monthly|annually|yearly)\b/i.test(tail)
     || /\b(?:hourly|daily|fixed|flat)\s+rate\b/i.test(tail)
     || (!dollars && /^(?:-|–|—|to)\s*[-–—$+]/i.test(tail)))) return { conflict: true };
-  if (/^(?:(?:\/\s*|(?:per|an?|every)\s+)(?:wk|week|mo|month|yr|year)|weekly|monthly|annually|yearly)\b/i.test(tail)) return { conflict: true };
+  if (/^(?:(?:\/\s*|(?:per|an?|every|each)\s+)(?:wk|week|mo|month|yr|year|annum)|weekly|monthly|annually|yearly|bi[- ]?weekly|(?:per|every|each)\s+(?:two|2)\s+weeks?|for\s+the\s+(?:week|month|year))\b/i.test(tail)) return { conflict: true };
   const duration = (lead || usd) && /(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*$/i.test(range[0]) && /^(?:hours?|hrs?|days?|weeks?|mins?|minutes?)\b/i.test(tail);
   if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
