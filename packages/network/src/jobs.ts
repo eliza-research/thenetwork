@@ -77,18 +77,25 @@ export const SPELLED_COUNT = `(?:${DOZEN_COUNT}|${CARDINAL_COUNT})`;
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|${MULTIPLIER_COUNT}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-]|\\$\\s*)(?<!\\b(?:several|few|many|some|multiple)\\s+)(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
+const REFUSED_OPENINGS = new RegExp(
+  String.raw`\b(?:not|rather than|instead of)\s+(?:${LABELED_OPENING_COUNT.source}|${MULTIPLIED_OPENING_COUNT.source})`,
+  "gi",
+);
 const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(${SPELLED_COUNT}|${MULTIPLIER_COUNT}|\\d+)\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
-const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
+const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
+const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5], [new RegExp(String.raw`\b${NEW_GRAD}\b`, "i"), 1]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
 function refusedRole(role: string): RegExp {
-  return new RegExp(String.raw`\b(?:(?:(?:no|not|never|non)[- ]+|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+|(?:don['’]?t|do not|won['’]?t|will not|doesn['’]?t|does not)\s+(?:want|hire|accept)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|available|wanted|needed))\b`, "gi");
+  return new RegExp(String.raw`\b(?:(?:(?:no[- ]+(?:longer\s+)?|(?:not|never|non)[- ]+)|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+|(?:don['’]?t|do not|won['’]?t|will not|doesn['’]?t|does not)\s+(?:want|hire|accept)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|available|wanted|needed))\b`, "gi");
 }
 const REFUSED_CONTRACT = refusedRole("(?:independent )?contract(?:ors?)?");
 const REFUSED_INTERN = refusedRole("(?:(?:paid|unpaid|spring|summer|fall|winter) ){0,2}intern(?:ship)?s?");
-const COLLEAGUE = String.raw`(?:(?!(?:and|or)\b)[\w-]+ ){0,3}(?:intern(?:ship)?s?|contractors?)\b`;
+const REFUSED_NEW_GRAD = refusedRole(NEW_GRAD);
+const ROLE_NAME = `(?:intern(?:ship)?s?|contractors?|${NEW_GRAD})`;
+const COLLEAGUE = String.raw`(?:(?!(?:and|or)\b)[\w-]+ ){0,3}${ROLE_NAME}\b`;
 const OTHER_ROLES = new RegExp(
-  String.raw`\b(?:mentor(?:s|ing)?|train(?:s|ing)?|support(?:s|ing)|(?:to|will) support|manag(?:es?|ing)|supervis(?:es?|ing)|work(?:s|ing)? with|previous|prior|former) ${COLLEAGUE}(?: (?:and|or) ${COLLEAGUE})*|\b(?:intern(?:ship)?s?|contractors?) (?:experience|program|mentor|supervisor|coordinator)\b`,
+  String.raw`\b(?:mentor(?:s|ing)?|train(?:s|ing)?|support(?:s|ing)|(?:to|will) support|manag(?:es?|ing)|supervis(?:es?|ing)|(?:manager|supervisor) for|work(?:s|ing)? with|previous|prior|former) ${COLLEAGUE}(?: (?:and|or) ${COLLEAGUE})*|\b${ROLE_NAME} (?:experience|program|mentor|supervisor|coordinator)\b`,
   "gi",
 );
 const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
@@ -167,17 +174,26 @@ const AREA_IDS = new Set(AREAS.map(slug));
 const AREA_TEXT = new RegExp(`\\b(?:${AREAS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|")})\\b`, "gi");
 
 const START_POSTING = /^\s*(?:please\s*,?\s+)?(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b(?![^.!?\n]*\?)|(?:i|we)\s+(?:want|need|'d like|would like|am looking|are looking|'m looking|'re looking)\s+to\s+hire\b(?![^.!?\n]*\?)|(?:(?:i|we)\s+(?:want|need|would\s+like)|(?:i|we)'d\s+like)\s+to\s+create\s+(?:a\s+)?(?:new\s+)?job\b(?![^.!?\n]*\?)|looking\s+to\s+hire\b(?![^.!?\n]*\?)|hiring\s*:(?![^.!?\n]*\?)|(?:post(?:ing)?|create)\s+(?:a\s+)?(?:new\s+)?job\b(?![^.!?\n]*\?)|new\s+job\s+post(?![^.!?\n]*\?)|job\s+post(?:ing)?\s*:(?![^.!?\n]*\?))/i;
-const UPDATE_POSTING = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+)?(?:my|our|the)\s+(?!minds?\b|subject\b|opinion\b|stance\b)(.*?)\b(job(?:\s+post(?:ing)?)?|posting|post|role)\b(?!-(?=\S))(?=\s*(?:[:;,.!?—–-]|$|[0-9]|to\b)|'s\b)/i;
+const UPDATE_POSTING = /^\s*(?:please\s*,?\s+)?(?:update|change|edit)\s+(?:(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+)?(?:my|our|the)\s+(?!minds?\b|subject\b|opinion\b|stance\b)(.*?)\b(job(?:\s+post(?:ing)?)?|posting|post|role)\b(?!-(?=\S))(?=\s*(?:[:;,.!?—–-]|$|[0-9]|to\b)|'s\b)/i;
 const CLOSE_POSTING = /^\s*(?:please\s*,?\s+)?(?:close|take\s+down|remove|cancel|delete)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!]|$|\b(?:please|thanks|thank\s+you)\b\s*[.!]*\s*$))/i;
 const FILLED_POSTING = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
-const UPDATE_POSTING_FIELD = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
+const UPDATE_POSTING_FIELD = /^\s*(?:please\s*,?\s+)?(?:update|change|edit)\s+(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+/i;
+
+const UPDATE_REFUSAL = /\bnever\s*mind\b|\b(?:don'?t|do\s+not|never)(?:\s+(?:update|edit|change|do)\s+(?:it\b|that\b|this\b|(?:my|our|the)\s+[^,.!?;]*\b(?:post(?:ing)?|job|role)\b)|(?:\s+(?:update|edit|change))?(?:\s+yet)?(?:[,\s]+(?:please|thanks|thank\s+you))?\s*[.!?]*\s*$)/i;
+
+const UPDATE_QUESTION = /^[^.!?\n]*\?|\?\s*$/;
+
+function dropsUpdate(t: string, draft: PostingDraft): boolean {
+  return !draft.close && (draft.revision !== undefined || !!draft.chooseUpdate)
+    && (UPDATE_REFUSAL.test(t) || (UPDATE_POSTING.test(t) && UPDATE_QUESTION.test(t)));
+}
 
 function updatePosting(t: string): RegExpExecArray | undefined {
-  if (/\?\s*$/.test(t.trim())) return undefined;
+  if (UPDATE_QUESTION.test(t)) return undefined;
   const update = UPDATE_POSTING.exec(t) ?? undefined;
-  if (!update) return undefined;
-  if (/^\s*(?:please\s+)?update\b/i.test(t) || UPDATE_POSTING_FIELD.test(t)) return update;
+  if (!update || UPDATE_REFUSAL.test(t)) return undefined;
+  if (/^\s*(?:please\s*,?\s+)?update\b/i.test(t) || UPDATE_POSTING_FIELD.test(t)) return update;
   const noun = update[2]!.toLowerCase();
   const hasTitle = !!update[1]!.trim();
   if (noun === "posting" || /^job\s+post/i.test(noun)) return hasTitle || /\S/.test(t.slice(update[0].length)) ? update : undefined;
@@ -253,7 +269,8 @@ export function parsePosting(body: string): PostingDraft {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
-  const open = LABELED_OPENING_COUNT.exec(t) ?? MULTIPLIED_OPENING_COUNT.exec(t) ?? counted;
+  const counts = t.replace(REFUSED_OPENINGS, " ");
+  const open = LABELED_OPENING_COUNT.exec(counts) ?? MULTIPLIED_OPENING_COUNT.exec(counts) ?? counted;
   if (open?.[1]) d.openings = readOpeningCount(open[1]);
   const pay = payRange(t);
   if (pay) [d.payMin, d.payMax] = pay;
@@ -304,7 +321,8 @@ export function parsePosting(body: string): PostingDraft {
     d.payMin = undefined;
     d.payMax = undefined;
   }
-  roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ").replace(OTHER_ROLES, " ");
+  roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
+    .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ");
   for (const [re, n] of SENIORITY) if (re.test(levelText)) { d.seniority = n; break; }
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
@@ -312,7 +330,10 @@ export function parsePosting(body: string): PostingDraft {
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
   else if (SPONSORSHIP_OFFER.test(t)) d.sponsors = true;
-  const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");
+  const typeText = roleText
+    .replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ")
+    .replace(REFUSED_CONTRACT, " ")
+    .replace(/\b(?:work(?:ing)? with|manag(?:e|ing)|supervis(?:e|ing)) (?:independent )?contractors?\b/gi, " ");
   const jobTypes: [RegExp, NonNullable<PostingDraft["jobType"]>][] = [
     [/\bfull[- ]?time\b/i, "full_time"],
     [/\bpart[- ]?time\b/i, "part_time"],
@@ -464,9 +485,10 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
 
 export function postingReplyQualified(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
   const t = normalizeWorkMode(commandText(body).replace(/\s+/g, " ").trim());
-  if (!draft.close && refusesDraftMode(t, draft)) return true;
+  if (dropsUpdate(t, draft) || (!draft.close && refusesDraftMode(t, draft))) return true;
   if (draft.jobType === "contract" && t.search(REFUSED_CONTRACT) >= 0) return true;
   if (draft.jobType === "internship" && t.search(REFUSED_INTERN) >= 0) return true;
+  if (draft.seniority === 1 && t.search(REFUSED_NEW_GRAD) >= 0) return true;
   if (draft.close && (CLOSE_REFUSAL.test(t) || namedPostings(t, open).some(p => p.id !== draft.id))) return true;
   let stripped = t.replace(BENIGN_POSTING_CONFIRM, " ");
   if (!draft.close) {
@@ -540,6 +562,7 @@ export function readPostingText(body: string, ctx: {
   const newPost = START_POSTING.test(t) || isBareHiringPost(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
+  if (pending && dropsUpdate(t, pending)) return { text: POSTING_COPY.dropped, ready: false };
 
   if (pending?.close && CLOSE_REFUSAL.test(t)) return { text: POSTING_COPY.dropped, ready: false };
   if (close || filled || pending?.close) {
