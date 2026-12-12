@@ -71,11 +71,11 @@ describe("attendedGroup group_first credit", () => {
   it("does not credit members named absent on the completed record itself", () => {
     const w = worldWith([
       record("o1", ["a", "b", "c", "d"], "completed", { noShowBy: ["d"] }),
-      record("o2", ["a", "b", "c"], "completed", { declinedBy: ["c"] }),
+      record("o2", ["a", "x", "y"], "completed", { declinedBy: ["x"] }),
     ]);
     expect(attendedGroup(w, "a")).toBe(true);
-    expect(attendedGroup(w, "c")).toBe(false);
     expect(attendedGroup(w, "d")).toBe(false);
+    expect(attendedGroup(w, "x")).toBe(false);
   });
 
   it("keys sibling records by opportunityId when present", () => {
