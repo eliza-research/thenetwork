@@ -363,6 +363,36 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
   expect(inviteVouchEvidence("Well, we've known each other for 2 years and know him well")).toEqual({ durationMonths: 24, depth: "well" });
 });
 
+test("inviteVouchEvidence reads best friends as a strong depth, negated as somewhat", () => {
+  expect(inviteVouchEvidence("5 years, we're best friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, she's my best friend")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, they're my best friend")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, they're my best friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, they are my best friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("4 months, not best friends yet")).toEqual({ durationMonths: 4, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, we aren't best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say we're best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, he isn't my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, she's not my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, we've never been best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say she's my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, she is not my best friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, she isn't my best friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, she is not her best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, he isn't his best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, they are not their best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say he's her best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, they're not my best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, they aren't my best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say they're my best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("we’ve been best friends for 5 months")).toEqual({ durationMonths: 5, depth: "well" });
+  expect(inviteVouchEvidence("5 months, my best friend's sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, she’s his best friend")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, they're his best friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, they're my best friends' sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, met once, my best friend’s sister")).toEqual({ durationMonths: 5, depth: "met_once" });
+});
+
 test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("a year and 6 months, know her well")).toEqual({ durationMonths: 18, depth: "well" });
   expect(inviteVouchEvidence("a year and three months, know her well")).toEqual({ durationMonths: 15, depth: "well" });
