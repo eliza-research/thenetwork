@@ -187,12 +187,23 @@ export const circleKey = (members: readonly MemberId[]): string => [...members].
 
 interface Ranked { circle: GroupCircle; min: number; nsw: number; mean: number; city: City; hours: number; hasHost: boolean }
 
+/** One entry per member id, strongest finite affinity kept; non-finite affinity is no signal (0), never NaN. */
+export function normalizeComposePool(pool: ComposeOptions["pool"]): ComposeOptions["pool"] {
+  const byId = new Map<MemberId, number>();
+  for (const p of pool) {
+    const affinity = Number.isFinite(p.affinity) ? Math.max(0, Math.min(1, p.affinity)) : 0;
+    const prev = byId.get(p.id);
+    if (prev === undefined || affinity > prev) byId.set(p.id, affinity);
+  }
+  return [...byId].map(([id, affinity]) => ({ id, affinity }));
+}
+
 export function composeGroup(w: World, opts: ComposeOptions): ComposedGroup | null {
   const forced = opts.forced ?? [];
   const lane = groupLane(opts.category);
   const searching = step(initial, { type: "startSearch", forcedEligible: forced.every(id => !isMinor(w, id)), hostRequired: opts.needHost });
   if (searching.phase !== "Forming" || !formsGroups(lane)) return null;
-  const pool = opts.pool.filter(p => poolEligible(!isMinor(w, p.id)));
+  const pool = normalizeComposePool(opts.pool.filter(p => poolEligible(!isMinor(w, p.id))));
   const affinity = new Map(pool.map(p => [p.id, p.affinity]));
   for (const f of forced) if (!affinity.has(f)) affinity.set(f, 0.5);
   const poolIds = pool.map(p => p.id).filter(id => !forced.includes(id));
