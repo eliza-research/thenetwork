@@ -404,7 +404,10 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
         const before = t.slice(0, etaCue.index);
         const after = t.slice(etaCue.index + etaCue[0].length);
         if (!/^(?:(?:i'm|im|i am|i'll|i will)\s+)?$/.test(before)) return undefined;
-        if (etaCue[0].includes("quarter") ? !/^[.!]*$/.test(after) : !STANDALONE_ETA_RX.test(after.replace(/^\s*,?\s*/, ""))) return undefined;
+        const direct = etaCue[0].includes("quarter")
+          ? /^[.!]*$/.test(after)
+          : STANDALONE_ETA_RX.test(after.replace(/^[\s,.;:!-]*/, ""));
+        if (!direct) return undefined;
       }
     }
     if (etaCue) state = late ? "late" : "en_route";

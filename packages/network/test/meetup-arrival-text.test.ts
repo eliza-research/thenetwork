@@ -40,6 +40,9 @@ describe("parseArrivalText reads an hour and a quarter", () => {
     expect(parseArrivalText("in an hour and a quarter")).toEqual({ state: "en_route", etaMinutes: 75 });
     expect(parseArrivalText("I’m on the way in one and a quarter hours")).toEqual({ state: "en_route", etaMinutes: 75 });
     expect(parseArrivalText("on the way, one and a quarter hours out!")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("on my way! one and a quarter hours out")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("on the way - one and a quarter hours out")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("on the way? one and a quarter hours out")).toBeUndefined();
   });
 
   test("spelled-out quarter hours are rewritten", () => {
