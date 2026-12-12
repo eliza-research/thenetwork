@@ -575,3 +575,16 @@ test("directInviteVouch reads a partner and an in-law as family", () => {
   expect(directInviteVouch("Don't invite my partner Sam.")).toBeUndefined();
   expect(directInviteVouch("My partner Sam would love this.")).toBeUndefined();
 });
+
+test("directInviteVouch reads a qualified sibling as family", () => {
+  expect(directInviteVouch("Invite my older sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my younger brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my little sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my big brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my twin sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my step-sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my stepsister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my half-brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
+  expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
+});
