@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { missing, parsePosting } from "../src/jobs.ts";
+import { missing, parsePosting, readPostingText } from "../src/jobs.ts";
 
 // spec/postingPolicy.md, "A posting has between one and fifty openings": a stated count is
 // recorded as stated, so a spelled compound must read whole and a count over the cap must
@@ -21,4 +21,20 @@ test("a spelled count over the cap asks for a correction", () => {
     expect(missing(draft)).toContain("openings");
   }
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").openings).toBeUndefined();
+});
+
+test.each([
+  ["one hundred and ten", 110],
+  ["two hundred", 200],
+  ["two hundred twelve", 212],
+  ["three hundred and twenty-one", 321],
+] as const)("asks for a correction without truncating %s", (words, openings) => {
+  const ctx = { postings: [], newId: "job-1", storedPosting: () => undefined };
+  const expected = { ready: false, draft: { title: "baristas", openings, asked: "openings" } };
+  const labeled = readPostingText(`We're hiring baristas, ${words} openings, $35k-$40k, remote`, ctx);
+  expect(labeled).toMatchObject(expected);
+  expect(readPostingText(`We're hiring ${words} baristas, $35k-$40k, remote`, ctx)).toMatchObject(expected);
+  const pending = { ...ctx, draft: labeled?.draft };
+  expect(readPostingText(words, pending)).toMatchObject(expected);
+  expect(readPostingText("twenty-one", pending)).toMatchObject({ ready: true, draft: { title: "baristas", openings: 21 } });
 });
