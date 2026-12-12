@@ -13,6 +13,7 @@ import { World } from "../src/world.ts";
 import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
 import { chooseTimeOptions } from "../src/attention.ts";
+import { partnerPlanFor, type Plan } from "../src/plans.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -602,6 +603,22 @@ test("completed interviews count as employer answers and candidate silence does 
     const out = chooseTimeOptions([member], NOW, { tz: "America/New_York", window, fixed: true });
     expect(out.slots).toHaveLength(1);
     expect(out.slots[0]!.slot).toEqual(window);
+  });
+
+  test("a repeat plan shrunk to two becomes a fresh partner plan, not a repeat", () => {
+    const plan: Plan = {
+      id: "plan-1", city: "nyc", activityId: "pottery", place: { name: "Studio", area: "Williamsburg" },
+      window: { start: NOW + 3 * DAY, end: NOW + 3 * DAY + 2 * HOUR },
+      invited: ["a", "b", "c", "d"], alternates: [], hostId: "a", crewId: "crew-1", repeatOf: "plan-0",
+      partner: false, size: { min: 3, target: 4, max: 6 }, quorum: 3,
+      probeDeadline: NOW + DAY, score: 1, u: { a: 1, b: 1 }, familiar: { a: ["b"], b: ["a"] },
+      createdAt: NOW, category: "hobby",
+    };
+    const partner = partnerPlanFor(plan, ["a", "b"], NOW);
+    expect(partner.partner).toBe(true);
+    expect(partner.repeatOf).toBeUndefined();
+    expect(partner.hostId).toBeUndefined();
+    expect(partner.crewId).toBeUndefined();
   });
 
 });
