@@ -251,10 +251,11 @@ export function parsePosting(body: string): PostingDraft {
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
-  if (/\bno (?:visa )?sponsorship\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
-  else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:available|ok|yes)\b/i.test(t)) d.sponsors = true;
-  if (/\bfull[- ]?time\b/i.test(roleText)) d.jobType = "full_time";
-  else if (/\bpart[- ]?time\b/i.test(roleText)) d.jobType = "part_time";
+  if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not available|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:offer (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
+  else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes)\b/i.test(t)) d.sponsors = true;
+  const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");
+  if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
+  else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
   else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
   const zoneText = t
