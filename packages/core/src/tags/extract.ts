@@ -105,7 +105,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   const quoteOpen = quoteOpenByLength(trimmed);
 
   const tags: StructuredTagRecord[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const rejectedProtected = new Set<string>();
   const rejectedMinor = new Set<string>();
 
@@ -192,8 +192,15 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       }
 
       const key = `${nodeMeta.id}|${polarity}`;
-      if (!seen.has(key) && tags.length < maxTags) {
-        seen.add(key);
+      const existingAt = seen.get(key);
+    if (existingAt !== undefined) {
+      // A later dealbreaker mention upgrades an earlier soft want
+      // instead of being deduped away.
+      if (filterMode === "hard" && tags[existingAt].filterMode === "soft") {
+        tags[existingAt] = { ...tags[existingAt], filterMode };
+      }
+    } else if (tags.length < maxTags) {
+      seen.set(key, tags.length);
         tags.push({
           tagId: nodeMeta.id,
           facet: nodeMeta.facet,
