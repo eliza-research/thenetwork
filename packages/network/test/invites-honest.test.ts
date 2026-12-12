@@ -513,3 +513,14 @@ test("directInviteVouch reads coworker and roommate synonyms as the same relatio
   expect(directInviteVouch("My colleague Alex would love this.")).toBeUndefined();
   expect(directInviteVouch("Should I invite my colleague Alex?")).toBeUndefined();
 });
+
+test("directInviteVouch reads a qualified friend as a friend", () => {
+  expect(directInviteVouch("Invite my close friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my old friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my childhood friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my good friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my longtime friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my long-time friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Don't invite my close friend Anna.")).toBeUndefined();
+  expect(directInviteVouch("My close friend Anna would love this.")).toBeUndefined();
+});
