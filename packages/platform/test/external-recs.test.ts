@@ -28,6 +28,7 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   TaskRabbitThumbtackGigProvider,
+  YcCofounderAndStartupProvider,
   cleanExternalSnippet,
   createCareerExternalProviders,
   eventPassesRedLines,
