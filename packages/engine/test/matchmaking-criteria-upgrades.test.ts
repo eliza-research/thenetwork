@@ -16,6 +16,7 @@ import { chooseTimeOptions } from "../src/attention.ts";
 import { partnerPlanFor, type Plan } from "../src/plans.ts";
 import { statusFirewalledLane } from "../src/status.ts";
 import { memberReliabilityMultiplier } from "../src/filters.ts";
+import { networkGrowth } from "../src/packs/network/generators.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -637,6 +638,22 @@ test("completed interviews count as employer answers and candidate silence does 
     input.reliability = { u1: { noShows: 1, strikes: 2, completedSinceLastNoShow: 10, completed90d: 0 } };
     const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
     expect(memberReliabilityMultiplier(w, "u1")).toBeGreaterThan(0.9);
+  });
+
+  test("network growth gap fit counts only coverable need tags, not pool tags", () => {
+    const input = emptyInput(NOW);
+    input.members.push(baseMember("owner", { homeCity: "nyc" }), baseMember("conn", { homeCity: "nyc", joinedAt: NOW - 90 * DAY }));
+    input.intents.push({ id: "i1", memberId: "owner", app: "ntwrk", category: "hobby", objective: "start a band", status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 });
+    input.facets.push({ id: "f1", memberId: "conn", kind: "skill", value: "band", tags: ["guitar", "drums", "bass", "vocals"], scope: "shareable", confidence: 1, provenance: "said" });
+    input.presence.push(
+      { memberId: "owner", city: "nyc", type: "home", areas: ["Williamsburg"] },
+      { memberId: "conn", city: "nyc", type: "home", areas: ["Williamsburg"] },
+    );
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+    const out = networkGrowth({ w, memberExclusions: {}, rng: new EngineRng(1), unmatchedIntents: new Set(["i1"]) });
+    const growth = out.find(c => c.participants.includes("conn"));
+    expect(growth).toBeDefined();
+    expect(growth!.fit).toBe(1);
   });
 
 });
