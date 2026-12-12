@@ -157,6 +157,7 @@ export function poolCircles(graph: PoolGraph, forced: readonly MemberId[], minim
 }
 
 export function pairCircle(graph: PoolGraph, a: MemberId, b: MemberId): GroupCircle | undefined {
+  if (a === b) return undefined;
   const pa = graph.profiles.get(a), pb = graph.profiles.get(b), value = graph.value(a, b);
   if (!pa || !pb || value === undefined || !formsGroups(graph.lane)) return undefined;
   const [low, high] = pa.standing < pb.standing || (pa.standing === pb.standing && pa.ordinal <= pb.ordinal) ? [pa, pb] : [pb, pa];
