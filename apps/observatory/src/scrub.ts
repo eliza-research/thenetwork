@@ -24,6 +24,12 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b\d{3}[- ]\d{2}[- ]\d{4}\b/g, label: "[ssn]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
   { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
+  // Card/SSN groupings split by combined separators the single-separator masks above miss:
+  // a hyphen or dot padded with spaces/tabs ("4111 - 1111", "123 - 45 - 6789", pasted from a
+  // table), doubled spaces, or non-breaking spaces. Runs after the spelled-phone mask, which
+  // leaves all-digit runs alone, so these digits cannot show whole on the staff console.
+  { re: /\b(?:\d(?:[ \t\u00A0]*[-.][ \t\u00A0]*|[ \t\u00A0]+|[ \t\u00A0]*(?:\r\n|\r|\n)[ \t\u00A0]*)?){12,18}\d\b/g, label: "[card]" },
+  { re: /\b\d{3}(?:[ \t\u00A0]*[-.][ \t\u00A0]*|[ \t\u00A0]+|[ \t\u00A0]*(?:\r\n|\r|\n)[ \t\u00A0]*)\d{2}(?:[ \t\u00A0]*[-.][ \t\u00A0]*|[ \t\u00A0]+|[ \t\u00A0]*(?:\r\n|\r|\n)[ \t\u00A0]*)\d{4}\b/g, label: "[ssn]" },
   // "insta: maya.rose", "snap = mayaxo": the app, a colon, the handle.
   { re: new RegExp(`(\\b${APPS}\\s*[:=]\\s*)[@$]?[a-z0-9_.]{3,}`, "gi"), label: "[handle]", keep: true },
   // "my insta is maya.rose", "add me on snap mayaxo".
