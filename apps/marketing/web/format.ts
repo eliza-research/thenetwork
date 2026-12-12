@@ -45,7 +45,8 @@ export function humanize(value: string): string {
   return value
     .replaceAll("_", " ")
     .replace(/\b[A-Za-z0-9]+\b/g, (word) => {
-      const upper = ACRONYMS[word.toLowerCase()];
+      const key = word.toLowerCase();
+      const upper = Object.hasOwn(ACRONYMS, key) ? ACRONYMS[key] : undefined;
       if (upper) return upper;
       return word.charAt(0).toUpperCase() + word.slice(1);
     });
