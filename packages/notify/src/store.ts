@@ -11,7 +11,7 @@ import type { Assistant, InboxItem, InboxItemInput, Surface } from "./types.ts";
 export const WEEK_MS = 7 * 24 * 3600_000;
 
 export const dedupeKey = (i: Pick<InboxItemInput, "personId" | "app" | "eventType" | "subjectId">) =>
-  [i.personId, i.app, i.eventType, i.subjectId].join("|");
+  JSON.stringify([i.personId, i.app, i.eventType, i.subjectId]);
 
 export interface DigestAssistantLink {
   app: string;
