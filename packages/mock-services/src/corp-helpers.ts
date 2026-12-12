@@ -8,6 +8,7 @@
 import {
   jsonResponse,
   sha256Hex,
+  stableJsonStringify,
   type ServiceContext,
   type ServiceResult,
 } from "./http-helpers.ts";
@@ -23,19 +24,6 @@ export interface CorpIdempotencyHandle {
   readonly hit?: ServiceResult;
   /** Call before returning a mutating response to persist it under the `Idempotency-Key`. */
   readonly save: (status: number, body: Record<string, unknown>) => void;
-}
-
-function stableJsonStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableJsonStringify(item)).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJsonStringify(v)}`).join(",")}}`;
 }
 
 export function beginCorpIdempotency(
