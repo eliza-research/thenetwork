@@ -38,6 +38,27 @@ describe("parseArrivalText reads an hour and a quarter", () => {
     expect(parseArrivalText("be there in 2 and a quarter hours")).toEqual({ state: "en_route", etaMinutes: 90 });
     expect(parseArrivalText("I’ll be there in one and a quarter hours!")).toEqual({ state: "en_route", etaMinutes: 75 });
     expect(parseArrivalText("in an hour and a quarter")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("I’m on the way in one and a quarter hours")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("on the way, one and a quarter hours out!")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("on my way! one and a quarter hours out")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("on the way - one and a quarter hours out")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("on the way? one and a quarter hours out")).toBeUndefined();
+  });
+
+  test.each([
+    "Sorry, I’m on my way in one and a quarter hours",
+    "I’m on my way in one and a quarter hours, thanks",
+  ])("keeps the ETA in a polite direct report: %s", body => {
+    expect(parseArrivalText(body)).toEqual({ state: "en_route", etaMinutes: 75 });
+  });
+
+  test.each([
+    "Sorry, I’m on my way in one and a quarter hours?",
+    "I’m on my way in one and a quarter hours, thanks?",
+    "Sorry, she is on the way in one and a quarter hours, thanks",
+    "Tell them I’m on my way in one and a quarter hours, thanks",
+  ])("does not relay a question, third-party report or request: %s", body => {
+    expect(parseArrivalText(body)).toBeUndefined();
   });
 
   test("spelled-out quarter hours are rewritten", () => {
