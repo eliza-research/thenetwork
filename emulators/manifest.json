@@ -496,7 +496,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "eliza-cloud",
@@ -640,7 +640,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "github",
@@ -768,7 +768,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "heygen",
@@ -786,7 +786,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "hn-algolia",
@@ -866,7 +866,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "lever",
@@ -925,7 +925,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "luma",
@@ -954,7 +954,7 @@
         "test/twins/services/luma.ts"
       ],
       "status": "verified",
-      "contractHash": "aff0496c66cbc0c5654404c6353d412cc68155f412836bc41df2cd8d789b2aaf",
+      "contractHash": "c99d3eb34f81fcc951d05f9c5837f69a412946f05f55f424e82743f5481d0b7f",
       "verifiedAt": "2026-12-12T06:50:21.391Z",
       "verifiedEndpoints": [
         "GET /web/luma",
@@ -1123,7 +1123,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "propublica",
@@ -1265,7 +1265,7 @@
         "test/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8f57715ccf93078023e4ff7021008cd28cd260aa34ba38c44edf9e35116229e7"
+      "contractHash": "af910c11786aa9efd01a3b363e5c5cfc982fdaef7ab226baba6111a1c942b546"
     },
     {
       "service": "resend",
@@ -1306,7 +1306,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "sec",
@@ -1470,7 +1470,7 @@
         "packages/mock-services/src/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "ead70c056ad3bd533d7b794be191209e74831961eb995a3b2fd39c9c241e6f6b"
+      "contractHash": "4d071af6e923d99cd4f8772b18868c944b3315ee87e029d8948806387123c725"
     },
     {
       "service": "turnstile",
@@ -1492,7 +1492,7 @@
         "test/twins/services/turnstile.ts"
       ],
       "status": "verified",
-      "contractHash": "36b2f383d280abfb6aa6a88f35be9344e69ea5d64501a742f0b26b3917912b63",
+      "contractHash": "dc5eed822254021298b63a0096424a408f0b5031fd827f94f340d1729a0f8cd7",
       "verifiedAt": "2026-12-11T21:36:40.408Z",
       "verifiedEndpoints": [
         "POST /turnstile/v0/siteverify"
@@ -1587,7 +1587,7 @@
         "test/twins/services/webhooks-sink.ts"
       ],
       "status": "unverified",
-      "contractHash": "bc5737891eb73b58f8f9a4393a39f94e80b571f896a0826073f4409c244f843a"
+      "contractHash": "71223bc7ea87371b5ff236bf49ad700ac94625bbaf4e225c3edbc53d73bc0f3c"
     },
     {
       "service": "work-comms",
