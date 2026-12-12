@@ -206,3 +206,12 @@ test("resuming by list number keeps an open question about another want", async 
     at: x.clock.now(),
   });
 });
+
+test("the close reply reads the pronoun forms the standing copy itself uses", () => {
+  for (const text of ["close it", "close that", "close it please", "please close it", "close that please", "close it."]) {
+    expect(standingIntentCommand(text), text).toEqual({ kind: "CloseIntent", target: { kind: "pending" } });
+  }
+  for (const text of ["close them", "close this", "close the meeting", "don't close it", "close it?"]) {
+    expect(standingIntentCommand(text), text).toBeUndefined();
+  }
+});
