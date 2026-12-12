@@ -958,8 +958,12 @@ export async function handleVenuesRequest(
         : null;
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
 
+      const centreValid = lat === undefined && lng === undefined
+        || (typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng)
+          && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180);
       const matched = [...vs.venuesByPlaceId.values()]
         .filter((v) => {
+          if (!centreValid) return false;
           if (typeof lat === "number" && typeof lng === "number") {
             const dist = haversineMeters(lat, lng, v.lat, v.lng);
             if (dist > radius) return false;
@@ -998,8 +1002,12 @@ export async function handleVenuesRequest(
       const includedType = strField(body, "includedType").trim().toLowerCase();
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
 
+      const centreValid = lat === undefined && lng === undefined
+        || (typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng)
+          && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180);
       const matched = [...vs.venuesByPlaceId.values()]
         .filter((v) => {
+          if (!centreValid) return false;
           if (typeof lat === "number" && typeof lng === "number") {
             if (haversineMeters(lat, lng, v.lat, v.lng) > radius) return false;
           }
@@ -1257,7 +1265,11 @@ export async function handleVenuesRequest(
     if (req.method === "GET" && subPath === "/businesses/search") {
       const latRaw = url.searchParams.get("latitude");
       const lngRaw = url.searchParams.get("longitude");
-      const hasCoords = latRaw !== null && lngRaw !== null && Number.isFinite(Number(latRaw)) && Number.isFinite(Number(lngRaw));
+      const coordsPresent = (latRaw !== null && latRaw.trim() !== "") || (lngRaw !== null && lngRaw.trim() !== "");
+      const hasCoords = coordsPresent && latRaw !== null && lngRaw !== null && latRaw.trim() !== "" && lngRaw.trim() !== ""
+        && Number.isFinite(Number(latRaw)) && Number.isFinite(Number(lngRaw))
+        && Number(latRaw) >= -90 && Number(latRaw) <= 90 && Number(lngRaw) >= -180 && Number(lngRaw) <= 180;
+      const invalidCoords = coordsPresent && !hasCoords;
       const lat = hasCoords ? Number(latRaw) : NaN;
       const lng = hasCoords ? Number(lngRaw) : NaN;
       const radiusRaw = Number(url.searchParams.get("radius"));
@@ -1275,6 +1287,7 @@ export async function handleVenuesRequest(
           dist: hasCoords ? haversineMeters(lat, lng, v.lat, v.lng) : undefined,
         }))
         .filter(({ venue: v, dist }) => {
+          if (invalidCoords) return false;
           if (dist !== undefined && dist > radius) return false;
           if (categories && categories.size > 0) {
             const aliases = new Set([
