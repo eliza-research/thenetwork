@@ -1213,7 +1213,7 @@
         "test/twins/sigv4.ts"
       ],
       "status": "unverified",
-      "contractHash": "439fbd4b33a7e5101d1470cbdb00a957d54f2b726fceaa5dbf597526648d381c"
+      "contractHash": "4e71a205ba3810f4070b52bf8a1154183dab567857cc926323a3a46328041069"
     },
     {
       "service": "reddit",
