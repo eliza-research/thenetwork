@@ -265,7 +265,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
 
   if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
-  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days|(?:within|in)\s+24\s*(?:h|hours?)\b|next\s+day)\b/i.test(t)) d.turnaround = "48h";
+  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days)\b/i.test(t) || nextDayGig(t)) d.turnaround = "48h";
   else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
   else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
 
@@ -281,6 +281,17 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (raw.length >= 2) d.title = raw.toLowerCase();
   }
   return d;
+}
+
+function nextDayGig(text: string): boolean {
+  for (const hit of text.matchAll(/\b(?:(?:within|in)\s+24\s*(?:h|hours?)|next[- ]day)\b/gi)) {
+    const before = text.slice(0, hit.index).replace(/\s+\$[\d,.]+(?:\/(?:hr|hour|day))?\s*$/i, "");
+    const after = text.slice(hit.index + hit[0].length);
+    if (/\b(?:not|never|no|pay(?:s|ment)?|paid|payout)(?:\s+(?:due|needed|required|is|will be|you))?\s*$/i.test(before)) continue;
+    if (/^\s+(?:pay(?:ment)?|payout|deposit)\b/i.test(after)) continue;
+    return true;
+  }
+  return false;
 }
 
 export function gigRateInRange(d: Pick<GigPostingDraft, "rateUnit" | "rateMinCents" | "rateMaxCents">): boolean {
