@@ -259,12 +259,12 @@ export function parsePosting(body: string): PostingDraft {
   else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
   const zoneText = t
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
-    .replace(/\butc\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
+    .replace(/\b(?:utc|gmt)\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
   if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(zoneText)) d.timezone = "America/New_York";
   else if (/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i.test(zoneText)) d.timezone = "America/Chicago";
   else if (/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i.test(zoneText)) d.timezone = "America/Denver";
   else if (/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i.test(zoneText)) d.timezone = "America/Los_Angeles";
-  else if (/\butc\b/i.test(zoneText)) d.timezone = "UTC";
+  else if (/\b(?:utc|gmt)\b/i.test(zoneText)) d.timezone = "UTC";
   return d;
 }
 
