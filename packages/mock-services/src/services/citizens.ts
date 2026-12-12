@@ -77,6 +77,24 @@ export type CitizenTriggerAction =
   | "sms_opt_in"
   | "convert";
 
+export const ALL_CITIZEN_TRIGGER_ACTIONS: readonly CitizenTriggerAction[] = [
+  "accept_linkedin",
+  "decline_linkedin",
+  "ignore_linkedin",
+  "reply_positive",
+  "reply_objection",
+  "reply_stop",
+  "reply_ooo",
+  "reply_minor",
+  "bounce_hard",
+  "bounce_soft",
+  "report_spam",
+  "click_dub",
+  "dtmf_confirm",
+  "sms_opt_in",
+  "convert",
+];
+
 export interface CitizenScheduledAction {
   id: string;
   dueAtMs: number;
@@ -2121,6 +2139,9 @@ export async function handleCitizensControlRequest(
     const action = strField(body, "action") as CitizenTriggerAction;
     if (!action) {
       return jsonResponse({ ok: false, error: "action is required" }, 400);
+    }
+    if (!ALL_CITIZEN_TRIGGER_ACTIONS.includes(action)) {
+      return jsonResponse({ ok: false, error: "invalid_action" }, 400);
     }
     const res = await triggerCitizenEvent(ctx, cid, {
       action,
