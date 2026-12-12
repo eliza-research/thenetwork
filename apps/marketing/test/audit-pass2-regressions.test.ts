@@ -2076,7 +2076,8 @@ describe("audit pass2 marketing regressions", () => {
     });
     const adapter = {
       execute: (_tool: "rentahuman", payload: Record<string, unknown>) => {
-        if (String(payload.title ?? "").includes("Poison Audit Bar")) {
+        const title = typeof payload.title === "string" ? payload.title : "";
+        if (title.includes("Poison Audit Bar")) {
           return Promise.reject(new Error("rentahuman exploded"));
         }
         return Promise.resolve({ ok: true, data: { id: "b-good" } });

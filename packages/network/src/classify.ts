@@ -2276,9 +2276,14 @@ function probeTimeIsRefused(text: string, at: number, end: number): boolean {
 
 function completeProbeTimeMentions(text: string, recoverTrailingPair: boolean, memberChoiceAt: (at: number) => boolean, dayLists: readonly ProbeSpan[]): TimeMention[] {
   const mentions = timeMentions(text, recoverTrailingPair);
+  const ordered = dayLists.length ? [...mentions].sort((a, b) => a.at - b.at) : [];
+  let cursor = 0, coveredUntil = 0;
   for (const list of dayLists) for (const token of text.slice(list.at, list.end).matchAll(PROBE_DAY_LIST_TOKEN)) {
     const at = list.at + token.index, end = at + token[0].length;
-    if (mentions.some(mention => mention.at <= at && end <= mention.end)) continue;
+    while (cursor < ordered.length && ordered[cursor]!.at <= at) {
+      coveredUntil = Math.max(coveredUntil, ordered[cursor++]!.end);
+    }
+    if (end <= coveredUntil) continue;
     const day = DAY_WORDS.find(([word]) => token[0].search(word) === 0)?.[1];
     if (day) mentions.push({ at, end, day });
   }
@@ -2823,7 +2828,7 @@ export function parseProbeReply(
   // "Sunday either" means Sunday does not work either, not that Sunday works. A bare
   // "either" ("either works for me") still means any of them, and "either X or Y" is a
   // choice between two days, so only an "either" glued to one named day joins the refusal.
-  const refusedElsewhere = mentions.some(m => memberChoiceAt(m.at)
+  const refusedElsewhere = t.includes("either") && mentions.some(m => memberChoiceAt(m.at)
     && (probeTimeIsRefused(t, m.at, m.end) || joinedRefusals.has(m)));
   const eitherRefusalAt = (m: TimeMention) => refusedElsewhere && (m.day || m.group)
     ? eitherProbeRefusalAt(t, m, mentions, other => matchingOffered(other).some(key => !neg.has(key)))
@@ -2963,9 +2968,10 @@ export function parseProbeReply(
     }
   }
   // A reply that is only time words ("sat 11am", "thursday or sunday") picks them all firmly.
-  let residue = t;
-  for (const list of dayLists) residue = residue.slice(0, list.at) + " ".repeat(list.end - list.at) + residue.slice(list.end);
-  for (const m of mentions) residue = residue.slice(0, m.at) + " ".repeat(m.end - m.at) + residue.slice(m.end);
+  const remainingText = t.split("");
+  for (const list of dayLists) remainingText.fill(" ", list.at, list.end);
+  for (const m of mentions) remainingText.fill(" ", m.at, m.end);
+  let residue = remainingText.join("");
   for (const [re] of DAY_WORDS) residue = residue.replace(re, " ");
   residue = residue.replace(PROBE_DAY_GROUP, " ");
   residue = residue.replace(/\b(?:after|around)\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?(?:-?ish)?\b|\b\d{1,2}(?::\d\d)?\s*(?:am|pm)?(?:-?ish)?\b|\b(?:the|one|option|or|and|either|works?|please|pls|lol|at|on|in the|morning|evening|afternoon|night|[abc])\b|[\W_]+/g, " ").trim();

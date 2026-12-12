@@ -277,6 +277,21 @@ describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", 
     const cofB = [makeTag("job_type:gtm_cofounder", { polarity: "offers" })];
     const cofRes = directedTagAffinityPm(cofA, cofB, idf, "Cofounder");
     expect(cofRes.scorePm).toBeGreaterThanOrEqual(900);
+    // Complement credit needs a supplier: two seekers are not a complementary pair
+    const seekRes = directedTagAffinityPm(
+      [makeTag("job_type:technical_cofounder", { polarity: "seeks" })],
+      [makeTag("job_type:gtm_cofounder", { polarity: "seeks" })],
+      idf,
+      "Cofounder",
+    );
+    expect(seekRes.scorePm).toBe(0);
+    const wantDogRes = directedTagAffinityPm(
+      [makeTag("pet:has_dogs", { polarity: "wants" })],
+      [makeTag("pet:likes_dogs", { polarity: "wants" })],
+      idf,
+      "Friend",
+    );
+    expect(wantDogRes.scorePm).toBe(0);
     const cofPostA = tagComplementPostings(cofA, "Cofounder");
     const cofPostB = tagComplementPostings(cofB, "Cofounder");
     expect(cofPostA.offers).toContain("comp:direct:job_type:technical_cofounder");

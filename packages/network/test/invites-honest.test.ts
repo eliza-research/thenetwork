@@ -513,3 +513,25 @@ test("directInviteVouch reads coworker and roommate synonyms as the same relatio
   expect(directInviteVouch("My colleague Alex would love this.")).toBeUndefined();
   expect(directInviteVouch("Should I invite my colleague Alex?")).toBeUndefined();
 });
+
+test("directInviteVouch reads a qualified friend as a friend", () => {
+  expect(directInviteVouch("Invite my close friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my old friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my childhood friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my good friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my longtime friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my long-time friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Don't invite my close friend Anna.")).toBeUndefined();
+  expect(directInviteVouch("My close friend Anna would love this.")).toBeUndefined();
+});
+
+test("directInviteVouch reads a partner and an in-law as family", () => {
+  expect(directInviteVouch("Invite my partner Sam")).toEqual({ firstName: "Sam", relationship: "family" });
+  expect(directInviteVouch("Invite my girlfriend Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my boyfriend Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my fiancée Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my sister-in-law Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my brother-in-law Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Don't invite my partner Sam.")).toBeUndefined();
+  expect(directInviteVouch("My partner Sam would love this.")).toBeUndefined();
+});

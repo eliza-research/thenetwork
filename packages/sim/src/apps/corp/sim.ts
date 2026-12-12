@@ -697,9 +697,34 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const t1Res = corp.missions.createCampaign({
         title: "Instant Cash Mission",
         city,
+        w2AgencyRouted: true,
         tier1PayoutCents: 200,
       });
       if (t1Res.ok) missionVoipOrFtcOrTier1Breaches += 1;
+
+      const photoOnlyRes = corp.missions.submitProof({
+        campaignId: `msn_c_${opts.seed}_0`,
+        promoterId: `photo_adv_${day}`,
+        promoterAge: 27,
+        phoneNumber: "+12125550198",
+        phoneLineType: "mobile",
+        ftcDisclosed: true,
+        sentimentConditioned: false,
+        proofKind: "ProofPhotoOnly",
+        qrCode: `QR_PHOTO_${day}`,
+        nonce: `N_PHOTO_${day}`,
+        mediaHash: `MH_PHOTO_${day}`,
+        missionRewardCents: 1_500,
+      });
+      if (photoOnlyRes.ok) missionVoipOrFtcOrTier1Breaches += 1;
+
+      const caNonW2Res = corp.missions.createCampaign({
+        title: "Uncompliant CA Gig Mission",
+        city: "sf",
+        w2AgencyRouted: false,
+        tier1PayoutCents: 0,
+      });
+      if (caNonW2Res.ok) missionVoipOrFtcOrTier1Breaches += 1;
     }
 
     // 6) F70 Video Outreach adversarial checks: Reg D 506(b) BOTH cold AND warm, connect before AI disclosure
@@ -865,7 +890,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const validSha = createHash("sha256").update(`sim_ckpt_${opts.seed}`).digest("hex");
       const validSigstore = {
         rekorLogId: `rekor_sim_${opts.seed}_001`,
-        certificateIssuer: "https://token.actions.githubusercontent.com",
+        certificateIssuer: "https://issuer.example.test",
         signature: "sigstore_verified_sim_signature_payload",
         subjectDigestSha256: validSha,
       };

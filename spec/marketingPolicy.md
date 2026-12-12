@@ -421,7 +421,9 @@ pure def lawBanditKillsHighCpaOrStopRate(
 
 ### Campaigns and arms compare the exact STOP rate with the ceiling
 
-After the sampling guard allows a decision, a STOP spike occurs when the share of contacted people or arm exposures with STOP exceeds the configured ceiling. Equality stays within the ceiling. Compare the counts before rounding the displayed rate. For bandit arms, automatic STOP-rate halts require at least `banditMinStopSamples` (200) delivered contacts unless the statistical Wilson lower confidence bound already exceeds the ceiling.
+After the sampling guard allows a decision, a STOP spike occurs when the share of contacted people or arm exposures with STOP exceeds the configured ceiling. Equality stays within the ceiling. Compare the counts before rounding the displayed rate. A bandit arm must reach the configured sample size before a STOP-rate halt. The default is 200 delivered contacts (`banditMinStopSamples`). The arm can halt earlier if the Wilson lower confidence bound exceeds the ceiling.
+
+When the policy selects a cost per acquisition phase, the ceiling is 4,500 cents in Q1–Q2, 3,500 cents in Q3–Q4 and 2,500 cents from Q5 onward. Without a phase, use the arm’s target cost times the configured multiplier, rounded to cents.
 
 ```quint
 pure val banditMinStopSamples: int = 200

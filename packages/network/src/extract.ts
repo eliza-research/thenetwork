@@ -165,10 +165,16 @@ export function excerptForUnderstand(body: string, maxChars = MAX_UNDERSTAND_CHA
   const budget = Math.max(0, maxChars - divider.length);
   const headBudget = Math.floor(budget * 0.65);
   const tailBudget = budget - headBudget;
-  let head = trimmed.slice(0, headBudget);
+  // Never split a surrogate pair at either cut: a lone half (an emoji straddling the
+  // budget) would reach the model prompt and the cache key as invalid text.
+  let headEnd = headBudget;
+  if (headEnd > 0 && trimmed.charCodeAt(headEnd - 1) >= 0xd800 && trimmed.charCodeAt(headEnd - 1) <= 0xdbff) headEnd--;
+  let head = trimmed.slice(0, headEnd);
   const headBreak = head.lastIndexOf(" ");
   if (headBreak > Math.floor(headBudget * 0.7)) head = head.slice(0, headBreak);
-  let tail = trimmed.slice(trimmed.length - tailBudget);
+  let tailStart = trimmed.length - tailBudget;
+  if (tailStart < trimmed.length && trimmed.charCodeAt(tailStart) >= 0xdc00 && trimmed.charCodeAt(tailStart) <= 0xdfff) tailStart++;
+  let tail = trimmed.slice(tailStart);
   const tailBreak = tail.indexOf(" ");
   if (tailBreak >= 0 && tailBreak < Math.floor(tailBudget * 0.3)) tail = tail.slice(tailBreak + 1);
   return `${head.trimEnd()}${divider}${tail.trimStart()}`.slice(0, maxChars);
@@ -334,7 +340,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (r.targetCity !== null && r.targetCity !== undefined) {
     if (typeof r.targetCity !== "string") throw new Error("bad_target_city");
     const cleaned = r.targetCity.trim();
-    if (cleaned.length > 60 || (cleaned.length > 0 && !/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(cleaned))) {
+    if (cleaned.length > 60 || (cleaned.length > 0 && !/^\p{L}[\p{L}\p{M} .'-]{1,59}$/u.test(cleaned))) {
       throw new Error("bad_target_city");
     }
     if (cleaned) targetCity = cleaned;

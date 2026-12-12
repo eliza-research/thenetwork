@@ -12,3 +12,19 @@ describe("validateUnderstood city-scoped neighborhood resolution", () => {
     expect(validateUnderstood({ area: "Edgewater" }, { city: "chicago" }).area).toBe("Uptown");
   });
 });
+
+describe("validateUnderstood targetCity", () => {
+  it("accepts city names with non-ASCII letters", () => {
+    for (const city of ["São Paulo", "München", "Łódź", "Zürich", "Montréal", "Sa\u0303o Paulo"]) {
+      expect(validateUnderstood({ targetCity: city }).targetCity).toBe(city);
+    }
+  });
+
+  it("still rejects digits, symbols, and single letters", () => {
+    for (const city of ["Austin123", "Austin!", "-Austin", "A"]) {
+      expect(() => validateUnderstood({ targetCity: city })).toThrow("bad_target_city");
+    }
+    expect(validateUnderstood({ targetCity: "San Antonio" }).targetCity).toBe("San Antonio");
+    expect(validateUnderstood({ targetCity: "Winston-Salem" }).targetCity).toBe("Winston-Salem");
+  });
+});

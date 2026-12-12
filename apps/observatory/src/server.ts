@@ -1286,6 +1286,139 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           return json({ ok: true, vote: result.vote, overview: corpRuntime.buildOverview(mode) });
         }, ["analyst", "safety"]),
       },
+      "/api/corporation/hiring/info": {
+        GET: global(async (req, u) => {
+          const no = await record(u, undefined, { action: "read_ntwrk_work_info", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "GET",
+            path: "/api/corporation/hiring/info",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, ["analyst", "safety"]),
+      },
+      "/api/corporation/hiring/roles": {
+        GET: global(async (req, u) => {
+          const no = await record(u, undefined, { action: "read_ntwrk_work_roles", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "GET",
+            path: "/api/corporation/hiring/roles",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, ["analyst", "safety"]),
+      },
+      "/api/corporation/hiring/employers/intake": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_employer_intake", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/employers/intake",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/employers/billing": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_employer_billing", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/employers/billing",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/candidates/notice": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_candidate_notice", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/candidates/notice",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/candidates/opt-out": {
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "ntwrk_work_candidate_opt_out", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/candidates/opt-out",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
+      "/api/corporation/hiring/compliance/ll144-audit": {
+        GET: global(async (req, u) => {
+          const no = await record(u, undefined, { action: "read_ntwrk_work_ll144_audit", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "GET",
+            path: "/api/corporation/hiring/compliance/ll144-audit",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, ["analyst", "safety"]),
+        POST: global(async (req, u) => {
+          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
+          if (parsed instanceof Response) return parsed;
+          const no = await record(u, undefined, { action: "record_ntwrk_work_ll144_audit", targetType: "corporation", ok: true });
+          if (no) return no;
+          const res = await corpRuntime.handleHiringPortalRequest({
+            method: "POST",
+            path: "/api/corporation/hiring/compliance/ll144-audit",
+            headers: {
+              origin: req.headers.get("origin") ?? undefined,
+              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
+            },
+            body: parsed.body,
+          });
+          return json(res?.body ?? { ok: false }, res?.status ?? 500);
+        }, []),
+      },
       "/api/levels": global(async () => {
         if (realOnly) return json([]);
         const [{ SCENARIOS }, { UNIFIED_SCENARIOS }] = await Promise.all([

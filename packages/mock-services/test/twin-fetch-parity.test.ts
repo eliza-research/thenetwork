@@ -718,6 +718,18 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(badRes.status).toBe(200);
     expect(await badRes.json()).toMatchObject({ status: "pending", valid: false });
 
+    clock.advance(31_000);
+    const resent = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
+    });
+    expect(resent.status).toBe(201);
+    expect(await resent.json()).toMatchObject({
+      sid: started.sid,
+      send_code_attempts: [{ channel: "sms" }, { channel: "sms" }],
+    });
+
     const goodRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
       headers: verifyHeaders,
@@ -725,6 +737,13 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     });
     expect(goodRes.status).toBe(200);
     expect(await goodRes.json()).toMatchObject({ status: "approved", valid: true });
+
+    const replay = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+      method: "POST",
+      headers: verifyHeaders,
+      body: new URLSearchParams({ VerificationSid: started.sid, Code: otpRec!.code }).toString(),
+    });
+    expect(replay.status).toBe(404);
 
     const phoneCap = "+12125550189";
     const capStart = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
@@ -757,7 +776,7 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     });
     expect(ttlStart.status).toBe(201);
     const ttlOtp = getLastTwilioOtp(mock.registry.session("default"), phoneTtl)!;
-    clock.advance(11 * 60_000);
+    clock.advance(10 * 60_000);
     const expiredCheck = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
       method: "POST",
       headers: verifyHeaders,

@@ -411,6 +411,11 @@
         "7a247e0b398d",
         "2e9486b41f04",
         "dfe1d21e46e9"
+      ],
+      "Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds": [
+        "a1fb1bb9d36f",
+        "2f9e1d23dfb0",
+        "dfe1d21e46e9"
       ]
     },
     "spec/backendHealth.md": {
@@ -971,6 +976,38 @@
       "Story: Leave the app I name without stopping the other apps / A spoken domain identifies that one app": [
         "94a9d0099760",
         "0b28457505b6"
+      ]
+    },
+    "spec/channelTransport.md": {
+      "@document": [
+        "a7d9fb767f27"
+      ],
+      "## Story: Isolate brand sender pools across apps": [
+        "dd770b7bb806"
+      ],
+      "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
+        "0de640438d6d",
+        "c13bddf00980"
+      ],
+      "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
+        "f43011c1c0ec"
+      ],
+      "Story: Enforce channel-scoped consent and universal cross-channel STOP / Channel-scoped express consent requires opt-in and yields to universal STOP": [
+        "79faf8578d43",
+        "d5301fca29df"
+      ],
+      "## Story: Fail over deterministically while preserving single delivery and LeakGuard clearance": [
+        "6f27d5be39a6"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Deterministic failover skips disabled Blooio and selects the first healthy consented channel": [
+        "cc68a7b26ea7",
+        "05fe5f4bd988",
+        "820fd843aa92"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Each approved message delivers at most once, only after LeakGuard passes and never while stopped": [
+        "e84ed13faa79",
+        "cd6ab0c448f4",
+        "820fd843aa92"
       ]
     },
     "spec/chatRetry.md": {
@@ -2087,22 +2124,39 @@
         "aa9286ff9477"
       ]
     },
+    "spec/corpHiringCompliance.md": {
+      "@document": [
+        "97024a0c5dad"
+      ],
+      "## Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards": [
+        "a1273209017e"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / Two-phase NY GBL Art. 11 billing gate permits flat SaaS in Phase 1A and blocks contingent placement until licensed and audited": [
+        "ed22d8dc536c",
+        "ff60d40bb630"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / NYC LL 144 and CO SB 24-205 enforce 10-business-day candidate notice, human-review opt-out, and 18+ adult-only admission": [
+        "fe3d5d2eb0b6",
+        "2ff4c59cc501",
+        "c45c59178924"
+      ]
+    },
     "spec/corpMissions.md": {
       "@document": [
-        "f0f1e721e3a7"
+        "7407a6306975"
       ],
-      "## Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay": [
-        "c7d6a0c0411f"
+      "## Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay": [
+        "fd42b3fb77c5"
       ],
-      "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay / Mission admission enforces adult 18+ eligibility, zero VoIP, FTC Part 465 compliance, and lifetime caps": [
-        "4927513907bc",
-        "d1a3f99acf88",
+      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Mission admission enforces adult 18+ eligibility, zero VoIP, outcome-only proof, FTC Part 465 compliance, CA AB 5, USD rail, and lifetime caps": [
+        "f9968678a8c1",
+        "4dd3756e07f3",
         "7c89a67a7dd8"
       ],
-      "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay / Retention vesting unlocks cash payout across D7, D14, and D30 tiers and respects the lifetime cap": [
-        "25db7dd3ca17",
-        "3c2cde07bdf0",
-        "a9cf8b662cec"
+      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Retention vesting unlocks cash payout across D7, D14, and D30 tiers after outcome verification, W-9 clearance, and NYLL 191-d SLA": [
+        "e66d1313846f",
+        "3204b3897287",
+        "80597b653452"
       ]
     },
     "spec/corpModelFlywheel.md": {
@@ -2692,6 +2746,10 @@
       "Story: Ask for the information needed to find a match / Slop can offer a wider radius or ask about compatibility": [
         "290fbe24cf02",
         "48e5ce81ce7c"
+      ],
+      "Story: Ask for the information needed to find a match / Leave room for a date when more than one optional question is due": [
+        "5e25a3ce8a84",
+        "3d2f5542f1a8"
       ],
       "Story: Ask for the information needed to find a match / A queued question still belongs to the member's open turn": [
         "d3be45a462d3",
@@ -3584,8 +3642,8 @@
         "dfa14b84adb2"
       ],
       "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters": [
-        "0f40a1c47a3c",
-        "a855aa5d9cd2"
+        "5affc2646765",
+        "94dcc95ee0ea"
       ],
       "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Automated BD venue deals stay inside venue budget bounds and require phone callback and signed contract": [
         "dbd7687c50f5",
@@ -3596,8 +3654,8 @@
         "5f820b44b85f"
       ],
       "Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling": [
-        "8b3d8d49292b",
-        "ca382f315ed2"
+        "262bd69f9856",
+        "699704125aff"
       ],
       "## Story: Enforce agent subscription caps and the global STOP fence": [
         "266ae1f5cb4c"
@@ -3800,7 +3858,7 @@
         "f7f8121cf935"
       ],
       "Story: Change the time only when everyone agrees / The original booking notice belongs to the original confirmed seat": [
-        "a129c3c68938",
+        "c55b3059da31",
         "400f4c6cf7b9"
       ],
       "Story: Change the time only when everyone agrees / A named booking notice still needs every recorded seat": [
@@ -7282,14 +7340,14 @@
         "45201b9fe179"
       ],
       "Story: Text the Network to join an app / A pending join routes only a possible join answer": [
-        "e99eb7a6f8ce",
-        "52f46c0633e0",
+        "25c77d513564",
+        "f62a65178a19",
         "4824f8464361"
       ],
       "Story: Text the Network to join an app / A safety claim routes before every other fallback": [
         "36db941e9769",
-        "684f11f1b942",
-        "3527ecda0afd"
+        "29cfd6664fe8",
+        "32accd5df692"
       ],
       "Story: Text the Network to join an app / A join needs permission to enter this app": [
         "433544d82527",
@@ -7505,7 +7563,7 @@
         "0f16dc841695"
       ],
       "Story: Find the venue’s booking page for my meeting / Recheck the original confirmation before delivery": [
-        "1ab1ace49643",
+        "55d72728ddb0",
         "d819560a2bf7"
       ]
     },
@@ -7634,38 +7692,6 @@
         "abeffc417360",
         "47229bf0b287",
         "b91960d57182"
-      ]
-    },
-    "spec/channelTransport.md": {
-      "@document": [
-        "a7d9fb767f27"
-      ],
-      "## Story: Isolate brand sender pools across apps": [
-        "dd770b7bb806"
-      ],
-      "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
-        "0de640438d6d",
-        "c13bddf00980"
-      ],
-      "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
-        "f43011c1c0ec"
-      ],
-      "Story: Enforce channel-scoped consent and universal cross-channel STOP / Channel-scoped express consent requires opt-in and yields to universal STOP": [
-        "79faf8578d43",
-        "d5301fca29df"
-      ],
-      "## Story: Fail over deterministically while preserving single delivery and LeakGuard clearance": [
-        "6f27d5be39a6"
-      ],
-      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Deterministic failover skips disabled Blooio and selects the first healthy consented channel": [
-        "cc68a7b26ea7",
-        "05fe5f4bd988",
-        "820fd843aa92"
-      ],
-      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Each approved message delivers at most once, only after LeakGuard passes and never while stopped": [
-        "e84ed13faa79",
-        "cd6ab0c448f4",
-        "820fd843aa92"
       ]
     }
   },

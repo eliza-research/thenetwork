@@ -24,6 +24,8 @@ export const teenMinutesAllowed = (startMinute: number, minutes: number): boolea
   teenMeetingAllowed(true, false, startMinute, startMinute + minutes, false);
 
 export function teenWindowAllowed(tz: string, start: number, end: number): boolean {
+  if (!(end >= start)) return false;
   const local = localParts(start, tz);
-  return teenMinutesAllowed(local.hour * 60 + local.minute, Math.ceil((end - start) / 60_000));
+  const subMinute = (((start % 60_000) + 60_000) % 60_000) / 60_000;
+  return teenMinutesAllowed(local.hour * 60 + local.minute + subMinute, (end - start) / 60_000);
 }

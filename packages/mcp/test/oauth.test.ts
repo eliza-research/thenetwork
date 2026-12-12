@@ -273,6 +273,33 @@ describe("token expiry and refresh rotation", () => {
 });
 
 describe("scopes", () => {
+  test("a membership-only grant cannot read or write profile, standing intent or photo tools", async () => {
+    const env = setup({ updates: async () => [] });
+    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
+    const { token } = await connect(env, SLOP, PHONE_A, { scope: "membership:read" });
+    const url = `${origin(SLOP)}/mcp`;
+    const listed = (await rpc(env, url, "tools/list")).body!.result.tools as { name: string }[];
+    const publicOrMembership = ["app_info", "start_signup", "check_status", "get_context", "get_updates"];
+    const restricted = {
+      "profile:read": ["read_profile", "list_looking_for"],
+      "profile:write": ["submit_profile", "set_availability", "set_red_lines", "manage_domains", "prepare_signup", "pause_looking_for", "resume_looking_for"],
+      "photos:use": ["my_photos", "photo_request"],
+    };
+    expect(listed.map(t => t.name).sort()).toEqual([...publicOrMembership, ...Object.values(restricted).flat()].sort());
+    for (const name of publicOrMembership) {
+      const reply = await call(env, url, name, { app: "slop" }, { token: token.access_token });
+      expect(reply.res.status, name).toBe(200);
+      expect(reply.body?.result.isError, name).toBe(false);
+    }
+    for (const [scope, tools] of Object.entries(restricted)) {
+      for (const name of tools) {
+        const reply = await call(env, url, name, { app: "slop" }, { token: token.access_token });
+        expect(reply.res.status, name).toBe(403);
+        expect(reply.res.headers.get("www-authenticate"), name).toContain(`scope="${scope}"`);
+      }
+    }
+  });
+
   test("apps:read only: check_status answers 403 insufficient_scope; refresh cannot widen", async () => {
     const env = setup();
     const { client, token } = await connect(env, PEON, PHONE_A, { scope: "apps:read" });

@@ -462,6 +462,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       }
       if (q.includes("from network.review_judge_requests")) return [{ n: 0 }];
       if (q.includes("insert into network.review_judge_requests")) return [{ n: 1 }];
+      if (q.includes("insert into network.review_judge_shard_buckets")) return [{ shard_id: 0, requests_used: 1, spent_micros: "12500" }];
+      if (q.includes("update network.review_judge_shard_buckets")) return [];
       if (q.includes("insert into network.review_judge_reservations")) return [];
       if (q.includes("delete from network.review_judge_reservations")) return [];
       if (q.includes("from network.review_judge_reservations")) return [];

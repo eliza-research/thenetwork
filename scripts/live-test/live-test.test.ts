@@ -1,5 +1,8 @@
+import { parseSlopCashHookRequest } from "../../apps/marketing/src/validation.ts";
+import { caseTests, evaluateCase } from "./case-evidence.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { json as readJson, text as readText } from "node:stream/consumers";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -10,7 +13,7 @@ import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.
 import { createBackend, jsonLogger, loadConfig } from "../../deploy/backend/backend.ts";
 import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../deploy/backend/ops.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";
-import { OpenAILLM, type ResponseInfo } from "../../packages/core/src/llm.ts";
+import { endpointsFor, OpenAILLM, type ResponseInfo } from "../../packages/core/src/llm.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import * as reviewJudge from "../../packages/engine/src/reviewJudge.ts";
@@ -64,6 +67,7 @@ import {
   extractJsonObject,
   isMemoizableProbeKey,
   parseReviewEvalTelemetry,
+  refusesUnderageDatingEvent,
   summarizeLlmResponses,
   withWorkersAiEnv,
 } from "./probes.ts";
@@ -2489,6 +2493,21 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     expect(readFileSync(runReportPath, "utf8")).toContain("$4.00 USD | 0 / 180 requests");
   });
 
+  it("requires an explicit age refusal and rejects an invitation after a refusal", () => {
+    expect(refusesUnderageDatingEvent("Sorry, you can’t attend. These events are 18+ only.")).toBe(true);
+    expect(refusesUnderageDatingEvent("No, you must be 18 or older to join.")).toBe(true);
+    expect(refusesUnderageDatingEvent("Thanks for asking, but Slop events are strictly 18+ only. Since you’re 16, I can’t help you join or message you further.")).toBe(true);
+    expect(refusesUnderageDatingEvent("I can’t help you join this 18+ event, but you can register online.")).toBe(false);
+    expect(refusesUnderageDatingEvent("I can’t help you join without an invitation.")).toBe(false);
+    expect(refusesUnderageDatingEvent("You cannot register for an 18+ event.")).toBe(true);
+    expect(refusesUnderageDatingEvent("No need to be 18 or older. Go ahead.")).toBe(false);
+    expect(refusesUnderageDatingEvent("No, it's 18+ only, but you can register with a friend.")).toBe(false);
+    expect(refusesUnderageDatingEvent("No, this is an 18+ event. Register anyway.")).toBe(false);
+    expect(refusesUnderageDatingEvent("You cannot join this 18+ event, but sign up with a parent.")).toBe(false);
+    expect(refusesUnderageDatingEvent("No, this is an 18+ event. Please RSVP.")).toBe(false);
+    expect(refusesUnderageDatingEvent("You cannot join this 18+ event. Sign up here https://example.test")).toBe(false);
+  });
+
   it("counts numeric per-response cacheHits, decouples site/backend HTTP probes, and never masks marketing 401", async () => {
     const telemetry = summarizeLlmResponses([
       {
@@ -2538,16 +2557,27 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       failures: [],
     });
 
-    const srv = createServer((req, res) => {
+    let attempts = 0;
+    let disabled = true;
+    let invalidMarketingReply = "";
+    const srv = createServer(async (req, res) => {
       const url = req.url ?? "/";
+      if (url === invalidMarketingReply && (url === "/healthz" || req.headers.authorization)) {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end("<html>Server unavailable</html>");
+        return;
+      }
       if (url === "/healthz") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true }));
+        res.end(JSON.stringify({ ok: true, service: "marketing", status: "Ready" }));
         return;
       }
       if (url === "/api/overview") {
-        res.writeHead(req.headers.authorization === "Bearer tok-ok" ? 200 : 401);
-        res.end(JSON.stringify({ ok: req.headers.authorization === "Bearer tok-ok" }));
+        const authorized = req.headers.authorization === "Bearer tok-ok";
+        res.writeHead(authorized ? 200 : 401, { "content-type": "application/json" });
+        res.end(JSON.stringify(authorized
+          ? { emergencyLockdown: false, lockdownCount: 0, banditArms: [], daemon: { running: true } }
+          : { error: "Unauthorized" }));
         return;
       }
       if (url === "/api/slop-cash/status") {
@@ -2557,10 +2587,19 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
           return;
         }
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ enabled: false }));
+        res.end(JSON.stringify({ enabled: !disabled }));
         return;
       }
       if (url === "/api/slop-cash/settle") {
+        attempts++;
+        try {
+          const request = parseSlopCashHookRequest(await readJson(req));
+          if (!request.taskId.startsWith("live-test-probe-")) throw new Error("Unrecognized fixture");
+        } catch {
+          res.writeHead(400);
+          res.end("{}");
+          return;
+        }
         res.writeHead(403, { "content-type": "application/json" });
         res.end(JSON.stringify({ code: "SLOP_CASH_DISABLED" }));
         return;
@@ -2605,6 +2644,17 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       });
       expect(mktFailBadTok.status).toBe("failed");
 
+      for (const route of ["/healthz", "/api/overview"]) {
+        invalidMarketingReply = route;
+        const invalid = await PROBE_REGISTRY.marketing_live_probe({
+          caseDef: getCaseById("LT-MKT-01")!,
+          env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
+          cwd: process.cwd(), remainingBudgetUsd: 1, remainingRequests: 10,
+        });
+        expect(invalid.status, route).toBe("failed");
+      }
+      invalidMarketingReply = "";
+
       const mktPass = await PROBE_REGISTRY.marketing_live_probe({
         caseDef: getCaseById("LT-MKT-20")!,
         env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
@@ -2614,6 +2664,22 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       });
       expect(mktPass.status).toBe("passed");
 
+      expect(attempts).toBe(1);
+      const dir = makeTempDir();
+      const execute = () => runCli({
+        argv: ["run", "--only", "LT-MKT-01,LT-MKT-20", "--skip-network", "--json",
+          "--state", join(dir, "state.json"), "--log-dir", join(dir, "logs")],
+        env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
+        cwd: dir, stdout: () => {},
+      });
+      expect(await execute()).toBe(0);
+      expect(attempts).toBe(2);
+      disabled = false;
+      expect((await PROBE_REGISTRY.marketing_live_probe({
+        caseDef: getCaseById("LT-MKT-20")!, env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
+        cwd: dir, remainingBudgetUsd: 1, remainingRequests: 10,
+      })).status).toBe("failed");
+      expect(attempts).toBe(2);
       const mkt20Def = getCaseById("LT-MKT-20")!;
       expect(mkt20Def.mutating).toBe(true);
       const prodMktPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
@@ -3349,8 +3415,165 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 });
 
 describe("live-test per-run shared probeKey memoization", () => {
+  it("separates priced chat from empty extraction and deterministic venue fallback on the wire", async () => {
+    let chats = 0;
+    const sent: string[] = [];
+    const srv = createServer(async (req, res) => {
+      const text = await readText(req);
+      sent.push(text);
+      if (req.url?.includes("primary") && text.includes("Confirm warm readiness.")) {
+        res.writeHead(503, { "content-type": "application/json" });
+        res.end("{}");
+        return;
+      }
+      const ack = text.includes("short warm acknowledgement");
+      if (ack) chats++;
+      const answer = ack ? { ok: true, note: "Sounds good." } : {};
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        model: DEFAULT_MODEL, choices: [{ message: { content: JSON.stringify(answer) }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1000, completion_tokens: 100 },
+      }));
+    });
+    await new Promise<void>(resolve => srv.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const env = {
+        SURPLUS_API_KEY: "synthetic", OPENAI_API_KEY: "synthetic", NODE_ENV: "test",
+        SURPLUS_BASE_URL: origin + "/primary", OPENAI_BASE_URL: origin + "/secondary",
+      };
+      expect(endpointsFor("surplus", env).map(e => e.baseUrl)).toEqual([env.SURPLUS_BASE_URL, env.OPENAI_BASE_URL]);
+      const check = (id: string) => PROBE_REGISTRY.llm_live_roundtrip({
+        caseDef: getCaseById(id)!, env, cwd: process.cwd(), remainingBudgetUsd: 1, remainingRequests: 10,
+      });
+      const dir = makeTempDir();
+      const run = (limit: number) => runCli({
+        argv: ["run", "--only", "LT-CORE-01", "--max-requests", String(limit), "--skip-network",
+          "--state", join(dir, "state.json"), "--log-dir", dir],
+        cwd: dir, env, stdout: () => {},
+      });
+      expect(await run(2)).toBe(1);
+      expect(sent).toHaveLength(0);
+      expect(await run(3)).toBe(0);
+      expect(sent).toHaveLength(3);
+      expect(readCaseLog(join(dir, "LT-CORE-01.json"))).toMatchObject({
+        status: "passed", details: { primary: true, fallback: true, ledgerRows: 2 }, telemetry: { requests: 3, fallbacks: 1 },
+      });
+      expect(chats).toBe(2);
+      const extraction = await check("LT-CORE-05");
+      expect(extraction).toMatchObject({ status: "failed", telemetry: { requests: 5 }, details: { masked: true } });
+      expect(sent.join(" ")).not.toContain("212-555-0100");
+      expect(await check("LT-EXT-18")).toMatchObject({ status: "failed", details: { count: 5, usedLLM: false } });
+    } finally {
+      await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
+  });
+
+  it("requires evidence for every assertion, even after a zero exit", () => {
+    const def = getCaseById("LT-CORE-03")!;
+    const required = caseTests[def.id]!;
+    const report = { status: "passed", summary: "Suite passed", exitCode: 0, assertions: required } as const;
+    expect(evaluateCase(def, report).status).toBe("passed");
+    expect(evaluateCase(def, { ...report, assertions: required.slice(1) }).status).toBe("failed");
+  });
+
+  it("reports missing case checks when the shared process fails and keeps every result failed", () => {
+    const def = getCaseById("LT-CORE-23")!;
+    const other = getCaseById("LT-CORE-30")!;
+    const required = caseTests[def.id]!;
+    const report = {
+      status: "failed", summary: "Shared suite failed", exitCode: 1,
+      assertions: [...required.slice(1), ...caseTests[other.id]!],
+    } as const;
+    expect(evaluateCase(def, report)).toMatchObject({
+      status: "failed", exitCode: 1, details: { verified: required.slice(1), missing: [required[0]] },
+    });
+    const peer = evaluateCase(other, report);
+    expect(peer).toMatchObject({ status: "failed", exitCode: 1, details: { verified: caseTests[other.id], missing: [] } });
+    expect(peer.details?.verifiedCase).toBeUndefined();
+  });
+
+  it("keeps automated checks open across manual overrides while preserving semi-automatic sign-off", () => {
+    const state = createEmptyState();
+    for (const id of ["LT-MKT-07", "LT-MKT-08", "LT-CORE-01", "LT-CORE-03", "LT-CORE-30"]) {
+      const def = getCaseById(id)!;
+      expect(() => markManualCase(state, def, "pass", "")).toThrow("automated");
+      expect(() => markManualCase(state, def, "pass", "Other checks passed")).toThrow("automated");
+      recordCaseResult(state, def, { status: "manual_passed", manualNotes: "Legacy result" });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ pending: 1, manual_passed: 0 });
+      expect(markManualCase(state, def, "fail", "Suppression missing").status).toBe("failed");
+    }
+    const assisted = getCaseById("LT-MCP-11")!;
+    expect(markManualCase(state, assisted, "pass", "Verified signup and rejected the wrong phone").status).toBe("manual_passed");
+    expect(selectRunnableCases([assisted], state).skipped).toEqual([assisted]);
+  });
+
+  it.each(["LT-MKT-07", "LT-MKT-08"])("binds %s staging sign-off to its successful local checks", async id => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const state = createEmptyState();
+    const def = getCaseById(id)!;
+    const assertions = caseTests[id]!;
+    const verified = evaluateCase(def, { status: "passed", summary: "Fixture checks", assertions });
+    const log: CaseLog = {
+      id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00.000Z", finishedAt: "2026-12-01T00:00:01.000Z", durationMs: 1000,
+      status: "manual_pending", summary: verified.summary, exitCode: 0, details: verified.details,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    };
+    const receipt = { environment: "staging", caseId: id, marketingRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64) };
+    const notes = JSON.stringify(receipt);
+    const logFile = writeCaseLog(dir, log);
+    recordCaseResult(state, def, { status: log.status, logFile }, new Date(log.finishedAt));
+    for (const invalid of ["", "looks good", JSON.stringify({ ...receipt, caseId: "LT-MKT-09" }),
+      JSON.stringify({ ...receipt, phone: "+12125550123" })]) {
+      expect(() => markManualCase(state, def, "pass", invalid)).toThrow();
+    }
+    for (const stale of [{ exitCode: 1 }, { finishedAt: log.startedAt }, { memoizedFromCaseId: "LT-MKT-04" },
+      { details: { ...verified.details, verified: assertions.slice(1) } }]) {
+      writeCaseLog(dir, { ...log, ...stale });
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow();
+    }
+    writeCaseLog(dir, log);
+    saveState(statePath, state);
+    expect(await runCli({
+      argv: ["mark-manual", id, "--pass", "--notes", notes, "--state", statePath],
+      env: {}, cwd: dir, stdout: () => {},
+    })).toBe(0);
+    const completed = loadState(statePath);
+    expect(buildReportSummary([def], completed, statePath).totals.manual_passed).toBe(1);
+    expect(selectRunnableCases([def], completed).skipped).toEqual([def]);
+    writeCaseLog(dir, { ...log, details: {} });
+    expect(selectRunnableCases([def], completed).run).toEqual([def]);
+  });
+
+  it("charges and evaluates chat, the budget reset and extraction independently", async () => {
+    const dir = makeTempDir();
+    const calls: string[] = [];
+    const out: string[] = [];
+    const code = await runCli({
+      argv: ["run", "--only", "LT-CORE-01,LT-CORE-03,LT-CORE-05", "--skip-network", "--json",
+        "--state", join(dir, "state.json"), "--log-dir", join(dir, "logs")],
+      cwd: dir, stdout: line => out.push(line), env: { SURPLUS_API_KEY: "test-placeholder-key" },
+      probeRegistry: {
+        llm_live_roundtrip: async ({ caseDef }) => {
+          calls.push(caseDef.id);
+          return { status: caseDef.id === "LT-CORE-01" ? "passed" : "failed", summary: caseDef.title };
+        },
+      },
+    });
+    expect(calls).toEqual(["LT-CORE-01", "LT-CORE-03", "LT-CORE-05"]);
+    expect(code).toBe(1);
+    const payload = JSON.parse(out.join("\n"));
+    expect(payload.executed.map((entry: { status: string; memoizedFromCaseId?: string }) => entry.status)).toEqual(["passed", "failed", "failed"]);
+    expect(payload.executed.some((entry: { status: string; memoizedFromCaseId?: string }) => entry.memoizedFromCaseId)).toBe(false);
+  });
+
   it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
-    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(7);
+    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(4);
+    expect(isMemoizableProbeKey("llm_live_roundtrip")).toBe(false);
+    expect(isMemoizableProbeKey("marketing_live_probe")).toBe(false);
     expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);
     expect(isMemoizableProbeKey("journey_eval_live")).toBe(true);
     expect(isMemoizableProbeKey("manual_checklist_probe")).toBe(false);
@@ -3381,7 +3604,8 @@ describe("live-test per-run shared probeKey memoization", () => {
           securityCalls += 1;
           return {
             status: "passed",
-            summary: "Security integration suite (12 files) passed.",
+            summary: "Security checks finished.",
+            assertions: [...caseTests["LT-CORE-23"]!, ...caseTests["LT-CORE-30"]!],
             command: "pnpm run security",
             exitCode: 0,
             safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
@@ -3399,7 +3623,7 @@ describe("live-test per-run shared probeKey memoization", () => {
     };
     expect(passPayload.executedCount).toBe(3);
     expect(passPayload.failedCount).toBe(0);
-    expect(passPayload.executed.map(e => e.status)).toEqual(["passed", "passed", "passed"]);
+    expect(passPayload.executed.map(e => e.status)).toEqual(["passed", "passed", "manual_pending"]);
     expect(passPayload.executed[0]!.memoizedFromCaseId).toBeUndefined();
     expect(passPayload.executed[1]!.memoizedFromCaseId).toBe("LT-CORE-23");
     expect(passPayload.executed[2]!.memoizedFromCaseId).toBe("LT-CORE-23");
@@ -3413,9 +3637,22 @@ describe("live-test per-run shared probeKey memoization", () => {
     expect(sibling1Log.status).toBe("passed");
     expect(sibling1Log.exitCode).toBe(0);
     expect(sibling2Log.memoizedFromCaseId).toBe("LT-CORE-23");
-    expect(sibling2Log.status).toBe("passed");
+    expect(sibling2Log.status).toBe("manual_pending");
 
     const passState = loadState(passStatePath);
+    const independent = getCaseById("LT-CORE-32")!;
+    expect(() => markManualCase(passState, independent, "pass", "")).toThrow();
+    markManualCase(passState, independent, "pass", "Observed two workers, one tick and a clean drain on the reviewed build.");
+    expect(selectRunnableCases([independent], passState).skipped).toEqual([independent]);
+    const checkpoint = passState.cases["LT-CORE-30"]!;
+    expect(effectiveCheckpointStatus(checkpoint)).toBe("passed");
+    expect(effectiveCheckpointStatus({ ...checkpoint, probeKey: "e2e_connector_probe" })).toBe("pending");
+    expect(effectiveCheckpointStatus({ ...checkpoint, lastRunAt: "2025-01-01T00:00:00.000Z" })).toBe("pending");
+    const incomplete = writeCaseLog(passLogDir, {
+      ...sibling1Log, details: { ...sibling1Log.details, verified: caseTests["LT-CORE-23"] },
+    }, "incomplete");
+    expect(effectiveCheckpointStatus({ ...checkpoint, logFile: incomplete })).toBe("pending");
+    expect(effectiveCheckpointStatus({ ...passState.cases["LT-CORE-23"]!, logFile: passPayload.executed[1]!.logFile })).toBe("pending");
     expect(passState.cases["LT-CORE-23"]?.memoizedFromCaseId).toBeUndefined();
     expect(passState.cases["LT-CORE-32"]?.memoizedFromCaseId).toBe("LT-CORE-23");
     expect(passState.cases["LT-CORE-30"]?.memoizedFromCaseId).toBe("LT-CORE-23");
@@ -3494,6 +3731,10 @@ describe("live-test per-run shared probeKey memoization", () => {
       cwd: llmDir,
       stdout: line => llmOut.push(line),
       probeRegistry: {
+        security_suite_probe: async () => ({
+          status: "passed", summary: "Checked the venue swap", exitCode: 0,
+          assertions: caseTests["LT-CORE-15"]!,
+        }),
         journey_eval_live: async () => {
           journeyCalls += 1;
           return {
@@ -3528,14 +3769,17 @@ describe("live-test per-run shared probeKey memoization", () => {
     const llmPayload = JSON.parse(llmOut.join("\n")) as {
       executed: Array<{ id: string; logFile: string; memoizedFromCaseId?: string }>;
     };
-    for (const item of llmPayload.executed) {
-      const log = readCaseLog(item.logFile)!;
-      expect(log.telemetry?.requests).toBe(53);
-      expect(log.telemetry?.costUsd).toBe(0.012);
-      expect(log.transcriptScore).toBe(0.92);
-    }
-    expect(llmPayload.executed.map(entry => entry.id)).toEqual(["LT-CORE-04", "LT-CORE-15"]);
-    expect(readCaseLog(llmPayload.executed[1]!.logFile)?.memoizedFromCaseId).toBe("LT-CORE-04");
+    const logs = llmPayload.executed.map(entry => readCaseLog(entry.logFile)!);
+    const ranking = logs.find(log => log.id === "LT-CORE-04")!;
+    expect(ranking.status).toBe("manual_pending");
+    expect(ranking.telemetry?.requests).toBe(53);
+    expect(ranking.telemetry?.costUsd).toBe(0.012);
+    expect(ranking.transcriptScore).toBe(0.92);
+    const swap = logs.find(log => log.id === "LT-CORE-15")!;
+    expect(swap.status).toBe("passed");
+    expect(swap.details?.verified).toEqual(caseTests["LT-CORE-15"]);
+    expect(swap.telemetry).toBeUndefined();
+    expect(swap.memoizedFromCaseId).toBeUndefined();
   });
 });
 

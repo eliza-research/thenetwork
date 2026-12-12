@@ -123,7 +123,7 @@ import {
 } from "../../packages/platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
-import { startMockServices } from "../../packages/mock-services/src/index.ts";
+import { registerS3Bucket, startMockServices } from "../../packages/mock-services/src/index.ts";
 import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "./index.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 16, 0, 0);
@@ -214,6 +214,37 @@ const SAMPLE_REVIEW_PACKET = (rubric: "adult" | "minor"): ReviewPacket => ({
   replacements: [],
   basePacketHash: "a".repeat(64),
   packetHash: "b".repeat(64),
+});
+
+test("emulators/manifest.json passes readManifest, manifestStatus, and auditExternalServices", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..", "..");
+  const manifest = readManifest(repoRoot);
+  const status = manifestStatus(repoRoot);
+
+  expect(status.exists).toBe(true);
+  expect(status.summary.stale).toBe(0);
+  expect(status.entries.length).toBeGreaterThanOrEqual(30);
+
+  const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
+  const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => `test/twins/services/${f}`);
+  const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => `packages/mock-services/src/services/${f}`);
+
+  for (const file of [...twinFiles, ...mockFiles]) {
+    expect(registeredFiles.has(file)).toBe(true);
+  }
+  for (const entry of status.entries) {
+    expect(entry.missingFiles).toEqual([]);
+    expect(entry.contractHash).toBe(entry.currentContractHash);
+    expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
+  }
+
+  const audit = auditExternalServices(repoRoot);
+  expect(audit.uncovered).toEqual([]);
+  expect(audit.ok).toBe(true);
 });
 
 describe("External Service Digital Twin Fleet contract fidelity", () => {
@@ -709,26 +740,6 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(readBack[0]).toBe(0x01);
     expect(readBack[readBack.length - 1]).toBe(0x99);
 
-    const presigned = createPresignedSigV4Url({
-      url: `${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`,
-      credentials: backupsBucket,
-      nowMs: clock.now(),
-      expiresSec: 60,
-    });
-    const presignOk = await fetch(presigned);
-    expect(presignOk.status).toBe(200);
-    expect(await presignOk.text()).toBe("A");
-
-    const tamperedPresign = `${presigned.slice(0, -4)}0000`;
-    expect((await fetch(tamperedPresign)).status).toBe(403);
-
-    clock.advance(61_000);
-    const expiredPresign = await fetch(presigned);
-    expect(expiredPresign.status).toBe(403);
-    const expiredBody = await expiredPresign.text();
-    expect(expiredBody).toContain("<Code>AccessDenied</Code>");
-    expect(expiredBody).toContain("Request has expired");
-
     const unauth = await fetch(`${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`);
     expect(unauth.status).toBe(400);
     expect(await unauth.text()).toContain("<Code>InvalidArgument</Code><Message>Authorization</Message>");
@@ -737,6 +748,38 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     fleet.r2.setPublicLeak(backupsBucket.bucket, true);
     await expect(assertBucketPrivate({ prefix: "backup-check", env: fleet.env() })).rejects.toThrow(/readable without credentials/);
+  });
+
+  test("R2 presigned reads expire with AccessDenied on the standalone and mounted servers", async () => {
+    const mock = await startMockServices({ port: 0, clock });
+    try {
+      const bucket = fleet.r2.backupsBucket;
+      registerS3Bucket(mock.registry.session("default"), bucket);
+      for (const endpoint of [fleet.r2.endpoint, `${mock.url}/s3`]) {
+        const store = new ObjectStore({ ...bucket, endpoint, region: "auto" });
+        await store.write("p/a.txt", "A", { type: "text/plain" });
+        const presigned = createPresignedSigV4Url({
+          url: `${endpoint}/${bucket.bucket}/p/a.txt`,
+          credentials: bucket,
+          nowMs: clock.now(),
+          expiresSec: 60,
+        });
+        const valid = await fetch(presigned);
+        expect(valid.status).toBe(200);
+        expect(await valid.text()).toBe("A");
+        const tampered = presigned.slice(0, -1) + (presigned.endsWith("0") ? "1" : "0");
+        expect((await fetch(tampered)).status).toBe(403);
+
+        clock.advance(61_000);
+        const expired = await fetch(presigned);
+        expect(expired.status).toBe(403);
+        const body = await expired.text();
+        expect(body).toContain("<Code>AccessDenied</Code>");
+        expect(body).toContain("Request has expired");
+      }
+    } finally {
+      await mock.stop();
+    }
   });
 
   test("Venues twin via GooglePlacesProvider and YelpFusionProvider using env base URL overrides", async () => {
@@ -1099,14 +1142,29 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       }),
     ).rejects.toMatchObject({ failure: "blocked", code: "opted_out" });
 
-    cloud.registerLoginCode({ code: "code-prod-1", codeVerifier: "ver-1", e164: "+12125550172" });
+    const verifier = "f".repeat(64);
+    const authorize = new URL("/network/sign-in", cloud.origin);
+    authorize.search = new URLSearchParams({
+      app: "ntwrk",
+      realm: "canonical",
+      state: "5".repeat(64),
+      challenge: createHash("sha256").update(verifier).digest("hex"),
+      phone: "+12125550172",
+      auto: "1",
+    }).toString();
+    const approved = await fetch(authorize, { redirect: "manual" });
+    expect(approved.status).toBe(303);
+    const callback = new URL(approved.headers.get("location")!);
+    expect(callback.origin).toBe("https://ntwrk.party");
+    const code = callback.searchParams.get("code")!;
     const delegation = productionCloudDelegation({
       secret: cloud.serviceSecret,
       now: () => clock.now(),
       env,
     });
-    const exchanged = await delegation.exchange("ntwrk", "code-prod-1", "ver-1");
+    const exchanged = await delegation.exchange("ntwrk", code, verifier);
     expect(exchanged).toBeDefined();
+    expect(await delegation.exchange("ntwrk", code, verifier)).toBeUndefined();
     expect(exchanged!.proof).toMatch(/^ensd_/);
     const { proof, ...identity } = exchanged!;
     expect(await delegation.validate("ntwrk", { proof, identity })).toBe("valid");
@@ -1142,10 +1200,14 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     const pendingCookie = startRes.headers.get("set-cookie")!.split(";")[0]!;
     const authUrl = new URL(((await startRes.json()) as { url: string }).url);
     expect(authUrl.origin).toBe(cloud.origin);
-    const ssoCode = `enso_${"a".repeat(64)}`;
-    cloud.registerLoginCode({ code: ssoCode, codeChallenge: authUrl.searchParams.get("challenge")!, e164: "+12125550175" });
+    authUrl.searchParams.set("auto", "1");
+    authUrl.searchParams.set("phone", "+12125550175");
+    const login = await fetch(authUrl, { redirect: "manual" });
+    expect(login.status).toBe(303);
+    const redirect = new URL(login.headers.get("location")!);
+    expect(redirect.origin).toBe("http://127.0.0.1:5101");
     const cbRes = (await ssoApi.fetch(
-      new Request(`http://127.0.0.1:5101/api/auth/cloud/callback?code=${ssoCode}&state=${authUrl.searchParams.get("state")}`, {
+      new Request(redirect, {
         headers: { host: "127.0.0.1:5101", cookie: pendingCookie },
       }),
     ))!;
@@ -1850,36 +1912,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     }
   });
 
-  test("emulators/manifest.json passes readManifest, manifestStatus, auditExternalServices, assertNoSecrets, and diffShapes", async () => {
-    const repoRoot = path.resolve(import.meta.dirname, "..", "..");
-    const manifest = readManifest(repoRoot);
-    const status = manifestStatus(repoRoot);
-
-    expect(status.exists).toBe(true);
-    expect(status.summary.stale).toBe(0);
-    expect(status.entries.length).toBeGreaterThanOrEqual(30);
-
-    const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
-    const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
-      .filter((f) => f.endsWith(".ts"))
-      .map((f) => `test/twins/services/${f}`);
-    const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
-      .filter((f) => f.endsWith(".ts"))
-      .map((f) => `packages/mock-services/src/services/${f}`);
-
-    for (const file of [...twinFiles, ...mockFiles]) {
-      expect(registeredFiles.has(file)).toBe(true);
-    }
-    for (const entry of status.entries) {
-      expect(entry.missingFiles).toEqual([]);
-      expect(entry.contractHash).toBe(entry.currentContractHash);
-      expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
-    }
-
-    const audit = auditExternalServices(repoRoot);
-    expect(audit.ok).toBe(true);
-    expect(audit.uncovered).toEqual([]);
-
+  test("the Blooio capture redacts the bearer and matches the twin response", async () => {
     const capture = await captureExchange({
       method: "GET",
       url: `${fleet.blooio.server.origin}/v4/me`,
