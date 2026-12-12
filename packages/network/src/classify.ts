@@ -79,42 +79,36 @@ export interface CofounderDetails {
 }
 
 const ROLE_PATTERNS: ReadonlyArray<readonly [CofounderRole, RegExp]> = [
-  ["technical", /\b(?:technical|eng(?:ineer(?:ing)?)?|cto|full[\s-]?stack|backend|frontend|systems|ml|ai\s+engineer|software|hardware|coder|developer)\b/i],
+  ["technical", /\b(?<!\bnon[\s-]?)(?:technical|eng(?:ineer(?:ing)?)?|cto|full[\s-]?stack|backend|frontend|systems|ml|ai\s+engineer|software|hardware|coder|developer)\b/i],
   ["product", /\b(?:product|pm|cpo|product\s+manager|product\s+lead)\b/i],
   ["design", /\b(?:design(?:er)?|ux|ui|creative\s+director|brand)\b/i],
   ["gtm", /\b(?:gtm|go[\s-]?to[\s-]?market|sales|growth|marketing|biz[\s-]?dev|business\s+dev|commercial|distribution)\b/i],
   ["ops", /\b(?:ops|operations|coo|finance|legal|supply\s+chain)\b/i],
-  ["business", /\b(?:generalist|non[\s-]?technical|business\s+side|operator)\b/i],
+  ["business", /\b(?:generalist|non[\s-]?technical|business\s+(?:side|co[- ]?founder|founder)|operator)\b/i],
 ];
+
+function statedCofounderRole(text: string): CofounderRole | undefined {
+  const stated = text.replace(/\b(?:not(?! (?:only|just)\b)|never|without|no|isn'?t|don'?t)\b[^,.!?;]*?(?=\b(?:but|rather|instead|and)\b|[,.!?;]|$)/g, "");
+  return ROLE_PATTERNS.find(([, re]) => re.test(stated))?.[0];
+}
 
 export function extractCofounderDetails(body: string): CofounderDetails {
   const low = normText(body);
-  // A refused cue is not evidence for it: "not full time", "not launched yet" and
-  // "remote is not ok" must not read as full-time, launched or remote-friendly.
-  // Strip refused commitment/stage/remote cues (including coordinated ones, as in
-  // "can't do full time or nights and weekends") before matching those fields.
-  const refusedRemote = /\b(?:no|not|never)\s+(?:fully\s+)?remote\b|\bremote\s+(?:is\s+)?(?:not|isn't|is not)\b/i.test(low);
-  const affirmed = low
-    .replace(
-      /\b(?:not|no|never|can't|cannot|can not|won't|will not|don't|do not|isn't|is not|aren't|are not|without)\b[^.!?;]{0,40}?\b(?:full[\s-]?time|all[\s-]?in|nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|exploring|revenue|paying\s+customers?|launched|prototype|mvp|idea|local[\s-]?only|in[\s-]?person\s+only|same\s+city|remote)(?:\s*(?:,|or|and)\s*(?:full[\s-]?time|nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|remote|launched))*\b/gi,
-      " ",
-    )
-    .replace(/\b(?:full[\s-]?time|launched|remote)\s+(?:is\s+)?(?:not|isn't|is not)\b[^.!?;]*/gi, " ");
-  let role: CofounderRole | undefined;
+  const details = low.replace(/\s+/g, " ")
+    .replace(/\b(full[ -]?time|part[ -]?time|nights? (?:and|&) weekends?|launched|remote) (?:is not|isn't|not(?= (?:ok|possible|allowed|for me)))\b/g, "not $1");
+  const refusedRemote = /\b(?:no|not|never|can't|cannot|won't|don't|without) (?:(?:be|do|go|work|want|prefer|fully|open to) )?remote\b/.test(details);
+  const affirmed = details.replace(/\b(?:not(?! only\b)|no|never|can't|cannot|won't|don't|isn't|aren't|haven't|hasn't|didn't|without)\b[^,.!?;]*?(?=\b(?:but|instead|though|however|and (?:i|we))\b|[,.!?;]|$)/g, " ");
+  const roles = low.replace(/[‐‑‒–—−]/gu, "-").replace(/\s+/g, " ");
+  const markers = [...roles.matchAll(/\b(?:(?:(not|never|no longer|don'?t|won'?t|without) )?((?:looking|searching) for|(?:need|want|(?:i'd|i would) (?:like|love))(?: to find)?|seeking|find(?: me)?)|i'm|i am|i bring|my background is|as an?) /g)];
+  let role = markers.length ? undefined : statedCofounderRole(roles);
   let seekingRole: CofounderRole | undefined;
-  const seekingClause = /\b(?:looking\s+for|need|seeking|want|find(?:\s+me)?)\s+(?:a|an)?\s*([^.!?,;]{1,80})/i.exec(low)?.[1];
-  if (seekingClause) {
-    for (const [slug, re] of ROLE_PATTERNS) {
-      if (re.test(seekingClause)) { seekingRole = slug; break; }
-    }
-  }
-  const bringClause = /\b(?:i(?:'m|\s+am)|i\s+bring|my\s+background\s+is|as\s+(?:a|an))\s+([^.!?,;]{1,80})/i.exec(low)?.[1];
-    const roleSource = bringClause?.split(/\b(?:looking\s+for|seeking|want|need|find(?:\s+me)?)\b/i)[0]?.trim()
-    || (!seekingClause ? low : undefined);
-  if (roleSource) {
-    for (const [slug, re] of ROLE_PATTERNS) {
-      if (re.test(roleSource)) { role = slug; break; }
-    }
+  for (const [i, marker] of markers.entries()) {
+    const [prefix, negated, seeking] = marker;
+    if (negated) continue;
+    const start = marker.index + prefix.length;
+    const clause = roles.slice(start, Math.min(start + 80, markers[i + 1]?.index ?? roles.length)).split(/[.!?,;]/, 1)[0];
+    if (seeking) seekingRole ??= statedCofounderRole(clause);
+    else role ??= statedCofounderRole(clause);
   }
   let commitment: CofounderCommitment | undefined;
   if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(affirmed)) commitment = "full_time";
