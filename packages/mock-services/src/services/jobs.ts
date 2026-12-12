@@ -553,7 +553,7 @@ export async function handleJobsRequest(
   if ((ashbyMatch || path === "/ats/ashby/posting-api/jobs") && method === "POST") {
     const slug = ashbyMatch ? decodeURIComponent(ashbyMatch[1]!).toLowerCase() : "default";
     const body = await parseJsonBody(req);
-    const boardSlug = strField(body, "boardSlug", slug);
+    const boardSlug = strField(body, "boardSlug", slug).trim().toLowerCase() || slug;
     const id = ctx.registry.nextId(ctx.state, "job_ash");
     const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
     const city: SeedCity =
