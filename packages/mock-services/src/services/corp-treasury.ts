@@ -295,14 +295,23 @@ export async function handleCorpTreasuryRequest(
     let capitalShareCents = 0;
 
     if (Array.isArray(body.lines) && body.lines.length > 0) {
-      lines = body.lines.map((raw) => {
+      const parsedLines = body.lines.map((raw) => {
         const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
         return {
           account: strField(rec, "account", "unknown"),
-          debitCents: Math.max(0, Math.round(numField(rec, "debitCents", 0))),
-          creditCents: Math.max(0, Math.round(numField(rec, "creditCents", 0))),
+          debitCents: Math.round(numField(rec, "debitCents", 0)),
+          creditCents: Math.round(numField(rec, "creditCents", 0)),
         };
       });
+      const negativeLine = parsedLines.find((l) => l.debitCents < 0 || l.creditCents < 0);
+      if (negativeLine) {
+        const reason = `Ledger line amounts must be non-negative: debitCents=${negativeLine.debitCents}, creditCents=${negativeLine.creditCents}.`;
+        st.rejectedAttempts.push({ code: "INVALID_LEDGER_LINE_AMOUNT", reason, atMs: nowMs });
+        const errBody = { ok: false, code: "INVALID_LEDGER_LINE_AMOUNT", error: reason };
+        idem.save(400, errBody);
+        return { service: "corp_treasury", response: jsonResponse(errBody, 400) };
+      }
+      lines = parsedLines;
       const totalDebits = lines.reduce((acc, l) => acc + l.debitCents, 0);
       const totalCredits = lines.reduce((acc, l) => acc + l.creditCents, 0);
       if (totalDebits <= 0 || totalDebits !== totalCredits) {
