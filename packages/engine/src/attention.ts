@@ -564,9 +564,12 @@ export const canSendLogistics = (c: Conversation, cfg: AttentionConfig = DEFAULT
 export const canInterrupt = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) => c.outboundSinceInbound <= cfg.blooio.interruptMaxOutstanding;
 
 export function quantile(xs: number[], q: number): number {
-  if (!xs.length) return NaN;
-  const s = [...xs].sort((a, b) => a - b);
-  const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  // Out-of-range q indexed past the sorted array (undefined arithmetic -> NaN), and one
+  // NaN/Infinity sample poisoned the sort for every q.
+  const s = xs.filter(x => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!s.length || !Number.isFinite(q)) return NaN;
+  const clamped = Math.max(0, Math.min(1, q));
+  const i = (s.length - 1) * clamped, lo = Math.floor(i), hi = Math.ceil(i);
   return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
 }
 
