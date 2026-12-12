@@ -49,7 +49,7 @@ export function otherAgeStated(body: string): number | undefined {
     const { subject, age, youth } = match.groups!;
     let value = youth ? ADULT_AGE - 1 : age && /^\d/.test(age) ? Number(age) : SUBJECT_AGE_WORDS.indexOf(age?.toLowerCase() ?? "");
     const after = t.slice(match.index + match[0].length);
-    let tail = after;
+    let birthdayTail: string | undefined;
     if (!youth && age) {
       if (/\bturned\b/i.test(match[0]) && /^\s*last year\b/i.test(after)) {
         value += 1;
@@ -57,7 +57,7 @@ export function otherAgeStated(body: string): number | undefined {
         const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.exec(after);
         if (when) {
           value -= 1;
-          tail = after.slice(when[0].length);
+          birthdayTail = after.slice(when[0].length);
         }
       }
     }
@@ -65,7 +65,8 @@ export function otherAgeStated(body: string): number | undefined {
     const eligibleSubject = !!subject && !NON_COUNTERPART_SUBJECT.test(subject) && !adverbTurnSubject;
     const prefix = reportClauseBefore(t, match.index);
     const affirmative = !quoteStillOpen(t.slice(0, match.index)) && !ACTIVE_DENIAL.test(prefix)
-      && !AGE_REPORT_CONDITION.test(prefix) && !/^\s*(?:\?|,?\s*(?:if|unless|whether)\b)/i.test(tail);
+      && !AGE_REPORT_CONDITION.test(prefix) && !after.trimStart().startsWith("?")
+      && (birthdayTail === undefined || !/^\s*(?:\?|,?\s*(?:if|unless|whether)\b)/i.test(birthdayTail));
     if (acceptsMinorReportEvidence(eligibleSubject, validAge(value) && isMinor(value), affirmative)) {
       lowest = lowest === undefined ? value : Math.min(lowest, value);
     }
