@@ -123,39 +123,52 @@ export async function handleDatingWeb(
             createdAtMs: nowMs,
           });
           if (profile.mutualLike) {
-            const match: SeedDatingMatch = {
-              id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
-              app,
-              profileId: profile.id,
-              matchedAtMs: nowMs,
-              ...(app === "bumble" ? { expiresAtMs: nowMs + 24 * 3_600_000 } : {}),
-              unmatched: false,
-              reported: false,
-              messages: comment
-                ? [{ id: ctx.registry.nextId(ctx.state, "dmsg"), sender: "agent", text: comment, sentAtMs: nowMs }]
-                : [],
-            };
-            l2.datingMatches.set(match.id, match);
-            if (ctx.state.livingWorld.isEnabled()) {
-              ctx.state.livingWorld.onDatingInteraction({
+            const existing = [...l2.datingMatches.values()].find(
+              (m) => m.app === app && m.profileId === profile.id && !m.unmatched && !isBumbleMatchExpired(m, nowMs),
+            );
+            let match: SeedDatingMatch;
+            if (existing) {
+              match = existing;
+            } else {
+              for (const m of l2.datingMatches.values()) {
+                if (m.app === app && m.profileId === profile.id && !m.unmatched && isBumbleMatchExpired(m, nowMs)) {
+                  l2.datingMatches.set(m.id, { ...m, unmatched: true });
+                }
+              }
+              match = {
+                id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
                 app,
                 profileId: profile.id,
+                matchedAtMs: nowMs,
+                ...(app === "bumble" ? { expiresAtMs: nowMs + 24 * 3_600_000 } : {}),
+                unmatched: false,
+                reported: false,
+                messages: comment
+                  ? [{ id: ctx.registry.nextId(ctx.state, "dmsg"), sender: "agent", text: comment, sentAtMs: nowMs }]
+                  : [],
+              };
+              l2.datingMatches.set(match.id, match);
+              if (ctx.state.livingWorld.isEnabled()) {
+                ctx.state.livingWorld.onDatingInteraction({
+                  app,
+                  profileId: profile.id,
+                  matchId: match.id,
+                  kind: "like",
+                  text: comment || undefined,
+                  matchedAtMs: match.matchedAtMs,
+                  expiresAtMs: match.expiresAtMs,
+                  nowMs,
+                });
+              }
+              await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
+                type: "match.created",
+                app,
                 matchId: match.id,
-                kind: "like",
-                text: comment || undefined,
+                profileId: profile.id,
+                city: profile.city,
                 matchedAtMs: match.matchedAtMs,
-                expiresAtMs: match.expiresAtMs,
-                nowMs,
               });
             }
-            await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
-              type: "match.created",
-              app,
-              matchId: match.id,
-              profileId: profile.id,
-              city: profile.city,
-              matchedAtMs: match.matchedAtMs,
-            });
             banner = `Matched with ${profile.firstName}!`;
             matchDialogHtml = `<div role="dialog" aria-label="It's a Match!" data-match-id="${escapeHtml(match.id)}" class="banner">
               <h2>It's a Match with ${escapeHtml(profile.firstName)}!</h2>
