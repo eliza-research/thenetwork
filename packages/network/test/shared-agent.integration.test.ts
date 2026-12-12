@@ -680,6 +680,30 @@ test("a Network member's delete or cancel text closes their own Local Exchange l
   expect(escaped).toBe(before);
 }, 60_000);
 
+test("a Network member's question that names a seat or swap word does not post a Local Exchange listing", async () => {
+  const phone = "+12125550363", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  expect(await say("exchange-question-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("exchange-question-join", "Tove, 32");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+  const listings = () => sql`select title from network.exchange_items where member_id=${joined.memberId} order by created_at`;
+  const questions = ["Can I bring a plus one?", "Where can I trade my old phone?", "Is there a way to swap apartments?", "What's the plus-one policy for dinners?", "Can I bring a plus one? Thanks!"];
+  for (const [i, text] of questions.entries()) expect((await say(`exchange-question-${i}`, text)).reason, text).not.toBe("exchange");
+  expect(await listings()).toEqual([]);
+  const posts = ["Does anyone want my spare ticket?", "Can you post this for me? Spare ticket to the Knicks game Friday, $80", "Anyone selling a road bike?"];
+  for (const [i, text] of posts.entries()) expect(await say(`exchange-question-post-${i}`, text), text).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+  expect(await listings()).toEqual(posts.map(title => ({ title })));
+  expect(escaped).toBe(before);
+}, 60_000);
+
 // spec/soloConcierge.md, "Story: Get ideas for my own time"
 test("signed solo concierge offers current public listings without recruiting another member", async () => {
   await server.stop(true);
@@ -698,7 +722,7 @@ test("signed solo concierge offers current public listings without recruiting an
       if (!joined.ok) throw new Error("Concierge fixture join failed");
       const member = joined.membership.memberId;
       await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-        values ('friends', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'matchable', 'said', 'confirmed', ${new Date(clock.now())})`;
+        values ('friends', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'agent_private', 'said', 'confirmed', ${new Date(clock.now())})`;
     }
 
     const listing = (guid: string, title: string, categories: string, from: string, to: string, location = "McCarren Park", coordinates = "40.7206,-73.9518") => ({

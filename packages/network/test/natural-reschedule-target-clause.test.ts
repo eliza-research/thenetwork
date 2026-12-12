@@ -110,7 +110,6 @@ test("rescheduling to today's weekday at a future time stays today, not next wee
     }),
   ).toEqual({ kind: "request", originalAt: saturday6pm, proposedAt: nextFriday9am });
 });
-
 test("bare same-weekday rolls to next week while explicit 'this <weekday>' or explicit future time stays today across both parsers", () => {
   const nextMonday6pm = Date.UTC(2026, 9, 12, 22, 0); // Mon Oct 12, 18:00 EDT
   const todayMonday6pm = Date.UTC(2026, 9, 5, 22, 0); // Mon Oct 5, 18:00 EDT

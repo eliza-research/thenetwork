@@ -437,9 +437,14 @@ export class OutboundQueue {
     return out;
   }
 
+  private ttlBudgetMs(row: QueueRow) {
+    return row.kind === "proactive"
+      ? Math.min(this.opt("ttlMs", 3 * DAY), this.opt("ttlProactiveMs", DAY))
+      : this.opt("ttlMs", 3 * DAY);
+  }
+
   private tooOld(row: QueueRow) {
-    const age = this.now - row.createdAt;
-    return age > this.opt("ttlMs", 3 * DAY) || (row.kind === "proactive" && age > this.opt("ttlProactiveMs", DAY));
+    return this.now - row.createdAt > this.ttlBudgetMs(row);
   }
 
   /**
@@ -780,6 +785,12 @@ export class OutboundQueue {
         status = "retry_scheduled";
         nextAttemptAt += e.retryAfterMs ?? this.backoff(attempts, row.id);
         note = e.code ?? "retry";
+        if (e.retryAfterMs !== undefined && (!Number.isFinite(nextAttemptAt) || nextAttemptAt - row.createdAt > this.ttlBudgetMs(row))) {
+          status = "expired";
+          note = "provider retry time past queue expiry";
+          nextAttemptAt = now;
+          terminal = true;
+        }
         break;
       case "WaitingForReply":
         status = "held_awaiting_reply";
@@ -809,7 +820,7 @@ export class OutboundQueue {
         and lease_owner = ${this.instance} and attempts = ${attempts} returning id`;
     if (!wrote.length) return this.currentStatus(row);
     if (alert) this.o.onAlert?.(row.id, alert);
-    if (row.personCap && returnsPersonSlot(phase)) await this.o.checks.capRelease?.(row).catch(() => {});
+    if (row.personCap && (returnsPersonSlot(phase) || status === "expired")) await this.o.checks.capRelease?.(row).catch(() => {});
     if (status === "held_awaiting_reply") return this.hold(row, note ?? "conversation limit", seenInbound, true);
     return { id: row.id, app: row.app, memberId: row.memberId, status };
   }

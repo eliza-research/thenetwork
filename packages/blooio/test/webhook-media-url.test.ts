@@ -99,4 +99,48 @@ describe("Blooio inbound media URL SSRF guard", () => {
       expect(invalid.retryAfterMs).toBeUndefined();
     }
   });
+
+  test("a 429 Retry-After keeps the provider deadline and rolled-over HTTP-dates are rejected", async () => {
+    const nowMs = Date.UTC(2026, 11, 6, 9, 0, 0);
+    const clock = new SimClock(nowMs);
+    const sendWith = async (retryAfter: string) => {
+      const client = new BlooioClient({
+        apiKey: "synthetic-test-key",
+        clock,
+        fetch: async () => new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": retryAfter },
+        }),
+      });
+      return client.send({ to: "+12125550101", text: "hi", idempotencyKey: `retry-after-cap-${retryAfter}` }).catch((e: unknown) => e);
+    };
+    const expectRetry = async (retryAfter: string, retryAfterMs: number) => {
+      const err = await sendWith(retryAfter);
+      expect(err).toBeInstanceOf(ChannelSendError);
+      if (err instanceof ChannelSendError) {
+        expect(err.failure).toBe("retryable");
+        expect(err.retryAfterMs).toBe(retryAfterMs);
+      }
+    };
+    const expectBlocked = async (retryAfter: string) => {
+      const err = await sendWith(retryAfter);
+      expect(err).toBeInstanceOf(ChannelSendError);
+      if (err instanceof ChannelSendError) {
+        expect(err.failure).toBe("blocked");
+        expect(err.retryAfterMs).toBeUndefined();
+      }
+    };
+
+    await expectRetry("120", 120_000);
+    await expectRetry("901", 901_000);
+    await expectRetry(new Date(nowMs + 2 * 60 * 60_000).toUTCString(), 7_200_000);
+    await expectRetry("Tue, 29 Feb 2028 09:00:00 GMT", Date.UTC(2028, 1, 29, 9) - nowMs);
+
+    await expectBlocked("9".repeat(21));
+
+    await expectBlocked("Mon, 31 Feb 2027 09:00:00 GMT");
+    await expectBlocked("Monday, 31-Feb-27 09:00:00 GMT");
+    await expectBlocked("Mon Feb 31 09:00:00 2027");
+    await expectBlocked("Sun, 06 Dec 2026 24:00:00 GMT");
+  });
 });

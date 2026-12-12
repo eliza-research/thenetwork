@@ -39,6 +39,7 @@ import {
 } from "../src/index.ts";
 import { parseRescheduleCommand } from "../src/rescheduling.ts";
 import { venueBookingLink } from "../src/venue-booking-link.ts";
+import { optOutPhrase } from "../../core/src/replies.ts";
 import { memberFactCommand } from "../service/member-fact-command.ts";
 import { participationCommand } from "../service/participation-controls.ts";
 import { profileReadRequest, savedProfileText } from "../service/profile-read.ts";
@@ -313,6 +314,8 @@ describe("Pass 3 Wave 2: Live Top-1 venue pivot, red-line backups, and 5-city ti
       expect(venueBookingLink(seedWithBooking.venue.name, seedWithBooking.city)).toBe(seedWithBooking.venue.bookingUrl);
     }
     expect(venueBookingLink("Nonexistent Spot", "sf")).toBeUndefined();
+    expect(venueBookingLink("Brooklyn Museum", "nyc")).toBe("https://secure.brooklynmuseum.org/");
+    expect(venueBookingLink("Brooklyn Museum", "sf")).toBeUndefined();
   });
 });
 
@@ -525,6 +528,19 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
 });
 
 describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, and SMS commands", () => {
+  test("a third person's red lines are not learned as the member's own", () => {
+    expect(extractRedLineTags("My brother has a peanut allergy")).toEqual([]);
+    expect(extractRedLineTags("My sister is vegan and keeps halal")).toEqual([]);
+    expect(extractRedLineTags("He is strictly sober and uses a wheelchair")).toEqual([]);
+    expect(extractRedLineTags('My friend said "I have a peanut allergy"')).toEqual([]);
+    expect(extractRedLineTags("I have a peanut allergy")).toEqual(["severe_allergen"]);
+    expect(extractRedLineTags("My friend and I are vegan")).toEqual(["vegan"]);
+    expect(extractRedLineTags("I am vegan and my sister keeps halal")).toEqual(["vegan"]);
+    expect(extractRedLineTags("I am vegan and my brother has a peanut allergy")).toEqual(["vegan"]);
+    expect(extractRedLineTags("no bars please, wheelchair access needed")).toEqual(
+      expect.arrayContaining(["strict_sober", "wheelchair"]));
+  });
+
   test("MCP submit_profile persists red-line facets with zero unsolicited SMS double-ping and outputLeaks catches Pass 3 IDs", async () => {
     const redLines = extractRedLineTags("I keep halal, I'm strictly sober, severe peanut allergy, and I need wheelchair access.");
     expect(redLines).toEqual(expect.arrayContaining(["halal", "strict_sober", "severe_allergen", "wheelchair"]));
@@ -634,6 +650,17 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("stop receiving texts after 10")).toEqual({ kind: "quiet", ask: "whole" });
     expect(participationCommand("no me escribas después de las 10 o antes de las 7")).toEqual({ kind: "quiet", ask: "whole" });
     expect(participationCommand("don't text me after 10 and don't text me before 7")).toEqual({ kind: "quiet", ask: "whole" });
+    expect(participationCommand("don't text me after midnight")).toEqual({ kind: "quiet", start: 0 });
+    expect(participationCommand("don't text me before noon")).toEqual({ kind: "quiet", end: 12 });
+    expect(participationCommand("don't text me after 12 midnight")).toEqual({ kind: "quiet", start: 0 });
+    expect(participationCommand("don't text me before 12 noon")).toEqual({ kind: "quiet", end: 12 });
+    expect(participationCommand("don't text me after 10 pm or before noon")).toEqual({ kind: "quiet", start: 22, end: 12 });
+    expect(participationCommand("quiet hours 10 pm to midnight")).toEqual({ kind: "quiet", hours: [22, 0] });
+    expect(participationCommand("quiet hours midnight to 8 am")).toEqual({ kind: "quiet", hours: [0, 8] });
+    expect(participationCommand("quiet hours 10 pm to 12 midnight")).toEqual({ kind: "quiet", hours: [22, 0] });
+    expect(optOutPhrase("don't text me after midnight")).toBe(false);
+    expect(optOutPhrase("don't text me after 12 midnight")).toBe(false);
+    expect(optOutPhrase("don't text me before noon")).toBe(false);
     expect(participationCommand("don't text me after 10?")).toBeUndefined();
     expect(participationCommand("she said don't text me after 10")).toBeUndefined();
     expect(participationCommand("pause me for a week")).toEqual({ kind: "mode", pause: true, durationDays: 7 });
@@ -641,6 +668,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("take a break for six weeks")).toEqual({ kind: "mode", pause: true, durationDays: 42 });
     expect(participationCommand("pause matching for ten days")).toEqual({ kind: "mode", pause: true, durationDays: 10 });
     expect(participationCommand("pause for twelve weeks")).toEqual({ kind: "mode", pause: true, durationDays: 84 });
+    expect(participationCommand("pause for twelve months")).toEqual({ kind: "mode", pause: true, durationDays: 360 });
+    expect(participationCommand("pause for 99 days")).toEqual({ kind: "mode", pause: true, durationDays: 99 });
+    expect(participationCommand("pause for 0 days")).toBeUndefined();
     expect(participationCommand("resume")).toEqual({ kind: "mode", pause: false });
     expect(participationCommand("resume me")).toEqual({ kind: "mode", pause: false });
     expect(participationCommand("can you look at my resume?")).toBeUndefined();
@@ -653,6 +683,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("no more work stuff")).toEqual({ kind: "category", category: "professional", enable: false });
     expect(participationCommand("No more dating suggestions, thank you.")).toEqual({ kind: "category", category: "romance", enable: false });
     expect(participationCommand("turn off hobby suggestions please")).toEqual({ kind: "category", category: "hobby", enable: false });
+    expect(participationCommand("turn off event suggestions")).toEqual({ kind: "category", category: "events", enable: false });
+    expect(participationCommand("turn on event suggestions")).toEqual({ kind: "category", category: "events", enable: true });
+    expect(participationCommand("no more event suggestions")).toEqual({ kind: "category", category: "events", enable: false });
     expect(participationCommand("Quiet hours 10 pm to 8 am please")).toEqual({ kind: "quiet", hours: [22, 8] });
     expect(participationCommand("take a break for two weeks, thanks")).toEqual({ kind: "mode", pause: true, durationDays: 14 });
     expect(participationCommand("Pause matching, thanks so much")).toEqual({ kind: "mode", pause: true });
@@ -705,6 +738,15 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(profileReadRequest("please i want to see my profile")?.decision.intent).toBe("OwnRead");
     expect(profileReadRequest("let me check my Friends profile")?.decision.intent).toBe("NamedRead");
     expect(profileReadRequest("let me see his profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show my friend's profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show my partner's profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("what does my brother's profile say")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("let me see my best friend's profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show my friends' profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show my friend's Friends profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show my friends' Friends profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("let me see my best friend's saved Friends profile")?.decision.intent).toBe("OtherProfile");
+    expect(profileReadRequest("show Alice's Friends profile")?.decision.intent).toBe("OtherProfile");
     expect(profileReadRequest("i want to change my profile")).toBeUndefined();
     expect(profileReadRequest("i want to see a movie")).toBeUndefined();
     expect(profileReadRequest("did you say let me see my profile")).toBeUndefined();

@@ -160,3 +160,49 @@ test("polite standing commands manage the request they name and reject questions
     expect(standingIntentCommand(text), text).toBeUndefined();
   }
 });
+
+test("resuming by list number clears the open close question", async () => {
+  const x = new Mini([climber, belayer], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
+  await x.onboard("a", "b");
+  await x.say("a", "Find me a climbing partner.");
+  const oppId = x.net.exportState().requests.at(-1)!.oppId!;
+  await x.net.tick(x.clock.now());
+  expect(x.net.review(oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
+  expect(await x.runUntil(() => x.probed("a"))).toBe(true);
+  await x.say("a", "Yes, that works for me.");
+  expect(await x.runUntil(() => x.probed("b"))).toBe(true);
+
+  expect(command(x, "what am I looking for", "list-1").kind).toBe("reply");
+  const ask = command(x, "close 1", "close-1");
+  expect(ask.kind === "reply" && ask.body).toContain("Reply CLOSE to close it and that introduction, or KEEP");
+  expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["waiting_on_you"]);
+
+  expect(command(x, "what am I looking for", "list-2").kind).toBe("reply");
+  expect(command(x, "resume 1", "resume-1")).toEqual({ kind: "reply", body: "Back on: “find a regular climbing partner”." });
+  expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["active"]);
+
+  expect(command(x, "CLOSE", "close-bare")).toEqual({ kind: "pass" });
+  expect(x.net.exportState().opps.find(o => o.id === oppId)!.stage).toBe("probing");
+  expect(x.net.standingView("a").entries.map(e => e.status)).toEqual(["active"]);
+});
+
+test("resuming by list number keeps an open question about another want", async () => {
+  const x = new Mini([climber], { inlineJudge: holdEveryItem.inline, onboardingRequests: false });
+  await x.onboard("a");
+  await x.say("a", "Find me a climbing partner.");
+  await x.net.tick(x.clock.now());
+
+  expect(command(x, "what am I looking for", "list-1").kind).toBe("reply");
+  expect(command(x, "pause 1", "pause-1").kind).toBe("reply");
+  const state = x.net.exportState();
+  state.members.find(m => m.id === "a")!.standingPending = { kind: "RenewalAsked", keys: ["stored:another-want"], at: x.clock.now() };
+  x.net.importState(state);
+
+  expect(command(x, "what am I looking for", "list-2").kind).toBe("reply");
+  expect(command(x, "resume 1", "resume-1").kind).toBe("reply");
+  expect(x.net.exportState().members.find(m => m.id === "a")!.standingPending).toEqual({
+    kind: "RenewalAsked",
+    keys: ["stored:another-want"],
+    at: x.clock.now(),
+  });
+});

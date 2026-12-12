@@ -7,6 +7,7 @@ import {
   exchangeAgeAllowed,
   exchangeCategoryMatchesSubCategory,
   exchangeGenderPrefAllowed,
+  exchangeHousingPricePlausible,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
   exchangeRenewalAllowed,
@@ -175,9 +176,17 @@ export async function createExchangeItem(
   if (!exchangePriceAllowed(toSpecExchangeMode(draft.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
   }
+  // The anti-scam housing floor binds at the store boundary too: drafts that bypass text
+  // parsing (MCP profile extras, ops) must not go active below it.
+  if ((input.status ?? "active") === "active" && !exchangeHousingPricePlausible(draft)) {
+    return { ok: false, reason: "price_outlier_scam" };
+  }
 
   await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${input.memberId}`}))`;
-  const activeCount = await countActiveExchangeItems(tx, input.memberId);
+  const status = input.status ?? "active";
+  // The tier cap counts active listings; a draft is not active yet and
+  // publishExchangeDraft rechecks the cap when it becomes one.
+  const activeCount = status === "draft" ? 0 : await countActiveExchangeItems(tx, input.memberId);
   if (
     !exchangeListingAllowedForTier(
       input.qualityBand,
@@ -191,7 +200,6 @@ export async function createExchangeItem(
 
   const id = input.id ?? randomUUID();
   const ref = input.ref ?? newExchangeRef();
-  const status = input.status ?? "active";
   const ttlMs = draft.ttlMs > 0 ? draft.ttlMs : defaultExchangeTtlMs(draft.subCategory, draft.mode);
   const nowDate = new Date(input.now);
   const expiresAt = new Date(input.now + ttlMs);
@@ -558,6 +566,9 @@ export async function publishExchangeDraft(
   const effectivePrice = existing.priceCents ?? 0;
   if (!exchangePriceAllowed(toSpecExchangeMode(existing.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
+  }
+  if (!exchangeHousingPricePlausible(existing)) {
+    return { ok: false, reason: "price_outlier_scam" };
   }
   const activeCount = await countActiveExchangeItems(tx, memberId);
   if (

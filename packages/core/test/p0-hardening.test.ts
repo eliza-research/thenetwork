@@ -1211,3 +1211,86 @@ describe("health backlog scope", () => {
     expect(health.backlog.outboundWaiting).toBe(2);
   });
 });
+
+describe("work-email webhook response values", () => {
+  it("underage webhook that matches nobody does not claim suppression", async () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
+    const audits: Array<{ ok: boolean }> = [];
+    const fakeService = {
+      env: { PLATFORM_ENV: "dev" },
+      clock,
+      audit: { write: async (row: { ok: boolean }) => { audits.push(row); } },
+      recordWorkEmailSafetySignal: async () => ({
+        ok: false, suppressedMembers: 0, cancelledOpps: 0, minorSignalPersisted: false,
+      }),
+    };
+    const req = new Request("https://example.test/webhooks/work-email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "alias@example.com", text: "I am 17, please stop" }),
+    });
+    const res = await (NetworkService.prototype as any).workEmailWebhook.call(fakeService, req);
+    const body = await res.json();
+    expect(body.suppressed).toBe(false);
+    expect(body.stopped).toBe(false);
+    expect(audits[0]?.ok).toBe(false);
+  });
+
+  it("matched opportunity with no member does not claim suppression", async () => {
+    const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
+    const audits: Array<{ ok: boolean }> = [];
+    const fakeService = {
+      env: { PLATFORM_ENV: "dev" },
+      clock,
+      audit: { write: async (row: { ok: boolean }) => { audits.push(row); } },
+      recordWorkEmailSafetySignal: async () => ({
+        ok: true, suppressedMembers: 0, cancelledOpps: 1, minorSignalPersisted: false,
+      }),
+    };
+    const req = new Request("https://example.test/webhooks/work-email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "alias@example.com", text: "I am 17, please stop" }),
+    });
+    const res = await (NetworkService.prototype as any).workEmailWebhook.call(fakeService, req);
+    const body = await res.json();
+    expect(body.suppressed).toBe(false);
+    expect(body.stopped).toBe(false);
+    expect(body.suppressedMembers).toBe(0);
+    expect(audits[0]?.ok).toBe(true);
+  });
+});
+
+describe("safety actions resolve the member's city runtime", () => {
+  it("hold on a non-default-city member applies in their runtime; reports merge runtimes", async () => {
+    const held: string[] = [];
+    const mkRt = (id: string, city: string, members: string[], reports: unknown[]) => ({
+      id, city, app: { id: "slop" }, unit: {},
+      readState: async (fn: (n: any) => unknown) => fn({ safetyReports: () => reports }),
+      unitOfWork: async (fn: (n: any) => unknown) => fn({
+        holdMember: (memberId: string) => {
+          if (!members.includes(memberId)) return { ok: false, reason: "unknown_member" };
+          held.push(`${id}:${memberId}`);
+          return { ok: true };
+        },
+      }),
+      scoped: async () => [],
+    });
+    const nyc = mkRt("slop:nyc", "nyc", [], [{ id: "r-nyc", at: 1 }]);
+    const la = mkRt("slop:la", "la", ["m-la"], [{ id: "r-la", at: 2 }]);
+    const fakeService = {
+      runtimes: new Map([["slop:nyc", nyc], ["slop:la", la]]),
+      runtimeOfMember: async () => la,
+      personOfMember: async () => undefined,
+      membersOfPerson: NetworkService.prototype["membersOfPerson" as never],
+      audited: async (_rt: unknown, _u: unknown, _t: unknown, _d: unknown, fn: () => unknown) => fn(),
+      clock: new SimClock(Date.UTC(2026, 11, 2)),
+    };
+    const user = { id: "staff-1", roles: ["safety@slop"], grants: [{ role: "safety", app: "slop" }], via: "token" };
+    const res = await (NetworkService.prototype as any).hold.call(fakeService, user, nyc, "m-la", "credible report");
+    expect(res.ok).toBe(true);
+    expect(held).toEqual(["slop:la:m-la"]);
+    const reports = await (NetworkService.prototype as any).safetyReports.call(fakeService, nyc);
+    expect(reports.map((r: { id: string }) => r.id).sort()).toEqual(["r-la", "r-nyc"]);
+  });
+});

@@ -148,8 +148,22 @@ function selfLetterAge(text: string, match: RegExpExecArray): boolean {
   return slopSelfShorthandAllowed(
     SEEK_BEFORE_SHORTHAND.test(text.slice(0, match.index + 1)),
     AGE_RANGE_TAIL.test(text.slice(match.index + match[0].length)),
+  );  
+}
+// Same seek phrases, but a gender word usually follows an article
+// ("looking for a woman 29", "seeking a man 30"), and the gender-word
+// match starts on the gender word itself, so the check looks at the text
+// strictly before the match.
+const SEEK_BEFORE_GENDER_WORD = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to)(?:\s+(?:a|an))?[\s,(]*$/;
+
+function selfGenderWordAge(text: string, match: RegExpExecArray): boolean {
+  return slopSelfShorthandAllowed(
+    SEEK_BEFORE_GENDER_WORD.test(text.slice(0, match.index)),
+    AGE_RANGE_TAIL.test(text.slice(match.index + match[0].length)),
   );
 }
+
+const GENDER_WORD_AGE = new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`);
 
 const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: boolean; reading?: "part" | "conjunction" }[] = [
   { rx: new RegExp(`${SELF_AGE}(?!')(${AGE_PART})`), age: m => readNumericPhrase(m[1] ?? ""), strict: true, reading: "part" },
@@ -170,7 +184,7 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   { rx: DIGIT_FIRST_AGE, age: m => Number(m[1]), strict: false },
   { rx: LETTER_FIRST_AGE, age: m => Number(m[2]), strict: false },
   // "straight guy here, 34", "woman, 29", "29, woman", "m4w 31".
-  { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`), age: m => Number(m[1]), strict: false },
+  { rx: GENDER_WORD_AGE, age: m => Number(m[1]), strict: false },
   { rx: new RegExp(`^\\W*(\\d{2})\\s*[,\\/]\\s*(?:(?:${ADJ_LITE})\\s+)?(?:${G_WOMAN}|${G_MAN}|${G_NB})\\b`), age: m => Number(m[1]), strict: false },
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
   { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
@@ -194,6 +208,7 @@ function readAge(t: string): { age?: Cand<number>; strict?: boolean; minor?: Can
   for (const s of sentences(normalizeAgeInitialism(t))) {
     for (const r of AGE_RULES) for (const m of all(r.rx, s.text)) {
       if ((r.rx === LETTER_FIRST_AGE || r.rx === DIGIT_FIRST_AGE) && !selfLetterAge(s.text, m)) continue;
+      if (r.rx === GENDER_WORD_AGE && !selfGenderWordAge(s.text, m)) continue;
       const lead = m[0].length - m[0].trimStart().length;
       const start = s.start + m.index;
       if (!unquotedOwnAgeEvidence(t, start + lead, start + m[0].length)

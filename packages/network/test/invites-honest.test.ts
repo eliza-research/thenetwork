@@ -434,6 +434,30 @@ describe("invite vouch confirm and cancel accept a final mark", () => {
     expect(requests).toHaveLength(0);
   });
 
+  test("a cancel after the link is issued does not claim the request was cleared", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(1);
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(false);
+    expect(w.to("rae", from).some(message => message.body === "There's no pending invitation request to clear.")).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("a cancel with no pending draft does not claim the request was cleared", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(false);
+    expect(w.to("rae", from).some(message => message.body === "There's no pending invitation request to clear.")).toBe(true);
+    expect(requests).toHaveLength(0);
+  });
+
   test("two final marks and a question stay unconfirmed", async () => {
     const { w, requests } = inviteWorld();
     await w.onboard("rae");

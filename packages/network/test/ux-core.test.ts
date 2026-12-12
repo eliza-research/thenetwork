@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
-import { parseGigPosting } from "../src/gigs.ts";
+import { gigProblem, parseGigPosting, type GigPosting } from "../src/gigs.ts";
 import {
   ExternalFallbackOrchestrator,
   FALLBACK_SMS_SESSION_TTL_MS,
@@ -15,6 +15,7 @@ const START_MS = Date.UTC(2026, 10, 20, 15, 0, 0);
 describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, warm peers, multi-slot Peon", () => {
   test("parseMemberTagCommand handles natural swaps, removals, additions, CLI shortcuts, and rejects normal prose", () => {
     expect(parseMemberTagCommand("my tags")).toEqual({ kind: "list" });
+    expect(parseMemberTagCommand("my tags 2")).toEqual({ kind: "list", page: 2 });
     expect(parseMemberTagCommand("add tag pottery")).toEqual({ kind: "cli", action: "add", phrase: "pottery" });
     expect(parseMemberTagCommand("remove tag climbing")).toEqual({ kind: "cli", action: "remove", phrase: "climbing" });
 
@@ -102,6 +103,52 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand keeps a priced smoke-free or free-delivery listing paid, not free", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const apartment = parseExchangeCommand("list smoke-free 1br apartment $2400/mo in Brooklyn", ctx);
+    expect(apartment.kind).toBe("command");
+    if (apartment.kind === "command" && apartment.command.kind === "create") {
+      expect(apartment.command.draft.mode).toBe("paid_in_person");
+      expect(apartment.command.draft.priceCents).toBe(240000);
+    }
+    const bike = parseExchangeCommand("selling bike $300, free delivery", ctx);
+    expect(bike.kind).toBe("command");
+    if (bike.kind === "command" && bike.command.kind === "create") {
+      expect(bike.command.draft.mode).toBe("paid_in_person");
+      expect(bike.command.draft.priceCents).toBe(30000);
+    }
+    for (const giveaway of ["list free parking spot in Brooklyn", "free shipping boxes for pickup"]) {
+      const result = parseExchangeCommand(giveaway, ctx);
+      expect(result.kind).toBe("command");
+      if (result.kind === "command" && result.command.kind === "create") {
+        expect(result.command.draft.mode).toBe("free");
+        expect(result.command.draft.priceCents).toBe(0);
+      }
+    }
+    const couch = parseExchangeCommand("free couch, pickup in Brooklyn", ctx);
+    expect(couch.kind).toBe("command");
+    if (couch.kind === "command" && couch.command.kind === "create") {
+      expect(couch.command.draft.mode).toBe("free");
+      expect(couch.command.draft.priceCents).toBe(0);
+    }
+  });
+
+  test("parseExchangeCommand reads selling gear as an item sale, not a rental", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    const sale = parseExchangeCommand("selling my drill $40", ctx);
+    expect(sale.kind).toBe("command");
+    if (sale.kind === "command" && sale.command.kind === "create") {
+      expect(sale.command.draft.category).toBe("items");
+      expect(sale.command.draft.subCategory).toBe("items_general");
+      expect(sale.command.draft.priceCents).toBe(4000);
+    }
+    const rental = parseExchangeCommand("rent out my drill $20/day", ctx);
+    expect(rental.kind).toBe("command");
+    if (rental.kind === "command" && rental.command.kind === "create") {
+      expect(rental.command.draft.category).toBe("rentals");
+      expect(rental.command.draft.subCategory).toBe("rentals_gear");
+    }
+  });
   test("parseExchangeCommand infers neighborhood only from whole words, not alias substrings", () => {
     const hoodOf = (text: string, defaultCity: "nyc" | "sf") => {
       const parsed = parseExchangeCommand(text, { age: 29, source: "thread", defaultCity });
@@ -121,6 +168,43 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(hoodOf("selling a bike in the Mission $150", "sf")).toBe("Mission District");
   });
 
+  test("parseExchangeCommand treats possessive housing offers as offering, not ISO seeking", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    for (const text of [
+      "looking for a roommate for shared room in my apartment $200",
+      "looking for a roommate for the spare bedroom in my apartment $200/mo",
+      "looking for someone to sublet my apartment $200/mo",
+      "looking for a tenant for my apartment $200/mo",
+      "wanted: roommate for my spare bedroom $200",
+      "need a roommate for the extra bedroom in my place $250",
+      "looking for a roommate to share my apartment $200",
+    ]) {
+      expect(parseExchangeCommand(text, ctx)).toMatchObject({ kind: "refused", reason: "price_outlier_scam" });
+    }
+    expect(parseExchangeCommand("looking for a roommate for shared room in my apartment $900", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { side: "offering", mode: "paid_in_person", priceCents: 90_000 } },
+    });
+    expect(parseExchangeCommand("looking for a spare bedroom in my home $900", ctx)).toMatchObject({
+      kind: "command",
+      command: { kind: "create", draft: { side: "offering", mode: "paid_in_person", priceCents: 90_000 } },
+    });
+    for (const text of [
+      "looking for a roommate, budget $200",
+      "looking for a roommate near my apartment, budget $200",
+      "looking for a roommate in my neighborhood, budget $200",
+      "looking for a spare bedroom in my neighborhood, budget $200",
+      "looking for a spare bedroom in my building, budget $200",
+      "looking for a spare room in my neighborhood, budget $200",
+      "looking for a roommate, no spare room in my apartment, budget $200",
+      "looking for a roommate, I don't have a spare bedroom in my apartment, budget $200",
+    ]) {
+      expect(parseExchangeCommand(text, ctx)).toMatchObject({
+        kind: "command",
+        command: { kind: "create", draft: { side: "seeking", mode: "iso" } },
+      });
+    }
+  });
   test("ExternalFallbackOrchestrator enforces 2h Clock TTL and clears session on newer member probe", async () => {
     expect(FALLBACK_SMS_SESSION_TTL_MS).toBe(2 * HOUR);
     expect(parseFallbackSmsCommand("going to #1")).toEqual({ kind: "save", index: 1 });
@@ -198,6 +282,28 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(orch.hasActiveSession("ntwrk", "m-adult" as MemberId)).toBe(true);
     orch.invalidateOnNewerMemberProbe("ntwrk", "m-adult" as MemberId, clock.now() + 1_000);
     expect(orch.hasActiveSession("ntwrk", "m-adult" as MemberId)).toBe(false);
+  });
+
+  test("ExternalFallbackOrchestrator caps a page at the remaining daily/weekly budget", async () => {
+    const clock = new SimClock(START_MS);
+    const orch = new ExternalFallbackOrchestrator({ clock, allowLiveNetwork: false });
+    const tx = Object.assign(
+      async (strings: TemplateStringsArray) => (strings.join(" ").includes("as daily") ? [{ daily: 2, weekly: 9 }] : []),
+      { array: () => [] },
+    );
+    const res = await orch.fetchRecommendations(tx as never, {
+      appId: "ntwrk",
+      memberId: "m-adult" as MemberId,
+      memberAge: 28,
+      city: "nyc",
+      domain: "friendship",
+      candidateTags: ["interest:hiking"],
+      inNetworkCount: 0,
+      hoursWaited: 48,
+      memberRequested: true,
+      limit: 3,
+    });
+    expect(res.recs).toHaveLength(1);
   });
 
   test("groupWarmSharedExternalEventPeers pairs >=2 adult members only and excludes minors", () => {
@@ -280,5 +386,75 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parsed.rateUnit).toBe("hourly");
     expect(parsed.rateMinCents).toBe(7500);
     expect(parsed.skills).toEqual(expect.arrayContaining(["react", "typescript", "figma"]));
+  });
+  test("parseExchangeCommand reads a six-digit price in full instead of dropping it", () => {
+    const priceOf = (text: string) => {
+      const parsed = parseExchangeCommand(text, { age: 29, source: "thread", defaultCity: "nyc" });
+      if (parsed.kind !== "command" || parsed.command.kind !== "create") {
+        throw new Error(`expected exchange create command for: ${text}`);
+      }
+      return parsed.command.draft.priceCents;
+    };
+    // Same $100,000 amount in every spelling must land on the draft.
+    expect(priceOf("sell my car $100000")).toBe(10_000_000);
+    expect(priceOf("sell my car $100000.50")).toBe(10_000_050);
+    expect(priceOf("sell my car $100,000")).toBe(10_000_000);
+    expect(priceOf("sell my car $100k")).toBe(10_000_000);
+    // Controls: amounts that already parsed keep their values.
+    expect(priceOf("sell my bike $99999")).toBe(9_999_900);
+    expect(priceOf("sell my bike $50")).toBe(5_000);
+  });
+  test("parseExchangeCommand refuses a price above the storage bound and keeps the boundary price", () => {
+    const over = parseExchangeCommand("sell my boat $21474836.48", { age: 29, source: "thread", defaultCity: "nyc" });
+    expect(over.kind).toBe("refused");
+    if (over.kind === "refused") {
+      expect(over.reason).toBe("price_invalid");
+    }
+    const boundary = parseExchangeCommand("sell my boat $21474836.47", { age: 29, source: "thread", defaultCity: "nyc" });
+    if (boundary.kind !== "command" || boundary.command.kind !== "create") {
+      throw new Error("expected exchange create command for the boundary price");
+    }
+    expect(boundary.command.draft.priceCents).toBe(2_147_483_647);
+    const kOverflow = parseExchangeCommand("sell my boat $21474837k", { age: 29, source: "thread", defaultCity: "nyc" });
+    expect(kOverflow.kind).toBe("refused");
+  });
+
+  test("parseGigPosting reads a repeated-unit rate range and an an-hour rate", () => {
+    const repeated = parseGigPosting("need a mover in Brooklyn, $50/hr-$75/hr");
+    expect(repeated.rateUnit).toBe("hourly");
+    expect(repeated.rateMinCents).toBe(5000);
+    expect(repeated.rateMaxCents).toBe(7500);
+    const anHour = parseGigPosting("need a mover in Brooklyn, $50-$75 an hour");
+    expect(anHour.rateUnit).toBe("hourly");
+    expect(anHour.rateMinCents).toBe(5000);
+    expect(anHour.rateMaxCents).toBe(7500);
+    const plain = parseGigPosting("need a mover in Brooklyn, $50-$75/hr");
+    expect(plain.rateUnit).toBe("hourly");
+    expect(plain.rateMaxCents).toBe(7500);
+    const flat = parseGigPosting("need a mover in Brooklyn, $150 flat to $200 flat");
+    expect(flat.rateUnit).toBe("fixed");
+    expect(flat.rateMinCents).toBe(15000);
+    expect(flat.rateMaxCents).toBe(20000);
+    const conflict = parseGigPosting("need a mover in Brooklyn, $75 flat to $150/day");
+    expect(conflict.rateConflict).toBe(true);
+    expect(conflict.rateMinCents).toBeUndefined();
+  });
+
+  test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
+    expect(parseGigPosting("post a gig for a mural $100000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
+    expect(parseGigPosting("post a gig for a mural $500000 fixed in Williamsburg").rateMinCents).toBe(50_000_000);
+    expect(parseGigPosting("post a gig for a mural $100,000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
+    expect(parseGigPosting("post a gig for a mural $50-$100 fixed in Williamsburg").rateMaxCents).toBe(10_000);
+  });
+
+  test("an over-cap parsed gig rate is refused instead of posting at a truncated value", () => {
+    const now = Date.now();
+    const g: GigPosting = {
+      id: "m1-gig-1", ownerId: "m1", title: "mural", category: "creative",
+      rateUnit: "fixed", rateMinCents: 10_000_000, rateMaxCents: 10_000_000,
+      mode: "onsite", area: "williamsburg", city: "nyc", skills: [], slots: 1,
+      status: "active", createdAt: now, updatedAt: now,
+    };
+    expect(gigProblem(g, now)).toBe("gig_rate_invalid");
   });
 });
