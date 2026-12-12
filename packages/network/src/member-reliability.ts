@@ -58,7 +58,7 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
   ) {
     return 1;
   }
-  const completed = Math.max(0, evidence.completed90d ?? evidence.completedSinceLastNoShow ?? 0);
+  const completed = Math.max(0, evidence.completed90d ?? 0, evidence.completedSinceLastNoShow ?? 0);
   const weightedAdverse =
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)

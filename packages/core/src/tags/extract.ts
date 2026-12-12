@@ -66,6 +66,7 @@ const LANGUAGE_REMOVAL_RE = /\b(?:stopped|quit|no longer|don'?t|do not|doesn'?t|
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
+  "pet:pet_allergy",
   "pet:no_pets",
   "lifestyle:no_smoking",
   "lifestyle:no_420",

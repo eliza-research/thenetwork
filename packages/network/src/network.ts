@@ -7522,9 +7522,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.interactions.push({
         id: `${o.id}:fb:${m.id}`, kind: o.kind, category: o.category, participants: going,
         at: this.now(), outcome: f.selfNoShow ? "no_show" : "completed", contributors: [],
+        ...(f.selfNoShow ? { noShowBy: [m.id] } : {}),
         ...(isDatingDomain(this.app.id) ? {
           opportunityId: o.id,
-          ...(f.selfNoShow ? { noShowBy: [m.id] } : { bookedMeeting: this.bookedMeeting(o) }),
+          ...(f.selfNoShow ? {} : { bookedMeeting: this.bookedMeeting(o) }),
         } : {}),
       });
     }

@@ -384,3 +384,11 @@ describe("packetSuspect folds obfuscated instruction text", () => {
     }), names)).toBe(false);
   });
 });
+
+describe("stableStringify non-finite numbers", () => {
+  test("Infinity, -Infinity, NaN and null hash differently", () => {
+    const forms = [Infinity, -Infinity, NaN, null].map(v => stableStringify({ lambda: { paused: v } }));
+    expect(new Set(forms).size).toBe(forms.length);
+    expect(stableStringify({ a: [Infinity] })).not.toBe(stableStringify({ a: ["Infinity"] }));
+  });
+});

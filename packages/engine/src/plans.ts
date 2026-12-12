@@ -765,6 +765,8 @@ export function partnerPlanFor(p: Plan, pair: [MemberId, MemberId], now: number,
   delete plan.hostId;
   delete plan.crewId;
   delete plan.reviewedOptions;
+  // Not a repeat either: the repeat gate expects the original 3-6 roster.
+  delete plan.repeatOf;
   return plan;
 }
 

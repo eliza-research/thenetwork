@@ -225,3 +225,15 @@
 {"text": "como borro mi cuenta?", "match": "none"}
 {"text": "cuando me den de baja", "match": "none"}
 {"text": "borre la cuenta", "match": "none"}
+{"text": "erase this number", "match": "likely"}
+{"text": "erase my number", "match": "likely"}
+{"text": "don't erase this number", "match": "none"}
+{"text": "how do I erase this number?", "match": "none"}
+{"text": "she said erase this number", "match": "none"}
+{"text": "borra mi numero", "match": "likely"}
+{"text": "elimina mi numero", "match": "likely"}
+{"text": "borra este numero", "match": "likely"}
+{"text": "elimina este numero", "match": "likely"}
+{"text": "no borra mi numero", "match": "none"}
+{"text": "como borro mi numero?", "match": "none"}
+{"text": "ella dijo borra mi numero", "match": "none"}

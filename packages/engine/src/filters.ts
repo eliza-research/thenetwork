@@ -182,7 +182,9 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   ) {
     return 1;
   }
-  const completed = Math.max(0, rel.completed90d ?? rel.completedSinceLastNoShow ?? 0);
+  // completed90d is stored as 0 and never incremented; the clean streak
+  // is the recovery evidence that actually moves.
+  const completed = Math.max(0, rel.completed90d ?? 0, rel.completedSinceLastNoShow ?? 0);
   const weightedAdverse =
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)
@@ -394,7 +396,11 @@ export function pairReason(
         if (tagReason) return tagReason;
       }
     }
-    const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standings?.[0], standings?.[1]);
+    // One pair gate, one verdict: callers that do not pass standings (screening, generators)
+    // get the same lane-profile standings the search gate passes, not the default 50.
+    const standingA = standings?.[0] ?? w.match.profileIn(a, lane)?.standing;
+    const standingB = standings?.[1] ?? w.match.profileIn(b, lane)?.standing;
+    const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standingA, standingB);
     if (leagueOrVampire) return leagueOrVampire;
   }
   // Optional geo hard filter (radius packs: mutual radius). Absent for networkPack.
@@ -423,15 +429,16 @@ const REQUEST_FOR_OTHER = "(?:"
   + "|\\b(?:need|want)(?:s|ing)?\\s+(?:some(?:one|body)|any(?:one|body))(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
   + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
   + ")\\s+";
-const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`;
+const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`;
 export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
-  `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|hang out with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD}`,
+  `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+(?!(?:parents?|mothers?|fathers?|moms?|dads?)\\b)\\w+){0,3}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}(?:(?:young|little|small)\\s+)?${CHILD}`,
+  `\\b(hang out with|meet up with|spend time with|get together with)\\s+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}(?:(?:young|little|small)\\s+)?${CHILD}`,
   CHILD_TRANSPORT_REQUEST,
   "\\b(?:pick(?:ing)?\\s+" + CHILD_PICKUP + "\\s+up|drop(?:ping)?\\s+" + CHILD_PICKUP + "\\s+off)\\b",
-  `\\b(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}\\b(\\W+\\w+){0,4}?\\W+(a )?(ride|lift|sitter|nanny|tutor|mentor|coach)\\b`,
-  `\\b(ride|rides|lift|sitter|nanny)\\s+(for|to)\\s+(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}`,
+  `\\b(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}\\b(\\W+\\w+){0,4}?\\W+(a )?(ride|lift|sitter|nanny|tutor|mentor|coach)\\b`,
+  `\\b(ride|rides|lift|sitter|nanny)\\s+(for|to)\\s+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}`,
   "\\bbaby[\\s-]?sit", "(?<!(dog|pet|cat|plant|house|bird)[\\s-]?)\\bsitters?\\b",
   "\\b(school|daycare|day care|preschool|kindergarten)[\\s-]?(pick[\\s-]?ups?|drop[\\s-]?offs?|run)\\b",
   "\\bfrom (school|daycare|day care|preschool|kindergarten)\\b",
@@ -459,7 +466,7 @@ export const HOME_ENTRY_PATTERNS: readonly string[] = [
 const SAFETY_RES = SAFETY_RISK_PATTERNS.map(p => new RegExp(p));
 const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|take care of|stay with|pick up|drop off|drive|take|bring|walk|fetch|escort|tutor|teach|coach|mentor)";
 const CHILD_TASK_RES = [
-  `${REQUEST_FOR_OTHER}(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?)?${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
+  `${REQUEST_FOR_OTHER}(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?)?${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:(?:my|our|your|their|his|her|the|a|an|some)\\s+)?${CHILD_COUNT}${CHILD}(?!')`,
   `${REQUEST_FOR_OTHER}(?:pick\\s+${CHILD_PICKUP}(?!')\\s+up|drop\\s+${CHILD_PICKUP}(?!')\\s+off)\\b`,
   `\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|need(?:ing)?|want(?:ing)?)\\s+(?:a\\s+)?(?:baby[\\s-]?sitters?|nann(?:y|ies)|(?<!(?:dog|pet|cat|plant|house|bird|rabbit)\\s+)sitters?)\\b`,
 ].map(p => new RegExp(p));
@@ -566,7 +573,10 @@ function screeningReason(check: ScreeningCheck, w: World, c: Candidate, usage?: 
       return null;
     case "Pairs":
       for (let i = 0; i < c.participants.length; i++) for (let j = i + 1; j < c.participants.length; j++) {
-        const reason = pairReason(w, c.participants[i]!, c.participants[j]!, c.category, c.lane);
+        const pi = c.lane ? laneProfile(w, c, c.participants[i]!, c.lane) : undefined;
+        const pj = c.lane ? laneProfile(w, c, c.participants[j]!, c.lane) : undefined;
+        const reason = pairReason(w, c.participants[i]!, c.participants[j]!, c.category, c.lane,
+          pi && pj ? [pi.standing, pj.standing] : undefined);
         if (reason) return reason;
       }
       return c.participants.length < 2 ? null : laneReason(w, c);
@@ -687,6 +697,13 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
     // Fall back to the longest interval if the first is short.
     const longest = [...ov.intervals].sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0]!;
     c.window = { start: longest[0], end: longest[1] };
+    // The longest interval can still be shorter than the minimum: the geo gate
+    // totals shared hours across fragments (geo.ts overlapInMarkets), so a pair
+    // can pass it with no single slot long enough to meet in. Refuse instead of
+    // proposing a sub-minimum meeting window.
+    if (c.window.end - c.window.start < Math.min(cfg.minOverlapHours * HOUR, (end - start) * 0.99)) {
+      return "no_presence_overlap";
+    }
   }
   return null;
 }

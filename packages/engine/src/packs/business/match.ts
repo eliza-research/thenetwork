@@ -196,8 +196,13 @@ function employerResponsivenessDelta(w: World, jobId: MemberId): number {
       const cand = r.participants.find(id => candidateOf(w, id) !== null);
       if (!seat || !cand) continue;
       const candAccepted = r.acceptedBy?.includes(cand) === true;
-      const empAnswered = r.acceptedBy?.includes(seat) === true || r.declinedBy?.includes(seat) === true;
-      const countsAsSent = candAccepted || empAnswered || r.outcome === "completed" || r.outcome === "expired";
+      // A completed interview or an accepted hire means the employer
+      // answered, even when the feedback record carries no acceptedBy.
+      // An expired probe the candidate never accepted is candidate
+      // silence, not an employer non-answer.
+      const empAnswered = r.acceptedBy?.includes(seat) === true || r.declinedBy?.includes(seat) === true
+        || r.outcome === "completed" || r.hireAcceptedAt !== undefined;
+      const countsAsSent = candAccepted || empAnswered;
       if (!countsAsSent) continue;
       let cur = stats.get(seat);
       if (!cur) { cur = { sent: 0, answered: 0 }; stats.set(seat, cur); }

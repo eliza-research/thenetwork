@@ -23,7 +23,12 @@ const gigOwnerFact = (t: string) => isBusinessTagExact(t, "gigEstablishedTrust")
 const isPosting = (i: Intent) => i.category === "professional" && isBusinessJobDetails(i.details);
 const isGigPosting = (i: Intent) => i.category === "professional" && isBusinessGigDetails(i.details);
 
-interface SnapshotLike { members: Member[]; facets: Facet[]; intents: Intent[]; presence: Presence[]; edges: Edge[] }
+interface SnapshotLike {
+  members: Member[]; facets: Facet[]; intents: Intent[]; presence: Presence[]; edges: Edge[];
+  reliability?: Record<MemberId, unknown>;
+  qualityByMember?: Record<MemberId, unknown>;
+  vampireByMember?: Record<MemberId, unknown>;
+}
 
 export function businessSeats<S extends SnapshotLike>(snap: S): S {
   const byId = new Map(snap.members.map(m => [m.id, m]));
@@ -38,6 +43,9 @@ export function businessSeats<S extends SnapshotLike>(snap: S): S {
   const intents: Intent[] = snap.intents.filter(i => !postingIds.has(i.id));
   const presence: Presence[] = [...snap.presence];
   const edges: Edge[] = [...snap.edges];
+  const reliability = snap.reliability ? { ...snap.reliability } : undefined;
+  const qualityByMember = snap.qualityByMember ? { ...snap.qualityByMember } : undefined;
+  const vampireByMember = snap.vampireByMember ? { ...snap.vampireByMember } : undefined;
   const projectList = (list: Intent[], kind: "job" | "gig") => {
     for (const p of [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const owner = byId.get(p.memberId)!;
@@ -48,6 +56,11 @@ export function businessSeats<S extends SnapshotLike>(snap: S): S {
         ...owner, id, state: normalJobSeatUsesOpenBudget(owner.state) ? "open" : owner.state,
         age: 18, joinedAt: p.createdAt, seatOwner: owner.id,
       } as Member);
+      // The seat stands in for its owner in the pack gates, so the owner's
+      // reliability, quality, and vampire entries apply to the seat too.
+      if (reliability && reliability[owner.id] !== undefined) reliability[id] = reliability[owner.id];
+      if (qualityByMember && qualityByMember[owner.id] !== undefined) qualityByMember[id] = qualityByMember[owner.id];
+      if (vampireByMember && vampireByMember[owner.id] !== undefined) vampireByMember[id] = vampireByMember[owner.id];
       edges.push({ from: owner.id, to: id, type: "avoid", strength: 1, explicit: false, createdAt: p.createdAt });
       let posted: number | undefined;
       const ownerFilter = kind === "gig" ? gigOwnerFact : companyFact;
@@ -82,7 +95,12 @@ export function businessSeats<S extends SnapshotLike>(snap: S): S {
   };
   projectList(jobPostings, "job");
   projectList(gigPostings, "gig");
-  return { ...snap, members, facets, intents, presence, edges };
+  return {
+    ...snap, members, facets, intents, presence, edges,
+    ...(reliability ? { reliability } : {}),
+    ...(qualityByMember ? { qualityByMember } : {}),
+    ...(vampireByMember ? { vampireByMember } : {}),
+  };
 }
 export const peonSeats = businessSeats;
 

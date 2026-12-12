@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { basename, delimiter, extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -54,7 +54,11 @@ export function findExecutable(name: string): string | null {
   const candidates = process.platform === "win32" && !extname(name)
     ? paths.flatMap(path => [path, `${path}.exe`]) : paths;
   for (const candidate of candidates) {
-    try { accessSync(candidate, constants.X_OK); return candidate; } catch { /* Try the next path. */ }
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch { /* Try the next path. */ }
   }
   return null;
 }

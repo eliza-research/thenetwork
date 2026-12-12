@@ -6,6 +6,8 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
   /\b(?:minimum|min\.?)\s+age\s*:?\s*(\d{1,3})\b/gi,
   /\bover[ -](\d{1,3})s\b/gi,
+  /\bstrictly[ -]over[ -](\d{1,3})(?!\d)(?!\s*(?:%|(?:people|guests?|attendees|members?|players?|tickets?|vendors?|artists?|booths?|songs?|books?|items?|characters?|minutes?|hours?|days?|weeks?|months?|years?|yrs?|miles?|km|ft|feet|inches?|in\b|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?|st|nd|rd|th)\b))/gi,
+  /\bover[ -](\d{1,3})(?!\d)[.,]?\s+(?:only|welcome|admitted|id\s+required)\b/gi,
   /\b(\d{1,3})s[\s-]+(?:and|or|&)[\s-]*(?:older|upwards?|up|over)\b/gi,
   /\bno\s+under[ -](\d{1,3})s?\b/gi,
   /\b(?:no\s+one|nobody)\s+under[ -](\d{1,3})s?\b(?!\s*(?:feet|ft|inches?|in\b|lbs?|pounds?|kg|cm|m\b|meters?|miles?|km)\b)(?!\s+(?:admitted\s+(?:for\s+)?free|(?:gets?\s+in|is|are)\s+free|free\b))/gi,
@@ -14,6 +16,7 @@ const EXPLICIT_EVENT_MIN_AGES = [
   /\bmust\s+be\s+(?:at\s+least\s+)?(?:over|above)\s+(\d{1,3})\b(?!\s*%|\s+(?:people|guests?|attendees|characters?|items?|songs?|books?|tickets?|vendors?|minutes?|hours?|dollars?|percent|degrees?|miles?|km|ft|feet|inches?|lbs?|kg|words?)\b)/gi,
   /\bmust\s+be\s+(?:at\s+least\s+)?(\d{1,3})\s+(?:years?|yrs?)\s+(?:old|of\s+age)\b/gi,
   /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)\s+)\bmust\s+be\s+at\s+least\s+(\d{1,3})\b(?!\s*%)(?!\s+(?:people|guests?|attendees|members?|players?|characters?|items?|songs?|books?|tickets?|vendors?|minutes?|hours?|days?|weeks?|months?|dollars?|percent|degrees?|miles?|km|ft|feet|inches?|lbs?|kg|words?)\b)(?!\s+(?:years?|yrs?)\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,
+  /(?<!\b(?:teams?|part(?:y|ies)|groups?|tables?|bookings?|reservations?|classes?)(?:\s+size)?\s+)\bmust\s+be\s+(?:at\s+least\s+)?(\d{1,3})(?:\s+(?:years?|yrs?)(?:\s+(?:old|of\s+age))?)?,?\s+(?:with|w\/)\s+(?:an?\s+)?(?:valid\s+)?(?:photo\s+|government[\s-]issued\s+)?id\b/gi,
 ];
 const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1,3})\b/gi;
 const ADULT_21_CUES = /\b(?:(?<!\$)21\s*\+(?!\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;

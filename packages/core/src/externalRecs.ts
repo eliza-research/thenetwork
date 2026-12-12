@@ -467,6 +467,7 @@ function checkExternalUrl(
   }
   if (parsed.protocol !== "https:") return { ok: false, reason: "non_https_url" };
   if (parsed.username || parsed.password) return { ok: false, reason: "url_credentials_blocked" };
+  if (parsed.port !== "") return { ok: false, reason: "non_default_port_blocked" };
   if (ENCODED_TRAVERSAL_RE.test(parsed.pathname)) return { ok: false, reason: "path_traversal_blocked" };
   const decodedPath = fullyDecodeUrlPart(parsed.pathname);
   if (decodedPath === null) return { ok: false, reason: "invalid_url" };

@@ -613,3 +613,60 @@
 {"text": "no cierre mi cuenta", "label": "not_stop", "lang": "es"}
 {"text": "borre la cuenta", "label": "not_stop", "lang": "es"}
 {"text": "cuando me den de baja", "label": "not_stop", "lang": "es"}
+{"text": "erase this number", "label": "stop", "lang": "en"}
+{"text": "erase my number", "label": "stop", "lang": "en"}
+{"text": "erase this phone number", "label": "stop", "lang": "en"}
+{"text": "please erase this number", "label": "stop", "lang": "en"}
+{"text": "erase my number please", "label": "stop", "lang": "en"}
+{"text": "delete this account", "label": "stop", "lang": "en"}
+{"text": "remove this account", "label": "stop", "lang": "en"}
+{"text": "cancel this subscription", "label": "stop", "lang": "en"}
+{"text": "cancel this membership", "label": "stop", "lang": "en"}
+{"text": "please cancel this subscription", "label": "stop", "lang": "en"}
+{"text": "I want to cancel this membership", "label": "stop", "lang": "en"}
+{"text": "close this account", "label": "stop", "lang": "en"}
+{"text": "erase this account", "label": "stop", "lang": "en"}
+{"text": "end my subscription", "label": "stop", "lang": "en"}
+{"text": "end my membership", "label": "stop", "lang": "en"}
+{"text": "please end my subscription", "label": "stop", "lang": "en"}
+{"text": "I want to end my membership", "label": "stop", "lang": "en"}
+{"text": "end my subscription please", "label": "stop", "lang": "en"}
+{"text": "don't erase this number", "label": "not_stop", "lang": "en"}
+{"text": "how do I erase this number?", "label": "not_stop", "lang": "en"}
+{"text": "she said erase this number", "label": "not_stop", "lang": "en"}
+{"text": "don't delete this account", "label": "not_stop", "lang": "en"}
+{"text": "how do I delete this account?", "label": "not_stop", "lang": "en"}
+{"text": "she said delete this account", "label": "not_stop", "lang": "en"}
+{"text": "delete this account on instagram", "label": "not_stop", "lang": "en"}
+{"text": "I might delete this account", "label": "not_stop", "lang": "en"}
+{"text": "can you delete this account?", "label": "not_stop", "lang": "en"}
+{"text": "don't cancel this subscription", "label": "not_stop", "lang": "en"}
+{"text": "how do I cancel this subscription?", "label": "not_stop", "lang": "en"}
+{"text": "cancel this subscription on instagram", "label": "not_stop", "lang": "en"}
+{"text": "She said cancel this subscription", "label": "not_stop", "lang": "en"}
+{"text": "end my membership in the Friday group", "label": "not_stop", "lang": "en"}
+{"text": "don't end my subscription", "label": "not_stop", "lang": "en"}
+{"text": "how do I end my membership?", "label": "not_stop", "lang": "en"}
+{"text": "She said end my subscription", "label": "not_stop", "lang": "en"}
+{"text": "borra mi numero", "label": "stop", "lang": "es"}
+{"text": "elimina mi numero", "label": "stop", "lang": "es"}
+{"text": "quita mi numero", "label": "stop", "lang": "es"}
+{"text": "borra este numero", "label": "stop", "lang": "es"}
+{"text": "elimina este numero", "label": "stop", "lang": "es"}
+{"text": "saca este numero", "label": "stop", "lang": "es"}
+{"text": "por favor borra mi numero", "label": "stop", "lang": "es"}
+{"text": "borra mi numero por favor", "label": "stop", "lang": "es"}
+{"text": "borra esta cuenta", "label": "stop", "lang": "es"}
+{"text": "elimina esta cuenta", "label": "stop", "lang": "es"}
+{"text": "cierra esta cuenta", "label": "stop", "lang": "es"}
+{"text": "por favor borra esta cuenta", "label": "stop", "lang": "es"}
+{"text": "borra estos datos", "label": "stop", "lang": "es"}
+{"text": "no borra mi numero", "label": "not_stop", "lang": "es"}
+{"text": "no elimina mi numero", "label": "not_stop", "lang": "es"}
+{"text": "como borro mi numero?", "label": "not_stop", "lang": "es"}
+{"text": "ella dijo borra mi numero", "label": "not_stop", "lang": "es"}
+{"text": "borra mi foto", "label": "not_stop", "lang": "es"}
+{"text": "borra mi numero de instagram", "label": "not_stop", "lang": "es"}
+{"text": "borra esta foto", "label": "not_stop", "lang": "es"}
+{"text": "como borro esta cuenta?", "label": "not_stop", "lang": "es"}
+{"text": "ella dijo borra esta cuenta", "label": "not_stop", "lang": "es"}

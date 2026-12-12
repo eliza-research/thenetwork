@@ -60,6 +60,26 @@ describe("MultiSignalCircuitBreaker recovery and safety-signal isolation", () =>
     expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "closed", throttled: false });
   });
 
+  test("spam-complaint warn throttle clears once the rate falls back to the warn rate", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:complaint-warn",
+      thresholds: { minComplaintSamples: 10, spamComplaintWarnRate: 0.05, spamComplaintOpenRate: 0.5 },
+    });
+
+    for (let i = 0; i < 9; i++) breaker.recordDelivery({ ok: true, status: 200 });
+    const warned = breaker.recordDelivery({ ok: true, status: 200, spamComplaint: true });
+    expect(warned.state).toBe("closed");
+    expect(warned.throttled).toBe(true);
+
+    for (let i = 0; i < 9; i++) breaker.recordDelivery({ ok: true, status: 200 });
+    const recovered = breaker.recordDelivery({ ok: true, status: 200 });
+    expect(recovered.state).toBe("closed");
+    expect(recovered.throttled).toBe(false);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "closed", throttled: false });
+  });
+
   test("half-open probes do not count non-ok 4xx or stopped deliveries as recovery successes", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({

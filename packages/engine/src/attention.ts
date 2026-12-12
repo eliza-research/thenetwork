@@ -1089,7 +1089,9 @@ export function chooseTimeOptions(members: readonly AvailabilityEvidence[], now:
   };
   const calendarAllows = (slot: TimeSlot) => members.every(m => calendarAvailability(m.calendar, slot, now) !== "busy");
   if (o.fixed && o.window) {
-    const slot = { start: o.window.start, end: Math.max(o.window.end, o.window.start + A.slotHours * HOUR) };
+    // The event's own time only: do not extend a short event to the
+    // template slot length for the calendar/availability checks.
+    const slot = { start: o.window.start, end: o.window.end };
     if (!calendarAllows(slot)) return { slots: [], pAny: 0 };
     const one = score(slot);
     return { slots: [one], pAny: one.joint };

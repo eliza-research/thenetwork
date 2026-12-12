@@ -122,7 +122,7 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|gov|edu|mil|int|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
 const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
@@ -130,7 +130,7 @@ const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmai
 // and closes for the full TLD list ("example . ai", "example 。 co").
 const SENTENCE_DOT_TLDS = "com|net|org|io|xyz|biz|info";
 const SOCIAL_APPS = "ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id";
-const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also)\\b)@?[a-z][a-z0-9_.]{2,29}(?![a-z0-9_.@])";
+const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also|well-known|long-term|short-term|up-to-date|two-factor|cutting-edge|high-quality|full-time|part-time|real-time|open-source|state-of-the-art|follow-up|day-to-day|face-to-face|one-on-one|step-by-step|word-of-mouth|easy-to-use|ready-to-use|built-in|add-on|check-in|sign-up)\\b)@?[a-z][a-z0-9_.-]{2,29}(?![a-z0-9_.@-])";
 const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
 
 /** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
@@ -262,6 +262,11 @@ export function findContactKinds(
             found.add(name);
             break;
           }
+          // A match exempted as a year list can end inside the year it
+          // completed: resume the scan after that year, not inside it, or a
+          // longer list is flagged by the leftover digits ("0 2001 2002 2003").
+          const resumed = danglingYearEnd(c, m);
+          if (resumed !== null) re.lastIndex = resumed;
         }
         re.lastIndex = 0;
       } else if (re.test(c)) found.add(name);
@@ -274,6 +279,22 @@ const YEAR = /^(?:19|20)\d\d$/;
 /** Ten digits of a North American number, with or without the country code. */
 const NANP = /^1?[2-9]\d\d[2-9]\d{6}$/;
 /**
+ * The end index of a year completed by digits that dangle past a phone-pattern
+ * match, or null. The greedy phone pattern takes at most 15 digits, so a run
+ * of four years ("2020 2021 2022 2023", 16 digits) matches as "2020 2021 2022
+ * 202" and leaves a dangling "3": the final group is still a year when the
+ * digits right after the match complete it.
+ */
+function danglingYearEnd(text: string, m: RegExpExecArray): number | null {
+  const groups = m[0].split(/[^\d]+/).filter(Boolean);
+  if (groups.length < 2) return null;
+  const last = groups[groups.length - 1];
+  const following = text.slice(m.index + m[0].length).match(/^\d+/)?.[0] ?? "";
+  if (!following || !groups.slice(0, -1).every(g => YEAR.test(g)) || !YEAR.test(last + following)) return null;
+  return m.index + m[0].length + following.length;
+}
+
+/**
  * A phone-pattern match that is not an order number, a booking reference or a list of years. A label
  * word excuses a number only when it has no explicit `+` prefix and is not a North American number:
  * "my id 2125550102" and "id +44 7911 123456" are caught, while "order #1234567890" and "ref 555-0102" stay clean.
@@ -285,6 +306,7 @@ function isPhone(text: string, m: RegExpExecArray): boolean {
     && !m[0].startsWith("+") && !NANP.test(digits)) return false;
   const groups = m[0].split(/[^\d]+/).filter(Boolean);
   if (groups.length >= 2 && groups.every(g => YEAR.test(g))) return false;
+  if (danglingYearEnd(text, m) !== null) return false;
   return true;
 }
 
@@ -413,17 +435,31 @@ const STOPWORDS = new Set((
   "who will with you your yours since about after before just very really more most some any all not no out over"
 ).split(" "));
 
-/** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov". */
+/** Light suffix stemmer: "isolated"/"isolation"/"isolating" → "isolat", "moved"/"moving"/"move" → "mov", "carries"/"carried"/"carrying"/"carry" → "carri". */
 export function stem(w: string): string {
-  if (w.length <= 3 || /\d/.test(w)) return w;
+  if (w.length <= 2 || /\d/.test(w)) return w;
+  // "-ies"/"-ied" keep their "i": "carries"/"carried" → "carri", "movies" → "movi".
+  // The suffix loop below stripped "ies" to "carr" and then the double-letter rule
+  // to "car", which matches neither the base form ("carry") nor "-ing" ("carrying"),
+  // so the leak guard missed paraphrases of short private facts.
+  let base = w;
+  if (base.endsWith("ies") && base.length - 2 >= 3) base = `${base.slice(0, -3)}i`;
+  else if (base.endsWith("ied") && base.length - 2 >= 3) base = `${base.slice(0, -3)}i`;
+  let r = base;
   for (const suf of ["ingly", "edly", "ions", "ing", "ion", "ies", "ied", "ed", "es", "ly", "s", "e"]) {
-    if (w.endsWith(suf) && w.length - suf.length >= 3) {
-      let r = w.slice(0, -suf.length);
+    if (base.endsWith(suf) && base.length - suf.length >= 3) {
+      r = base.slice(0, -suf.length);
       if (r.length > 3 && r.at(-1) === r.at(-2) && !/[aeiou]/.test(r.at(-1)!)) r = r.slice(0, -1); // "stopp" → "stop"
-      return r;
+      break;
     }
   }
-  return w;
+  // A trailing "y" after a consonant is the same stem as "-i-": "carry"/"carrying"
+  // → "carri", matching "carries" above. "y" after a vowel ("day", "play") is kept.
+  // The length floor moved from 3 to 2 so three-letter bases ("try", "fly", "sky")
+  // join their "-ies"/"-ing" forms; the loop's own floor still blocks every strip
+  // that would leave fewer than three letters, so no other three-letter word changes.
+  if (r.endsWith("y") && r.length >= 3 && !/[aeiou]/.test(r.at(-2)!)) r = `${r.slice(0, -1)}i`;
+  return r;
 }
 for (const w of SENSITIVE_WORDS) if (w.length > 4) SENSITIVE_STEMS.set(stem(w), w);
 
