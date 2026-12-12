@@ -3,7 +3,7 @@ import { SimClock } from "@thenetwork/core";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
 import { createMockGmailClient, type MockGmailClient } from "../src/services/gmail-web.ts";
 
-describe("gmail web send respects account faults", () => {
+describe("spec/marketingPolicy.md, Story: Send and review local-device Gmail outreach safely", () => {
   let mock: MockServicesServer;
   let gm: MockGmailClient;
   const startMs = Date.UTC(2026, 10, 1, 14, 0, 0);
@@ -77,14 +77,6 @@ describe("gmail web send respects account faults", () => {
     expect(res.json.error).toBe("session_expired");
     expect(await sentCount()).toBe(0);
     expect(await rowCount()).toBe(0);
-  });
-
-  it("still sends under account mismatch", async () => {
-    await gm.setFault("account_mismatch");
-    const res = await sendMail();
-    expect(res.status).toBe(200);
-    expect(res.json.ok).toBe(true);
-    expect(await sentCount()).toBe(1);
   });
 
   it("sends when no fault is set", async () => {

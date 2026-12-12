@@ -151,36 +151,48 @@ describe.skipIf(!isPlaywrightAvailable())("Local-Device Gmail (gmail_local) real
     await rm(tmpDir, { recursive: true, force: true });
   });
 
-  test.each(["captcha", "session_expired"] as const)("a late %s refuses Gmail send after compose opens (spec/marketingPolicy.md)", async (fault) => {
-    await mock.configure({ fault: "none", clearSent: true });
-    const mailbox = await serveHttp({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: async (request) => {
-        if (new URL(request.url).pathname === "/gmail/api/mock-sent") await mock.setFault(fault);
-        return mockServices.fetch(request);
-      },
-    });
-    try {
-      const driver = createPlaywrightGmailDriver({ headless: true, env: {} });
-      const result = await driver.run({
-        action: "send",
-        account: "operator@example.test",
-        accountIndex: 1,
-        baseUrl: `${mailbox.url.origin}/gmail`,
-        to: "fixture@example.test",
-        subject: "Delivery check",
-        text: "Local fixture.",
+  test.each(["captcha", "session_expired", "account_mismatch"] as const)(
+    "spec/marketingPolicy.md, Story: Send and review local-device Gmail outreach safely — %s blocks delivery",
+    async (fault) => {
+      const wrongAccount = fault === "account_mismatch";
+      await mock.configure({ fault: wrongAccount ? fault : "none", clearSent: true });
+      let sends = 0;
+      const mailbox = await serveHttp({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => {
+          if (new URL(request.url).pathname === "/gmail/api/mock-sent") {
+            sends++;
+            await mock.setFault(fault);
+          }
+          return mockServices.fetch(request);
+        },
       });
-      expect(result.status).toBe("needs_takeover");
-      expect(result.reason).toBe(fault === "captcha" ? "captcha_or_2fa_challenge_detected" : "session_expired");
-      expect(result.threadId).toBeFalsy();
-      expect((await mock.state()).sent).toEqual([]);
-    } finally {
-      await mock.setFault("none");
-      await mailbox.stop(true);
-    }
-  }, 30_000);
+      try {
+        const driver = createPlaywrightGmailDriver({ headless: true, env: {} });
+        const result = await driver.run({
+          action: "send",
+          account: "operator@example.test",
+          accountIndex: 1,
+          baseUrl: `${mailbox.url.origin}/gmail`,
+          to: "fixture@example.test",
+          subject: "Delivery check",
+          text: "Local fixture.",
+        });
+        expect(sends).toBe(wrongAccount ? 0 : 1);
+        expect(result.status).toBe(wrongAccount ? "account_mismatch" : "needs_takeover");
+        if (!wrongAccount) {
+          expect(result.reason).toBe(fault === "captcha" ? "captcha_or_2fa_challenge_detected" : "session_expired");
+        }
+        expect(result.threadId).toBeFalsy();
+        expect((await mock.state()).sent).toEqual([]);
+      } finally {
+        await mock.setFault("none");
+        await mailbox.stop(true);
+      }
+    },
+    30_000,
+  );
 
   test("probes multi-account slot, opens signature-safe draft with attachment, and sends with Message sent toast + thread ID without RESEND_API_KEY", async () => {
     await mock.setFault("none");
