@@ -194,3 +194,34 @@ describe("detectGaming reciprocal ring", () => {
     expect(flags.find(f => f.kind === "reciprocal_ring")).toBeUndefined();
   });
 });
+
+describe("detectGaming separator-bearing member ids", () => {
+  it("does not merge staged pairs whose member ids contain the separator", () => {
+    const ledger = new CapitalLedger();
+    let seq = 0;
+    let t = 1_000;
+    const nextId = (prefix: string) => `${prefix}-${++seq}`;
+    for (const member of ["a|b", "c", "a", "b|c"]) {
+      ledger.record({ id: nextId("join"), t, type: "member_joined", member, age: 28 });
+      t += 10;
+    }
+    const seedPair = (first: string, second: string, prefix: string) => {
+      for (let i = 0; i < 3; i++) {
+        const planId = `${prefix}-${i}`;
+        const startsAt = t + HOUR;
+        ledger.record({ id: nextId("acc"), t, type: "plan_accepted", member: first, planId, kind: "plan", startsAt });
+        ledger.record({ id: nextId("acc"), t, type: "plan_accepted", member: second, planId, kind: "plan", startsAt });
+        t = startsAt + HOUR;
+        ledger.record({ id: nextId("att"), t, type: "plan_attended", member: first, planId, origin: "member", publicVenue: true, counterparts: [second], verifiedBy: ["counterpart"] });
+        ledger.record({ id: nextId("att"), t, type: "plan_attended", member: second, planId, origin: "member", publicVenue: true, counterparts: [first], verifiedBy: ["counterpart"] });
+        t += DAY;
+      }
+    };
+    // Under the old separator-joined staged-pair key, "a|b" + "c" and
+    // "a" + "b|c" both encoded as "a|b|c", merging 3 + 3 plans into one
+    // pair at the stagedRepeat threshold of 6.
+    seedPair("a|b", "c", "plan-x");
+    seedPair("a", "b|c", "plan-y");
+    expect(detectGaming(ledger.all(), t)).toEqual([]);
+  });
+});
