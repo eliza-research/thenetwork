@@ -19,9 +19,13 @@ test("a refused form and existing job types are unchanged", () => {
 
 test("a collaborator, declined term or benefit never sets the job type", () => {
   for (const detail of ["working with freelancers", "no freelancers", "freelancers not allowed",
+    "temporary workers not wanted", "temporary workers are not wanted", "fixed-term workers not allowed",
+    "freelance workers not wanted", "temporary staff not wanted", "working with temporary workers",
+    "managing freelance workers", "managing freelancers",
     "not looking for a freelancer", "temporary visa sponsorship", "temporary housing"]) {
     expect(parsePosting("Hiring a designer, remote, $90k-$120k, " + detail).jobType, detail).toBeUndefined();
   }
   expect(parsePosting("Hiring a freelance writer managing contractors").jobType).toBe("contract");
+  expect(parsePosting("We're hiring temporary workers, $90k-$120k, remote").jobType).toBe("contract");
   expect(postingReplyQualified("Yes, not fixed term", { jobType: "contract" })).toBe(true);
 });
