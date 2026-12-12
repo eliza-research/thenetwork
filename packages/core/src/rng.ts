@@ -4,11 +4,18 @@
 
 /** 32-bit FNV-1a hash of any number of string/number parts. */
 export function hash32(...parts: (string | number)[]): number {
-  let h = 0x811c9dc5;
+  // The "|" separator alone cannot tell ("a|b") from ("a","b"): both feed the
+  // same character sequence. When a part contains "|", length-frame every
+  // part and start from a different state, so the framed encoding can neither
+  // alias another framed tuple nor a legacy one. Tuples without "|" keep
+  // their existing hashes, so seeded streams do not shift.
+  const framed = parts.some(part => String(part).includes("|"));
+  let h = framed ? 0x811c9dc5 ^ 0x5bd1e995 : 0x811c9dc5;
   for (const part of parts) {
     const s = String(part);
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
+    const text = framed ? `${s.length}:${s}` : s;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
       h = Math.imul(h, 0x01000193);
     }
     h ^= 0x7c; // separator so ("ab","c") != ("a","bc")
