@@ -237,6 +237,12 @@ test("spelled-out late amounts reach the booked group", async () => {
   expect(parseLateArrivalReport("I'm running two hours late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I'm running one hour and thirty minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
   expect(parseLateArrivalReport("I'll be two and a half hours late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I'm running thirteen minutes late")).toEqual({ isLate: true, etaMinutes: 13 });
+  expect(parseLateArrivalReport("I'll be nineteen minutes late")).toEqual({ isLate: true, etaMinutes: 19 });
+  expect(parseLateArrivalReport("I'm running twenty-one minutes late")).toEqual({ isLate: true, etaMinutes: 21 });
+  expect(parseLateArrivalReport("I'm running twenty one minutes late")).toEqual({ isLate: true, etaMinutes: 21 });
+  expect(parseLateArrivalReport("I'm running forty-two minutes late")).toEqual({ isLate: true, etaMinutes: 42 });
+  expect(parseLateArrivalReport("I'm running sixty minutes late")).toEqual({ isLate: true, etaMinutes: 60 });
   expect(parseLateArrivalReport("I'm running ten meetings late")).toEqual({ isLate: false });
   expect(parseLateArrivalReport("One meeting is late")).toEqual({ isLate: false });
 });

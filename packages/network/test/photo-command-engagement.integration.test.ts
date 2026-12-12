@@ -143,8 +143,10 @@ test.runIf(pgAvailable).each(COMMANDS)("a member with two unanswered invitations
     expect(invitationsToAri()).toHaveLength(2);
     const paused = () => rt.unitOfWork(net => (net as unknown as { members: Map<string, { onlyWhenAsked: boolean }> }).members.get(ari)!.onlyWhenAsked);
     expect(await paused()).toBe(true);
+    const engaged = vi.spyOn(f.adapter, "engaged");
     const sent = await say("ari-command", people[0]!.e164, command.text);
     expect(sent).toMatchObject({ outcome: "handled", replies: [command.reply] });
+    expect(engaged).toHaveBeenCalledTimes(1);
     expect(await paused()).toBe(false);
     await run(1);
     expect(await propose(ids[3]!, "command-next")).toBe(true);
@@ -163,6 +165,8 @@ test.runIf(pgAvailable)("a delete text with no answer (no slop runtime) still ma
     const engaged = vi.spyOn(f.adapter, "engaged");
     const sent = await f.say("ari-command", f.people[0]!.e164, "delete my photos");
     expect(sent).toMatchObject({ outcome: "handled", memberId: ari, replies: [] });
+    expect(engaged).toHaveBeenCalledWith(f.people[0]!.e164);
+    expect(await f.say("ari-command", f.people[0]!.e164, "delete my photos")).toEqual(sent);
     expect(engaged).toHaveBeenCalledTimes(1);
   } finally {
     await f.close();
