@@ -214,6 +214,12 @@ describe("parseNaturalReschedule relative duration shifts", () => {
     "delay it by an hour and fifteen",
     "push it back 2 hours and 30",
     "push it back an hour and a quarter",
+    "push it back an hour and thirty, please",
+    "push it back an hour and thirty later",
+    "push it back one hour and 15 please!",
+    "push it back an hour and a quarter please",
+    "push it back an hour and quarter",
+    "push it back one hour, and 15",
   ])("does not propose a partial duration for %s", text => {
     expect(parseNaturalReschedule(text, { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT })).toBeUndefined();
   });
