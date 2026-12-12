@@ -69,3 +69,37 @@ describe("extractCofounderDetails: own role is never read from the seeking claus
     });
   });
 });
+
+describe("extractCofounderDetails: non-technical is the business role, never technical", () => {
+  test("a non-technical cofounder sought is business", () => {
+    expect(extractCofounderDetails("I'm technical, looking for a non-technical cofounder")).toEqual({
+      role: "technical",
+      seekingRole: "business",
+    });
+    expect(extractCofounderDetails("Looking for a non-technical cofounder")).toEqual({
+      seekingRole: "business",
+    });
+  });
+
+  test("a non-technical founder's own role is business, in every spelling", () => {
+    for (const spelling of ["non-technical", "non technical", "nontechnical"]) {
+      expect(extractCofounderDetails(`I'm a ${spelling} founder looking for a technical cofounder`)).toEqual({
+        role: "business",
+        seekingRole: "technical",
+      });
+    }
+  });
+
+  test("other non- negations of technical cues state no technical role", () => {
+    expect(extractCofounderDetails("I'm a non-engineer looking for a technical cofounder")).toEqual({
+      seekingRole: "technical",
+    });
+  });
+
+  test("plain technical statements are unchanged", () => {
+    expect(extractCofounderDetails("I'm a technical founder looking for a technical cofounder")).toEqual({
+      role: "technical",
+      seekingRole: "technical",
+    });
+  });
+});
