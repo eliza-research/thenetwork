@@ -302,7 +302,7 @@ export async function handleCorpDemandExchangeRequest(
       };
     }
 
-const actualUtility = numField(body, "actualUtility", fill.simulatedUtility);
+    const actualUtility = numField(body, "actualUtility", fill.simulatedUtility);
     if (body.actualUtility !== undefined && (actualUtility < 0 || actualUtility > 100)) {
       const reason = `Actual utility ${actualUtility} is outside the 0-100 calibration range.`;
       st.rejectedAttempts.push({ code: "ACTUAL_UTILITY_OUT_OF_RANGE", reason, atMs: nowMs });
