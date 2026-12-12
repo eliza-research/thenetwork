@@ -223,6 +223,7 @@ function optionsFingerprint(opts: SelectOptions): string {
 }
 
 export function chooSiowShrinkageWeight(adultCount: number): number {
+  if (!Number.isFinite(adultCount)) return 0;
   return Math.max(0, Math.min(1, (adultCount - 6) / 14));
 }
 
@@ -698,8 +699,11 @@ export function selectProposals(w: World, scored: Scored[], rng: Rng, debt: Reco
   return { selected, budgetSkips };
 }
 
-export function lorenz(xs: number[], points = 10): number[] {
-  const s = [...xs].sort((a, b) => a - b);
+export function lorenz(xs: number[], pointsInput = 10): number[] {
+  // A NaN sample poisoned every later point and a NaN point count returned no curve at
+  // all; fairness metrics then reported NaN shares.
+  const points = Number.isFinite(pointsInput) ? Math.max(1, Math.floor(pointsInput)) : 10;
+  const s = xs.filter(x => Number.isFinite(x)).map(x => Math.max(0, x)).sort((a, b) => a - b);
   const sum = s.reduce((a, b) => a + b, 0) || 1;
   const out: number[] = [];
   let whole = 0;
