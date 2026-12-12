@@ -273,6 +273,18 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(person!.lowestAge).toBe(15);
   });
 
+  test("an invite_only join still records its age statement (spec/siteEnrollment.md)", async () => {
+    const c = make(store), phone = newPhone();
+    const ntwrk = await login(c, "ntwrk", phone);
+    expect((await join(c, "ntwrk", ntwrk, 15)).body.error).toBe("invite_only");
+    // The statement was recorded even though that join stopped: a later join
+    // stating an older age still joins at the recorded lowest age.
+    const slop = await login(c, "slop", phone);
+    expect((await join(c, "slop", slop, 25)).status).toBe(200);
+    expect(c.ages.at(-1)).toBe(15);
+    expect((await c.api.accounts.personFor(phone))!.lowestAge).toBe(15);
+  });
+
   test("a second app finds the same person; export holds only that app; leave one app keeps the other", async () => {
     const c = make(store), phone = newPhone();
     await join(c, "friends", await login(c, "friends", phone), 31, "Ben");
