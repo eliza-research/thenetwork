@@ -7627,6 +7627,38 @@
         "47229bf0b287",
         "b91960d57182"
       ]
+    },
+    "spec/channelTransport.md": {
+      "@document": [
+        "a7d9fb767f27"
+      ],
+      "## Story: Isolate brand sender pools across apps": [
+        "dd770b7bb806"
+      ],
+      "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
+        "0de640438d6d",
+        "c13bddf00980"
+      ],
+      "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
+        "f43011c1c0ec"
+      ],
+      "Story: Enforce channel-scoped consent and universal cross-channel STOP / Channel-scoped express consent requires opt-in and yields to universal STOP": [
+        "79faf8578d43",
+        "d5301fca29df"
+      ],
+      "## Story: Fail over deterministically while preserving single delivery and LeakGuard clearance": [
+        "6f27d5be39a6"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Deterministic failover skips disabled Blooio and selects the first healthy consented channel": [
+        "cc68a7b26ea7",
+        "05fe5f4bd988",
+        "820fd843aa92"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Each approved message delivers at most once, only after LeakGuard passes and never while stopped": [
+        "e84ed13faa79",
+        "cd6ab0c448f4",
+        "820fd843aa92"
+      ]
     }
   },
   "contracts": {},
