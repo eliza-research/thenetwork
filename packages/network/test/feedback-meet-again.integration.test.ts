@@ -208,3 +208,37 @@ test("explicit repeat requests with a soon or sometime tail read as repeat reque
     "thanks again soon",
   ]) expect(explicitRepeatRequest(reply), reply).toBe(false);
 });
+
+test("a standalone commitment answers the post-plan again question as yes", () => {
+  for (const reply of [
+    "sure",
+    "Sure thing!",
+    "sounds good",
+    "Sounds great!",
+    "sign me up",
+    "Sign me up!",
+    "I'm in",
+    "im in",
+    "I'm down",
+    "love to",
+    "I'd love to",
+    "let's do it",
+    "sure, sign me up",
+    "it was great, sure",
+    "we clicked, sign me up",
+    "no worries, sure",
+  ]) expect(planAgainOf(reply), reply).toBe("yes");
+  for (const reply of [
+    "not sure",
+    "I'm not in",
+    "sure, it was fine",
+    "okay, the venue was loud",
+    "that was great",
+    "sign me up for a different group",
+    "sure, but only with a different group",
+  ]) expect(planAgainOf(reply), reply).toBe("unclear");
+  for (const reply of [
+    "don't sign me up",
+    "sounds good, but not with them",
+  ]) expect(planAgainOf(reply), reply).toBe("no");
+});
