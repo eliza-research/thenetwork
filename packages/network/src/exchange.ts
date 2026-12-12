@@ -340,7 +340,8 @@ function inferCityAndNeighborhood(text: string, defaultCity: City): { city: City
 }
 
 export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): ExchangeParseResult {
-  const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ").replace(/[‘’]/g, "'");
+  const message = text.normalize("NFKC").trim().replace(/\s+/g, " ");
+  const raw = message.replace(/[‘’]/g, "'");
   if (!raw) return { kind: "none" };
 
   const command = raw
@@ -573,7 +574,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     ...(isSpareSeat ? ["event_type:spare_seat"] : []),
   ])].slice(0, 10);
 
-  const cleanedTitle = raw
+  const cleanedTitle = message
     .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter)\s*[:,-]?\s*/i, "")
     .trim()
     .slice(0, 120);
@@ -587,8 +588,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
         category,
         subCategory,
         mode,
-        title: cleanedTitle || raw.slice(0, 120),
-        summary: raw.slice(0, 400),
+        title: cleanedTitle || message.slice(0, 120),
+        summary: message.slice(0, 400),
         city,
         ...(neighborhood ? { neighborhood } : {}),
         priceCents,
