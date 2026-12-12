@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parsePosting } from "../src/jobs.ts";
+import { parsePosting, postingReplyQualified } from "../src/jobs.ts";
 
 test("freelance, temporary, and fixed-term roles read as the contract job type", () => {
   expect(parsePosting("We're hiring a data analyst, freelance, $90k-$120k, remote").jobType).toBe("contract");
@@ -15,4 +15,13 @@ test("a refused form and existing job types are unchanged", () => {
   expect(parsePosting("We're hiring a data analyst, contract, $90k-$120k, remote").jobType).toBe("contract");
   expect(parsePosting("We're hiring a data analyst, full-time, $90k-$120k, remote").jobType).toBe("full_time");
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").jobType).toBeUndefined();
+});
+
+test("a collaborator, declined term or benefit never sets the job type", () => {
+  for (const detail of ["working with freelancers", "no freelancers", "freelancers not allowed",
+    "not looking for a freelancer", "temporary visa sponsorship", "temporary housing"]) {
+    expect(parsePosting("Hiring a designer, remote, $90k-$120k, " + detail).jobType, detail).toBeUndefined();
+  }
+  expect(parsePosting("Hiring a freelance writer managing contractors").jobType).toBe("contract");
+  expect(postingReplyQualified("Yes, not fixed term", { jobType: "contract" })).toBe(true);
 });
