@@ -185,4 +185,25 @@ describe("peonCapacity seat ledger, acceptance timestamps, remaining openings, a
     expect(slateCap(w, job1)).toBe(1);
     expect(slateCap(w, job1, id => (id === seat1 ? 1 : 0))).toBe(0);
   });
+
+  test("businessSeats copies the owner's reliability, quality, and vampire entries to the seat", () => {
+    const now = Date.UTC(2026, 10, 16, 12);
+    const input: EngineInput = emptyInput(now);
+    input.members.push(baseMember("hm-1"));
+    input.intents.push(
+      { id: "post-1", memberId: "hm-1", category: "professional", objective: "Hire SWE", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+    );
+    const reliability = { noShows: 3, completedSinceLastNoShow: 0, strikes: 9 };
+    const quality = { provenanceScore: 5, specificityScore: 10, hygieneScore: 15, completionScore: 5, voipOrPumping: true, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 0 };
+    const vampire = { pitchSignals90d: 9, distinctSelfPromoReports90d: 9 };
+    input.reliability = { "hm-1": reliability as never };
+    input.qualityByMember = { "hm-1": quality };
+    input.vampireByMember = { "hm-1": vampire as never };
+
+    const projected = businessSeats(input);
+    const seat = seatIdOf("post-1");
+    expect(projected.reliability?.[seat]).toEqual(reliability);
+    expect(projected.qualityByMember?.[seat]).toEqual(quality);
+    expect(projected.vampireByMember?.[seat]).toEqual(vampire);
+  });
 });
