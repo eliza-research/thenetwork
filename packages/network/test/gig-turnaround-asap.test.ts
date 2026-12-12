@@ -27,6 +27,10 @@ test("payment and reply urgency do not replace the work deadline", () => {
     expect(parseGigPosting("need a mover, " + condition).turnaround, condition).toBeUndefined();
   }
   expect(parseGigPosting("need a mover, paid ASAP, no hurry").turnaround).toBe("flexible");
+  for (const condition of ["reply to me ASAP", "respond to me ASAP", "reply back to me ASAP",
+    "let me know ASAP", "message me ASAP", "get back to me ASAP"]) {
+    expect(parseGigPosting("need a mover, " + condition + ", no rush").turnaround, condition).toBe("flexible");
+  }
   expect(parseGigPosting("need a mover tomorrow, respond ASAP").turnaround).toBe("48h");
   expect(parseGigPosting("need a mover ASAP, payment tomorrow").turnaround).toBe("same_day");
   expect(parseGigPosting("need a mover this weekend, paid today").turnaround).toBe("this_week");
