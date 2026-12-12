@@ -997,7 +997,10 @@ export class SelfEvolutionEngine {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
     }
 
-    let minorCount = Math.max(0, Math.trunc(input.minorTesterCount ?? 0));
+    // A NaN count read as zero past both gates below (`NaN > 0` is false); fail closed.
+    let minorCount = input.minorTesterCount === undefined
+      ? 0
+      : Number.isFinite(input.minorTesterCount) ? Math.max(0, Math.trunc(input.minorTesterCount)) : 1;
     for (const ev of input.testerAgeEvidences ?? []) {
       const check = this.ageAuthority.assertAdult(ev, "Bountied adult human QA tester");
       if (!check.ok) {
@@ -1026,7 +1029,9 @@ export class SelfEvolutionEngine {
         reason: "Complete pnpm run spec:qa story receipts are required before production graduation.",
       };
     }
-    const criticalDefects = Math.max(0, Math.trunc(input.criticalDefects));
+    const criticalDefects = Number.isFinite(input.criticalDefects)
+      ? Math.max(0, Math.trunc(input.criticalDefects))
+      : 1;
     if (criticalDefects > 0) {
       return {
         ok: false,
@@ -1059,7 +1064,9 @@ export class SelfEvolutionEngine {
     proposal.qaReceipt = {
       testerIds: [...(input.testerIds ?? [])],
       payoutRail: "stripe_connect_express",
-      totalBountyUsdCents: Math.max(0, Math.trunc(input.totalBountyUsdCents ?? 0)),
+      totalBountyUsdCents: Number.isFinite(input.totalBountyUsdCents)
+        ? Math.max(0, Math.trunc(input.totalBountyUsdCents!))
+        : 0,
       specQaReceiptIds: [...(input.specQaReceiptIds ?? [])],
       criticalDefects: 0,
       recordedAtMs: nowMs,
