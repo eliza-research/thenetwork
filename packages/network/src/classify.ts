@@ -1395,9 +1395,9 @@ export function extractProfile(body: string, city?: CityId): Profile {
     ...(where.area ? { area: where.area } : {}), ...(where.unknown ? { areaUnknown: true } : {}),
     ...(targetCity ? { targetCity } : {}),
     notWanted: [...notWanted], negatedAsk: negatedAsk && !desires.size,
-    eveningsOpen: /evenings are (pretty )?open|free most evenings|evenings (are )?free|evenings work/i.test(body) ? true : /evenings are tight|evenings are busy|no evenings/i.test(body) ? false : undefined,
-    groups: /small groups|groups are (good|great|better|my thing)|prefer groups/i.test(body) ? true : undefined,
-    weekends: /weekends work best|weekends are best|prefer weekends/i.test(body) ? true : undefined,
+    eveningsOpen: /evenings are (pretty )?open|free most evenings|evenings (are )?free|evenings work/i.test(body) ? true : /evenings are tight|evenings are busy|no evenings|evenings (?:don'?t|do not|won'?t) work/i.test(body) ? false : undefined,
+    groups: /small groups|groups are (good|great|better|my thing)|prefer groups|groups work/i.test(body) ? true : undefined,
+    weekends: /weekends work( best)?|weekends are best|prefer weekends/i.test(body) ? true : undefined,
   };
 }
 
