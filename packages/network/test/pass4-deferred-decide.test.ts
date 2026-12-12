@@ -51,6 +51,21 @@ describe("Pass 4 [DECIDE-4]: 1-slot friends partner plan bare yes", () => {
     }
   });
 
+  test("a whole-offer rejection declines a multi-slot partner plan", () => {
+    for (const offered of [[slotA, slotB], [slotA, slotB, slotC]]) {
+      for (const reply of ["neither", "Neither works, sorry.", "sorry, neither works for me",
+        "neither of those works", "none work", "those times don't work", "both days don't work",
+        "interested but neither works"]) {
+        expect(parseFriendsPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "no", picks: [] });
+      }
+      for (const reply of ["any other times", "neither, how about Sunday?", "he said neither works"]) {
+        expect(parseFriendsPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "unclear", picks: [] });
+      }
+    }
+    expect(parseFriendsPlanTimeReply("neither Thursday nor Saturday works", [slotA, slotB, slotC]))
+      .toEqual({ answer: "unclear", picks: [] });
+  });
+
   test("a relative day names the one offered window on that day", () => {
     const wednesday = Date.UTC(2026, 9, 7, 17);
     expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({
