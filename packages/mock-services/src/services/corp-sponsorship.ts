@@ -380,6 +380,22 @@ export async function handleCorpSponsorshipRequest(
     }
 
     const counterAmount = numField(body, "amountCents", 0);
+    if (
+      proposal.status === "accepted" &&
+      (kind === "counter_offer" ||
+        (kind === "accept" && counterAmount > 0 && Math.round(counterAmount) !== proposal.negotiatedAmountCents))
+    ) {
+      const errBody = {
+        ok: false,
+        code: "COUNTER_OFFER_BLOCKED_AFTER_ACTIVATION",
+        error: "Counter-offers are only permitted while the proposal is still being negotiated.",
+      };
+      idem.save(409, errBody);
+      return {
+        service: "corp_sponsorship",
+        response: jsonResponse(errBody, 409),
+      };
+    }
     if (kind === "counter_offer") {
       if (counterAmount <= 0) {
         const errBody = { ok: false, code: "INVALID_AMOUNT", error: "counter_offer requires positive amountCents" };
