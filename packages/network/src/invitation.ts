@@ -87,7 +87,7 @@ const individualDepths = [
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}best\s+friends?\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close)\b/i, "well"],
-  [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)|they(?:['’]?re| are))\s+my\s+best\s+friend)\b(?!['’])/i, "well"],
+  [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
