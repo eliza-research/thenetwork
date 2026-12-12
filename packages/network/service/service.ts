@@ -465,10 +465,10 @@ export interface RunNetworkExternalMatchmakerTickOptions
 
 export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
-  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason;
+  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
-  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "peon_candidate_search", "bounded_home_help", "member_invitation_delivery",
+  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "peon_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link",
 ]);
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
@@ -3990,7 +3990,7 @@ export class NetworkService implements RuntimeHost {
     if (ownText && !ev.mediaUrls?.length && (await this.photoIntake.deleteRequest(ownText, ev.text, rowId))) return "handled";
     if (!banned && e164 && memberId && !kw && !ev.mediaUrls?.length && phoneChangeLinkRequest(ev.text)) {
       await this.direct(rt, ev.from, phoneChangeLinkReply(this.siteOrigin(app)), `sys:${rowId}`, "reply");
-      return "handled";
+      return "phone_change_link";
     }
     if (!banned && e164 && ev.mediaUrls?.length && !profileRead && !intentCommand &&
         textPhotoLineAllowed(route.shared, route.app === PHOTO_APP)) {
