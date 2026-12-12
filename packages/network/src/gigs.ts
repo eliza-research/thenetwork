@@ -227,10 +227,10 @@ const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*
 const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:is|of))?\s*:?\s*$/i;
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
-  const usd = /(?:\busd\s*\$?\s*\d|\d\s+usd\b)/i.test(text);
+  const usd = /(?:\busd\s*\$?\s*\d|\dk?\s+usd\b)/i.test(text);
   if (usd) {
     text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
-      .replace(/\$?\b(\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?)\s+usd\b/gi, "$$$1");
+      .replace(/\$?\b(\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?)\s+usd\b/gi, "$$$1");
   }
   let rateText = text;
   const dollars = /\$\s*\d/.test(text) ? null : GIG_DOLLAR_RATE.exec(text);

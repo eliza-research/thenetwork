@@ -8,6 +8,8 @@ test("a gig rate stated in USD reads like the dollar form", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, 500 USD flat")).toMatchObject({ rateUnit: "fixed", rateMinCents: 50000 });
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, USD 50-60/hr")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 6000 });
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, 50-60 USD per hour")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 6000 });
+  expect(parseGigPosting("USD 50k flat")).toMatchObject({ rateUnit: "fixed", rateMinCents: 5000000 });
+  expect(parseGigPosting("50k USD flat")).toMatchObject({ rateUnit: "fixed", rateMinCents: 5000000 });
 });
 
 test("bare amounts and other currencies invent no rate", () => {
@@ -33,6 +35,7 @@ test.each([
   "daily rate USD 200/hour", "hourly rate 250 USD per day", "no hourly rate USD 50",
   "not USD 100/day", "USD 50/hr or $300/day", "50 USD/hour to 300 USD/day", "USD 50/hr and USD 70/hr",
   "USD 50--60/hr", "USD 70-50/hr", ".50 USD per hour", "100-90-150 USD per hour",
+  "USD 50/hr or USD 60/hr", "USD 50/hr or 60 dollars per hour", "not USD 50/hr, USD 60/hr",
 ])("does not extract a partial or conflicting USD rate from %s", rate => {
   const draft = parseGigPosting(rate);
   expect(draft.rateConflict).toBe(true);
