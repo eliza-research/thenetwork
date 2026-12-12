@@ -306,8 +306,9 @@ export function parsePosting(body: string): PostingDraft {
   }
   roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ");
-  for (const [re, n] of SENIORITY) if (re.test(levelText)) { d.seniority = n; break; }
-  const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
+  const seniorityText = levelText.replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal)\b/gi, " ");
+  for (const [re, n] of SENIORITY) if (re.test(seniorityText)) { d.seniority = n; break; }
+  const lvl = /\blevel\s*([1-5])\b/i.exec(seniorityText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
