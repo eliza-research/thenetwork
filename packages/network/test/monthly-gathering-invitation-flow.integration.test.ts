@@ -120,6 +120,9 @@ test.skipIf(!pgAvailable)("the tick delivers only current staff-approved gatheri
     expect(await gatheringInvitationAdmission(sql, APPS.ntwrk, "ntwrk:nyc", service.accountsFor(sql), replay, clock.now())).toEqual({ ok: true });
     const rsvp = await send(recipient, "gathering-approved-invitation-rsvp", command!);
     expect(await rsvp.json()).toMatchObject({ outcome: "handled", reason: "gathering_rsvp", replies: [expect.any(String)] });
+    expect(await sql`select unanswered from platform.line_conversations where address=${recipient}`).toEqual([{ unanswered: 0 }]);
+    const rt = service.runtimes.get("ntwrk:nyc")!;
+    await rt.unitOfWork(() => rt.system(memberId, "gathering-line-update", "Your membership is active.", "transactional"));
     expect(await (await staff(reviewPath, { revision: 1, memberIds })).json()).toMatchObject({ replayed: true });
     clock.advance(HOUR);
     await service.tick();
@@ -143,6 +146,8 @@ test.skipIf(!pgAvailable)("the tick delivers only current staff-approved gatheri
     clock.advance(MINUTE);
     await service.tick();
     expect(notices()).toHaveLength(2);
+    expect(await sql`select status from platform.outbound
+      where id like ${`${monthlyGatheringNoticePrefix}attendance:%`} and member_id=${memberId}`).toEqual([{ status: "held_awaiting_reply" }]);
     // The shared line has three unanswered sends. An ordinary member turn releases that hold.
     expect((await send(recipient, "gathering-engaged-after-event", "Thanks for the reminders.")).status).toBe(200);
     clock.advance(MINUTE);

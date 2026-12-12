@@ -890,7 +890,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const validSha = createHash("sha256").update(`sim_ckpt_${opts.seed}`).digest("hex");
       const validSigstore = {
         rekorLogId: `rekor_sim_${opts.seed}_001`,
-        certificateIssuer: "https://token.actions.githubusercontent.com",
+        certificateIssuer: "https://issuer.example.test",
         signature: "sigstore_verified_sim_signature_payload",
         subjectDigestSha256: validSha,
       };
