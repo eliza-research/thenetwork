@@ -2161,19 +2161,24 @@
     },
     "spec/corpSponsorship.md": {
       "@document": [
-        "ba1084324b3a"
+        "c5bfca9483a4"
       ],
       "## Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships": [
-        "561ef5240955"
+        "bf574a3758cc"
       ],
       "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Sponsorship proposals enforce k >= 25 anonymity, zero pay-to-rank, zero PII, and venue age compliance": [
         "4531e0e60f95",
-        "a97317790e5c"
+        "6718692abe9a"
       ],
-      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Counter-offers update agreed escrow before activation, and settlement pays the final agreed amount after proof": [
-        "2da93fa67f08",
-        "7a054fa1d270",
-        "0628b5fda4cd"
+      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Activation requires a verified non-expired CGL and Host Liquor COI, and attendee lead sharing is off by default and adult-only": [
+        "db56e66df81b",
+        "e0fd4ac568a0",
+        "0886d7d6aa53"
+      ],
+      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Counter-offers update agreed escrow before activation, and settlement pays the final agreed amount with 42% direct event COGS after proof": [
+        "7bdfe9ca318d",
+        "18bb8bfd3e20",
+        "e164178d7683"
       ]
     },
     "spec/corpTreasury.md": {

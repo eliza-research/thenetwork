@@ -208,6 +208,29 @@ export interface DoubleEntryLedgerItem {
   atMs: number;
 }
 
+export interface SponsorshipSettlementBookingInput {
+  dealId: string;
+  sponsorName: string;
+  eventName: string;
+  stripeInvoiceId: string;
+  settledCents: number;
+  directEventCogsCents: number;
+  activeMau?: number;
+}
+
+export interface SponsorshipSettlementBookingRecord {
+  dealId: string;
+  sponsorName: string;
+  eventName: string;
+  stripeInvoiceId: string;
+  settledCents: number;
+  directEventCogsCents: number;
+  netMarginCents: number;
+  revenueLedgerEntryId: string;
+  cogsLedgerEntryId: string | null;
+  bookedAtMs: number;
+}
+
 export interface TreasuryAuditEntry {
   atMs: number;
   action: string;
@@ -232,6 +255,8 @@ export class TreasuryEngine {
   private readonly assemblyVoteIndex = new Set<string>();
   private readonly assemblyVoteIds = new Set<string>();
   private readonly ledgerEntries: DoubleEntryLedgerItem[] = [];
+  private readonly sponsorshipBookings: SponsorshipSettlementBookingRecord[] = [];
+  private readonly bookedSponsorshipKeys = new Set<string>();
   private readonly auditLog: TreasuryAuditEntry[] = [];
   private offeringClosedAtMs: number | null = null;
   private seq = 0;
@@ -298,6 +323,10 @@ export class TreasuryEngine {
     return this.ledgerEntries;
   }
 
+  getSponsorshipBookings(): readonly SponsorshipSettlementBookingRecord[] {
+    return this.sponsorshipBookings;
+  }
+
   getAuditLog(): readonly TreasuryAuditEntry[] {
     return this.auditLog;
   }
@@ -319,10 +348,11 @@ export class TreasuryEngine {
     currency: "USD" | "USDC",
     memo: string,
     balanceAfterCents: number = this.state.cashCents,
-  ): void {
-    if (amountCents <= 0) return;
+  ): string | null {
+    if (amountCents <= 0) return null;
+    const entryId = this.nextId("tr_led");
     this.ledgerEntries.push({
-      entryId: this.nextId("tr_led"),
+      entryId,
       debitAccount,
       creditAccount,
       amountCents,
@@ -331,6 +361,104 @@ export class TreasuryEngine {
       memo,
       atMs: this.clock.now(),
     });
+    return entryId;
+  }
+
+  /**
+   * Book a settled Stripe sponsorship invoice and its 42% direct event F&B/venue/COI COGS
+   * into the formal double-entry treasury ledger.
+   */
+  bookSponsorshipSettlement(
+    input: SponsorshipSettlementBookingInput,
+  ): TreasuryResult<{ booking: SponsorshipSettlementBookingRecord }> {
+    const dealId = input.dealId.trim();
+    const invoiceId = input.stripeInvoiceId.trim();
+    const settledCents = Math.trunc(input.settledCents);
+    const directEventCogsCents = Math.trunc(input.directEventCogsCents);
+    const activeMau = Math.trunc(input.activeMau ?? this.state.mauCount);
+
+    if (!dealId || !invoiceId) {
+      const reason = "Sponsorship settlement booking requires non-empty dealId and stripeInvoiceId.";
+      this.recordAudit("bookSponsorshipSettlement", false, { dealId, stripeInvoiceId: invoiceId }, "INVALID_SPONSORSHIP_BOOKING");
+      return { ok: false, code: "INVALID_SPONSORSHIP_BOOKING", reason, state: this.getState() };
+    }
+
+    const dealKey = `deal:${dealId}`;
+    const invKey = `inv:${invoiceId}`;
+    if (this.bookedSponsorshipKeys.has(dealKey) || this.bookedSponsorshipKeys.has(invKey)) {
+      const reason = `Sponsorship settlement '${dealId}' / invoice '${invoiceId}' is already booked in treasury.`;
+      this.recordAudit("bookSponsorshipSettlement", false, { dealId, stripeInvoiceId: invoiceId }, "DUPLICATE_SPONSORSHIP_INVOICE");
+      return { ok: false, code: "DUPLICATE_SPONSORSHIP_INVOICE", reason, state: this.getState() };
+    }
+
+    if (
+      !Number.isSafeInteger(settledCents) ||
+      !Number.isSafeInteger(directEventCogsCents) ||
+      !Number.isSafeInteger(activeMau) ||
+      settledCents <= 0 ||
+      directEventCogsCents < 0 ||
+      directEventCogsCents > settledCents ||
+      activeMau < 0 ||
+      !Number.isSafeInteger(this.state.cashCents + settledCents)
+    ) {
+      const reason = "Sponsorship settlement revenue and 42% event COGS must be valid non-negative integers with COGS <= revenue.";
+      this.recordAudit(
+        "bookSponsorshipSettlement",
+        false,
+        { dealId, stripeInvoiceId: invoiceId, settledCents, directEventCogsCents },
+        "INVALID_SPONSORSHIP_BOOKING",
+      );
+      return { ok: false, code: "INVALID_SPONSORSHIP_BOOKING", reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "meterCashflow",
+      revenueCents: settledCents,
+      infraCostCents: directEventCogsCents,
+      activeMau,
+    };
+    if (!canMeterCashflow(this.state, settledCents, directEventCogsCents, activeMau) || !treasuryEnabled(this.state, ev)) {
+      const reason = "Formal corpTreasury meterCashflow guard rejected sponsorship settlement booking.";
+      this.recordAudit("bookSponsorshipSettlement", false, { dealId, stripeInvoiceId: invoiceId, settledCents, directEventCogsCents }, "INSOLVENCY_BLOCKED");
+      return { ok: false, code: "INSOLVENCY_BLOCKED", reason, state: this.getState() };
+    }
+
+    const cashBeforeCents = this.state.cashCents;
+    this.state = stepTreasury(this.state, ev);
+    const revenueLedgerEntryId = this.recordLedger(
+      "pbc_operating_cash",
+      "sponsorship_stripe_invoice_revenue",
+      settledCents,
+      "USD",
+      `Stripe invoice ${invoiceId} settlement (${dealId}: ${input.sponsorName} — ${input.eventName})`,
+      cashBeforeCents + settledCents,
+    )!;
+    const cogsLedgerEntryId = this.recordLedger(
+      "sponsorship_event_cogs_42pct",
+      "pbc_operating_cash",
+      directEventCogsCents,
+      "USD",
+      `42% direct event F&B/venue/COI COGS (${dealId}: ${invoiceId})`,
+      this.state.cashCents,
+    );
+
+    const booking: SponsorshipSettlementBookingRecord = {
+      dealId,
+      sponsorName: input.sponsorName,
+      eventName: input.eventName,
+      stripeInvoiceId: invoiceId,
+      settledCents,
+      directEventCogsCents,
+      netMarginCents: settledCents - directEventCogsCents,
+      revenueLedgerEntryId,
+      cogsLedgerEntryId,
+      bookedAtMs: this.clock.now(),
+    };
+    this.bookedSponsorshipKeys.add(dealKey);
+    this.bookedSponsorshipKeys.add(invKey);
+    this.sponsorshipBookings.push(booking);
+    this.recordAudit("bookSponsorshipSettlement", true, { ...booking });
+    return { ok: true, state: this.getState(), booking: { ...booking } };
   }
 
   meterCashflow(
