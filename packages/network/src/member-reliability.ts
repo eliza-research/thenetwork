@@ -68,7 +68,7 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
     + (rescheduleChurn + lateArrivals) * rescheduleChurnStrikes + ghostAfterYes * lateCancel4hStrikes;
   const countedStrikes = countedBase
     + (provisional ? (countedBase > 0 ? repeatNoShowStrikes : firstNoShowStrikes) : 0);
-  const excessStrikes = Math.max(0, (evidence.strikes ?? 0) - countedStrikes);
+  const excessStrikes = Math.max(0, count(evidence.strikes) - countedStrikes);
   const impliedNoShows = excessStrikes <= firstNoShowStrikes
     ? excessStrikes / firstNoShowStrikes
     : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;

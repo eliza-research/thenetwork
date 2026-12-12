@@ -38,4 +38,17 @@ describe("first no-show grace", () => {
     const reversed = recordReliabilityChange(provisional, "reverse_provisional_no_show");
     expect(reversed.strikes).toBe(before.strikes);
   });
+
+  test("non-finite evidence counts keep the multiplier inside [0.50, 1.00]", () => {
+    const multiplier = memberReliabilityMultiplier({
+      noShows: Number.NaN,
+      completedSinceLastNoShow: Number.NaN,
+      strikes: Number.POSITIVE_INFINITY,
+      lateCancels4h: Number.NaN,
+      completed90d: Number.NaN,
+    });
+    expect(Number.isFinite(multiplier)).toBe(true);
+    expect(multiplier).toBeGreaterThanOrEqual(0.5);
+    expect(multiplier).toBeLessThanOrEqual(1);
+  });
 });
