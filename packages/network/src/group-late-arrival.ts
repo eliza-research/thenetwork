@@ -48,6 +48,9 @@ function normalizeLateArrivalWords(body: string): string {
   return body.replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
+    // A stated range ("10-15 minutes late", "ten to fifteen minutes late") reads as its upper bound.
+    .replace(/(\d{1,3})\s*(?:-|\u2013|\bto\b)\s*(\d{1,3})(?=\s*(?:min|mins|minutes?|hours?|hrs?)\b)/gi,
+      (_whole, low: string, high: string) => String(Math.max(Number(low), Number(high))))
     .replace(/^late\s+by\s+/i, "running late by ");
 }
 
