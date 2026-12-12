@@ -17,6 +17,21 @@ describe("scrubText combined-separator card and SSN groupings", () => {
     expect(scrubText("ssn 123\u00a045\u00a06789 here", false)).toBe("ssn [ssn] here");
   });
 
+  test("masks a card with a dotted prefix and a padded final separator", () => {
+    expect(scrubText("card 4111.1111.1111 - 1111 here", false)).toBe("card [card] here");
+    expect(scrubText("card 4111.1111.1111 here", false)).toBe("card [card] here");
+  });
+
+  test.each([
+    "2125550102    123 Mock Street",
+    "212-555-0102    415-555-0101",
+    "4111 - 1111 - 1111 - 1111    123 - 45 - 6789",
+  ])("a card match cannot expose part of another field in %s", row => {
+    const message = `before ${row} after`;
+    expect(scrubText(message, false)).toMatch(/^before (?:\[(?:address|card|phone|ssn)\]\s*)+after$/);
+    expect(scrubText(message, true)).toBe(message);
+  });
+
   test("leaves ordinary prose and short ranges alone", () => {
     expect(scrubText("order 123 - 45 items, range 100 - 200", false))
       .toBe("order 123 - 45 items, range 100 - 200");
