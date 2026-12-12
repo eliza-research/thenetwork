@@ -365,7 +365,7 @@ export const DEFAULT_ATTENTION: AttentionConfig = {
 
 export type AttentionConfigInput = DeepPartial<AttentionConfig>;
 export function resolveAttention(input: AttentionConfigInput = {}): AttentionConfig {
-  const cfg = merge(DEFAULT_ATTENTION, input);
+  const cfg = structuredClone(merge(DEFAULT_ATTENTION, input));
   for (const s of Object.keys(cfg.caps) as ParticipationState[]) {
     if (cfg.breakIns[s].limit > cfg.caps[s].limit) throw new Error(`attention.breakIns.${s} must be within the cap (D4)`);
     if (cfg.maxItems[s] > 3) throw new Error("attention.maxItems is at most 3 (D1)");
@@ -449,7 +449,7 @@ export function withPostSelectionJudge(
 }
 
 export function resolveConfig(input: EngineConfigInput = {}): EngineConfig {
-  const cfg = merge(DEFAULT_CONFIG, input);
+  const cfg = structuredClone(merge(DEFAULT_CONFIG, input));
   if (cfg.exploration.rate < 0 || cfg.exploration.rate > cfg.exploration.maxShare)
     throw new Error(`exploration.rate must be within [0, maxShare=${cfg.exploration.maxShare}]`);
   if (cfg.group.minSize < 3 || cfg.group.maxSize > 6 || cfg.group.minSize > cfg.group.maxSize)
@@ -560,7 +560,7 @@ export const DEFAULT_PLANS: PlansConfig = {
 
 export type PlansConfigInput = DeepPartial<PlansConfig>;
 export function resolvePlans(input: PlansConfigInput = {}): PlansConfig {
-  const cfg = merge(DEFAULT_PLANS, input);
+  const cfg = structuredClone(merge(DEFAULT_PLANS, input));
   if (cfg.size.min < 3 || cfg.size.max > 6 || cfg.size.min > cfg.size.max) throw new Error("plans.size must be within 3..6 (D15, PRD 33.4)");
   if (cfg.size.partner !== 2) throw new Error("plans.size.partner is 2 (D15)");
   if (cfg.crews.minPlans < 1 || cfg.crews.minPlans > 2) throw new Error("plans.crews.minPlans is 1 or 2");
