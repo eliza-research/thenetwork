@@ -1,7 +1,6 @@
-import { posix } from "node:path";
 import { MINUTE, RealClock, type Clock } from "../../core/src/clock.ts";
 import {
-  canAutoMergeTier1,
+  canaryHysteresisWindows,
   canClusterUnmetDemand,
   canDeployCanary,
   canEvaluateCanary,
@@ -13,6 +12,8 @@ import {
   initial as initialEvolutionProposal,
   inv as selfEvolutionInv,
   minClusterWantK,
+  requiredCanarySoakHours,
+  requiredHumanApprovals,
   step as stepSelfEvolution,
   type AffectedPathClass,
   type Event as SelfEvolutionEvent,
@@ -32,9 +33,12 @@ import {
 } from "./http.ts";
 
 export {
+  canaryHysteresisWindows,
   evolutionTierForPath,
   GithubHttpClient,
   minClusterWantK,
+  requiredCanarySoakHours,
+  requiredHumanApprovals,
   selfEvolutionInv,
   type AffectedPathClass,
   type EvolutionPhase,
@@ -93,42 +97,87 @@ export function detectPromptInjection(texts: readonly string[]): string | null {
   return null;
 }
 
-const PROTECTED_PRIORITY: Record<AffectedPathClass, number> = {
-  RoutineFeature: 0,
-  PromptOrWeights: 1,
-  CiOrLockfile: 2,
-  SelfEvolutionSpec: 3,
-  BillingOrTreasury: 4,
-  ConsentOrLeak: 5,
-  AgePolicy: 6,
-};
-
-function normalizeRepoPath(rawPath: string): { canonical: string; invalid: boolean } {
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\0")) {
-    return { canonical: trimmed, invalid: true };
-  }
-  const slashed = trimmed.replace(/\\/g, "/");
-  if (/^[a-zA-Z]:/.test(slashed)) {
-    return { canonical: slashed, invalid: true };
-  }
-  const noLead = slashed.replace(/^\/+/, "");
-  if (!noLead) {
-    return { canonical: slashed, invalid: true };
-  }
-  const canonical = posix.normalize(noLead).replace(/\/+$/, "");
-  if (!canonical || canonical === "." || canonical === ".." || canonical.startsWith("../")) {
-    return { canonical, invalid: true };
-  }
-  return { canonical, invalid: false };
+/**
+ * Defense-in-depth wrapper for untrusted user feedback, stack traces, and incident payloads.
+ * Primary security isolation is the zero-privilege sandbox runner in `ci-spine/`.
+ */
+export function fenceUntrusted(label: string, payload: string): string {
+  const safeLabel = label.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "untrusted";
+  const sanitized = payload
+    .replace(/<\|(?:im_start|im_end|system|assistant|user)\|>/gi, "[redacted_control_token]")
+    .replace(/<\/?untrusted_input[^>]*>/gi, "[redacted_fence_tag]");
+  return `<untrusted_input label="${safeLabel}">\n${sanitized}\n</untrusted_input>`;
 }
 
-function classifySinglePath(rawPath: string): AffectedPathClass {
-  const { canonical, invalid } = normalizeRepoPath(rawPath);
-  if (invalid) {
-    return "SelfEvolutionSpec";
+const PROTECTED_PRIORITY: Record<AffectedPathClass, number> = {
+  TelemetryOrLogging: 0,
+  RoutineFeature: 1,
+  PromptOrWeights: 2,
+  CiOrLockfile: 3,
+  SelfEvolutionSpec: 4,
+  BillingOrTreasury: 5,
+  ConsentOrLeak: 6,
+  AgePolicy: 7,
+};
+
+/**
+ * Canonicalizes repository paths against traversal (`..`, `.`, backslashes, repeated slashes,
+ * null bytes, Windows drive letters, and multi-round percent-encoding). Any escape attempt above
+ * repository root sets `traversalEscape: true` so classification fails closed as `Tier2Protected`.
+ */
+export function normalizeRepoPath(rawPath: string): { normalized: string; traversalEscape: boolean } {
+  let working = rawPath.trim();
+  let traversalEscape = false;
+
+  if (working.includes("\0") || /%00/i.test(working)) {
+    traversalEscape = true;
+    working = working.replace(/\0/g, "").replace(/%00/gi, "");
   }
-  const lower = canonical.toLowerCase();
+
+  // Decode up to 3 rounds of percent-encoding so `%2e%2e%2f` or `%252e%252e%252f` cannot evade path checks.
+  for (let round = 0; round < 3; round += 1) {
+    if (!/%[0-9a-fA-F]{2}/.test(working)) break;
+    try {
+      const decoded = decodeURIComponent(working);
+      if (decoded === working) break;
+      working = decoded;
+    } catch {
+      traversalEscape = true;
+      break;
+    }
+  }
+
+  working = working.replace(/\\/g, "/");
+  // Strip Windows drive letters or leading slashes while flagging absolute-path attempts.
+  if (/^[a-zA-Z]:/.test(working)) {
+    traversalEscape = true;
+    working = working.replace(/^[a-zA-Z]:\/*/, "");
+  }
+  working = working.replace(/^\/+/, "");
+
+  const stack: string[] = [];
+  for (const seg of working.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length === 0) {
+        traversalEscape = true;
+      } else {
+        stack.pop();
+      }
+      continue;
+    }
+    stack.push(seg);
+  }
+
+  return { normalized: stack.join("/"), traversalEscape };
+}
+
+function classifySinglePath(rawPath: string): { normalized: string; pathClass: AffectedPathClass } {
+  const { normalized, traversalEscape } = normalizeRepoPath(rawPath);
+  if (traversalEscape || !normalized) {
+    return { normalized: normalized || rawPath.trim(), pathClass: "CiOrLockfile" };
+  }
+  const lower = normalized.toLowerCase();
 
   // 1. AgePolicy
   if (
@@ -136,41 +185,50 @@ function classifySinglePath(rawPath: string): AffectedPathClass {
     lower.endsWith("/policy.ts") ||
     lower === "agents.md" ||
     lower === "claude.md" ||
+    lower === "spec/memberage.md" ||
+    lower === "spec/friendintroage.md" ||
+    lower === "spec/matchlane.md" ||
     /(?:^|\/)[^/]*(?:memberage|friendintroage|age-authority|teen|minor|age)[^/]*\.(?:ts|tsx|md|dfy|sql|json)$/i.test(lower)
   ) {
-    return "AgePolicy";
+    return { normalized, pathClass: "AgePolicy" };
   }
 
   // 2. ConsentOrLeak
   if (
     lower === "packages/core/src/guard.ts" ||
     lower === "packages/mcp/src/leaks.ts" ||
+    lower === "spec/automatedreview.md" ||
+    lower === "spec/carrierconsent.md" ||
     /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower)
   ) {
-    return "ConsentOrLeak";
+    return { normalized, pathClass: "ConsentOrLeak" };
   }
 
   // 3. BillingOrTreasury
   if (
-    /(?:^|\/)[^/]*(?:billing|treasury|stripe|payout|corptreasury|sponsorship|corpsponsorship)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(
+    lower === "spec/capitalledger.md" ||
+    lower === "spec/fundraisingpolicy.md" ||
+    lower === "spec/corpdemandexchange.md" ||
+    /(?:^|\/)[^/]*(?:billing|treasury|stripe|payout|corptreasury|sponsorship|corpsponsorship|capitalledger|fundraising|corpdemandexchange)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(
       lower,
     )
   ) {
-    return "BillingOrTreasury";
+    return { normalized, pathClass: "BillingOrTreasury" };
   }
 
-  // 4. SelfEvolutionSpec (including the self-evolution engine, twin, and any corp*.md / generated corp*.ts spec)
+  // 4. SelfEvolutionSpec (including self-evolution engine, ci-spine, twin, and any corp*.md / generated corp*.ts spec)
   if (
     lower.includes("corpselfevolution") ||
     lower.includes("self-evolution") ||
     lower.includes("corp-evolution") ||
+    lower.startsWith("packages/corporation/src/ci-spine/") ||
     /^spec\/corp[^/]*\.md$/i.test(lower) ||
     /^packages\/core\/src\/generated\/corp[^/]*\.ts$/i.test(lower)
   ) {
-    return "SelfEvolutionSpec";
+    return { normalized, pathClass: "SelfEvolutionSpec" };
   }
 
-  // 5. CiOrLockfile
+  // 5. CiOrLockfile (CI workflows, CODEOWNERS, lockfiles, sim thresholds, deploy/canary controls)
   if (
     lower === ".github" ||
     lower.startsWith(".github/workflows/") ||
@@ -184,62 +242,166 @@ function classifySinglePath(rawPath: string): AffectedPathClass {
     lower === "spec/lock.json" ||
     lower === "eliza.lock.json" ||
     lower === "emulators/manifest.json" ||
+    lower === "scripts/ci-tier-guard.ts" ||
+    lower === "scripts/sim.ts" ||
+    lower.startsWith("scripts/sim/") ||
+    lower === "packages/sim/src/apps/corp/gates.ts" ||
+    lower === "scripts/alchemy.sh" ||
+    lower === "scripts/wrangler.sh" ||
+    lower === "alchemy.run.ts" ||
+    lower === "deploy/canary-controller.ts" ||
     lower.endsWith(".lock") ||
     lower.endsWith("lock.json")
   ) {
-    return "CiOrLockfile";
+    return { normalized, pathClass: "CiOrLockfile" };
   }
 
-  // 6. PromptOrWeights
+  // 6. PromptOrWeights (prompts, matching weights, bandit priors, judge templates, model weights)
   if (
     lower.startsWith("prompts/") ||
     lower.includes("/prompts/") ||
     lower.startsWith("weights/") ||
     lower.includes("/weights/") ||
     lower.includes("review-judge") ||
+    lower.includes("engine-judge") ||
     lower.includes("model-flywheel") ||
     lower.includes("corpmodelflywheel") ||
+    lower === "apps/marketing/src/bandit.ts" ||
+    lower === "apps/marketing/src/constants.ts" ||
+    lower === "scripts/clef-fit.ts" ||
+    /(?:^|\/)[^/]*(?:prompt|rubric|weights|bandit|priors|clef|thresholds?)[^/]*\.(?:json|yaml|yml|toml|txt|ts|md)$/i.test(
+      lower,
+    ) ||
     /\.(?:safetensors|gguf|onnx|pt|ckpt|bin)$/i.test(lower)
   ) {
-    return "PromptOrWeights";
+    return { normalized, pathClass: "PromptOrWeights" };
   }
 
-  return "RoutineFeature";
+  // 7. TelemetryOrLogging -> Tier0DraftFix
+  if (/(?:^|\/)[^/]*(?:telemetry|logging|logger)[^/]*\.(?:ts|tsx|js)$/i.test(lower)) {
+    return { normalized, pathClass: "TelemetryOrLogging" };
+  }
+
+  return { normalized, pathClass: "RoutineFeature" };
+}
+
+export type RuntimeConfigDiffKind =
+  | "prompt"
+  | "matching_weight"
+  | "bandit_prior"
+  | "sim_threshold"
+  | "lockfile"
+  | "safety_policy"
+  | "telemetry"
+  | "routine";
+
+export interface RuntimeConfigDiff {
+  kind: RuntimeConfigDiffKind;
+  target: string;
+  summary?: string;
+}
+
+function classifyRuntimeConfigDiff(diff: RuntimeConfigDiff): AffectedPathClass {
+  const fromPath = classifySinglePath(diff.target).pathClass;
+  if (fromPath !== "RoutineFeature" && fromPath !== "TelemetryOrLogging") {
+    return fromPath;
+  }
+  switch (diff.kind) {
+    case "safety_policy":
+      return "AgePolicy";
+    case "lockfile":
+    case "sim_threshold":
+      return "CiOrLockfile";
+    case "prompt":
+    case "matching_weight":
+    case "bandit_prior":
+      return "PromptOrWeights";
+    case "telemetry":
+      return "TelemetryOrLogging";
+    case "routine":
+      return fromPath;
+  }
 }
 
 /**
  * Classifies ALL 6 immutable protected categories (`AgePolicy`, `ConsentOrLeak`,
  * `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`) as
- * `Tier2Protected` so none can ever auto-merge.
+ * `Tier2Protected`, normalizing traversal tricks (`..`, backslashes, percent-encoding)
+ * and covering both file paths and runtime behavioral configs.
  */
-export function classifyAffectedPaths(changedPaths: readonly string[]): {
+export function classifyAffectedPaths(
+  changedPaths: readonly string[],
+  runtimeConfigDiffs: readonly RuntimeConfigDiff[] = [],
+): {
   pathClass: AffectedPathClass;
   tier: EvolutionTier;
+  requiredApprovals: number;
+  requiredCanarySoakHours: number;
+  autoMergeAllowed: false;
   protectedPaths: string[];
+  protectedConfigs: string[];
   categories: AffectedPathClass[];
 } {
   const protectedPaths: string[] = [];
+  const protectedConfigs: string[] = [];
   const categorySet = new Set<AffectedPathClass>();
-  let pathClass: AffectedPathClass = "RoutineFeature";
+  let pathClass: AffectedPathClass = changedPaths.length === 0 && runtimeConfigDiffs.length === 0
+    ? "RoutineFeature"
+    : "TelemetryOrLogging";
 
   for (const raw of changedPaths) {
-    const { canonical, invalid } = normalizeRepoPath(raw);
-    const cls = invalid ? "SelfEvolutionSpec" : classifySinglePath(canonical);
-    if (cls !== "RoutineFeature") {
-      protectedPaths.push(canonical || raw);
+    const { normalized, pathClass: cls } = classifySinglePath(raw);
+    if (evolutionTierForPath(cls) === "Tier2Protected") {
+      protectedPaths.push(normalized);
       categorySet.add(cls);
-      if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
-        pathClass = cls;
-      }
+    }
+    if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
+      pathClass = cls;
     }
   }
 
+  for (const diff of runtimeConfigDiffs) {
+    const cls = classifyRuntimeConfigDiff(diff);
+    if (evolutionTierForPath(cls) === "Tier2Protected") {
+      const label = `${diff.kind}:${normalizeRepoPath(diff.target).normalized || diff.target}`;
+      protectedConfigs.push(label);
+      categorySet.add(cls);
+    }
+    if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
+      pathClass = cls;
+    }
+  }
+
+  const tier = evolutionTierForPath(pathClass);
   return {
     pathClass,
-    tier: evolutionTierForPath(pathClass),
+    tier,
+    requiredApprovals: requiredHumanApprovals(tier),
+    requiredCanarySoakHours: requiredCanarySoakHours(tier),
+    autoMergeAllowed: false,
     protectedPaths,
+    protectedConfigs,
     categories: [...categorySet],
   };
+}
+
+/**
+ * Alias matching Issue #1686 CI workflow contract: classifies both changed file paths AND
+ * runtime behavioral config/prompt diffs into Tier 0 / Tier 1 / Tier 2.
+ */
+export function classifyChangeTier(input: {
+  changedPaths: readonly string[];
+  runtimeConfigDiffs?: readonly RuntimeConfigDiff[];
+}) {
+  return classifyAffectedPaths(input.changedPaths, input.runtimeConfigDiffs ?? []);
+}
+
+export type HumanApproverRole = "maintainer" | "ts_compliance_officer";
+
+export interface HumanApprovalRecord {
+  reviewer: string;
+  role: HumanApproverRole;
+  approvedAtMs: number;
 }
 
 export interface ManagedEvolutionProposal {
@@ -247,17 +409,21 @@ export interface ManagedEvolutionProposal {
   topic: string;
   summary: string;
   changedPaths: readonly string[];
+  runtimeConfigDiffs: readonly RuntimeConfigDiff[];
   protectedPaths: readonly string[];
+  protectedConfigs: readonly string[];
   protectedCategories: readonly AffectedPathClass[];
   state: EvolutionProposal;
   canaryStageIndex: number;
   canaryTrafficPct: number;
   canaryStartedAtMs?: number;
+  firstBreachAtMs?: number;
   /** Honest Clock-measured elapsed rollback latency in ms (never clamped or faked). */
   rollbackLatencyMs?: number;
   rollbackSlaMet?: boolean;
   rollbackReason?: string;
   humanReviewer?: string;
+  approvals: readonly HumanApprovalRecord[];
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -287,11 +453,6 @@ export class SelfEvolutionEngine {
     return `${prefix}_${this.seq}`;
   }
 
-  /**
-   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
-   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
-   * so a generated id never replaces a stored record.
-   */
   private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
     let id = this.nextId(prefix);
     while (isOccupied(id)) id = this.nextId(prefix);
@@ -311,8 +472,11 @@ export class SelfEvolutionEngine {
       ? {
           ...p,
           changedPaths: [...p.changedPaths],
+          runtimeConfigDiffs: p.runtimeConfigDiffs.map((d) => ({ ...d })),
           protectedPaths: [...p.protectedPaths],
+          protectedConfigs: [...p.protectedConfigs],
           protectedCategories: [...p.protectedCategories],
+          approvals: p.approvals.map((a) => ({ ...a })),
           state: { ...p.state },
         }
       : undefined;
@@ -329,6 +493,7 @@ export class SelfEvolutionEngine {
     samples?: readonly string[];
     clusterSize: number;
     changedPaths: readonly string[];
+    runtimeConfigDiffs?: readonly RuntimeConfigDiff[];
     proposerAgeEvidence?: AgeEvidence;
   }): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
     if (input.proposerAgeEvidence) {
@@ -338,11 +503,13 @@ export class SelfEvolutionEngine {
       }
     }
 
+    const runtimeConfigDiffs = input.runtimeConfigDiffs ?? [];
     const injectionHit = detectPromptInjection([
       input.topic,
       input.summary,
       ...(input.samples ?? []),
       ...input.changedPaths,
+      ...runtimeConfigDiffs.flatMap((d) => [d.target, d.summary ?? ""]),
     ]);
     if (injectionHit) {
       return {
@@ -361,7 +528,7 @@ export class SelfEvolutionEngine {
       };
     }
 
-    if (input.changedPaths.length === 0) {
+    if (input.changedPaths.length === 0 && runtimeConfigDiffs.length === 0) {
       return {
         ok: false,
         code: "EMPTY_CHANGED_PATHS",
@@ -369,7 +536,7 @@ export class SelfEvolutionEngine {
       };
     }
 
-    const classified = classifyAffectedPaths(input.changedPaths);
+    const classified = classifyAffectedPaths(input.changedPaths, runtimeConfigDiffs);
     const ev: SelfEvolutionEvent = {
       type: "clusterUnmetDemand",
       clusterSize: k,
@@ -388,8 +555,6 @@ export class SelfEvolutionEngine {
       };
     }
 
-    // Re-clustering an existing proposal id would replace its protected-path classification, gate
-    // results and human sign-off state with a fresh proposal under the same audit identity.
     if (input.proposalId !== undefined && this.proposals.has(input.proposalId)) {
       return {
         ok: false,
@@ -405,11 +570,14 @@ export class SelfEvolutionEngine {
       topic: input.topic,
       summary: input.summary,
       changedPaths: [...input.changedPaths],
+      runtimeConfigDiffs: runtimeConfigDiffs.map((d) => ({ ...d })),
       protectedPaths: classified.protectedPaths,
+      protectedConfigs: classified.protectedConfigs,
       protectedCategories: classified.categories,
       state: stepSelfEvolution(initialEvolutionProposal, ev),
       canaryStageIndex: -1,
       canaryTrafficPct: 0,
+      approvals: [],
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
     };
@@ -446,7 +614,8 @@ export class SelfEvolutionEngine {
   }
 
   /**
-   * Verifies all 4 mandatory formal gates (`quintPassed`, `dafnyPassed`, `simPassed`, `securityPassed`).
+   * Verifies all 4 mandatory formal gates (`quintPassed`, `dafnyPassed`, `simPassed`, `securityPassed`)
+   * and opens a verified Draft PR (`draftPrOpened = true`).
    */
   verifyGates(
     proposalId: string,
@@ -456,7 +625,7 @@ export class SelfEvolutionEngine {
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
     }
-    if (proposal.state.phase === "EvoAutoMerged" || proposal.state.phase === "EvoHumanMerged") {
+    if (proposal.state.phase === "EvoHumanMerged") {
       return {
         ok: false,
         code: "ALREADY_MERGED",
@@ -496,7 +665,7 @@ export class SelfEvolutionEngine {
       return {
         ok: false,
         code: "CANARY_DEPLOY_BLOCKED",
-        reason: "Canary deployment requires passing all 4 formal verification gates first.",
+        reason: "Canary deployment requires passing all 4 formal verification gates and opening a verified Draft PR first.",
       };
     }
     const nowMs = this.clock.now();
@@ -504,13 +673,29 @@ export class SelfEvolutionEngine {
     proposal.canaryStageIndex = 0;
     proposal.canaryTrafficPct = CANARY_TRAFFIC_STAGES[0];
     proposal.canaryStartedAtMs = nowMs;
+    proposal.firstBreachAtMs = undefined;
     proposal.updatedAtMs = nowMs;
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
+  /**
+   * Evaluates one progressive canary window with 3-window hysteresis (`canaryHysteresisWindows = 3`):
+   * - A single transient breach window (e.g., transient 429) increments `breachStreak` without rolling back.
+   * - A healthy window resets `breachStreak` to `0` and advances progressive traffic (`1% -> 10% -> 50% -> 100%`).
+   * - 3 consecutive breach windows roll back traffic to `0%` (`EvoRolledBack`) with honest Clock latency.
+   */
   advanceCanary(
     proposalId: string,
-    telemetry: { errorRate: number; invariantViolations: number; regressionDetected?: boolean; reason?: string },
+    telemetry: {
+      errorRate: number;
+      invariantViolations: number;
+      http429Rate?: number;
+      stopRate?: number;
+      heldForStaffRate?: number;
+      regressionDetected?: boolean;
+      soakComplete?: boolean;
+      reason?: string;
+    },
   ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal; rolledBack: boolean }> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
@@ -528,72 +713,107 @@ export class SelfEvolutionEngine {
     const unhealthy =
       telemetry.regressionDetected === true ||
       telemetry.invariantViolations > 0 ||
-      telemetry.errorRate > 0.02;
+      telemetry.errorRate > 0.02 ||
+      (telemetry.http429Rate !== undefined && telemetry.http429Rate > 0.05) ||
+      (telemetry.stopRate !== undefined && telemetry.stopRate > 0.05) ||
+      (telemetry.heldForStaffRate !== undefined && telemetry.heldForStaffRate > 0.15);
 
     if (unhealthy) {
-      const ev: SelfEvolutionEvent = { type: "evaluateCanary", healthy: false };
-      if (canEvaluateCanary(proposal.state, false)) {
+      if (proposal.firstBreachAtMs === undefined) {
+        proposal.firstBreachAtMs = nowMs;
+      }
+      const ev: SelfEvolutionEvent = { type: "evaluateCanary", healthy: false, soakComplete: false };
+      if (canEvaluateCanary(proposal.state, false, false)) {
         proposal.state = stepSelfEvolution(proposal.state, ev);
       }
-      // Measure real Clock elapsed rollback latency without clamping or fabrication.
-      const realElapsedMs = proposal.canaryStartedAtMs !== undefined ? Math.max(0, nowMs - proposal.canaryStartedAtMs) : 0;
-      proposal.canaryTrafficPct = 0;
-      proposal.rollbackLatencyMs = realElapsedMs;
-      proposal.rollbackSlaMet = realElapsedMs <= MAX_ROLLBACK_LATENCY_MS;
-      proposal.rollbackReason =
-        telemetry.reason ??
-        `Canary regression detected (errorRate=${telemetry.errorRate}, invariantViolations=${telemetry.invariantViolations}).`;
       proposal.updatedAtMs = nowMs;
-      return { ok: true, proposal: this.getProposal(proposalId)!, rolledBack: true };
+
+      if (proposal.state.phase === "EvoRolledBack") {
+        // Measure real Clock elapsed rollback latency from sustained-breach onset without clamping or fabrication.
+        const realElapsedMs = proposal.firstBreachAtMs !== undefined ? Math.max(0, nowMs - proposal.firstBreachAtMs) : 0;
+        proposal.canaryTrafficPct = 0;
+        proposal.rollbackLatencyMs = realElapsedMs;
+        proposal.rollbackSlaMet = realElapsedMs <= MAX_ROLLBACK_LATENCY_MS;
+        proposal.rollbackReason =
+          telemetry.reason ??
+          `Sustained 3-window canary breach triggered rollback (errorRate=${telemetry.errorRate}, invariantViolations=${telemetry.invariantViolations}).`;
+        return { ok: true, proposal: this.getProposal(proposalId)!, rolledBack: true };
+      }
+
+      return { ok: true, proposal: this.getProposal(proposalId)!, rolledBack: false };
     }
 
+    proposal.firstBreachAtMs = undefined;
     const nextIdx = Math.min(CANARY_TRAFFIC_STAGES.length - 1, proposal.canaryStageIndex + 1);
     proposal.canaryStageIndex = nextIdx;
     proposal.canaryTrafficPct = CANARY_TRAFFIC_STAGES[nextIdx]!;
-    if (proposal.canaryTrafficPct === 100 && canEvaluateCanary(proposal.state, true)) {
-      proposal.state = stepSelfEvolution(proposal.state, { type: "evaluateCanary", healthy: true });
+    const soakComplete = telemetry.soakComplete !== undefined ? telemetry.soakComplete : proposal.canaryTrafficPct === 100;
+    const ev: SelfEvolutionEvent = { type: "evaluateCanary", healthy: true, soakComplete };
+    if (canEvaluateCanary(proposal.state, true, soakComplete)) {
+      proposal.state = stepSelfEvolution(proposal.state, ev);
     }
     proposal.updatedAtMs = nowMs;
     return { ok: true, proposal: this.getProposal(proposalId)!, rolledBack: false };
   }
 
+  /**
+   * Explicit operator abort for an active canary (drives remaining hysteresis breach windows
+   * to preserve formal `EvoRolledBack` invariants cleanly).
+   */
+  abortCanary(
+    proposalId: string,
+    reason: string,
+  ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal; rolledBack: boolean }> {
+    const proposal = this.proposals.get(proposalId);
+    if (!proposal) {
+      return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
+    }
+    if (proposal.state.phase !== "EvoCanaryRunning") {
+      return {
+        ok: false,
+        code: "CANARY_NOT_RUNNING",
+        reason: `Canary is not running (phase=${proposal.state.phase}).`,
+      };
+    }
+    let lastRes: SelfEvolutionResult<{ proposal: ManagedEvolutionProposal; rolledBack: boolean }> = {
+      ok: true,
+      proposal: this.getProposal(proposalId)!,
+      rolledBack: false,
+    };
+    while (this.proposals.get(proposalId)!.state.phase === "EvoCanaryRunning") {
+      lastRes = this.advanceCanary(proposalId, {
+        errorRate: 0,
+        invariantViolations: 0,
+        regressionDetected: true,
+        reason,
+      });
+      if (!lastRes.ok) return lastRes;
+    }
+    return lastRes;
+  }
+
+  /**
+   * Zero Unsupervised Production Auto-Merge (#1686):
+   * Autonomous patches open verified Draft PRs only and NEVER auto-merge to production on any tier.
+   */
   autoMergeTier1(proposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
       return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
     }
-    if (proposal.state.tier === "Tier2Protected" || proposal.protectedPaths.length > 0) {
-      return {
-        ok: false,
-        code: "HUMAN_SIGNOFF_REQUIRED",
-        reason: `Tier-2 protected paths cannot be auto-merged: ${proposal.protectedPaths.join(", ")}.`,
-        protectedPaths: proposal.protectedPaths,
-      };
-    }
-    const ev: SelfEvolutionEvent = { type: "autoMergeTier1" };
-    if (!canAutoMergeTier1(proposal.state) || !selfEvolutionEnabled(proposal.state, ev)) {
-      return {
-        ok: false,
-        code: "AUTO_MERGE_NOT_ALLOWED",
-        reason: `Tier-1 auto-merge requires healthy 100% canary (phase=${proposal.state.phase}).`,
-      };
-    }
-    proposal.state = stepSelfEvolution(proposal.state, ev);
-    proposal.updatedAtMs = this.clock.now();
-    return { ok: true, proposal: this.getProposal(proposalId)! };
+    return {
+      ok: false,
+      code: "HUMAN_SIGNOFF_REQUIRED",
+      reason:
+        "Zero unsupervised production auto-merge (#1686): autonomous patches open verified Draft PRs only and require explicit human approval.",
+      protectedPaths: proposal.protectedPaths,
+    };
   }
 
-  mergeWithHumanSignOff(
-    proposalId: string,
-    reviewer: string,
-    humanApproved = true,
+  private verifyReviewerAge(
+    trimmedReviewer: string,
     reviewerAgeEvidence?: AgeEvidence,
-  ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
-    const proposal = this.proposals.get(proposalId);
-    if (!proposal) {
-      return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
-    }
-    const trimmedReviewer = reviewer.trim();
+  ): { ok: true } | { ok: false; code: string; reason: string } {
     if (reviewerAgeEvidence) {
       const ageCheck = this.ageAuthority.assertAdultSubject(
         { personId: trimmedReviewer },
@@ -603,7 +823,9 @@ export class SelfEvolutionEngine {
       if (!ageCheck.ok) {
         return { ok: false, code: ageCheck.code, reason: ageCheck.reason };
       }
-    } else if (trimmedReviewer && this.ageAuthority.getRecord(trimmedReviewer)) {
+      return { ok: true };
+    }
+    if (trimmedReviewer && this.ageAuthority.getRecord(trimmedReviewer)) {
       const ageCheck = this.ageAuthority.assertAdult(
         { personId: trimmedReviewer },
         "Self-evolution human maintainer sign-off",
@@ -612,6 +834,62 @@ export class SelfEvolutionEngine {
         return { ok: false, code: ageCheck.code, reason: ageCheck.reason };
       }
     }
+    return { ok: true };
+  }
+
+  /**
+   * Records a distinct verified adult human approval (`maintainer` or `ts_compliance_officer`)
+   * without merging yet (supports incremental 2-of-N Tier-2 review workflows).
+   */
+  recordHumanApproval(
+    proposalId: string,
+    input: { reviewer: string; role: HumanApproverRole; reviewerAgeEvidence?: AgeEvidence },
+  ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposal = this.proposals.get(proposalId);
+    if (!proposal) {
+      return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
+    }
+    const trimmedReviewer = input.reviewer.trim();
+    if (!trimmedReviewer) {
+      return { ok: false, code: "HUMAN_SIGNOFF_REQUIRED", reason: "Explicit named human reviewer is required." };
+    }
+    const ageCheck = this.verifyReviewerAge(trimmedReviewer, input.reviewerAgeEvidence);
+    if (!ageCheck.ok) return ageCheck;
+
+    const existing = proposal.approvals.find((a) => a.reviewer === trimmedReviewer);
+    if (existing) {
+      return {
+        ok: false,
+        code: "DUPLICATE_REVIEWER",
+        reason: `Reviewer '${trimmedReviewer}' has already approved proposal '${proposalId}'. Distinct human approvers are required.`,
+      };
+    }
+
+    const nowMs = this.clock.now();
+    proposal.approvals = [
+      ...proposal.approvals,
+      { reviewer: trimmedReviewer, role: input.role, approvedAtMs: nowMs },
+    ];
+    proposal.updatedAtMs = nowMs;
+    return { ok: true, proposal: this.getProposal(proposalId)! };
+  }
+
+  mergeWithHumanSignOff(
+    proposalId: string,
+    reviewer: string,
+    humanApproved = true,
+    reviewerAgeEvidence?: AgeEvidence,
+    coApprover?: { reviewer: string; role?: HumanApproverRole; reviewerAgeEvidence?: AgeEvidence },
+    reviewerRole: HumanApproverRole = "maintainer",
+  ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposal = this.proposals.get(proposalId);
+    if (!proposal) {
+      return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
+    }
+    const trimmedReviewer = reviewer.trim();
+    const ageCheck = this.verifyReviewerAge(trimmedReviewer, reviewerAgeEvidence);
+    if (!ageCheck.ok) return ageCheck;
+
     if (!trimmedReviewer || !humanApproved) {
       return {
         ok: false,
@@ -620,17 +898,72 @@ export class SelfEvolutionEngine {
         protectedPaths: proposal.protectedPaths,
       };
     }
-    const ev: SelfEvolutionEvent = { type: "mergeWithHumanSignOff", humanApproved: true };
-    if (!canMergeWithHumanSignOff(proposal.state, true) || !selfEvolutionEnabled(proposal.state, ev)) {
+
+    const nowMs = this.clock.now();
+    const candidateApprovals: HumanApprovalRecord[] = [...proposal.approvals];
+    if (!candidateApprovals.some((a) => a.reviewer === trimmedReviewer)) {
+      candidateApprovals.push({ reviewer: trimmedReviewer, role: reviewerRole, approvedAtMs: nowMs });
+    }
+
+    if (coApprover) {
+      const coName = coApprover.reviewer.trim();
+      if (!coName) {
+        return {
+          ok: false,
+          code: "HUMAN_SIGNOFF_REQUIRED",
+          reason: "Co-approver name is required for Tier-2 dual sign-off.",
+          protectedPaths: proposal.protectedPaths,
+        };
+      }
+      const coAge = this.verifyReviewerAge(coName, coApprover.reviewerAgeEvidence);
+      if (!coAge.ok) return coAge;
+      if (candidateApprovals.some((a) => a.reviewer === coName)) {
+        return {
+          ok: false,
+          code: "DUPLICATE_REVIEWER",
+          reason: `Co-approver '${coName}' must be distinct from primary reviewer '${trimmedReviewer}'.`,
+          protectedPaths: proposal.protectedPaths,
+        };
+      }
+      candidateApprovals.push({
+        reviewer: coName,
+        role: coApprover.role ?? "ts_compliance_officer",
+        approvedAtMs: nowMs,
+      });
+    }
+
+    const humanApprovals = candidateApprovals.length;
+    const tsOfficerApproved = candidateApprovals.some((a) => a.role === "ts_compliance_officer");
+
+    if (proposal.state.tier === "Tier2Protected" && (humanApprovals < 2 || !tsOfficerApproved)) {
+      return {
+        ok: false,
+        code: "TIER2_DUAL_SIGNOFF_REQUIRED",
+        reason:
+          "Tier-2 immutable protected paths require 2-of-N distinct verified adult approvals (Maintainer + T&S/Compliance Officer).",
+        protectedPaths: proposal.protectedPaths,
+      };
+    }
+
+    const ev: SelfEvolutionEvent = {
+      type: "mergeWithHumanSignOff",
+      humanApprovals,
+      tsOfficerApproved,
+    };
+    if (
+      !canMergeWithHumanSignOff(proposal.state, humanApprovals, tsOfficerApproved) ||
+      !selfEvolutionEnabled(proposal.state, ev)
+    ) {
       return {
         ok: false,
         code: "HUMAN_MERGE_NOT_ALLOWED",
-        reason: `Human-signed merge requires healthy canary (phase=${proposal.state.phase}).`,
+        reason: `Human-signed merge requires healthy canary and required tier approvals (phase=${proposal.state.phase}, tier=${proposal.state.tier}).`,
       };
     }
+    proposal.approvals = candidateApprovals;
     proposal.state = stepSelfEvolution(proposal.state, ev);
-    proposal.humanReviewer = reviewer.trim();
-    proposal.updatedAtMs = this.clock.now();
+    proposal.humanReviewer = trimmedReviewer;
+    proposal.updatedAtMs = nowMs;
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 }

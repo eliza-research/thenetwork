@@ -15,11 +15,16 @@ const INITIAL_PROPOSAL: EvolutionProposal = {
   dafnyPassed: false,
   simPassed: false,
   securityPassed: false,
+  draftPrOpened: false,
+  breachStreak: 0,
   canaryHealthy: false,
   humanSignedOff: false,
+  humanApprovals: 0,
+  tsOfficerApproved: false,
 };
 
 const PATH_BY_CLASS: Record<AffectedPathClass, readonly string[]> = {
+  TelemetryOrLogging: ["packages/core/src/telemetry.ts"],
   RoutineFeature: ["packages/core/src/ics.ts"],
   AgePolicy: ["packages/core/src/policy.ts"],
   ConsentOrLeak: ["packages/core/src/guard.ts"],
@@ -121,28 +126,39 @@ export const driver: Driver = {
         if (!event.healthy) {
           const res = engine.advanceCanary(slot.proposalId, {
             errorRate: 0.08,
-            invariantViolations: 1,
-            regressionDetected: true,
+            invariantViolations: 0,
           });
           return res.ok ? "accepted" : "refused";
         }
-        // Advance through canary traffic stages (1% -> 10% -> 50% -> 100%) to EvoCanaryHealthy.
-        for (let step = 0; step < 3; step += 1) {
-          const res = engine.advanceCanary(slot.proposalId, { errorRate: 0, invariantViolations: 0 });
-          if (!res.ok) return "refused";
-        }
-        return "accepted";
-      }
-
-      case "autoMergeTier1": {
-        if (!slot.proposalId) return "refused";
-        const res = engine.autoMergeTier1(slot.proposalId);
+        const res = engine.advanceCanary(slot.proposalId, {
+          errorRate: 0,
+          invariantViolations: 0,
+          soakComplete: event.soakComplete,
+        });
         return res.ok ? "accepted" : "refused";
       }
 
       case "mergeWithHumanSignOff": {
         if (!slot.proposalId) return "refused";
-        const res = engine.mergeWithHumanSignOff(slot.proposalId, "maintainer_alice", event.humanApproved);
+        if (event.humanApprovals <= 0) {
+          const res = engine.mergeWithHumanSignOff(slot.proposalId, "", false);
+          return res.ok ? "accepted" : "refused";
+        }
+        if (event.humanApprovals === 1) {
+          const res = engine.mergeWithHumanSignOff(
+            slot.proposalId,
+            event.tsOfficerApproved ? "officer_alice" : "maintainer_alice",
+            true,
+            undefined,
+            undefined,
+            event.tsOfficerApproved ? "ts_compliance_officer" : "maintainer",
+          );
+          return res.ok ? "accepted" : "refused";
+        }
+        const res = engine.mergeWithHumanSignOff(slot.proposalId, "maintainer_alice", true, undefined, {
+          reviewer: "officer_bob",
+          role: event.tsOfficerApproved ? "ts_compliance_officer" : "maintainer",
+        });
         return res.ok ? "accepted" : "refused";
       }
     }

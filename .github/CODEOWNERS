@@ -1,0 +1,57 @@
+# Tier-2 Immutable Constitutional, Safety, Treasury, CI & Self-Evolution Protected Paths (#1686)
+# Every change touching these paths requires 2-of-N human review:
+#   Maintainer + Trust & Safety / Compliance Officer (Zero Unsupervised Production Auto-Merge).
+
+# 1. Age Policy, Youth Safety & Standing Rules
+/AGENTS.md                                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/CLAUDE.md                                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/memberAge.md                              @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/friendIntroAge.md                         @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/matchLane.md                              @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/automatedReview.md                        @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/core/src/policy.ts                    @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/corporation/src/age-authority.ts      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+
+# 2. Consent, Leak Guards & Privacy Keyring
+/packages/core/src/guard.ts                     @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/mcp/src/leaks.ts                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/carrierConsent.md                         @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/core/src/trajectory/                  @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+
+# 3. Treasury, Billing, Capital & Fundraising Policies
+/spec/capitalLedger.md                          @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/corpTreasury.md                           @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/corpDemandExchange.md                     @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/corpSponsorship.md                        @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/fundraisingPolicy.md                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/platform/src/billing.ts               @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+
+# 4. Self-Evolution & Autonomous Corporation Core
+/spec/corp*.md                                  @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/core/src/generated/corp*.ts           @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/corporation/                          @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+
+# 5. CI Workflows, Lockfiles, Emulators & Deploy/Canary Controls
+/.github/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/.github/CODEOWNERS                             @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/.github/workflows/                             @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/spec/lock.json                                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/eliza.lock.json                                @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/pnpm-lock.yaml                                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/package.json                                   @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/emulators/manifest.json                        @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/scripts/ci-tier-guard.ts                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/scripts/sim.ts                                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/scripts/sim/                                   @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/scripts/alchemy.sh                             @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/scripts/wrangler.sh                            @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/alchemy.run.ts                                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/deploy/canary-controller.ts                    @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+
+# 6. Prompts, Matching Weights, Bandit Priors & Review Judge
+/prompts/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/weights/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/network/service/review-judge.ts       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/apps/marketing/src/bandit.ts                   @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/apps/marketing/src/constants.ts                @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/scripts/clef-fit.ts                            @eliza-research/maintainers @eliza-research/trust-safety @lalalune

@@ -18,7 +18,6 @@
  * - POST /mock/corp/evolution/flywheel/export           Clean-room DP-synthetic export (epsilon <= 2.0, zero minor records, honors crypto-shredding)
  */
 
-import { posix } from "node:path";
 import { ADULT_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
@@ -106,31 +105,45 @@ function detectPromptInjection(texts: readonly string[]): string | null {
   return null;
 }
 
-function normalizeRepoPath(rawPath: string): { canonical: string; invalid: boolean } {
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\0")) {
-    return { canonical: trimmed, invalid: true };
+function normalizeMockRepoPath(rawPath: string): { normalized: string; traversalEscape: boolean } {
+  let working = rawPath.trim();
+  let traversalEscape = working.includes("\0") || /%00/i.test(working);
+  working = working.replace(/\0/g, "").replace(/%00/gi, "");
+  for (let round = 0; round < 3; round += 1) {
+    if (!/%[0-9a-fA-F]{2}/.test(working)) break;
+    try {
+      const decoded = decodeURIComponent(working);
+      if (decoded === working) break;
+      working = decoded;
+    } catch {
+      traversalEscape = true;
+      break;
+    }
   }
-  const slashed = trimmed.replace(/\\/g, "/");
-  if (/^[a-zA-Z]:/.test(slashed)) {
-    return { canonical: slashed, invalid: true };
+  working = working.replace(/\\/g, "/");
+  if (/^[a-zA-Z]:/.test(working)) {
+    traversalEscape = true;
+    working = working.replace(/^[a-zA-Z]:\/*/, "");
   }
-  const noLead = slashed.replace(/^\/+/, "");
-  if (!noLead) {
-    return { canonical: slashed, invalid: true };
+  working = working.replace(/^\/+/, "");
+  const stack: string[] = [];
+  for (const seg of working.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length === 0) traversalEscape = true;
+      else stack.pop();
+      continue;
+    }
+    stack.push(seg);
   }
-  const canonical = posix.normalize(noLead).replace(/\/+$/, "");
-  if (!canonical || canonical === "." || canonical === ".." || canonical.startsWith("../")) {
-    return { canonical, invalid: true };
-  }
-  return { canonical, invalid: false };
+  return { normalized: stack.join("/"), traversalEscape };
 }
 
 export function findTier2ProtectedPaths(changedPaths: readonly string[]): string[] {
   return changedPaths.filter((p) => {
-    const { canonical, invalid } = normalizeRepoPath(p);
-    if (invalid) return true;
-    return TIER2_PROTECTED_PATH_PATTERNS.some((re) => re.test(canonical));
+    const { normalized, traversalEscape } = normalizeMockRepoPath(p);
+    if (traversalEscape || !normalized) return true;
+    return TIER2_PROTECTED_PATH_PATTERNS.some((re) => re.test(normalized));
   });
 }
 

@@ -2141,22 +2141,22 @@
     },
     "spec/corpSelfEvolution.md": {
       "@document": [
-        "96e538d61a2e"
+        "82503f1a47af"
       ],
       "## Story: Synthesize and verify changes only from fenced, clustered demand": [
-        "9a95fc6f693e"
+        "c40024be3330"
       ],
-      "Story: Synthesize and verify changes only from fenced, clustered demand / Demand clustering requires k >= 10, prompt-injection fencing, and strict Tier-2 protection across all 6 immutable categories": [
-        "06e7774f323c",
-        "ac05427c1bf0"
+      "Story: Synthesize and verify changes only from fenced, clustered demand / Demand clustering requires k >= 10, prompt-injection fencing, and strict Tier 0/1/2 classification across all 6 immutable categories": [
+        "f7ca8f09f023",
+        "632fb25a4a14"
       ],
-      "## Story: Gate canary deployment on all 4 gates, protect all Tier-2 categories, and roll back failures": [
-        "9e1cbaeec965"
+      "## Story: Gate canary deployment on all 4 gates, enforce zero unsupervised auto-merge, and roll back on 3-window sustained breach": [
+        "7ebea565de20"
       ],
-      "Story: Gate canary deployment on all 4 gates, protect all Tier-2 categories, and roll back failures / All 4 mandatory gates precede canary, Tier-2 protected categories never auto-merge, and canary failure triggers immediate rollback": [
-        "a0bf14eec7a0",
-        "5f7dbfd9a92f",
-        "9f5bc59d2c7e"
+      "Story: Gate canary deployment on all 4 gates, enforce zero unsupervised auto-merge, and roll back on 3-window sustained breach / All 4 mandatory gates precede verified Draft PR and canary, production merges always require human approval, and 3-window hysteresis prevents transient rollback oscillation": [
+        "7a2896fc77f6",
+        "04dd5ff69bff",
+        "33f05826d2cc"
       ]
     },
     "spec/corpSponsorship.md": {
