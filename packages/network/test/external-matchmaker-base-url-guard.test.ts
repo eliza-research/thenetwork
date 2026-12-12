@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { SimClock, type MemberId } from "@thenetwork/core";
+import { serveHttp } from "../../core/src/runtime/http.ts";
+import { createTwinFetch } from "../../mock-services/src/twin-fetch.ts";
 import {
   DatingTwinAdapter,
   ExchangeTwinAdapter,
@@ -66,6 +68,50 @@ function ctx(env: Record<string, string | undefined>, calls: Array<{ url: string
 }
 
 describe("external matchmaker adapter base URL guard", () => {
+  test.each([
+    { adapter: new UpworkTwinAdapter(), path: "/exchange/upwork/v1/jobs" },
+    { adapter: new UpworkTwinAdapter(), path: "/exchange/upwork/v1/proposals" },
+    { adapter: new YCombinatorTwinAdapter(), path: "/jobs/yc/v1/cofounders" },
+    { adapter: new YCombinatorTwinAdapter(), path: "/jobs/yc/v1/intros" },
+    { adapter: new LinkedInTwinAdapter(), path: "/apollo/api/v1/mixed_people/search" },
+  ])("authenticated requests stop at $path on redirect", async ({ adapter, path }) => {
+    let authenticated = false;
+    let secondHop = false;
+    const server = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const current = new URL(req.url).pathname;
+        if (current === path) {
+          authenticated = req.headers.has(adapter.channel === "linkedin" ? "x-api-key" : "authorization");
+          return new Response(null, { status: 307, headers: { location: "/second-hop" } });
+        }
+        if (current === "/second-hop") secondHop = true;
+        if (current === "/exchange/upwork/v1/jobs") return Response.json({ jobs: [{ id: "job-1" }] });
+        if (current === "/jobs/yc/v1/cofounders") return Response.json({ cofounders: [{ id: "cof-1" }] });
+        return Response.json({});
+      },
+    });
+    try {
+      const env = {
+        PLATFORM_ENV: "dev", MOCK_SERVICES_URL: server.url.origin,
+        UPWORK_API_TOKEN: "sim-upwork", YC_API_TOKEN: "sim-yc", APOLLO_API_KEY: "sim-apollo",
+      };
+      const fetchImpl = createTwinFetch({ mockBaseUrl: server.url.origin, strict: true, env });
+      const context = { ...ctx(env, []), fetchImpl };
+      const run = async () => {
+        const [candidate] = await adapter.scout(request, context);
+        if (candidate) await adapter.sendOutreach(candidate, "Loopback test", request, context);
+      };
+      const [result] = await Promise.allSettled([run()]);
+      expect(authenticated).toBe(true);
+      expect(secondHop).toBe(false);
+      expect(result.status).toBe("rejected");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test.each([
     "http://api.upwork.com",
     "https://169.254.169.254/latest",

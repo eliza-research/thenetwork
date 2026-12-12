@@ -621,6 +621,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
       if (queryStr) qs.set("q", queryStr);
       const res = await ctx.fetchImpl(`${base}/jobs?${qs.toString()}`, {
         method: "GET",
+        redirect: "error",
         headers: {
           accept: "application/json",
           ...(ctx.env.UPWORK_API_TOKEN ? { authorization: `Bearer ${ctx.env.UPWORK_API_TOKEN}` } : {}),
@@ -676,6 +677,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
     const bidCents = typeof candidate.metadata?.budgetCents === "number" ? candidate.metadata.budgetCents : 50_000;
     const res = await ctx.fetchImpl(`${base}/proposals`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
@@ -746,6 +748,7 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
       if (queryStr) qs.set("q", queryStr);
       const res = await ctx.fetchImpl(`${base}/cofounders?${qs.toString()}`, {
         method: "GET",
+        redirect: "error",
         headers: {
           accept: "application/json",
           ...(ctx.env.YC_API_TOKEN ? { authorization: `Bearer ${ctx.env.YC_API_TOKEN}` } : {}),
@@ -800,6 +803,7 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
     const base = this.resolveBaseUrl(ctx.env);
     const res = await ctx.fetchImpl(`${base}/intros`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
@@ -1041,6 +1045,7 @@ export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
     const cityLabel = CITY_LOCATION_LABELS[req.city] ?? getCity(req.city)?.name ?? req.city;
     const searchRes = await ctx.fetchImpl(`${apolloBase}/mixed_people/search`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
