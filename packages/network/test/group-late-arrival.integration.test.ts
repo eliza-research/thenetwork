@@ -121,6 +121,9 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
   expect(parseLateArrivalReport("I’m running 10 minutes behind schedule")).toEqual({ isLate: true, etaMinutes: 10 });
   expect(parseLateArrivalReport("running behind schedule")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’m behind schedule on rent")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("I’m behind schedule")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("I am behind schedule")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("sorry, behind schedule")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’ll be a bit late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("I’ll be a little late")).toEqual({ isLate: true });
   expect(parseLateArrivalReport("running a little bit late")).toEqual({ isLate: true });
@@ -203,13 +206,13 @@ test("present-tense late statements reach the booked group", async () => {
   const mark = world.mark();
   world.clock.set(meetingAt - HOUR);
   expect(parseLateArrivalReport("I’m delayed by 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
-    expect(parseLateArrivalReport("delayed ten minutes")).toEqual({ isLate: true, etaMinutes: 10 });
-    expect(parseLateArrivalReport("train delayed by an hour")).toEqual({ isLate: true, etaMinutes: 60 });
-    expect(parseLateArrivalReport("I’m delayed on rent")).toEqual({ isLate: false });
-    expect(parseLateArrivalReport("train was delayed yesterday")).toEqual({ isLate: false });
-    for (const ignored of [
+  expect(parseLateArrivalReport("delayed ten minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("train delayed by an hour")).toEqual({ isLate: true, etaMinutes: 60 });
+  expect(parseLateArrivalReport("I’m delayed on rent")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("train was delayed yesterday")).toEqual({ isLate: false });
+  for (const ignored of [
     "I’m not late",
-      "I’m not delayed",
+    "I’m not delayed",
     "I was late yesterday",
     "if I’m late, start without me",
   ]) {

@@ -1227,15 +1227,23 @@ const TARGET_CITY_STOP = new Set([
 
 /** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
 export function extractTargetCity(body: string): string | undefined {
+  const eventCity = /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu;
   const patterns = [
     /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
     /\b(?:new\s+to|new\s+in|visiting)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
-    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
+    eventCity,
   ];
   const lower = body.replace(/[\s\S]/gu, ch => { const l = ch.toLowerCase(); return l.length === ch.length ? l : ch; });
   for (const rx of patterns) {
     for (const m of body.matchAll(rx)) {
       if (negatedAt(lower, m.index, m[0].length)) continue;
+      if (rx !== eventCity) {
+        const start = lastBoundaryEnd(textBoundaries(lower).clauseStart, m.index);
+        const before = lower.slice(start, m.index);
+        if (!authoredAt(lower, m.index) || thirdPersonClause(before) || /\b(?:my|our|your)\s+\p{L}+\s*$/u.test(before)) continue;
+        if (/\b(?:and|then)\s+(?!We\b|Then\b|Now\b|Just\b)\p{Lu}\p{Ll}+\s+$/u.test(body.slice(start, m.index))) continue;
+        if (/\b(?:never|(?:have|had|has)n['’]?t)\s+(?:(?:ever|really|actually|even)\s+)?$/.test(before)) continue;
+      }
       const candidate = m[1]!.trim();
       const low = candidate.toLowerCase();
       if (TARGET_CITY_STOP.has(low)) continue;
