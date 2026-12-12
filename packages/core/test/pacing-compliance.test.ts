@@ -173,10 +173,11 @@ describe("MultiSignalCircuitBreaker", () => {
     expect(probe1.state).toBe("half_open");
     expect(breaker.canDispatch().allowed).toBe(false);
 
-    breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe1.probeGrant });
     expect(breaker.snapshot().state).toBe("half_open");
-    expect(breaker.canDispatch().allowed).toBe(true);
-    breaker.recordDelivery({ ok: true, status: 200 });
+    const probe2 = breaker.canDispatch();
+    expect(probe2.allowed).toBe(true);
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe2.probeGrant });
     expect(breaker.snapshot().state).toBe("closed");
   });
 
