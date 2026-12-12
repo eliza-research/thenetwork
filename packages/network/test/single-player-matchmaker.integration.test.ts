@@ -4,6 +4,7 @@ import {
   DAY,
   hasExplicitAiMatchmakerDisclosure,
   HOUR,
+  parseExternalProspectReply,
   SimClock,
   type MemberId,
 } from "@thenetwork/core";
@@ -276,6 +277,17 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     const res = await runner.runTick({
       requests,
       allowSyntheticProspectSimulation: true,
+      onQualifyProspect: ({ candidate, platformReplyText }) => ({
+        // The Bumble twin's default conversational reply ("Hey! Loved your note... what's your favorite
+        // spot nearby?") parses as `unclear` under fail-closed qualification; simulate the prospect's
+        // explicit follow-up yes so this end-to-end test exercises full conversion across all 8 channels.
+        replyText:
+          platformReplyText && parseExternalProspectReply(platformReplyText).intent === "accept"
+            ? platformReplyText
+            : `Yes, I'm ${candidate.statedAge ?? 29} and open to a real intro in NYC!`,
+        confirmedAge: candidate.statedAge ?? 29,
+        acceptsNetworkSignup: true,
+      }),
       onAttribution: (attr) => {
         recordedAttributions.push(attr);
       },
@@ -730,6 +742,117 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     expect(convertStopRes.tickets[0]?.attribution?.outcome).toBe("warm_invited");
   });
 
+  test("only accepting or counter-proposal prospect replies qualify; skepticism, photo/social asks, romantic redirects, and unclear replies stay in prospect_qualifying without tombstones", async () => {
+    const clock = new SimClock(START_MS);
+    const stubAdapter: ExternalPlatformAdapter = {
+      channel: "hinge",
+      supportedApps: ["slop"],
+      async scout() {
+        return [
+          {
+            channel: "hinge",
+            platformCandidateId: "intent_cand_1",
+            externalHandle: "hinge:intent_cand_1",
+            firstName: "Maya",
+            statedAge: 29,
+            gender: "woman",
+            city: "nyc",
+            neighborhood: "Williamsburg",
+            bioText: "Coffee, galleries, and long walks around the neighborhood.",
+            interests: ["coffee"],
+            mutualLike: true,
+          },
+        ];
+      },
+      async sendOutreach() {
+        return { ok: true, channel: "hinge", externalThreadId: "thread-intent-1", matched: true };
+      },
+    };
+
+    const runWithReply = async (ticketId: string, replyText: string) => {
+      const runner = new ExternalMatchmakerRunner({
+        clock,
+        env: {
+          PLATFORM_ENV: "dev",
+          PLATFORM_HASH_KEY: STRONG_KEY,
+          NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1",
+        },
+        adapters: [stubAdapter],
+      });
+      return runner.runTick({
+        requests: [
+          {
+            ticketId,
+            appId: "slop",
+            city: "nyc",
+            memberId: "m-intent" as MemberId,
+            memberFirstName: "Alex",
+            memberAge: 30,
+            memberGender: "man",
+            memberSeeks: ["woman"],
+            channels: ["hinge"],
+          },
+        ],
+        onQualifyProspect: () => ({ replyText, confirmedAge: 29 }),
+        onMemberReview: () => ({
+          approved: true,
+          meetupCompleted: true,
+          memberQualityPositive: true,
+          memberVouchedForOthers: true,
+        }),
+      });
+    };
+
+    const nonAcceptingCases: Array<[string, string]> = [
+      ["are you a bot or a scam?", "skepticism"],
+      ["can you send a photo or instagram?", "photo_or_social_ask"],
+      ["what about you, take you out instead?", "romantic_redirect"],
+      ["hmm, not sure about this", "unclear"],
+      ["Hey! Loved your note. I'm usually around Flatiron — what's your favorite spot nearby?", "unclear"],
+    ];
+
+    for (let i = 0; i < nonAcceptingCases.length; i += 1) {
+      const [replyText, expectedIntent] = nonAcceptingCases[i]!;
+      const res = await runWithReply(`tkt_non_accept_${i}`, replyText);
+      expect(res.outreachSent).toBe(1);
+      expect(res.qualifiedCount).toBe(0);
+      expect(res.memberProbedCount).toBe(0);
+      expect(res.warmInvitesSent).toBe(0);
+      expect(res.conversionsRecorded).toBe(0);
+      expect(res.tombstonesCreated).toBe(0);
+      expect(res.tickets[0]?.state).toBe("prospect_qualifying");
+      expect(res.tickets[0]?.replyText).toBe(replyText);
+      expect(res.tickets[0]?.memberProbeMessage).toBeUndefined();
+      expect(res.tickets[0]?.warmInviteMessage).toBeUndefined();
+      expect(res.blocked).toContainEqual(
+        expect.objectContaining({
+          reason: "prospect_reply_not_accepted",
+          detail: `intent=${expectedIntent}`,
+        }),
+      );
+    }
+
+    // Positive accepting reply qualifies and reaches warm_invite
+    const acceptRes = await runWithReply(
+      "tkt_accept_control",
+      "Yes, I'm 29 and open to grabbing coffee in Manhattan.",
+    );
+    expect(acceptRes.qualifiedCount).toBe(1);
+    expect(acceptRes.memberProbedCount).toBe(1);
+    expect(acceptRes.warmInvitesSent).toBe(1);
+    expect(acceptRes.tickets[0]?.state).toBe("warm_invite");
+
+    // Counter-proposal reply also qualifies and reaches warm_invite
+    const counterRes = await runWithReply(
+      "tkt_counter_control",
+      "Could we do next week instead? I'm 29.",
+    );
+    expect(counterRes.qualifiedCount).toBe(1);
+    expect(counterRes.memberProbedCount).toBe(1);
+    expect(counterRes.warmInvitesSent).toBe(1);
+    expect(counterRes.tickets[0]?.state).toBe("warm_invite");
+  });
+
   test("refuses allowSyntheticProspectSimulation: true whenever SIMULATION_MODE !== '1' or in production/staging", async () => {
     const clock = new SimClock(START_MS);
     sim = await bootSimulationMode({ clock });
@@ -1080,6 +1203,14 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     const explicitRes = await svc.runExternalMatchmakerTick({
       force: true,
       allowSyntheticProspectSimulation: true,
+      onQualifyProspect: ({ candidate, platformReplyText }) => ({
+        replyText:
+          platformReplyText && parseExternalProspectReply(platformReplyText).intent === "accept"
+            ? platformReplyText
+            : `Yes, I'm ${candidate.statedAge ?? 29} and open to a real intro in NYC!`,
+        confirmedAge: candidate.statedAge ?? 29,
+        acceptsNetworkSignup: true,
+      }),
       requests: [
         {
           ticketId: "tkt_explicit_slop_bumble",
