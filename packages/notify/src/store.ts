@@ -149,8 +149,20 @@ export class MemoryNotifyStore implements NotifyStore {
 
   async addDelivered(input: InboxItemInput, d: Parameters<NotifyStore["addDelivered"]>[1]) {
     const r = await this.addItem(input, d.sentAt);
-    if (r.item.notifiedAt === undefined && !this.deliveries.has(d.deliveryId)) this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
-    return r;
+    if (r.item.notifiedAt === undefined) {
+      const existing = this.deliveries.get(d.deliveryId);
+      if (!existing) {
+        this.insertDelivery({ ...d, personId: input.personId, itemIds: [r.item.id] });
+      } else if (existing.personId === input.personId) {
+        // The delivery already went out (e.g. a second item recorded under the same
+        // deliveryId): it is already notified too, or the scheduler would text it again.
+        if (!existing.itemIds.includes(r.item.id)) existing.itemIds.push(r.item.id);
+        const item = this.items.get(r.item.id)!;
+        item.notifiedAt = d.sentAt;
+        item.deliveryId = d.deliveryId;
+      }
+    }
+    return { item: { ...this.items.get(r.item.id)! }, created: r.created };
   }
 
   async getDelivery(id: string) {

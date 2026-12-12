@@ -85,9 +85,22 @@ export class PgNotifyStore implements NotifyStore {
         insert into notify.deliveries (delivery_id, person_id, item_ids, target, counts_toward_cap, sent_at)
         values (${d.deliveryId}, ${input.personId}, ${tx.array(numIds([r.item.id]), "int8")}, ${d.target}, ${d.countsTowardCap}, ${new Date(d.sentAt)})
         on conflict (delivery_id) do nothing returning delivery_id`;
-      if (ins.length) await tx`update notify.inbox_items set notified_at = ${new Date(d.sentAt)}, delivery_id = ${d.deliveryId}
+      let marked = ins.length > 0;
+      if (!marked) {
+        // The delivery already went out (e.g. a second item recorded under the same
+        // deliveryId): attach this item to it and mark it notified too, or the
+        // scheduler would text it again. Same-person only.
+        const ids = tx.array(numIds([r.item.id]), "int8");
+        await tx`update notify.deliveries set item_ids = item_ids || ${ids}
+          where delivery_id = ${d.deliveryId} and person_id = ${input.personId} and not (item_ids @> ${ids})`;
+        const [del] = await tx`select delivery_id from notify.deliveries
+          where delivery_id = ${d.deliveryId} and person_id = ${input.personId}`;
+        marked = !!del;
+      }
+      if (!marked) return r;
+      await tx`update notify.inbox_items set notified_at = ${new Date(d.sentAt)}, delivery_id = ${d.deliveryId}
         where id = ${numIds([r.item.id])[0]} and notified_at is null`;
-      return r;
+      return { item: { ...r.item, notifiedAt: d.sentAt, deliveryId: d.deliveryId }, created: r.created };
     });
   }
 

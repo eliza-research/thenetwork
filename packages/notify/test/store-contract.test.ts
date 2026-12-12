@@ -57,6 +57,21 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect((await s.getDelivery("ntf_c3b"))!.outcome).toBe("ignored");
     });
 
+    test("addDelivered: a second item under an existing deliveryId is already notified", async () => {
+      const d = { deliveryId: "net_msg_c6", target: "imessage" as const, countsTowardCap: false, sentAt: T0 + 100 };
+      const a = await s.addDelivered({ ...base, personId: "c6", subjectId: "a" }, d);
+      const b = await s.addDelivered({ ...base, personId: "c6", subjectId: "b" }, { ...d, sentAt: T0 + 101 });
+      expect(a.item).toMatchObject({ notifiedAt: T0 + 100, deliveryId: "net_msg_c6" });
+      expect(b.created).toBe(true);
+      expect(b.item).toMatchObject({ notifiedAt: T0 + 101, deliveryId: "net_msg_c6" });
+      expect((await s.getItems([a.item.id, b.item.id])).map(i => i.notifiedAt)).toEqual([T0 + 100, T0 + 101]);
+      expect((await s.getDelivery("net_msg_c6"))!.itemIds).toEqual([a.item.id, b.item.id]);
+      expect(await s.peopleWithPending(T0 + 200)).not.toContain("c6");
+      const replay = await s.addDelivered({ ...base, personId: "c6", subjectId: "a" }, d);
+      expect(replay.created).toBe(false);
+      expect((await s.getDelivery("net_msg_c6"))!.itemIds).toEqual([a.item.id, b.item.id]);
+    });
+
     test("tokens: unique, first redemption kept", async () => {
       const a = (await s.addItem({ ...base, personId: "c4", subjectId: "a" }, T0)).item;
       const t = { token: "T-ABCDEF", personId: "c4", itemIds: [a.id], issuedAt: T0, expiresAt: T0 + 1000 };
