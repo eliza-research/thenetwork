@@ -604,7 +604,7 @@ export async function handleStripeRequest(
     if (req.method === "POST") {
       const faId = strField(body, "financial_account", "fa_default_ops");
       const amount = Math.round(numField(body, "amount", 0));
-      const currency = strField(body, "currency", "usd");
+      const currency = strField(body, "currency", "usd").toLowerCase();
       const destination = strField(body, "destination_payment_method", "pm_us_bank_mock");
       const description = strField(body, "description", "");
       const fa = st.financialAccounts.get(faId);
@@ -613,6 +613,23 @@ export async function handleStripeRequest(
       }
       if (amount <= 0) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
+      }
+      if (currency !== fa.currency.toLowerCase()) {
+        return {
+          service: "stripe",
+          response: jsonResponse(
+            {
+              error: {
+                type: "invalid_request_error",
+                code: "from_balance_unsupported_currency",
+                message: `Financial account ${faId} does not support currency '${currency}'; supported currency is '${fa.currency}'`,
+              },
+            },
+            400,
+            headers,
+            ),
+          rateLimit: rateMeta,
+        };
       }
       // Strict 402 insufficient_funds balance invariant (balance never goes negative).
       if (amount > fa.balanceCents) {
