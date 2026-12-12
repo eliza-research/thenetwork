@@ -302,7 +302,14 @@ export async function handleCorpDemandExchangeRequest(
       };
     }
 
-    const actualUtility = numField(body, "actualUtility", fill.simulatedUtility);
+const actualUtility = numField(body, "actualUtility", fill.simulatedUtility);
+    if (body.actualUtility !== undefined && (actualUtility < 0 || actualUtility > 100)) {
+      const reason = `Actual utility ${actualUtility} is outside the 0-100 calibration range.`;
+      st.rejectedAttempts.push({ code: "ACTUAL_UTILITY_OUT_OF_RANGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "ACTUAL_UTILITY_OUT_OF_RANGE", minUtility: 0, maxUtility: 100, actualUtility, error: reason };
+      idem.save(422, errBody);
+      return { service: "corp_demand_exchange", response: jsonResponse(errBody, 422), responseSummary: { code: "ACTUAL_UTILITY_OUT_OF_RANGE", actualUtility } };
+    }
     const rawSatisfaction = numField(body, "satisfactionRate", numField(body, "satisfaction", 0.9));
     // Normalize percentage inputs (0..100) to 0..1.
     const satisfactionRate = Math.max(0, Math.min(1, rawSatisfaction > 1 ? rawSatisfaction / 100 : rawSatisfaction));
