@@ -369,7 +369,9 @@ export function learnSendProfile(replies: readonly number[], tz: string, now: nu
   const learn = (weekend: boolean) => {
     const w = T.slots.map(() => 0);
     let n = 0;
-    for (const t of replies) {
+    // One reply replayed/duplicated in the input must not meet minSamples by itself.
+    for (const t of new Set(replies)) {
+      if (!Number.isFinite(t)) continue;
       if (t > now) continue;
       const p = localParts(t, tz);
       if (T.weekendDays.includes((p.weekday + 1) % 7) !== weekend) continue;
