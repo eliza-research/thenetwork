@@ -318,7 +318,7 @@ const REFUSAL = /\b(?:not|never|no|nor|don'?t|do not|doesn'?t|won'?t|wouldn'?t|s
 const CHOICE_JOIN = /\b(?:or|and)\b|[&/+]/i;
 const CHOOSER = /\b(?:just|only|instead|rather|please)\b/i;
 const BOTH_ANSWER = /^(?:both|both of them|both please|both pls|do both|both thanks)$/i;
-const NEITHER_ANSWER = /^(?:neither|neither please|neither one|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
+const NEITHER_ANSWER = /^(?:neither|neither please|neither one|neither of them|neither of those|none|nothing|no thanks|no thank you|never ?mind|nvm|forget it|leave it|no need)$/i;
 
 export function checkInConcern(text: string): boolean {
   return reportsHarm(folded(text), CONCERN);
