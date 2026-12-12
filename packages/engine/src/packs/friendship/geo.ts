@@ -104,6 +104,23 @@ const CROSS: Record<string, number> = {
   "Brooklyn|Manhattan": 0, "Manhattan|Queens": 0, "Bronx|Manhattan": 0, "Brooklyn|Queens": 6, "Bronx|Queens": 12, "Bronx|Brooklyn": 12,
 };
 
+//**
+ * The core city spec groups NYC neighborhoods by planning zone, not borough,
+ * and each of its seven zones belongs to exactly one borough. A neighborhood
+ * resolved through a core alias (e.g. "cobble hill") must keep its real
+ * borough: `transitMinutes` prices borough crossings off `borough`, and the
+ * planner groups members by borough (`planner.ts` macroGroups).
+ */
+const NYC_ZONE_BOROUGH: Record<string, Borough> = {
+  manhattan_core: "Manhattan",
+  manhattan_lower: "Manhattan",
+  brooklyn_north: "Brooklyn",
+  brooklyn_south: "Brooklyn",
+  queens: "Queens",
+  bronx: "Bronx",
+  staten_island: "Staten Island",
+};
+
 /**
  * Estimated door-to-door transit minutes between two neighborhoods (symmetric). Walking under 1 km
  * (13 min/km); otherwise both access overheads + 4 min wait + 2.2 min/km + the borough-crossing
@@ -241,7 +258,7 @@ export function hoodForCity(city: City, x: string | undefined): Neighborhood | u
   return {
     id: city === "nyc" ? slugId(found.name) : `${city}_${slugId(found.name)}`,
     name: found.name,
-    borough: city === "nyc" ? "Manhattan" : nonNycDistrictLabel(city, found.zone),
+    borough: city === "nyc" ? (NYC_ZONE_BOROUGH[found.zone] ?? "Manhattan") : nonNycDistrictLabel(city, found.zone),
     lat: found.lat,
     lng: found.lng,
     zone: found.zone,
