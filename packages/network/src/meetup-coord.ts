@@ -190,7 +190,7 @@ export interface MeetupCoordState {
 
 const PII_PHONE_RX = /(?:\+?\d[\d\s().-]{6,}\d)/g;
 const PII_EMAIL_RX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const PII_HANDLE_RX = /(?<![A-Za-z0-9_])@[A-Za-z0-9_.][A-Za-z0-9_.-]*[A-Za-z0-9_]/g;
+const PII_HANDLE_RX = /(?<![A-Za-z0-9_])@(?:[A-Za-z0-9_.][A-Za-z0-9_.-]*[A-Za-z0-9_]|[A-Za-z_](?![A-Za-z0-9_]))/g;
 const PII_URL_RX = /https?:\/\/\S+|www\.\S+|(?<![A-Za-z0-9@._-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}(?![A-Za-z0-9_-]|\.[A-Za-z0-9-])(?::\d+)?[/?#][^\s)\]}"']*|(?<![A-Za-z0-9@._-])(?:[A-Za-z0-9-]+\.)+(?:com|net|org|edu|gov|mil|io|co|me|app|dev|gg|xyz|link|site|online|info|biz|ee|tv|fm|ai|so|to|ly|be|gl|id|us|uk|ca|au|de|fr|jp|in|social|chat|world|life|club|live|page|space|tech|store|shop|blog|news|today|fun|pro|name)(?![A-Za-z0-9_-]|\.[A-Za-z0-9-])(?::\d+)?(?:[/?#][^\s)\]}"']*)?/gi;
 
 const OUTFIT_COLORS =
@@ -310,10 +310,16 @@ export function sanitizeArrivalCue(text: string, lastNames: readonly string[] = 
     .replace(PII_EMAIL_RX, "")
     .replace(PII_HANDLE_RX, "")
     .replace(PII_URL_RX, "");
+  const foldName = (value: string) => value.normalize("NFD").replace(/\p{Mn}/gu, "").replace(/[\u2018\u2019\u02bc]/g, "'").toLowerCase();
   for (const last of lastNames) {
     const clean = last.trim();
     if (clean.length < 2) continue;
     out = out.replace(new RegExp(`\\b${escapeRegex(clean)}\\b`, "gi"), "");
+    // The same last name typed with or without its accents ("Garcia" for "García") is the same name.
+    const folded = foldName(clean);
+    if (!/\s/.test(clean)) {
+      out = out.replace(/[\p{L}\p{M}'\u2019-]+/gu, token => foldName(token) === folded ? "" : token);
+    }
   }
   return out.replace(/\s+/g, " ").trim().slice(0, 80);
 }
