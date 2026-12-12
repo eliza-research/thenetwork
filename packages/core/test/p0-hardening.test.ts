@@ -1002,3 +1002,37 @@ describe("work-email webhook response values", () => {
     expect(audits[0]?.ok).toBe(true);
   });
 });
+
+describe("safety actions resolve the member's city runtime", () => {
+  it("hold on a non-default-city member applies in their runtime; reports merge runtimes", async () => {
+    const held: string[] = [];
+    const mkRt = (id: string, city: string, members: string[], reports: unknown[]) => ({
+      id, city, app: { id: "slop" }, unit: {},
+      readState: async (fn: (n: any) => unknown) => fn({ safetyReports: () => reports }),
+      unitOfWork: async (fn: (n: any) => unknown) => fn({
+        holdMember: (memberId: string) => {
+          if (!members.includes(memberId)) return { ok: false, reason: "unknown_member" };
+          held.push(`${id}:${memberId}`);
+          return { ok: true };
+        },
+      }),
+      scoped: async () => [],
+    });
+    const nyc = mkRt("slop:nyc", "nyc", [], [{ id: "r-nyc", at: 1 }]);
+    const la = mkRt("slop:la", "la", ["m-la"], [{ id: "r-la", at: 2 }]);
+    const fakeService = {
+      runtimes: new Map([["slop:nyc", nyc], ["slop:la", la]]),
+      runtimeOfMember: async () => la,
+      personOfMember: async () => undefined,
+      membersOfPerson: NetworkService.prototype["membersOfPerson" as never],
+      audited: async (_rt: unknown, _u: unknown, _t: unknown, _d: unknown, fn: () => unknown) => fn(),
+      clock: new SimClock(Date.UTC(2026, 11, 2)),
+    };
+    const user = { id: "staff-1", roles: ["safety@slop"], grants: [{ role: "safety", app: "slop" }], via: "token" };
+    const res = await (NetworkService.prototype as any).hold.call(fakeService, user, nyc, "m-la", "credible report");
+    expect(res.ok).toBe(true);
+    expect(held).toEqual(["slop:la:m-la"]);
+    const reports = await (NetworkService.prototype as any).safetyReports.call(fakeService, nyc);
+    expect(reports.map((r: { id: string }) => r.id).sort()).toEqual(["r-la", "r-nyc"]);
+  });
+});
