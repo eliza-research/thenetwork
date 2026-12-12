@@ -38,18 +38,20 @@ const personalRelationships = {
 const namedVouch = /\b[Mm]y (?:(?:(?:older|younger|elder|little|big|baby|twin)[- ]|(?:step|half)[- ]?)(?=(?:sister|brother) ))?(best friend|close friend|old friend|childhood friend|good friend|dear friend|longtime friend|long-time friend|long time friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister-in-law|brother-in-law|mother-in-law|father-in-law|daughter-in-law|son-in-law|stepmother|stepfather|stepdaughter|stepson|granddaughter|grandson|grandparent|grandchild|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse|partner|girlfriend|boyfriend|fiancé|fiancée|fiance|fiancee) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
-const restOfRequest = /^\s*(?:to (?:the network|join))?\s*(?:please)?\s*$/i;
+const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?please)?$/i;
 
 /** A concrete first name coupled to a direct request, with no phone number or third-party profile. */
-export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
-  for (const clause of body.normalize("NFKC").split(/[.!?;\n]+/)) {
-    const vouch = namedVouch.exec(clause.trim());
+export function directInviteVouch(body: string, purpose: "request" | "privacy" = "request"): Pick<MemberInviteRequest, "firstName" | "relationship"> | undefined {
+  const clauses = body.normalize("NFKC").split(/[.!?;\n]+/).map(clause => clause.trim()).filter(Boolean);
+  for (const trimmed of clauses) {
+    const vouch = namedVouch.exec(trimmed);
     if (!vouch) continue;
     const [whole, relationship, firstName] = vouch;
-    const trimmed = clause.trim();
     const before = trimmed.slice(0, vouch.index);
     const after = trimmed.slice(vouch.index + whole.length);
-    if ((requestBeforeVouch.test(before) && restOfRequest.test(after)) || (vouch.index === 0 && requestAfterVouch.test(after))) {
+    const suffix = restOfRequest.exec(after.trim());
+    const direct = requestBeforeVouch.test(before) && suffix && (!suffix[1] || clauses.length === 1 || purpose === "privacy");
+    if (direct || (vouch.index === 0 && requestAfterVouch.test(after))) {
       return { firstName: firstName!, relationship: personalRelationships[relationship as keyof typeof personalRelationships] };
     }
   }
