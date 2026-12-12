@@ -1237,10 +1237,14 @@ const TARGET_CITY_STOP = new Set([
 
 /** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
 export function extractTargetCity(body: string): string | undefined {
-  const eventCity = /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu;
+  // A three-word city whose last word is a place suffix ("San Luis Obispo",
+  // "Palm Beach Gardens", "Hilton Head Island") reads whole, not truncated to
+  // a different two-word place.
+  const cityName = String.raw`(?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+(?:City|Island|Gardens|Obispo|Palms|Prussia|Beach|Springs|Falls|Rapids|Harbor|Heights))?(?![\p{L}\p{M}0-9])`;
+  const eventCity = new RegExp(String.raw`\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+(${cityName})`, "gu");
   const patterns = [
-    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu,
-    /\b(?:new\s+to|new\s+in|visiting)\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu,
+    new RegExp(String.raw`\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+(${cityName})`, "gu"),
+    new RegExp(String.raw`\b(?:new\s+to|new\s+in|visiting)\s+(${cityName})`, "gu"),
     eventCity,
   ];
   const lower = body.replace(/[\s\S]/gu, ch => { const l = ch.toLowerCase(); return l.length === ch.length ? l : ch; });
