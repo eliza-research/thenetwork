@@ -189,7 +189,12 @@ export interface MeetupCoordState {
 
 const PII_PHONE_RX = /(?:\+?\d[\d\s().-]{6,}\d)/g;
 const PII_EMAIL_RX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const PII_HANDLE_RX = /(?:^|\s)@[A-Za-z0-9_.]{2,}/g;
+// A handle glued to punctuation ("(@john_doe)", "ig:@john_doe") is still a
+// handle; only a word character before "@" (an email local part, already
+// stripped above) keeps it from counting. Hyphens are allowed inside so
+// "@john-doe" is removed whole instead of leaving "-doe" behind, and the
+// handle must end alphanumeric so a trailing sentence period survives.
+const PII_HANDLE_RX = /(?<![A-Za-z0-9_])@[A-Za-z0-9_][A-Za-z0-9_.-]*[A-Za-z0-9_]/g;
 const PII_URL_RX = /https?:\/\/\S+|www\.\S+/gi;
 
 const OUTFIT_COLORS =
