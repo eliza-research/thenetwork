@@ -9,6 +9,12 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
     ["packages/network/test/review-judge.integration.test.ts", "a request counter at NETWORK_REVIEW_JUDGE_MAX_REQUESTS makes no call and holds the item as request limit reached"],
     ["packages/network/test/pass2-safety-and-perf.test.ts", "LLMBudget UTC day-rollover refreshes spend and seeds request count from cost_ledger before tick"],
   ],
+  "LT-CORE-15": [
+    ["packages/network/test/venue-swap-notice-claim.integration.test.ts", "a private venue objection sends only a neutral peer notice"],
+    ["packages/network/test/venue-swap-notice-claim.integration.test.ts", "a private venue objection accepts a direct request to move"],
+    ["packages/network/test/venue-swap-notice-claim.integration.test.ts", "a queued venue-swap notice rechecks the seat and the venue (peer dropped)"],
+    ["packages/network/test/venue-swap-notice-claim.integration.test.ts", "a queued venue-swap notice rechecks the seat and the venue (venue swapped again)"],
+  ],
   "LT-CORE-23": [
     ["packages/network/test/pass3-journeys-coordination.test.ts", "unanchored emergency and panic texts trigger statesImmediateDanger while benign texts do not"],
     ["packages/network/test/service-safety.test.ts", "a shared signed safety clarification returns to its exact pending report"],
@@ -62,6 +68,8 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
     ["sites/test/signup-model.test.ts", "every plugin snapshot replays every path of the agentSignup model"],
   ],
   "LT-OBS-02": [
+    ["apps/observatory/test/staff.test.ts", "per-command and per-route role checks on the server"],
+    ["apps/observatory/test/staff.test.ts", "matching switch and config history: admin only, with the staff id"],
     ["packages/platform/test/db.test.ts", "row-level security: each app's console role reads its own rows only; the service role writes only its app"],
     ["apps/observatory/test/staff.test.ts", "an analyst's members carry no age band: no age, minor flag, under-13 decline, weekly or calendar opt-in or community"],
     ["apps/observatory/test/staff.test.ts", "PII reveal: safety or admin, with a reason, for 5, 10 or 15 minutes only; audited before data; staff access shown on the member"],
@@ -162,13 +170,15 @@ export const needsCaseEvidence = (key: ProbeKey) =>
   sharedSuites.has(key) || key === "llm_live_roundtrip" || key === "marketing_live_probe";
 
 export function evaluateCase(def: CaseDefinition, raw: ProbeResult): ProbeResult {
-  if (raw.status !== "passed" || !needsCaseEvidence(def.probeKey)) return raw;
+  if (!needsCaseEvidence(def.probeKey)) return raw;
   const required = caseTests[def.id];
+  if (raw.status !== "passed" && !(raw.status === "failed" && required && raw.assertions)) return raw;
   let result = raw;
   if (required) {
     const verified = required.filter(([file, title]) => raw.assertions?.some(([path, name]) => path === file && title === name));
-    if (verified.length !== required.length) return {
-      ...raw, status: "failed", summary: `${def.id} verified ${verified.length}/${required.length} required assertions.`,
+    if (raw.status === "failed" || verified.length !== required.length) return {
+      ...raw, status: "failed",
+      summary: raw.status === "failed" ? raw.summary : `${def.id} verified ${verified.length}/${required.length} required assertions.`,
       needsScriptReview: true, details: { ...raw.details, verified, missing: required.filter(test => !verified.includes(test)) },
     };
     result = { ...raw, summary: `${def.id} verified all ${verified.length} required assertions.`, details: { ...raw.details, verified } };
