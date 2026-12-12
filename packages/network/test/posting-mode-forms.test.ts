@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { parseGigPosting } from "../src/gigs.ts";
-import { parsePosting } from "../src/jobs.ts";
+import { isPostingCommand, parsePosting, postingReplyQualified } from "../src/jobs.ts";
 
 // A post that says the work is done "remotely" or "on site" states the same
 // work mode as "remote" or "on-site", which already parse; dropping the
@@ -20,4 +20,22 @@ test("existing work modes and refusals are unchanged", () => {
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, hybrid in Brooklyn").mode).toBe("hybrid");
   expect(parsePosting("We're hiring a data analyst, $90k-$120k").mode).toBeUndefined();
   expect(parseGigPosting("post a gig: need a mover in Brooklyn $50/hr, not remotely").mode).toBe("onsite");
+});
+
+test("on site keeps the title and gives the job location priority", () => {
+  const post = "Hiring a photographer on site in Brooklyn, working with staff in Williamsburg, $90k-$120k";
+  expect(isPostingCommand(post)).toBe(true);
+  expect(parsePosting(post)).toMatchObject({ title: "photographer", mode: "onsite", area: "brooklyn" });
+  expect(parseGigPosting("Need a developer remotely, $75/hr")).toMatchObject({ title: "developer", mode: "remote" });
+});
+
+test("a refused remote arrangement never counts as an offer", () => {
+  for (const mode of ["onsite", "onsite, WFH", "cannot work remotely", "cannot WFH", "can’t WFH", "not working remotely", "working remotely is not allowed"]) {
+    expect(parsePosting("Hiring a data analyst, $90k-$120k, " + mode).mode).toBe("onsite");
+    expect(parseGigPosting("Need a designer, $50/hr, " + mode).mode).toBe("onsite");
+  }
+  expect(parsePosting("Hiring a data analyst, not remotely or on site").mode).toBeUndefined();
+  expect(parseGigPosting("Need a designer, not remotely or on site").mode).toBeUndefined();
+  expect(postingReplyQualified("yes, not remotely", { mode: "remote" })).toBe(true);
+  expect(postingReplyQualified("yes, not on site", { mode: "onsite" })).toBe(true);
 });
