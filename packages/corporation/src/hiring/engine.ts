@@ -481,6 +481,26 @@ export class HiringComplianceEngine {
     const amountCents = Math.trunc(input.amountCents);
     const feeBps = Math.trunc(input.feeBps ?? 0);
 
+    // The generated billing step throws RangeError past 2^53; a placement amount only had to be
+    // > 0, so Infinity (or a sum overflowing placementBilledCents) reached it and threw out of
+    // this result-returning API — after Treasury had already booked the revenue.
+    const billedTotalAfter =
+      input.kind === "BillingFlatSaas"
+        ? this.state.activeSaasCents + amountCents
+        : this.state.placementBilledCents + amountCents;
+    if (
+      !Number.isSafeInteger(amountCents) ||
+      !Number.isSafeInteger(feeBps) ||
+      (amountCents > 0 && !Number.isSafeInteger(billedTotalAfter))
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_BILLING_AMOUNT",
+        reason: `Employer billing amount (${input.amountCents}c, ${input.feeBps ?? 0}bps) must be a finite whole number of cents within exact integer range.`,
+        state: this.getState(),
+      };
+    }
+
     if (input.invoiceId && this.invoiceIds.has(input.invoiceId)) {
       return {
         ok: false,
