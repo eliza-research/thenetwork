@@ -536,6 +536,9 @@ export async function handleEventsRequest(
     const eventId = url.searchParams.get("event_id") ?? url.searchParams.get("event_api_id") ?? "";
     const guestId = url.searchParams.get("id") ?? url.searchParams.get("guest_id") ?? url.searchParams.get("guest_api_id") ?? "";
     const ev = eventId ? l2.events.get(eventId) : undefined;
+    if (ev && ev.site !== "luma") {
+      return { service: "luma", response: jsonResponse({ error: "guest_not_found", eventId, guestId }, 404) };
+    }
     const candidates = ev ? ev.guests : [...l2.events.values()].flatMap((e) => e.guests);
     const found = candidates.find((g) => g.id === guestId || g.email === guestId);
     if (!found) {
@@ -589,7 +592,7 @@ export async function handleEventsRequest(
     const guestId = strField(body, "guest_id", "") || strField(body, "guest_api_id", "") || strField(body, "id", "");
     const status = strField(body, "status", "approved") as SeedEventGuest["status"];
     const ev = l2.events.get(eventId);
-    if (!ev) {
+    if (!ev || ev.site !== "luma") {
       return { service: "luma", response: jsonResponse({ error: "event_not_found", eventId }, 404) };
     }
     const idx = ev.guests.findIndex((g) => g.id === guestId);
