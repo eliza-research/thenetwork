@@ -37,7 +37,7 @@ import { standingIntentPhaseAt } from "../../core/src/standing-intent.ts";
 import { homeHelpOfferChangeAllowed } from "../../core/src/generated/boundedHelp.ts";
 import { projectInvitationWelcome, projectRemoteInvitationNotice } from "../../core/src/generated/invitationJoinProjection.ts";
 import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, type BirthChoice, type UnclearBirthDate } from "../src/classify.ts";
+import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, isBirthChoiceReply, type UnclearBirthDate, unclearBirthDateAnswer } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
 import { contributionHistoryReply, contributionHistoryRequest } from "./contribution-history.ts";
@@ -162,7 +162,7 @@ import { detectKeyword as platformKeyword, keywordEvent, leaveTarget, type Keywo
 import { devShortcutsAllowed, isProduction, MIN_SECRET_LENGTH, platformEnv, type Env } from "../../platform/src/env.ts";
 import { keyedHash, maskPhone, normalizePhone, safeEqual } from "../../platform/src/phone.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { ageOnDay, birthKeyUsable, confirmedUnderage, textUseAllowedAtAge } from "../../core/src/generated/memberAge.ts";
+import { ageOnDay, confirmedUnderage, textUseAllowedAtAge } from "../../core/src/generated/memberAge.ts";
 import type { Membership, PeopleStore, PendingText, Person, SignupBirth } from "../../platform/src/store.ts";
 import { createPublicApi, type HomeHelpVenueAnswer, type HomeHelpVenueRequest, type MemberParticipation, type PublicApi, type PublicApiOptions } from "../../platform/src/api.ts";
 import { otpProviderFromEnv } from "../../platform/src/otp.ts";
@@ -489,15 +489,13 @@ const JOIN_FILLER = new Set(["hi", "hey", "hello", "yo", "im", "i'm", "i", "am",
   "um", "uh", "yeah", "go", "by", "hola", "llamo", "soy", "mi", "nombre", "es"]);
 
 const TWO_DIGIT_DATE_RX = /(?<![\w/.-])(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?![\w/-]|\.\d)/g;
-const TWO_DIGIT_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-function pendingBirthChoice(p: PendingText | undefined): BirthChoice | undefined {
+function pendingBirthChoice(p: PendingText | undefined, dayKey: number): UnclearBirthDate | undefined {
   if (!p || p.age !== null || p.birthDate == null) return undefined;
   const year = Math.floor(p.birthDate / 10000);
   const month = Math.floor(p.birthDate / 100) % 100;
   const day = p.birthDate % 100;
-  if (month < 1 || month > 12 || day < 1 || day > 12 || month === day) return undefined;
-  return { monthFirstKey: p.birthDate, dayFirstKey: year * 10000 + day * 100 + month };
+  return unclearBirthDateAnswer(`${month}/${day}/${year}`, dayKey);
 }
 
 function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number; birthAge?: number; unclear?: UnclearBirthDate; rest: string } {
@@ -510,14 +508,8 @@ function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number
   // Two-digit years <= currentYY (e.g. 3/15/10) are ambiguous between 19xx and 20xx/minors and require a 4-digit year.
   if (yy <= currentYear % 100) return { rest: text };
   const year = 1900 + yy;
-  const rest = `${text.slice(0, m.index ?? 0)} ${text.slice((m.index ?? 0) + m[0].length)}`.trim();
-  const keyFirst = first >= 1 && first <= 12 && second >= 1 && second <= 31 ? BirthDay.birthKeyOfParts(year, first, second) : undefined;
-  const keySecond = second >= 1 && second <= 12 && first >= 1 && first <= 31 ? BirthDay.birthKeyOfParts(year, second, first) : undefined;
-  const usableFirst = keyFirst !== undefined && birthKeyUsable(keyFirst, dayKey) ? keyFirst : undefined;
-  const usableSecond = keySecond !== undefined && birthKeyUsable(keySecond, dayKey) ? keySecond : undefined;
-  if (usableFirst && usableSecond && usableFirst !== usableSecond) return { unclear: { monthFirst: `${TWO_DIGIT_MONTHS[first - 1]} ${second}, ${year}`, dayFirst: `${TWO_DIGIT_MONTHS[second - 1]} ${first}, ${year}`, monthFirstKey: usableFirst, dayFirstKey: usableSecond }, rest }; const chosen = usableFirst ?? usableSecond;
-  if (chosen === undefined) return { rest: text };
-  return { birthDate: chosen, birthAge: ageOnDay(chosen, dayKey), rest };
+  const expanded = first > 12 ? `${second}/${first}/${year}` : `${first}/${second}/${year}`;
+  return birthDateIn(text.replace(TWO_DIGIT_DATE_RX, expanded), dayKey);
 }
 
 const formatJoinName = (word: string) =>
@@ -582,15 +574,28 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   let age = stated.age ?? ageOnly;
   if (age === undefined) age = bareJoinAge(nameText, appWords);
   if (age !== undefined && !(age > 0 && age < 120)) age = undefined;
-  const birthKept = found.birthAge !== undefined && joinBirthDateKept(age !== undefined, age ?? 0, found.birthAge, /\d/.test(t));
-  const typedKept = age !== undefined && joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0);
+  const otherNumber = /\d/.test(t);
+  const typedAge = age;
+  const dateFits = (years: number) => joinBirthDateKept(typedAge !== undefined, typedAge ?? 0, years, otherNumber);
+  const birthKept = found.birthAge !== undefined && dateFits(found.birthAge);
+  const choice = found.unclear;
+  const askChoice = choice && [choice.monthFirstKey, choice.dayFirstKey].every(key => dateFits(ageOnDay(key, dayKey)));
+  const typedKept = age !== undefined && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
   const birthDate = birthKept ? found.birthDate : undefined;
   age = lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : undefined);
-  const unclear = found.unclear && age === undefined ? { unclearDate: found.unclear } : {};
+  const unclear = askChoice && age === undefined ? { unclearDate: choice } : {};
   if (!nameOk && age === undefined) return { ...unclear, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
   const words = nameText.replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
   const name = ageOnly === undefined ? words.find(w => isJoinNameToken(w, appWords)) : undefined;
   return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...unclear, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+}
+
+function pendingJoinAnswer(text: string, appWords: readonly string[], dayKey: number, pending: PendingText | undefined): ReturnType<typeof parseJoinText> {
+  const choice = pendingBirthChoice(pending, dayKey);
+  if (!choice) return parseJoinText(text, appWords, !!pending, dayKey);
+  const birthDate = birthChoiceAnswer(text, choice, dayKey);
+  if (birthDate !== undefined) return { birthDate, age: ageOnDay(birthDate, dayKey) };
+  return isBirthChoiceReply(text) ? { unclearDate: choice } : parseJoinText(text, appWords, true, dayKey);
 }
 
 const JOIN_NAME_COMMANDS = new Set(["cancel", "share", "unshare", "pause", "resume", "confirm", "decline", "block", "report", "leave", "delete", "quit", "unsubscribe", "settings", "menu"]);
@@ -3775,11 +3780,10 @@ export class NetworkService implements RuntimeHost {
     const alreadyInPendingApp = !!pending && mine.some(x => pendingMatchesApp(pending.app, x.app));
     const hasMembership = mine.length > 0;
     const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
-    const pendingChoice = pendingBirthChoice(pending);
-    const answerHasAge = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
-      && (parseJoinText(ev.text, this.appWords(), true, pendingDayKey).age !== undefined
-        || (pendingChoice !== undefined && birthChoiceAnswer(ev.text, pendingChoice, pendingDayKey) !== undefined));
-    const answerCompletesPendingJoin = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
+    const pendingAnswer = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
+      ? pendingJoinAnswer(ev.text, this.appWords(), pendingDayKey, pending) : undefined;
+    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined;
+    const answerCompletesPendingJoin = pendingAnswer !== undefined
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
     const safetyApp = await this.safetyRoute(mine, ev.text, answerHasAge);
@@ -4183,10 +4187,8 @@ export class NetworkService implements RuntimeHost {
     let pending = await this.pendingOf(e164, "join");
     if (pending && !pendingMatchesApp(pending.app, app.id)) pending = undefined;
     const noticeDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
-    const noticeSaid = parseJoinText(ev.text, this.appWords(), !!pending, noticeDayKey);
-    const noticeChoice = pendingBirthChoice(pending);
-    const noticeChosen = noticeSaid.age === undefined && noticeChoice ? birthChoiceAnswer(ev.text, noticeChoice, noticeDayKey) : undefined;
-    const age = noticeSaid.age ?? (noticeChosen === undefined ? undefined : ageOnDay(noticeChosen, noticeDayKey)) ?? pending?.age ?? undefined;
+    const noticeSaid = pendingJoinAnswer(ev.text, this.appWords(), noticeDayKey, pending);
+    const age = noticeSaid.age ?? pending?.age ?? undefined;
     const floor = await this.accounts.lowestAge(e164, person);
     if (!firstContactNoticeAllowed(true, nonMember, banned,
       age === undefined || joinAgeCheck(age, floor, app).ok, floor === undefined || canJoin(floor))) return;
@@ -5606,13 +5608,10 @@ export class NetworkService implements RuntimeHost {
     }
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
-    const said = parseJoinText(ev.text, this.appWords(), !!p, dayKey);
-    const choice = pendingBirthChoice(p);
-    const chosenBirth = said.age === undefined && choice ? birthChoiceAnswer(ev.text, choice, dayKey) : undefined;
-    const chosenAge = chosenBirth === undefined ? undefined : ageOnDay(chosenBirth, dayKey);
-    const age = lowestAge(said.age ?? chosenAge, p?.age);
-    const name = chosenBirth !== undefined ? (p?.name ?? undefined) : (said.name ?? p?.name ?? undefined);
-    const birthDate = said.birthDate ?? chosenBirth ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
+    const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
+    const age = said.unclearDate ? undefined : lowestAge(said.age, p?.age);
+    const name = said.name ?? p?.name ?? undefined;
+    const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
     const ask = invited ? c.invited(app.minJoinAge) : c.joinAsk(app.minJoinAge);
     const floor = await this.accounts.lowestAge(e164, person);

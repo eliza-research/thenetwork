@@ -713,6 +713,11 @@ export type BirthChoice = { monthFirstKey: number; dayFirstKey: number };
 const CHOICE_MONTH_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(?:the\\s+)?(${MONTH_NAME})\\.?\\s*(\\d{1,2})?(?:st|nd|rd|th)?(?:\\s+one)?\\s*[.!]*\\s*$`, "i");
 const CHOICE_DAY_FIRST_RX = new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|ok|okay|sure)[\\s,!.]+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:(?:of|de)\\s+)?(${MONTH_NAME})\\.?\\s*[.!]*\\s*$`, "i");
 
+export function isBirthChoiceReply(body: string): boolean {
+  const text = normText(body);
+  return CHOICE_MONTH_FIRST_RX.test(text) || CHOICE_DAY_FIRST_RX.test(text);
+}
+
 export function birthChoiceAnswer(body: string, choice: BirthChoice, dayKey: number): number | undefined {
   const t = normText(body);
   let month = 0, day: number | undefined;
