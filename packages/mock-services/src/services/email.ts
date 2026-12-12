@@ -432,7 +432,7 @@ export async function handleEmailRequest(
         );
         const byThread = new Map<string, EmailMessageRecord[]>();
         for (const m of msgs) {
-          const tid = m.inReplyTo ?? m.id;
+          const tid = m.threadId ?? m.inReplyTo ?? m.id;
           const list = byThread.get(tid) ?? [];
           list.push(m);
           byThread.set(tid, list);
@@ -464,7 +464,7 @@ export async function handleEmailRequest(
           .filter((m) => m.provider === "agentmail" && agentMailMessageBelongsToInbox(m, inboxId))
           .map((m) => ({
             message_id: m.id,
-            thread_id: m.inReplyTo ?? `thr_${m.id}`,
+            thread_id: m.threadId ?? m.inReplyTo ?? `thr_${m.id}`,
             inbox_id: m.inboxId ?? inboxId,
             from: m.from,
             to: m.to,
@@ -592,6 +592,7 @@ export async function handleEmailRequest(
   let html: string | undefined;
   let inboxId: string | undefined;
   let inReplyTo: string | undefined;
+  let parentThreadId: string | undefined;
 
   if (provider === "resend" && subPath === "/emails") {
     from = strField(body, "from", "ops@ntwrk.party");
@@ -640,6 +641,7 @@ export async function handleEmailRequest(
       const parentId = decodeURIComponent(amReplyMatch[2]!);
       const parent = ctx.state.emailMessages.get(parentId);
       inReplyTo = parent?.inReplyTo ?? parentId;
+      parentThreadId = parent?.threadId;
       const toRaw = body.to;
       to = Array.isArray(toRaw)
         ? toRaw.map(String)
@@ -672,7 +674,7 @@ export async function handleEmailRequest(
   }
 
   const id = ctx.registry.nextId(ctx.state, provider.slice(0, 2));
-  const threadId = inReplyTo ?? ctx.registry.nextId(ctx.state, "thr");
+  const threadId = parentThreadId ?? inReplyTo ?? ctx.registry.nextId(ctx.state, "thr");
   const msg: EmailMessageRecord = {
     id,
     provider,
@@ -683,6 +685,7 @@ export async function handleEmailRequest(
     html,
     ...(inboxId ? { inboxId } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
+    threadId,
     idempotencyKey,
     status: "sent",
     opened: false,
