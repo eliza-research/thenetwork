@@ -279,42 +279,51 @@ export async function handleProfessionalWeb(
             : [];
 
       let banner: string | undefined;
-      if (method === "POST") {
-        const form = await parseFormBody(req);
-        const note = (form.message || form.note || "").trim();
-        const invId = ctx.registry.nextId(ctx.state, "li_inv");
-        const invitee = worldPerson?.linkedin.urn ?? `urn:li:person:${displayHandle}`;
-        ctx.state.linkedinInvitations.set(invId, {
-          id: invId,
-          invitee,
-          handle: displayHandle,
-          ...(note ? { message: note } : {}),
-          status: "pending",
-          createdAtMs: nowMs,
-          updatedAtMs: nowMs,
-        });
-        if (ctx.state.livingWorld.isEnabled()) {
-          ctx.state.livingWorld.onLinkedInInvite({
-            invitee,
-            handle: displayHandle,
-            message: note || undefined,
-            invitationId: invId,
-            nowMs,
-          });
-        }
-        banner = `Connection request sent to ${displayName} (@${displayHandle}).`;
-      }
-
-      const existingConn = ctx.state.linkedinConnections.get(displayHandle);
+      const existingConn = [...ctx.state.linkedinConnections.values()].find(
+        (c) => c.handle === displayHandle || c.urn === worldPerson?.linkedin.urn,
+      );
       const latestInv = [...ctx.state.linkedinInvitations.values()]
-        .filter((i) => (i.handle ?? i.toHandle ?? "").toLowerCase() === displayHandle.toLowerCase())
+        .filter((i) => i.handle === displayHandle || i.invitee === worldPerson?.linkedin.urn)
         .pop();
-      const connStatus =
+      let connStatus =
         citizen?.state.linkedinConnection ??
         (ctx.state.livingWorld.isEnabled() && worldPerson && worldPerson.linkedin.connectionStatus !== "none"
           ? worldPerson.linkedin.connectionStatus
           : undefined) ??
         (existingConn ? "accepted" : latestInv?.status ?? "none");
+      if (method === "POST") {
+        const form = await parseFormBody(req);
+        const note = (form.message || form.note || "").trim();
+        if (connStatus === "accepted" || connStatus === "1st") {
+          banner = `Already connected with ${displayName} (@${displayHandle}).`;
+        } else if (connStatus === "pending" && latestInv?.status === "pending") {
+          latestInv.updatedAtMs = nowMs;
+          banner = `Connection request re-sent to ${displayName} (@${displayHandle}).`;
+        } else {
+          const invId = ctx.registry.nextId(ctx.state, "li_inv");
+          const invitee = worldPerson?.linkedin.urn ?? `urn:li:person:${displayHandle}`;
+          ctx.state.linkedinInvitations.set(invId, {
+            id: invId,
+            invitee,
+            handle: displayHandle,
+            ...(note ? { message: note } : {}),
+            status: "pending",
+            createdAtMs: nowMs,
+            updatedAtMs: nowMs,
+          });
+          if (ctx.state.livingWorld.isEnabled()) {
+            ctx.state.livingWorld.onLinkedInInvite({
+              invitee,
+              handle: displayHandle,
+              message: note || undefined,
+              invitationId: invId,
+              nowMs,
+            });
+          }
+          connStatus = "pending";
+          banner = `Connection request sent to ${displayName} (@${displayHandle}).`;
+        }
+      }
       const connectControl = citizen
         ? connStatus === "pending"
           ? `<form method="POST" action="/web/linkedin/in/${escapeHtml(displayHandle)}/connect" aria-label="Withdraw connection request">
