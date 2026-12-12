@@ -907,8 +907,8 @@ function slotsIn(text: string): Slot[] {
   const weekdayEve = /\bweek ?nights?\b|\bweekdays?\s+(?:evenings?|nights?)\b|\bweekdays?\s+(?:mornings?|afternoons?)\s+and\s+(?:evenings?|nights?)\b|\b(?:evenings?|nights?)\s+on\s+weekdays?\b|\bafter work\b/.test(text);
   if (weekdayEve || (/\bweekdays?\b/.test(text) && !weekdayDay)) WEEKNIGHTS.forEach(s => out.add(s));
   if (/\bweekends?\b/.test(text)) {
-    const weekendDay = /\bweekends?[\s,]+(?:days|afternoons?|mornings?|daytime)\b|\bweekends?\s+(?:evenings?|nights?)\s+and\s+(?:days|afternoons?|mornings?|daytime)\b|\b(?:days|afternoons?|mornings?|daytime)\s+on\s+(?:the\s+)?weekends?\b/.test(text);
-    const weekendEve = /\bweekends?[\s,]+(?:nights?|evenings?)\b|\bweekends?\s+(?:days|afternoons?|mornings?|daytime)\s+and\s+(?:evenings?|nights?)\b|\b(?:evenings?|nights?)\s+on\s+(?:the\s+)?weekends?\b/.test(text);
+    const weekendDay = /\bweekends?[\s,]+(?:days|afternoons?|mornings?|daytime)\b|\bweekends?[\s,]+(?:evenings?|nights?)\s+and\s+(?:days|afternoons?|mornings?|daytime)\b|\b(?:days|afternoons?|mornings?|daytime)\s+on\s+(?:the\s+)?weekends?\b/.test(text);
+    const weekendEve = /\bweekends?[\s,]+(?:nights?|evenings?)\b|\bweekends?[\s,]+(?:days|afternoons?|mornings?|daytime)\s+and\s+(?:evenings?|nights?)\b|\b(?:evenings?|nights?)\s+on\s+(?:the\s+)?weekends?\b/.test(text);
     if (weekendDay) { out.add("sat_day"); out.add("sun_day"); }
     if (weekendEve) { out.add("sat_eve"); out.add("sun_eve"); }
     if (!weekendDay && !weekendEve) WEEKEND.forEach(s => out.add(s));
