@@ -221,7 +221,18 @@ export async function handleCorpDemandExchangeRequest(
     }
 
     const memberId = strField(body, "memberId", "adult_member").trim();
-    const bidCents = Math.max(0, Math.round(numField(body, "bidCents", 150)));
+    const bidCents = Math.round(numField(body, "bidCents", 150));
+    if (bidCents < 0) {
+      const reason = `Stage 2 commercial bid bidCents=${bidCents} is below the minimum bid floor of 0.`;
+      st.rejectedAttempts.push({ code: "BID_BELOW_FLOOR", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "BID_BELOW_FLOOR", minBidCents: 0, bidCents, error: reason };
+      idem.save(422, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 422),
+        responseSummary: { code: "BID_BELOW_FLOOR", bidCents },
+      };
+    }
 
     // Deterministic 10% holdout bucket (0..99; < 10 is holdout_organic).
     const explicitBucket = typeof body.holdoutBucket === "number" ? Math.floor(body.holdoutBucket) : undefined;
