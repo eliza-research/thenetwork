@@ -51,13 +51,13 @@ async function fundedProposalId(): Promise<string> {
     amountCents: 200_000,
     text: "We can do $2,000 for the salon.",
   });
-  expect(counter.status).toBe(201);
+  expect(counter.status).toBe(200);
   const accept = await post(`/mock/corp/sponsorship/proposals/${proposalId}/messages`, {
     from: "agent",
     kind: "accept",
     text: "Accepted at $2,000.",
   });
-  expect(accept.status).toBe(201);
+  expect(accept.status).toBe(200);
   const escrow = await post(`/mock/corp/sponsorship/proposals/${proposalId}/escrow`, {
     amountCents: 220_000,
   });
@@ -104,7 +104,7 @@ describe("corp sponsorship proof resubmit", () => {
     expect(release.status).toBe(200);
     expect(release.json.proposal.status).toBe("paid");
     expect(release.json.proposal.escrowStatus).toBe("released");
-    expect(release.json.payoutCents).toBe(200_000);
-    expect(release.json.refundCents).toBe(20_000);
+    expect(release.json.proposal.payoutReleasedCents).toBe(200_000);
+    expect(release.json.proposal.refundCents).toBe(20_000);
   });
 });
