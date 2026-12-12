@@ -273,7 +273,7 @@ export function canonicalizeLegacyTag(raw: string): string | null {
   }
   if (low.startsWith("peon:skill:") || low.startsWith("business:skill:") || low.startsWith("peon:must:") || low.startsWith("business:must:") || low.startsWith("peon:nice:") || low.startsWith("business:nice:")) {
     const parts = low.split(":");
-    const skill = parts[2];
+    const skill = parts.length === 3 ? parts[2] : undefined;
     if (skill && TAG_BY_ID.has(`skill:${skill}`)) return `skill:${skill}`;
   }
   if (low.startsWith("dealbreaker:")) {
