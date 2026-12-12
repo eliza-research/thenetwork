@@ -230,7 +230,7 @@ export class ApprovedDocumentDataRoomCopilot {
   }
 
   getAuditLog(): readonly DataRoomCopilotAuditEntry[] {
-    return this.auditLog;
+    return this.auditLog.map((e) => ({ ...e }));
   }
 
   listApprovedDocIds(): string[] {
@@ -262,6 +262,15 @@ export class ApprovedDocumentDataRoomCopilot {
         ok: false,
         code: "LEAK_BLOCKED",
         reason: "Approved data-room document failed LeakGuard PII screening.",
+      };
+    }
+    // Re-registering an id would silently swap the founder-approved content (and its hash)
+    // that the allowlist and past audit entries refer to.
+    if (this.approvedDocs.has(docId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_DOC_ID",
+        reason: `Data-room document '${docId}' is already on the approved allowlist.`,
       };
     }
     const doc: ApprovedDataRoomDoc = {
