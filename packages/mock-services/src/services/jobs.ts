@@ -593,7 +593,7 @@ export async function handleJobsRequest(
     const page = Math.max(1, Number(adzunaMatch[2] ?? "1") || 1);
     const where = url.searchParams.get("where") ?? "";
     const what = url.searchParams.get("what") ?? "";
-    const perPage = Math.max(1, Math.min(50, Number(url.searchParams.get("results_per_page") ?? "20") || 20));
+    const perPage = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get("results_per_page") ?? "20") || 20)));
     const allMatched = filterJobs(l2.jobs.values(), {
       city: where,
       keywords: what,
@@ -635,7 +635,7 @@ export async function handleJobsRequest(
   if (path === "/jobs/indeed/v1/search" && method === "GET") {
     const city = url.searchParams.get("city") ?? url.searchParams.get("l") ?? "";
     const keywords = url.searchParams.get("q") ?? url.searchParams.get("keywords") ?? "";
-    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get("limit") ?? "20") || 20)));
     const matched = filterJobs(l2.jobs.values(), { city, keywords, limit }).map(formatMcpJob);
     return {
       service: "jobs",
