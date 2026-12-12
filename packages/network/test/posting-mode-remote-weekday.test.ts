@@ -15,3 +15,9 @@ test("a plain remote statement still reads as remote", () => {
   expect(parsePosting("We're hiring a data analyst, hybrid or remote, $90k-$120k").mode).toBe("remote");
   expect(parsePosting("We're hiring a data analyst, hybrid in Brooklyn, $90k-$120k").mode).toBe("hybrid");
 });
+
+test("a split remote/onsite week reads as hybrid", () => {
+  expect(parsePosting("We're hiring a data analyst, 2 days remote, 3 days onsite, $90k-$120k, Brooklyn").mode).toBe("hybrid");
+  expect(parsePosting("We're hiring a data analyst, remote 2 days a week, onsite 3 days a week, $90k-$120k, Brooklyn").mode).toBe("hybrid");
+  expect(parsePosting("We're hiring a data analyst, 3 days in office, 2 days WFH, $90k-$120k, Brooklyn").mode).toBe("hybrid");
+});
