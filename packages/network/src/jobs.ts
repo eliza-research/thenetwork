@@ -110,9 +110,11 @@ function payRange(text: string): [number, number] | undefined {
     const amounts = [hit[1]!, hit[2]!];
     if (!amounts.some(amount => /[$k]/i.test(amount))) continue;
     const sharedK = amounts.some(amount => /k$/i.test(amount.trim()));
-    const [low, high] = amounts.map(amount => {
-      const value = Number(amount.replace(/[$,\sk]/gi, ""));
-      return /k$/i.test(amount.trim()) || (sharedK && value < 1000 && !amount.includes(",")) ? value : value / 1000;
+    const values = amounts.map(amount => Number(amount.replace(/[$,\sk]/gi, "")));
+    const fullScale = values.some(value => value >= 10_000);
+    const [low, high] = amounts.map((amount, index) => {
+      const value = values[index]!;
+      return /k$/i.test(amount.trim()) || ((sharedK || fullScale) && value < 1000 && !amount.includes(",")) ? value : value / 1000;
     }) as [number, number];
     // spec/postingPolicy.md, "The low end of the pay range comes first"
     if (payRangeAllowed(low, high)) return [low, high];
@@ -253,9 +255,8 @@ export function parsePosting(body: string): PostingDraft {
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not (?:available|provided|offered)|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:(?:offer|provide) (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
   else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes|provided|offered)\b|\b(?:we(?: are)?|can|will)\s+(?:offer|provide|offering|providing)\s+(?:visa\s+)?sponsorship\b/i.test(t)) d.sponsors = true;
-  const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");
-  if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
-  else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
+  if (/\bfull[- ]time\b/i.test(roleText)) d.jobType = "full_time";
+  else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
   else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
   const zoneText = t
