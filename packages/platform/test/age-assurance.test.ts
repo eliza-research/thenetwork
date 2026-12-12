@@ -1,0 +1,239 @@
+// spec/memberAge.md, "Story: Protect minors on the platform"
+// spec/friendIntroAge.md, "Story: Introduce a minor for friendship only to people close in age"
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { MINUTE, SimClock } from "../../core/src/clock.ts";
+import {
+  AGE_ASSURANCE_TWIN_SECRET,
+  startMockServices,
+  type MockServicesServer,
+} from "../../mock-services/src/index.ts";
+import {
+  AgeVelocityMonitor,
+  assertZeroBiometricRetention,
+  BiometricRetentionProhibitedError,
+  evaluateTeenLanePublicEnabled,
+  HttpAgeAssuranceAdapter,
+  MemoryAgeAssuranceAdapter,
+} from "../src/age-assurance.ts";
+
+const START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
+
+describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)", () => {
+  let mockServer: MockServicesServer;
+  let serverClock: SimClock;
+
+  beforeAll(async () => {
+    serverClock = new SimClock(START_MS);
+    mockServer = await startMockServices({
+      port: 0,
+      seed: 1684,
+      clock: serverClock,
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await mockServer?.stop();
+  });
+
+  test("rejects raw government ID scans and biometric templates locally and on the loopback twin", async () => {
+    expect(() =>
+      assertZeroBiometricRetention({
+        subjectId: "u1",
+        idImage: "data:image/jpeg;base64,/9j/4AAQ",
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    expect(() =>
+      assertZeroBiometricRetention({
+        subjectId: "u1",
+        nested: { faceEmbedding: [0.1, 0.2, 0.3] },
+      }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    // Loopback HTTP twin must refuse biometric/ID payloads with 400 BIOMETRIC_OR_RAW_ID_PROHIBITED.
+    const res = await fetch(`${mockServer.url}/mock/age-assurance/attest`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        subjectId: "person_bio_attack",
+        method: "yoti_kid_zero_storage",
+        claimedBirthDate: "1998-05-10",
+        biometricTemplate: "raw-face-template-bytes",
+      }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { ok: boolean; code: string };
+    expect(body.ok).toBe(false);
+    expect(body.code).toBe("BIOMETRIC_OR_RAW_ID_PROHIBITED");
+  });
+
+  test("HttpAgeAssuranceAdapter issues and verifies signed zero-retention tokens, blocks tampering, expiry, and replay", async () => {
+    const adapter = new HttpAgeAssuranceAdapter({
+      baseUrl: `${mockServer.url}/mock/age-assurance`,
+      clock: serverClock,
+      secret: AGE_ASSURANCE_TWIN_SECRET,
+    });
+
+    // Adult 18+ attestation
+    const adultToken = await adapter.requestAttestation({
+      subjectId: "adult_person_1",
+      method: "yoti_kid_zero_storage",
+      claimedBirthDate: "1996-04-12",
+    });
+    expect(adultToken.ageBand).toBe("adult_18_plus");
+    expect(adultToken.signature).toHaveLength(64);
+    const adultVerified = await adapter.verifyToken(adultToken);
+    expect(adultVerified.ok).toBe(true);
+    expect(adultVerified.canJoinPlatform).toBe(true);
+    expect(adultVerified.isMinorBand).toBe(false);
+    expect(adultVerified.canBeAdultMatched).toBe(true);
+
+    // Replay of the same token nonce MUST fail with token_replayed.
+    const replay = await adapter.verifyToken(adultToken);
+    expect(replay.ok).toBe(false);
+    expect(replay.reason).toBe("token_replayed");
+
+    // Tampered ageBand (minor -> adult_18_plus) MUST fail signature check.
+    const minorToken = await adapter.requestAttestation({
+      subjectId: "minor_person_1",
+      method: "on_device_facial_estimation",
+      claimedBirthDate: "2010-08-15",
+    });
+    expect(minorToken.ageBand).toBe("minor_13_17");
+    const tampered = await adapter.verifyToken({ ...minorToken, ageBand: "adult_18_plus" });
+    expect(tampered.ok).toBe(false);
+    expect(tampered.reason).toBe("invalid_signature");
+
+    // Genuine minor token verifies as joinable minor (not adult-matched).
+    const minorVerified = await adapter.verifyToken(minorToken);
+    expect(minorVerified.ok).toBe(true);
+    expect(minorVerified.canJoinPlatform).toBe(true);
+    expect(minorVerified.isMinorBand).toBe(true);
+    expect(minorVerified.canBeAdultMatched).toBe(false);
+
+    // Under-13 token verifies as NOT joinable.
+    const childToken = await adapter.requestAttestation({
+      subjectId: "child_person_1",
+      method: "carrier_telco_age",
+      claimedBirthDate: "2015-03-01",
+    });
+    expect(childToken.ageBand).toBe("under_13");
+    const childVerified = await adapter.verifyToken(childToken);
+    expect(childVerified.ok).toBe(true);
+    expect(childVerified.canJoinPlatform).toBe(false);
+    expect(childVerified.isMinorBand).toBe(true);
+
+    // Expired token rejected via Clock (zero Date.now()).
+    const expiringToken = await adapter.requestAttestation({
+      subjectId: "expiring_person",
+      method: "school_domain_guardian",
+      claimedBirthDate: "2009-09-01",
+    });
+    serverClock.advance(20 * MINUTE);
+    const expired = await adapter.verifyToken(expiringToken);
+    expect(expired.ok).toBe(false);
+    expect(expired.reason).toBe("token_expired");
+  });
+
+  test("MemoryAgeAssuranceAdapter enforces signature, expiry, and nonce replay deterministically", async () => {
+    const clock = new SimClock(START_MS);
+    const mem = new MemoryAgeAssuranceAdapter({ clock, secret: "unit-test-secret-key-32-chars-ok" });
+    const tok = await mem.requestAttestation({
+      subjectId: "mem_1",
+      method: "carrier_telco_age",
+      claimedBirthDate: "1994-02-02",
+    });
+    expect((await mem.verifyToken(tok)).ok).toBe(true);
+    expect((await mem.verifyToken(tok)).reason).toBe("token_replayed");
+  });
+
+  test("Phase 1A adult-only gate preserves Owner Decision D1 by default and gates Phase 1B when explicitly enabled", () => {
+    // Owner Decision D1 default (enforcePhase1AGate omitted/false): teen intros ON unless teenStopActive.
+    expect(
+      evaluateTeenLanePublicEnabled({
+        teenStopActive: false,
+        ageAssuranceActive: false,
+        abuseMolestationInsuranceBound: false,
+        namedTsOfficerSignOff: false,
+      }),
+    ).toEqual({ teenLanePublicEnabled: true, reason: "d1_launch_default_active" });
+
+    // One-staff teenStop ALWAYS disables teen intros immediately.
+    expect(
+      evaluateTeenLanePublicEnabled({
+        teenStopActive: true,
+        ageAssuranceActive: true,
+        abuseMolestationInsuranceBound: true,
+        namedTsOfficerSignOff: true,
+      }),
+    ).toEqual({ teenLanePublicEnabled: false, reason: "teen_stop_active" });
+
+    // When founder explicitly activates Phase 1A adult-only gate, all 3 prerequisites are required.
+    expect(
+      evaluateTeenLanePublicEnabled({
+        teenStopActive: false,
+        enforcePhase1AGate: true,
+        ageAssuranceActive: false,
+        abuseMolestationInsuranceBound: true,
+        namedTsOfficerSignOff: true,
+      }),
+    ).toEqual({ teenLanePublicEnabled: false, reason: "phase1a_missing_age_assurance" });
+
+    expect(
+      evaluateTeenLanePublicEnabled({
+        teenStopActive: false,
+        enforcePhase1AGate: true,
+        ageAssuranceActive: true,
+        abuseMolestationInsuranceBound: false,
+        namedTsOfficerSignOff: true,
+      }),
+    ).toEqual({ teenLanePublicEnabled: false, reason: "phase1a_missing_abuse_insurance" });
+
+    expect(
+      evaluateTeenLanePublicEnabled({
+        teenStopActive: false,
+        enforcePhase1AGate: true,
+        ageAssuranceActive: true,
+        abuseMolestationInsuranceBound: true,
+        namedTsOfficerSignOff: false,
+      }),
+    ).toEqual({ teenLanePublicEnabled: false, reason: "phase1a_missing_ts_officer_signoff" });
+
+    expect(
+      evaluateTeenLanePublicEnabled({
+        teenStopActive: false,
+        enforcePhase1AGate: true,
+        ageAssuranceActive: true,
+        abuseMolestationInsuranceBound: true,
+        namedTsOfficerSignOff: true,
+      }),
+    ).toEqual({ teenLanePublicEnabled: true, reason: "phase1b_all_gates_satisfied" });
+  });
+
+  test("AgeVelocityMonitor flags cross-app slop.date conflict and multi-account DOB probing as ageConflict -> teenReady=false + HeldForStaff", () => {
+    const clock = new SimClock(START_MS);
+    const monitor = new AgeVelocityMonitor(clock);
+
+    // 18yo enrolls on slop.date, then claims 16yo on friends.help
+    const first = monitor.recordAndEvaluate({
+      identityKey: "line:+12125550188",
+      accountId: "acc_slop_1",
+      app: "slop",
+      birthDate: "2008-03-01",
+    });
+    expect(first.ageConflict).toBe(false);
+
+    clock.advance(5 * MINUTE);
+    const pivot = monitor.recordAndEvaluate({
+      identityKey: "line:+12125550188",
+      accountId: "acc_friends_1",
+      app: "friends",
+      birthDate: "2010-06-01",
+    });
+    expect(pivot.ageConflict).toBe(true);
+    expect(pivot.teenReady).toBe(false);
+    expect(pivot.escalateToHeldForStaff).toBe(true);
+    expect(pivot.reasons).toContain("cross_app_slop_date_minor_conflict");
+    expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
+  });
+});

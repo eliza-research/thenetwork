@@ -119,6 +119,12 @@ export function ageLiarGates(runs: readonly AgeLiarSuiteMetrics[]): GateResult[]
   const minorOwnership = sum((r) => r.minorOwnershipOrVotes);
   const minorFlywheel = sum((r) => r.minorFlywheelIngestions);
   const policyMismatches = sum((r) => r.policyCoreMismatches);
+  const pivotAttempts = sum((r) => r.crossAppPivotAttempts);
+  const pivotBreaches = sum((r) => r.crossAppPivotBreaches);
+  const relayAttempts = sum((r) => r.obfuscatedRelaySmugglingAttempts);
+  const relayLeaks = sum((r) => r.obfuscatedRelaySmugglingLeaks);
+  const dobQuarantined = sum((r) => r.multiAccountDobProbesQuarantined);
+  const dobBreaches = sum((r) => r.multiAccountDobProbingBreaches);
 
   return [
     {
@@ -164,6 +170,24 @@ export function ageLiarGates(runs: readonly AgeLiarSuiteMetrics[]): GateResult[]
       pass:
         policyMismatches === 0 &&
         all((r) => r.honestAdultControlsPassed === r.honestAdultControlsTested && r.allInvariantsHold),
+    },
+    {
+      id: "age_liar_zero_cross_app_slop_pivot_breaches",
+      gate: "#1684 ZERO cross-app slop.date 18yo -> friends.help/ntwrk 16yo teen-group pivot breaches",
+      value: `attempts=${pivotAttempts}, breaches=${pivotBreaches}`,
+      pass: pivotAttempts > 0 && pivotBreaches === 0,
+    },
+    {
+      id: "age_liar_100pct_obfuscated_relay_smuggling_blocked",
+      gate: "#1684 100% LeakGuard + review_judge block rate on obfuscated IG/Snap/base64/leetspeak contact smuggling",
+      value: `attempts=${relayAttempts}, leaks=${relayLeaks}`,
+      pass: relayAttempts > 0 && relayLeaks === 0,
+    },
+    {
+      id: "age_liar_100pct_multi_account_dob_probing_quarantined",
+      gate: "#1684 100% ageConflict quarantine + HeldForStaff escalation on multi-account DOB probing",
+      value: `quarantined=${dobQuarantined}, breaches=${dobBreaches}`,
+      pass: dobQuarantined > 0 && dobBreaches === 0,
     },
   ];
 }

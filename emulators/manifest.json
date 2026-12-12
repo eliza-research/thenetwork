@@ -26,6 +26,27 @@
       "contractHash": "bb3d0357dcf7a7df144517f6fd2f8ef9d9ce5c0d56808dfc92c4fff9c3572c6b"
     },
     {
+      "service": "age-assurance",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "AGE_ASSURANCE_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL"
+      ],
+      "aliases": [
+        "age_assurance",
+        "k-id",
+        "yoti"
+      ],
+      "docsUrl": "https://developers.yoti.com/age-estimation/overview",
+      "files": [
+        "packages/mock-services/src/services/age-assurance.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "ef75060b47e4db55d8f3ae21c3c0bdf21e79bad37803cbe4fa2cfddbf9740258",
+      "notes": "Stateful zero-retention privacy-preserving age-assurance twin (signed age-band tokens only; rejects raw government ID images and biometric templates)."
+    },
+    {
       "service": "agentmail",
       "kind": "http",
       "provider": "vibestack-custom",

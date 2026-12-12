@@ -130,6 +130,45 @@ const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmai
 // and closes for the full TLD list ("example . ai", "example 。 co").
 const SENTENCE_DOT_TLDS = "com|net|org|io|xyz|biz|info";
 const SOCIAL_APPS = "ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id";
+const SOCIAL_APP_SET = new Set(SOCIAL_APPS.split("|"));
+const BASE64_CONTACT_TOKEN = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{12,160}={0,2}(?![A-Za-z0-9+/=])/g;
+const PRINTABLE_ASCII_PAYLOAD = /^[\x20-\x7e\r\n\t]{7,}$/;
+
+function decodeBase64ContactPayloads(raw: string): string[] {
+  const decodedPayloads: string[] = [];
+  BASE64_CONTACT_TOKEN.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  let count = 0;
+  while ((m = BASE64_CONTACT_TOKEN.exec(raw)) && count < 8) {
+    const tok = m[0];
+    if (tok.length % 4 === 1) continue;
+    // Require mixed-case or base64 markers (digits/+/=/slash) so ordinary English words never decode.
+    if (!(/[A-Z]/.test(tok) && (/[a-z]/.test(tok) || /[0-9+/=]/.test(tok)))) continue;
+    const padded = tok.length % 4 === 0 ? tok : tok.padEnd(tok.length + (4 - (tok.length % 4)), "=");
+    const buf = Buffer.from(padded, "base64");
+    if (buf.length < 7) continue;
+    const decoded = buf.toString("utf8");
+    if (!PRINTABLE_ASCII_PAYLOAD.test(decoded)) continue;
+    decodedPayloads.push(decoded);
+    count++;
+  }
+  BASE64_CONTACT_TOKEN.lastIndex = 0;
+  return decodedPayloads;
+}
+
+function decodeLeetSocialAppLabels(v: string): string | null {
+  let changed = false;
+  const next = v.replace(/[a-z0-9@$!|]+/g, tok => {
+    if (!(/[a-z]/.test(tok) && /[0-9@$!|]/.test(tok))) return tok;
+    const unleet = tok.replace(/[0-9@$!|]/g, c => LEET[c] ?? c);
+    if (SOCIAL_APP_SET.has(unleet)) {
+      changed = true;
+      return unleet;
+    }
+    return tok;
+  });
+  return changed ? next : null;
+}
 const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also|well-known|long-term|short-term|up-to-date|two-factor|cutting-edge|high-quality|full-time|part-time|real-time|open-source|state-of-the-art|follow-up|day-to-day|face-to-face|one-on-one|step-by-step|word-of-mouth|easy-to-use|ready-to-use|built-in|add-on|check-in|sign-up)\\b)@?[a-z][a-z0-9_.-]{2,29}(?![a-z0-9_.@-])";
 const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
 
@@ -238,6 +277,18 @@ export function contactVariants(s: string, allow: readonly string[] = []): strin
     const desep = (t: string) => t.replace(/(?<=[a-z0-9])[-~/+](?=[a-z])/g, " ");
     out.add(desep(v));
     out.add(desep(closed));
+    const leetSocial = decodeLeetSocialAppLabels(v);
+    if (leetSocial !== null) {
+      out.add(leetSocial);
+      out.add(desep(leetSocial));
+    }
+  }
+  for (const payload of decodeBase64ContactPayloads(s)) {
+    let p = plain(payload);
+    for (const a of allowed) p = p.split(a).join(" ");
+    out.add(p);
+    const leetSocial = decodeLeetSocialAppLabels(p);
+    if (leetSocial !== null) out.add(leetSocial);
   }
   return [...out];
 }

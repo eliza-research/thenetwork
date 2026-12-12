@@ -74,7 +74,8 @@ export type MockServiceName =
   | "corp_treasury"
   | "corp_demand_exchange"
   | "corp_channels"
-  | "corp_gpu_github";
+  | "corp_gpu_github"
+  | "age_assurance";
 
 export type MockServiceGroupName = "social" | "email" | "ads" | "corp";
 
@@ -703,6 +704,27 @@ export interface WebhooksSinkState {
   attributions: Array<{ receivedAtMs: number; body: Record<string, unknown> }>;
 }
 
+export interface AgeAssuranceTwinState {
+  attestations: Map<
+    string,
+    {
+      tokenId: string;
+      provider: string;
+      method: string;
+      subjectHash: string;
+      ageBand: "under_13" | "minor_13_17" | "adult_18_plus";
+      assuranceLevel: "high" | "medium";
+      issuedAtMs: number;
+      expiresAtMs: number;
+      nonce: string;
+      birthDateExact?: string;
+      signature: string;
+    }
+  >;
+  consumedNonces: Set<string>;
+  rejectedBiometricPayloads: number;
+}
+
 export interface MockSessionState {
   sessionId: string;
   seed: number;
@@ -755,6 +777,7 @@ export interface MockSessionState {
   webhooksSink: WebhooksSinkState;
   workComms: WorkCommsState;
   corp: CorpTwinsState;
+  ageAssurance: AgeAssuranceTwinState;
   livingWorld: LivingWorldEngine;
 }
 
@@ -1568,6 +1591,11 @@ export function createSessionState(
         deployments: new Map(),
         rejectedAttempts: [],
       },
+    },
+    ageAssurance: {
+      attestations: new Map(),
+      consumedNonces: new Set(),
+      rejectedBiometricPayloads: 0,
     },
     livingWorld: createLivingWorldEngine({
       seed,
