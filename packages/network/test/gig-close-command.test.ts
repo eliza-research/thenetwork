@@ -249,10 +249,10 @@ describe("gig close command", () => {
   });
 
   test("a filled text reads back the close with the filled reason", async () => {
-    for (const direct of ["I filled my mover gig", "we filled the bartender gig", "we filled it", "I filled it", "Filled the mover gig", "I hired someone for my mover gig", "we hired for the mover gig"]) {
+    for (const direct of ["I filled my mover gig", "we filled the bartender gig", "we filled it", "I filled it", "Filled the mover gig", "I hired someone for my mover gig", "we hired for the mover gig", "I filled the mover gig. Did you see?"]) {
       expect(isGigCommand(direct), direct).toBe(true);
     }
-    for (const indirect of ["I filled the mover gig?", "we haven't filled the mover gig", "I didn't fill the mover gig", "did we fill the mover gig?", "have we filled it?", "I filled the mover gig, but keep it open", "I filled the mover gig last year"]) {
+    for (const indirect of ["I filled the mover gig?", "I filled the mover gig? No, still looking", "we haven't filled the mover gig", "I didn't fill the mover gig", "did we fill the mover gig?", "have we filled it?", "I filled the mover gig, but keep it open", "I filled the mover gig last year"]) {
       expect(isGigCommand(indirect), indirect).toBe(false);
       expect(gigFilledTarget(indirect), indirect).toBeUndefined();
     }

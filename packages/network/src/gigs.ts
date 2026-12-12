@@ -183,12 +183,16 @@ export function gigCloseTarget(body: string): string | undefined {
  * The gig a "filled" text names ("" for "filled it"), or undefined when the text is not a
  * filled close. Mirrors jobs.ts filledPosting: a question, a keep-it-open qualifier, or a
  * long-past fill ("last year") is not a close, and a negation never matches the anchor.
+ * A question is a filled statement whose first sentence ends with "?", so a self-correction
+ * ("I filled the mover gig? No, still looking") is not a close, while a question in a
+ * later sentence does not block the close.
  */
 export function gigFilledTarget(body: string): string | undefined {
   const t = body.replace(/[‘’]/g, "'");
   const filled = FILLED_GIG.exec(t);
   if (!filled) return undefined;
-  if (/\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the (?:post|gig)) open\b/i.test(t)
+  const firstStop = t.search(/[.!?]/);
+  if ((firstStop !== -1 && t[firstStop] === "?") || /\bkeep (?:it|this|that|the (?:post|gig)) open\b/i.test(t)
     || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
   return filled[1]?.trim() ?? "";
 }
