@@ -68,9 +68,14 @@ export function createDefaultExternalRecProvider(cfg: FallbackProviderConfig): C
 }
 
 export function parseMemberBudgetCents(value: string): number | undefined {
-  const match = /\$\s*(\d{1,3}(?:,\d{3})+|\d{1,4})(?:\.(\d{2}))?\b/.exec(value);
+  // Plain and comma-grouped forms read alike at any size ("$10000" and
+  // "$10,000"). One decimal digit is tenths of a dollar ("$50.5" is 5050
+  // cents). The lookaheads refuse a malformed comma group ("$12,34") or a
+  // third decimal digit ("$1,500.505") instead of truncating either one
+  // into a smaller cap; sentence punctuation after the amount still reads.
+  const match = /\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d)(?!,\d)(?!\.\d)/.exec(value);
   if (!match) return undefined;
-  return Number(match[1]!.replaceAll(",", "")) * 100 + Number(match[2] ?? 0);
+  return Number(match[1]!.replaceAll(",", "")) * 100 + Number((match[2] ?? "0").padEnd(2, "0"));
 }
 
 export interface ExternalFallbackTriggerInput {
