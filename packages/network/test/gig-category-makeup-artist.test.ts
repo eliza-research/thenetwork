@@ -14,3 +14,9 @@ test("existing gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need makeup class help in Brooklyn, $50/hr").category).not.toBe("creative");
   expect(parseGigPosting("post a gig: need makeup work help in Brooklyn, $50/hr").category).not.toBe("creative");
 });
+
+test("hyphenated and open makeup spellings read as creative too", () => {
+  expect(parseGigPosting("need a make-up artist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("need a make up artist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need make-up exam help in Brooklyn, $50/hr").category).not.toBe("creative");
+});
