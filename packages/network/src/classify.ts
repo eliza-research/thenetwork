@@ -1228,19 +1228,19 @@ const TARGET_CITY_STOP = new Set([
 /** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
 export function extractTargetCity(body: string): string | undefined {
   const patterns = [
-    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
-    /\b(?:new\s+to|new\s+in|visiting)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
-    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
+    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/g,
+    /\b(?:new\s+to|new\s+in|visiting)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/g,
+    /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/g,
   ];
   for (const rx of patterns) {
-    const m = rx.exec(body);
-    if (!m) continue;
-    const candidate = m[1]!.trim();
-    const low = candidate.toLowerCase();
-    if (TARGET_CITY_STOP.has(low)) continue;
-    if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
-    if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
-    return candidate;
+    for (const m of body.matchAll(rx)) {
+      const candidate = m[1]!.trim();
+      const low = candidate.toLowerCase();
+      if (TARGET_CITY_STOP.has(low)) continue;
+      if (AREA_NAMES.has(candidate) || ALL_AREA_ALIASES.some(([re]) => re.test(low))) continue;
+      if (CITY_IDS.some(c => CITIES[c].name.toLowerCase() === low || CITIES[c].neighborhoods.some(n => n.name.toLowerCase() === low))) continue;
+      return candidate;
+    }
   }
   return undefined;
 }
