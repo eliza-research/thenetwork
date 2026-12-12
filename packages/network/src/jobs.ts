@@ -69,12 +69,15 @@ const WORDS: Record<string, number> = {
 };
 const COUNT_UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)";
 const COUNT_UNDER_HUNDRED = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:(?:-|\\s+)${COUNT_UNIT})?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|${COUNT_UNIT})`;
-export const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
+const CARDINAL_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
-const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|${SPELLED_COUNT})`;
-const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
+export const MULTIPLIER_COUNT = String.raw`${OPENING_NUMBER}\s*[x×]`;
+const DOZEN_COUNT = String.raw`(?:(?:half(?:[-\s]+a)?|(?:a\s+)?couple|a|zero|${MULTIPLIER_COUNT}|${OPENING_NUMBER}|${CARDINAL_COUNT}(?:\s+and\s+a\s+half)?)[-\s]+)?dozen`;
+export const SPELLED_COUNT = `(?:${DOZEN_COUNT}|${CARDINAL_COUNT})`;
+const OPENING_COUNT = `(?:${OPENING_NUMBER}|${MULTIPLIER_COUNT}|zero|no|${SPELLED_COUNT})`;
+const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-]|\\$\\s*)(?<!\\b(?:several|few|many|some|multiple)\\s+)(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
-const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(\\d+|${SPELLED_COUNT})\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
+const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(${SPELLED_COUNT}|${MULTIPLIER_COUNT}|\\d+)\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
 const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5], [new RegExp(String.raw`\b${NEW_GRAD}\b`, "i"), 1]];
@@ -97,7 +100,20 @@ const REFUSED_REMOTE =
   /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|work(?:ing)?[- ]from[- ]home|wfh)\b|\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/i;
 const REFUSED_WFH =
   /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
-const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in person)\b/i;
+
+const UNAVAILABLE_MODES = new RegExp(
+  String.raw`\b((?:${MODE})(?:\s+(?:or|nor)\s+(?:${MODE}))*)\s+(?:work\s+)?(?:is\s+)?(?:unavailable|(?:not|isn['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b`,
+  "gi",
+);
+
+export function normalizeWorkMode(text: string): string {
+  return text
+    .replace(/\b(?:on site|office[- ]based|on[- ]premises)\b/gi, "onsite")
+    .replace(/\b(?:telecommut(?:e|ing)|work(?:ing)?[- ]from[- ]anywhere)\b/gi, "wfh")
+    .replace(/\b(?:can['’]?t|can ?not|couldn['’]?t|won['’]?t|will not|not allowed to)(?: be able to)? (?:(?:work )?remotely|wfh)\b/gi, "not remote")
+    .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote")
+    .replace(UNAVAILABLE_MODES, "not $1");
+}
 
 export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
   if (/\bremote\b/i.test(modeText)) return "remote";
@@ -202,7 +218,7 @@ function filledPosting(t: string): RegExpExecArray | undefined {
   return filled;
 }
 
-const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
+const BARE_HIRING = new RegExp(String.raw`^\s*hiring\s+(?:an?\s+|(?:${SPELLED_COUNT}|${MULTIPLIER_COUNT}|\d+)\s+)?[a-z]`, "i");
 
 function isBareHiringPost(t: string): boolean {
   if (!BARE_HIRING.test(t) || /\?\s*$/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
@@ -210,7 +226,7 @@ function isBareHiringPost(t: string): boolean {
   if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
   const titleAt = t.toLowerCase().indexOf(d.title);
   const afterTitle = titleAt >= 0 ? t.slice(titleAt + d.title.length) : "";
-  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|\b(?:in|at|for|with|remote|hybrid|on-?site|in[- ]office)\b)/i.test(afterTitle);
+  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|x\s?\d|\b(?:in|at|for|with|between(?=\s+[$\d])|remote|wfh|hybrid|on-?site|in[- ]office)\b)/i.test(normalizeWorkMode(afterTitle).replace(REFUSED_MODE, ","));
 }
 
 /** A text that starts, updates or closes a job post (a posting command). */
@@ -225,20 +241,26 @@ const SITE_CLAUSE_END = /\b(?:but|where|between(?=\s+[$\d])|paying|must have|nic
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
 export function readOpeningCount(text: string): number {
-  const words = text.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
+  const dozen = /\bdozen$/i.test(text);
+  if (dozen && /^half\b/i.test(text)) return 6;
+  if (dozen && /^(?:a\s+)?couple\b/i.test(text)) return 24;
+  const extraHalf = dozen && /\band\s+a\s+half\s+dozen$/i.test(text);
+  const quantity = (dozen ? text.replace(/(?:\s+and\s+a\s+half)?[-\s]*dozen$/i, "") || "1" : text).replace(/(\d)\s*[x×]$/i, "$1");
+  const words = quantity.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
   const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)
-    : Number(text);
-  return Number.isSafeInteger(count) ? count : 0;
+    : Number(quantity);
+  const openings = dozen ? count * 12 + (extraHalf ? 6 : 0) : count;
+  return Number.isSafeInteger(openings) && openings > 0 ? openings : 0;
 }
 
 /** Read job-post fields from one text (rules only). Fields not in the text stay undefined. */
 export function parsePosting(body: string): PostingDraft {
-  const t = commandText(body).replace(/\s+/g, " ").trim();
+  const t = normalizeWorkMode(commandText(body).replace(/\s+/g, " ").trim());
   const d: PostingDraft = {};
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
-  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText);
+  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|between(?=\s+[$\d])|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText.replace(REFUSED_MODE, ","));
   if (title) {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
@@ -249,7 +271,7 @@ export function parsePosting(body: string): PostingDraft {
   if (pay) [d.payMin, d.payMax] = pay;
   // A refused work mode ("not remote") is removed before the mode is read.
   const modeText = t.replace(REFUSED_MODE, " ").replace(REFUSED_WFH, " ");
-  const mode = readWorkMode(modeText, REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t));
+  const mode = readWorkMode(modeText, REFUSED_REMOTE.test(t) && !refusesDraftMode(t, { mode: "onsite" }));
   if (mode) d.mode = mode;
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const site = POSTING_SITE.exec(modeText);
@@ -429,7 +451,7 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
   const mode = draft.mode ?? "onsite";
   for (const hit of text.matchAll(REFUSED_MODE)) {
     const phrase = hit[0];
-    if (mode === "remote" && /\bremote\b/i.test(phrase)) return true;
+    if (mode === "remote" && /\b(?:remote|wfh|work(?:ing)?[- ]from[- ]home)\b/i.test(phrase)) return true;
     if (mode === "hybrid" && /\bhybrid\b/i.test(phrase)) return true;
     if (mode === "onsite" && /\b(?:on-?site|in[- ]office|in person)\b/i.test(phrase)) return true;
   }
@@ -437,7 +459,7 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
 }
 
 export function postingReplyQualified(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
-  const t = commandText(body).replace(/\s+/g, " ").trim();
+  const t = normalizeWorkMode(commandText(body).replace(/\s+/g, " ").trim());
   if (dropsUpdate(t, draft) || (!draft.close && refusesDraftMode(t, draft))) return true;
   if (draft.jobType === "contract" && t.search(REFUSED_CONTRACT) >= 0) return true;
   if (draft.jobType === "internship" && t.search(REFUSED_INTERN) >= 0) return true;
@@ -454,9 +476,20 @@ export function postingReplyQualified(body: string, draft: PostingDraft, open: r
   return POSTING_REPLY_QUALIFIER.test(stripped) || /\b(?:not|no|neither|nor)\b/i.test(stripped);
 }
 
+const MULTIPLIER_REPLY = new RegExp(String.raw`^(?:(?:yes|yeah|yep)[,\s]+)?(${MULTIPLIER_COUNT})\s+(.+?)[.!]?$`, "i");
+
+function postingEdit(body: string, draft?: PostingDraft): PostingDraft {
+  const parsed = parsePosting(body);
+  if (draft?.title && parsed.openings === undefined) {
+    const reply = MULTIPLIER_REPLY.exec(body.trim());
+    if (reply && [draft.title, draft.title + "s"].includes(reply[2]!.toLowerCase())) parsed.openings = readOpeningCount(reply[1]!);
+  }
+  return parsed;
+}
+
 export function postingDetailsChanged(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
   if (draft.close) return namedPostings(commandText(body), open).some(p => p.id !== draft.id);
-  const parsed = parsePosting(body);
+  const parsed = postingEdit(body, draft);
   if (parsed.area === undefined) {
     const place = bareReplyPlace(body);
     if (place !== undefined) parsed.area = place;
@@ -526,7 +559,7 @@ export function readPostingText(body: string, ctx: {
   }
 
   let base: PostingDraft = newPost ? { id: ctx.newId } : { ...pending };
-  let read = parsePosting(update ? t.slice(update[0].length) : pending?.chooseUpdate ? "" : t);
+  let read = postingEdit(update ? t.slice(update[0].length) : pending?.chooseUpdate ? "" : t, pending);
   if (update || pending?.chooseUpdate) {
     // "Update my data analyst post: 3 openings": the named (or only) open post, read back from its stored fields.
     const open = ctx.postings.filter(p => p.active);
