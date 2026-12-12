@@ -333,5 +333,5 @@ export function appForHost(host: string | null | undefined, map: Record<string, 
 /** Public facts about an app (GET /api/app): the join keyword, the ages and the opt-in wording the site must show. */
 export const publicAppInfo = (a: AppInfo) => ({
   id: a.id, name: a.name, domain: a.domain, joinMode: a.joinMode, minJoinAge: a.minJoinAge, minMatchAge: a.minMatchAge,
-  keywords: [...APP_KEYWORDS[a.id]], poweredBy: POWERED_BY, consent: a.consent,
+  keywords: [...APP_KEYWORDS[a.id]], poweredBy: POWERED_BY, consent: { ...a.consent },
 });
