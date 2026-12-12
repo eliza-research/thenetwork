@@ -143,6 +143,54 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       expect(exchangePackBound(w, pBikeOffer, pBikeSeek)).toBeGreaterThanOrEqual(val);
     });
 
+    it("does not count shared place or price title words as item relevance", () => {
+      const generic = ["exchange:items", "exchange:items_general"];
+      const bikeOffer = makeExchangeItem({
+        id: "bike-place",
+        memberId: "u1",
+        side: "offering",
+        title: "Aluminum road bike $350 in Brooklyn",
+        summary: "Road bike for sale.",
+        priceCents: 35_000,
+        tags: generic,
+      });
+      const deskSeek = makeExchangeItem({
+        id: "desk-place",
+        memberId: "u2",
+        side: "seeking",
+        title: "ISO standing desk $350 in Brooklyn",
+        summary: "Looking for a standing desk.",
+        priceCents: 35_000,
+        tags: generic,
+      });
+      const bikeSeek = makeExchangeItem({
+        id: "bike-seek-place",
+        memberId: "u3",
+        side: "seeking",
+        title: "ISO road bike in Brooklyn",
+        summary: "Looking for a road bike.",
+        priceCents: 35_000,
+        tags: generic,
+      });
+
+      const w = new World(
+        emptyInput({
+          members: [baseMember("u1"), baseMember("u2"), baseMember("u3")],
+          exchangeItems: [bikeOffer, deskSeek, bikeSeek],
+        }),
+        resolveConfig({ cities: ["nyc"] }),
+        localEmbed,
+        networkPack,
+      );
+      const pBikeOffer = w.match.profiles.find(p => p.id === "ex:bike-place:offer")!;
+      const pDeskSeek = w.match.profiles.find(p => p.id === "ex:desk-place:seek")!;
+      const pBikeSeek = w.match.profiles.find(p => p.id === "ex:bike-seek-place:seek")!;
+
+      expect(exchangePairReason(w, pBikeOffer, pDeskSeek)).toBe("exchange_item_mismatch");
+      expect(exchangePackValue(w, pBikeOffer, pDeskSeek)).toBe(0);
+      expect(exchangePairReason(w, pBikeOffer, pBikeSeek)).toBeNull();
+    });
+
     it("enforces sublet/ticket date-window overlap, Q0-Q3 standing, transit decay, and housing scam floor", () => {
       const subletSummer = makeExchangeItem({
         id: "sub-sum",

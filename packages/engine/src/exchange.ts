@@ -13,6 +13,7 @@ import {
   exchangePriceAllowed,
   exchangeSidesCompatible,
   exchangeSubCategoryRefused,
+  listCities,
   toSpecExchangeCategory,
   toSpecExchangeMode,
   toSpecExchangeSide,
@@ -183,11 +184,29 @@ function specificExchangeTags(item: ExchangeItem): string[] {
   return out;
 }
 
+let exchangePlaceTokens: ReadonlySet<string> | null = null;
+
+function placeTitleTokens(): ReadonlySet<string> {
+  if (exchangePlaceTokens) return exchangePlaceTokens;
+  const out = new Set<string>();
+  for (const city of listCities()) {
+    const names = [city.name, city.shortName, ...city.aliases, ...city.neighborhoods.flatMap(n => [n.name, ...n.aliases])];
+    for (const name of names) {
+      for (const tok of name.toLowerCase().split(/[^a-z0-9]+/)) {
+        if (tok.length >= 3) out.add(tok);
+      }
+    }
+  }
+  exchangePlaceTokens = out;
+  return out;
+}
+
 function meaningfulTitleTokens(item: ExchangeItem): string[] {
+  const place = placeTitleTokens();
   const tokens = item.title
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter(tok => tok.length >= 3 && !EXCHANGE_TITLE_STOPWORDS.has(tok));
+    .filter(tok => tok.length >= 3 && !EXCHANGE_TITLE_STOPWORDS.has(tok) && !place.has(tok) && !/^\d+$/.test(tok));
   return [...new Set(tokens)];
 }
 
