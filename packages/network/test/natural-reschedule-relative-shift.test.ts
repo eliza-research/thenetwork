@@ -202,6 +202,22 @@ describe("parseNaturalReschedule relative duration shifts", () => {
       .toBeUndefined();
   });
 
+  it.each([
+    "move it one hundred twenty five minutes later",
+    "move it one hundred and twenty-one minutes earlier",
+    "move it a hundred and 35 minutes later",
+    "move it one hundred and twenty hours and thirteen minutes later",
+    "move it 120 hours and thirteen minutes later",
+    "push it back an hour and one hundred twenty-five minutes",
+  ])("does not propose a partial duration for %s", text => {
+    expect(parseNaturalReschedule(text, { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT })).toBeUndefined();
+  });
+
+  it("keeps an unrelated hundred separate from the requested duration", () => {
+    expect(parseNaturalReschedule("I have a hundred emails, move it twenty five minutes later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 25 * MINUTE });
+  });
+
   it("reads delay/postpone by-amount shifts as later shifts", () => {
     expect(parseNaturalReschedule("delay it by 2 hours", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
       .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * HOUR });

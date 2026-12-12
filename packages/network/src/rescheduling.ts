@@ -284,7 +284,10 @@ const WORD_SHIFT_NUMBERS: Record<string, number> = (() => {
   return numbers;
 })();
 const WORD_SHIFT_NUMBER =
-  "(?<!\\bhundred\\s+(?:and\\s+)?)(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
+  "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
+const SHIFT_NUMBER_PART = String.raw`(?:${Object.keys(WORD_SHIFT_NUMBERS).filter(word => !/[ -]/.test(word) && word !== "a" && word !== "an").join("|")}|hundred|thousand|\d+(?:\.\d+)?)`;
+const PARTIAL_SHIFT_START_RX = new RegExp(String.raw`\b(?:${SHIFT_NUMBER_PART}|\d*(?:hours?|hrs?))[ -](?:and[ -])?$`, "i");
+const PARTIAL_SHIFT_END_RX = new RegExp(String.raw`^ (?:and )?(?:an? )?${SHIFT_NUMBER_PART}(?:[ -](?:and[ -])?${SHIFT_NUMBER_PART})*\s*(?:hours?|hrs?|minutes?|mins?|m)\b`, "i");
 const WORD_SHIFT_MINUTES = `((?<![\\d.])\\d{1,2}|${WORD_SHIFT_NUMBER})`;
 const wordShiftNumber = (token: string | undefined): number | undefined => {
   if (token === undefined) return undefined;
@@ -408,6 +411,9 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   const relPrefix = rel ? null : RELATIVE_SHIFT_PREFIX_RX.exec(text);
   if (rel || relPrefix) {
     const shift = (rel ?? relPrefix)!;
+    const partial = rel ? PARTIAL_SHIFT_START_RX.test(text.slice(0, shift.index))
+      : PARTIAL_SHIFT_END_RX.test(text.slice(shift.index + shift[0].length));
+    if (partial) return strict ? { kind: "format" } : undefined;
     const halfToken = rel ? rel[1] : relPrefix![2];
     const halfOffset = halfToken ? text.slice(shift.index).search(/\bhalf\b/i) : -1;
     const beforeHalf = halfOffset >= 0 ? text.slice(0, shift.index + halfOffset) : "";
