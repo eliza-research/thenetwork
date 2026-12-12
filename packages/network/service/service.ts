@@ -271,7 +271,7 @@ export function parseMemberTagCommand(text: string): MemberTagCommand | undefine
     }
     const rem = TAG_NATURAL_REMOVE_RE.exec(clause);
     if (rem) {
-      const phrase = rem[1]!.trim().replace(/^(?:speaking|speak)\s+/i, "");
+      const phrase = rem[1]!.trim().replace(/^(?:speaking|speak|playing|doing)\s+/i, "");
       if (!canonicalizeTagInput(phrase)) return undefined;
       remove.push(phrase);
       continue;
