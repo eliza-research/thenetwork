@@ -93,17 +93,17 @@ export function applyLearnedCadence(explicit: CadencePrefs, learned: Partial<Cad
     const kept = explicit.digestDays.filter(d => learned.digestDays!.includes(d));
     out.digestDays = kept.length ? kept : explicit.digestDays.slice(0, 1);
   }
-  if (learned.maxItemsPerDigest !== undefined) out.maxItemsPerDigest = Math.min(explicit.maxItemsPerDigest, learned.maxItemsPerDigest) as 1 | 2 | 3;
-  if (learned.capOverride !== undefined) out.capOverride = Math.min(explicit.capOverride ?? Infinity, learned.capOverride);
+  if (learned.maxItemsPerDigest !== undefined && Number.isFinite(learned.maxItemsPerDigest)) out.maxItemsPerDigest = Math.max(1, Math.min(explicit.maxItemsPerDigest, Math.floor(learned.maxItemsPerDigest))) as 1 | 2 | 3;
+  if (learned.capOverride !== undefined && Number.isFinite(learned.capOverride)) out.capOverride = Math.min(explicit.capOverride ?? Infinity, learned.capOverride);
   if (learned.digestPeriod === "month") out.digestPeriod = "month";
   const quietness: Record<CadencePrefs["mode"], number> = { as_it_comes: 0, digest: 1, only_when_great: 2, only_when_asked: 3 };
   if (learned.mode && quietness[learned.mode] > quietness[explicit.mode]) out.mode = learned.mode;
   for (const [c, w] of Object.entries(learned.categoryWeight ?? {})) {
     const cur = explicit.categoryWeight[c as Category] ?? 1;
-    out.categoryWeight[c as Category] = Math.min(cur, w ?? cur);
+    if (w !== undefined && Number.isFinite(w)) out.categoryWeight[c as Category] = Math.min(cur, w);
   }
   // The digest hour is not a frequency: learning may move it (reply-rate by hour).
-  if (learned.digestHour !== undefined) out.digestHour = learned.digestHour;
+  if (learned.digestHour !== undefined && Number.isFinite(learned.digestHour)) out.digestHour = Math.max(0, Math.min(23, Math.floor(learned.digestHour)));
   return out;
 }
 
@@ -121,7 +121,7 @@ export function capFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENT
   const base = isMinor(m.age) ? stricterInviteBudget(cfg.minors.cap, st) : st;
   if (m.state === "paused" || m.onlyWhenAsked || m.prefs.mode === "only_when_asked") return { limit: 0, periodDays: base.periodDays };
   // An explicit request can lower the cap, or restore it, but never exceed the state cap (D11).
-  const limit = m.prefs.capOverride === undefined ? base.limit : Math.min(base.limit, Math.max(0, Math.floor(m.prefs.capOverride)));
+  const limit = m.prefs.capOverride === undefined || !Number.isFinite(m.prefs.capOverride) ? base.limit : Math.min(base.limit, Math.max(0, Math.floor(m.prefs.capOverride)));
   return { limit, periodDays: base.periodDays };
 }
 
@@ -456,7 +456,8 @@ export function itemGate(m: MemberAttention, it: AttentionItem, now: number, cfg
 /** Max items in one message for this member. */
 export function maxItemsFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const st = cfg.maxItems[m.state];
-  return Math.max(0, Math.min(st, m.prefs.maxItemsPerDigest, isMinor(m.age) ? cfg.minors.maxItems : 3));
+  const pref = Number.isFinite(m.prefs.maxItemsPerDigest) ? Math.floor(m.prefs.maxItemsPerDigest) : st;
+  return Math.max(0, Math.min(st, pref, isMinor(m.age) ? cfg.minors.maxItems : 3));
 }
 
 /**
