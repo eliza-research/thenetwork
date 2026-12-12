@@ -15,4 +15,10 @@ test("existing title forms and non-title seeking are unchanged", () => {
   expect(parsePosting("Looking for work" + tail).title).toBeUndefined();
   expect(parsePosting("Seeking employment" + tail).title).toBeUndefined();
   expect(parsePosting("Looking for a technical cofounder" + tail).title).toBeUndefined();
+  expect(parsePosting("We're seeking a data analyst to start Monday" + tail).title).toBe("data analyst");
+  expect(parsePosting("Seeking a data analyst who knows SQL" + tail).title).toBe("data analyst");
+  expect(parsePosting("We need a data analyst ASAP" + tail).title).toBe("data analyst");
+  expect(parsePosting("We're seeking candidates" + tail).title).toBeUndefined();
+  expect(parsePosting("Looking for help, $90k, remote").title).toBeUndefined();
+  expect(parsePosting("Looking for a help desk analyst" + tail).title).toBe("help desk analyst");
 });
