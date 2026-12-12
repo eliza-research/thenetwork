@@ -259,7 +259,7 @@ function isFreeListing(text: string): boolean {
 
 function parsePriceCents(text: string): number | null {
   if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
-  const match = PRICE_RE.exec(text);
+  const match = PRICE_RE.exec(text) ?? /\b(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s+dollars?\b/i.exec(text);
   if (!match) return null;
   const raw = Number(match[1]!.replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;
