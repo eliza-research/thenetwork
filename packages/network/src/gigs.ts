@@ -106,6 +106,8 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread|bookkeep|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
   [/\bpainters?\b/i, "labor_moving"],
+  [/\bbaristas?\b/i, "event_staff"],
+  [/\b(?:housekeepers?|gardeners?|landscapers?)\b/i, "labor_moving"],
 ];
 
 const SKILL_HINTS: readonly [RegExp, string][] = [
