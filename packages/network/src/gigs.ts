@@ -176,7 +176,9 @@ const SPELLED_GIG_SLOTS = new RegExp(String.raw`\b(?:zero|${SPELLED_COUNT})(?=\s
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
 
 function normalizeGigSlots(text: string): string {
-  return text.replace(SPELLED_GIG_SLOTS, count => String(readOpeningCount(count)));
+  return text
+    .replace(new RegExp(`\\b(\\d+)\\s*x\\s+(?=${GIG_SLOT_NOUN}\\b)`, "gi"), "$1 ")
+    .replace(SPELLED_GIG_SLOTS, count => String(readOpeningCount(count)));
 }
 
 export function isGigCommand(body: string): boolean {
