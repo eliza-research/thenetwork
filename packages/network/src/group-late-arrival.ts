@@ -45,7 +45,6 @@ const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|for
 const LATE_QUARTER_HOURS_RX = /(?<![\d.])\b(\d{1,3}(?:\.\d+)?)\s+and\s+(?:a\s+)?quarter(?=\s*(?:hours?|hrs?)\b)/gi;
 
 function normalizeLateArrivalWords(body: string): string {
-  // "a couple (of) minutes" is two minutes, stated the same way invite durations read it.
   return body.replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))

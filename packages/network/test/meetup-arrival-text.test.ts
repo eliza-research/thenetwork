@@ -75,6 +75,12 @@ describe("parseArrivalText reads a couple of minutes", () => {
     expect(parseArrivalText("late by a couple of minutes")).toEqual({ state: "late", etaMinutes: 2 });
   });
 
+  test("a couple of minutes can be part of a direct en-route update", () => {
+    expect(parseArrivalText("I will be there in a couple of minutes, thanks")).toEqual({ state: "en_route", etaMinutes: 2 });
+    expect(parseArrivalText("I'm on my way, a couple minutes out")).toEqual({ state: "en_route", etaMinutes: 2 });
+    expect(parseArrivalText("Are you on the way in a couple of minutes?")).toBeUndefined();
+  });
+
   test("a couple of hours caps like any stated ETA", () => {
     expect(parseArrivalText("running a couple of hours late")).toEqual({ state: "late", etaMinutes: 90 });
   });

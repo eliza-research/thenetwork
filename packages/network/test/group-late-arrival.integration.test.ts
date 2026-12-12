@@ -378,11 +378,16 @@ test.each([
   expect(parseLateArrivalReport(body)).toEqual({ isLate: true, etaMinutes });
 });
 
-test("a question, history or third-person quarter-hour estimate cannot trigger a named relay", async () => {
+test("a question, history or third-person estimate cannot trigger a named relay", async () => {
   const { world, meetingAt } = await booked(["a", "b"]);
   world.clock.set(meetingAt - 10 * MINUTE);
   const mark = world.mark();
   for (const [index, body] of [
+    "Do not tell them I am running a couple of minutes late",
+    "Are you running a couple of minutes late?",
+    "She is running a couple of minutes late",
+    "I was running a couple of minutes late yesterday",
+    "Will you be there in a couple minutes?",
     "Are you running one and a quarter hours late?",
     "I was running an hour and a quarter late yesterday",
     "She is running one and a quarter hours late",
