@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parsePosting } from "../src/jobs.ts";
+import { parsePosting, postingFromDraft, postingReplyQualified, readPostingText } from "../src/jobs.ts";
 
 test("contractor reads as the contract job type it states", () => {
   expect(parsePosting("We're hiring a data analyst, contractor, $90k-$120k, remote").jobType).toBe("contract");
@@ -13,4 +13,19 @@ test("existing job types and refusals are unchanged", () => {
   expect(parsePosting("We're hiring a data analyst, full-time, $90k-$120k, remote").jobType).toBe("full_time");
   expect(parsePosting("We're hiring a data analyst, not a contractor, $90k-$120k, remote").jobType).toBeUndefined();
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").jobType).toBeUndefined();
+});
+
+test("declined contractors and colleagues are not the manager's advertised employment type", () => {
+  for (const clause of [
+    "not an independent contractor", "no independent contractors", "contractors not allowed",
+    "not looking for contractors", "working with contractors", "managing independent contractors",
+  ]) {
+    const step = readPostingText("Hiring an editor, $90k-$120k, remote, " + clause, {
+      postings: [], newId: "editor", storedPosting: () => undefined,
+    });
+    expect(step?.ready, clause).toBe(true);
+    expect(postingFromDraft(step!.draft!, "manager", 1)?.jobType, clause).toBeUndefined();
+  }
+  expect(parsePosting("Hiring an editor, contractor, not fulltime").jobType).toBe("contract");
+  expect(postingReplyQualified("Yes, non-contractor", { jobType: "contract" })).toBe(true);
 });
