@@ -48,6 +48,13 @@ function parseChannel(raw: string): CorpMessagingChannel | null {
   return null;
 }
 
+function strOrNumericField(body: Record<string, unknown>, key: string): string {
+  const val = body[key];
+  if (typeof val === "string") return val;
+  if (typeof val === "number" && Number.isFinite(val)) return String(val);
+  return "";
+}
+
 export function summarizeCorpChannelsState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.channels;
   return {
@@ -283,7 +290,7 @@ export async function handleCorpChannelsRequest(
 
     const to = (
       strField(body, "to") ||
-      strField(body, "chat_id") ||
+      strOrNumericField(body, "chat_id") ||
       strField(body, "recipient")
     ).trim();
     const text = (
