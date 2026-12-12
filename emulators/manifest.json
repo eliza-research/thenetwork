@@ -1516,10 +1516,11 @@
       "docsUrl": "https://www.twilio.com/docs/verify/api",
       "files": [
         "packages/mock-services/src/services/twilio.ts",
+        "packages/mock-services/src/services/twilio-verify.ts",
         "test/twins/services/twilio-verify.ts"
       ],
       "status": "unverified",
-      "contractHash": "09c747d129b2361df8113fe460cbb128a8206069941c41d0c445356e7b118af1"
+      "contractHash": "02b0921ea68fb16b24ef360aad6881556cc2d0419c399386c73baa7ef884edfb"
     },
     {
       "service": "upwork",

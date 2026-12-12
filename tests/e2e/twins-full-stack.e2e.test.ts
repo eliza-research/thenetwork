@@ -209,9 +209,22 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       const badOtp = await st.site("friends", "/api/auth/otp/verify", { browser, json: { phone, code: "000000" } });
       expect(badOtp.status).toBe(400);
 
+      st.clock.advance(31_000);
+      const resend = await st.site("friends", "/api/auth/otp/start", {
+        browser,
+        json: { phone, turnstileToken: "human-token-j1-resend" },
+      });
+      expect(resend.status).toBe(200);
       const goodOtp = await st.site("friends", "/api/auth/otp/verify", { browser, json: { phone, code: "654321" } });
       expect(goodOtp.status).toBe(200);
       expect(fleet.traffic("twilio-verify").some((t) => t.path.endsWith("/VerificationCheck") && t.status === 200)).toBe(true);
+
+      const replay = await st.site("friends", "/api/auth/otp/verify", {
+        browser: new Browser(),
+        json: { phone, code: "654321" },
+      });
+      expect(replay.status).toBe(400);
+      expect(replay.headers.has("set-cookie")).toBe(false);
 
       const info = (await (await st.site("friends", "/api/app")).json()) as { consent: { version: string } };
       const joined = await st.site("friends", "/api/join", {
