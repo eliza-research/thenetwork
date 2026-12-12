@@ -217,6 +217,7 @@ function verifyHeaderSigV4(
 
   const amzDate = req.headers.get("x-amz-date");
   if (!amzDate) return { ok: false, reason: "missing_amz_date" };
+  if (amzDate.slice(0, 8) !== date) return { ok: false, reason: "signature_mismatch" };
 
   const payloadHeader = req.headers.get("x-amz-content-sha256") ?? "";
   if (!payloadHeader) return { ok: false, reason: "payload_hash_mismatch" };
@@ -288,6 +289,7 @@ function verifyQuerySigV4(
   if (!cred) return { ok: false, reason: "unknown_access_key" };
   if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
+  if (amzDate.slice(0, 8) !== date) return { ok: false, reason: "signature_mismatch" };
 
   if (expiresRaw !== null && nowMs !== undefined) {
     const expiresSec = Number(expiresRaw);
