@@ -244,7 +244,7 @@ export class ReplyFields {
   bool(key: string, err = key): void { if (typeof this.o[key] !== "boolean") this.errs.push(err); }
   /** Integer-ish score in [1,5] (undefined + error otherwise). */
   score(value: unknown, err: string): number | undefined {
-    const v = Number(value);
+    const v = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
     if (!Number.isFinite(v) || v < 1 || v > 5) { this.errs.push(err); return undefined; }
     return v;
   }
@@ -261,7 +261,7 @@ export type PassVerdict = "yes" | "no" | "insufficient_information";
 
 /** Probability in [0,1]; accepts "0.7", 70 (percent). Undefined if invalid. */
 export function prob(x: unknown): number | undefined {
-  const n = typeof x === "string" ? Number(x) : x;
+  const n = typeof x === "string" ? (x.trim() === "" ? NaN : Number(x)) : x;
   if (typeof n !== "number" || !Number.isFinite(n)) return undefined;
   // A percent only from 2 up (engine-pipeline-23): 1.5 is ambiguous (150%? 1.5%?) and is rejected.
   const v = n > 1 ? (n >= 2 && n <= 100 ? n / 100 : NaN) : n;
