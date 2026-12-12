@@ -479,7 +479,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   const posFbCount = new Map<MemberId, number>();
   const negFbCount = new Map<MemberId, number>();
   for (const fb of w.feedback) {
-    if (fb.at > w.now) continue;
+    if (fb.at > w.now || fb.from === fb.about) continue;
     if (fb.sentiment === "negative") negReceived.add(fb.about);
     if (!adultSet.has(fb.about)) continue;
     if (fb.sentiment === "positive" || fb.wouldMeetAgain === true) posFbCount.set(fb.about, (posFbCount.get(fb.about) ?? 0) + 1);
@@ -499,7 +499,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   for (const r of w.interactions) {
     if (r.at > w.now || r.participants.length !== 2) continue;
     const [a, b] = r.participants as [MemberId, MemberId];
-    if (!adultSet.has(a) || !adultSet.has(b)) continue;
+    if (a === b || !adultSet.has(a) || !adultSet.has(b)) continue;
     const cA = w.get(a)!.m.homeCity;
     const cB = w.get(b)!.m.homeCity;
     if (cA !== cB) continue;
@@ -510,7 +510,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
 
   const feedbackByCity = new Map<string, typeof w.feedback>();
   for (const fb of w.feedback) {
-    if (fb.at > w.now || !adultSet.has(fb.from) || !adultSet.has(fb.about)) continue;
+    if (fb.at > w.now || fb.from === fb.about || !adultSet.has(fb.from) || !adultSet.has(fb.about)) continue;
     const cF = w.get(fb.from)!.m.homeCity;
     const cA = w.get(fb.about)!.m.homeCity;
     if (cF !== cA) continue;
@@ -696,7 +696,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
 
   const primaryDim = physGate > 0 ? 0 : isBusiness ? 2 : 3;
   const sortedInteractions = [...w.interactions]
-    .filter(r => r.at <= w.now && r.participants.length === 2 && adultSet.has(r.participants[0]!) && adultSet.has(r.participants[1]!))
+    .filter(r => r.at <= w.now && r.participants.length === 2 && r.participants[0] !== r.participants[1] && adultSet.has(r.participants[0]!) && adultSet.has(r.participants[1]!))
     .sort((a, b) => (a.at - b.at) || (a.id < b.id ? -1 : 1));
 
   for (const r of sortedInteractions) {
@@ -728,7 +728,7 @@ export function worldStatusBeliefs(w: World): ReadonlyMap<MemberId, StatusBelief
   }
 
   const sortedFb = [...w.feedback]
-    .filter(fb => fb.at <= w.now && adultSet.has(fb.from) && adultSet.has(fb.about))
+    .filter(fb => fb.at <= w.now && fb.from !== fb.about && adultSet.has(fb.from) && adultSet.has(fb.about))
     .sort((a, b) => (a.at - b.at) || (a.id < b.id ? -1 : 1));
   const SENT = { positive: 1, neutral: 0.5, negative: 0 } as const;
   for (const fb of sortedFb) {
