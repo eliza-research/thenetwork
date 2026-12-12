@@ -83,12 +83,6 @@ export function knownAreaTerms(): string[] {
   return [...out].filter(a => a.length >= 3).sort((a, b) => b.length - a.length);
 }
 
-/**
- * Comparison key for area names: case-folded, typographic apostrophes folded to
- * a straight quote, and whitespace runs collapsed. The extractor is an LLM, so
- * "Hell\u2019s Kitchen" (curly apostrophe) or a double space is the same area as
- * "Hell's Kitchen" and must not fail validation for the whole message.
- */
 function foldAreaKey(value: string): string {
   return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/\s+/g, " ");
 }
