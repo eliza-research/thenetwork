@@ -43,7 +43,13 @@ function namePattern(members: Iterable<ObsMember>): RegExp | undefined {
 }
 
 function countsFeed(items: ObsFeedItem[], names: RegExp | undefined): ObsFeedItem[] {
-  return items.map(f => ({ ...f, text: names ? f.text.replace(names, "a member") : f.text }));
+  return items.map(f => ({
+    ...f,
+    // Feedback feed lines quote the member's own words (projector.ts and, when
+    // PII reveal is on, sources/real.ts); countsOpp strips feedback for the
+    // same reason, so the feed must not carry the quote to counts roles.
+    text: f.kind === "feedback" ? "a member gave feedback" : names ? f.text.replace(names, "a member") : f.text,
+  }));
 }
 
 export function shapeState(s: ObsState, cls: ViewClass, truth: boolean): ObsState {

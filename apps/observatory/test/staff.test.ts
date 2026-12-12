@@ -1285,6 +1285,25 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     expect(shaped.review?.reviewer).toBeUndefined();
   });
 
+  test("counts feed does not quote a member's feedback words", async () => {
+    const { shapeDelta } = await import("../src/shape.ts");
+    const delta = shapeDelta({
+      version: 1,
+      clock: { now: 0, start: 0, day: 0, playing: false, speed: 1, waitingForPlayer: false },
+      feed: [
+        { seq: 1, t: 0, kind: "feedback", text: 'Maya: "call me at maya@example.com"', members: ["m1"] },
+        { seq: 2, t: 0, kind: "join", text: "Maya joined the Network", members: ["m1"] },
+      ],
+    }, "counts", false, () => [{ id: "m1", name: "Maya Rose" } as never]);
+    expect(delta.feed?.map(item => item.text)).toEqual(["a member gave feedback", "a member joined the Network"]);
+    const full = shapeDelta({
+      version: 1,
+      clock: { now: 0, start: 0, day: 0, playing: false, speed: 1, waitingForPlayer: false },
+      feed: [{ seq: 1, t: 0, kind: "feedback", text: 'Maya: "great intro"', members: ["m1"] }],
+    }, "full", false, () => []);
+    expect(full.feed?.[0]?.text).toBe('Maya: "great intro"');
+  });
+
   test("teen_stop resume (!cmd.stop) in game mode requires admin role while safety can stop", async () => {
     const safetyTok = long("safety-teen-stop");
     const adminTok = long("admin-teen-stop");
