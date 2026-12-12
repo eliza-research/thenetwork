@@ -358,7 +358,7 @@ export class MissionsEngine {
       dailyBoostSpentCents: this.dailyBoostSpentCents,
       totalBoostSpentCents: this.totalBoostSpentCents,
       dailyBoostCapCents: this.dailyBoostCapCents,
-      boosts: this.boosts,
+      boosts: this.boosts.map((b) => ({ ...b })),
     };
   }
 
@@ -1200,7 +1200,7 @@ export class MissionsEngine {
     this.boosts.push(boost);
     return {
       ok: true,
-      boost,
+      boost: { ...boost },
       dailyBoostSpentCents: this.dailyBoostSpentCents,
       totalBoostSpentCents: this.totalBoostSpentCents,
     };
