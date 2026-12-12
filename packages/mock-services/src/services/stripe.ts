@@ -744,7 +744,7 @@ export async function handleStripeRequest(
             rateLimit: rateMeta,
           };
         }
-        if (amount > ctx.state.stripeBalanceCents) {
+      if (amount > ctx.state.stripeBalanceCents) {
         return {
           service: "stripe",
           response: jsonResponse(
