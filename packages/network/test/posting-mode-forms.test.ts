@@ -30,12 +30,13 @@ test("on site keeps the title and gives the job location priority", () => {
 });
 
 test("a refused remote arrangement never counts as an offer", () => {
-  for (const mode of ["onsite", "onsite, WFH", "cannot work remotely", "cannot WFH", "can’t WFH", "not working remotely", "working remotely is not allowed"]) {
+  for (const mode of ["onsite", "onsite, WFH", "remote unavailable", "remote work unavailable", "remote is not an option", "cannot work remotely", "cannot WFH", "can’t WFH", "not working remotely", "working remotely is not allowed"]) {
     expect(parsePosting("Hiring a data analyst, $90k-$120k, " + mode).mode).toBe("onsite");
     expect(parseGigPosting("Need a designer, $50/hr, " + mode).mode).toBe("onsite");
   }
   expect(parsePosting("Hiring a data analyst, not remotely or on site").mode).toBeUndefined();
   expect(parseGigPosting("Need a designer, not remotely or on site").mode).toBeUndefined();
+  expect(postingReplyQualified("yes, remote unavailable", { mode: "remote" })).toBe(true);
   expect(postingReplyQualified("yes, not remotely", { mode: "remote" })).toBe(true);
   expect(postingReplyQualified("yes, not on site", { mode: "onsite" })).toBe(true);
 });

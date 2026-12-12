@@ -89,7 +89,7 @@ export function normalizeWorkMode(text: string): string {
   return text
     .replace(/\bon site\b/gi, "onsite")
     .replace(/\b(?:can['’]?t|can ?not|couldn['’]?t|won['’]?t|will not|not allowed to)(?: be able to)? (?:(?:work )?remotely|wfh)\b/gi, "not remote")
-    .replace(/\b(?:work(?:ing)? )?remotely (?:is )?(?:unavailable|(?:not|isn't|no longer) (?:available|possible|offered|allowed|an option))\b/gi, "not remote")
+    .replace(/\b(?:(?:work(?:ing)? )?remotely|remote(?: work)?|wfh) (?:is )?(?:unavailable|(?:not|isn['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b/gi, "not remote")
     .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote");
 }
 
