@@ -723,6 +723,41 @@ function extractCteNames(sanitizedSql: string): { ctes: Set<string>; reserved?: 
   return { ctes };
 }
 
+const TABLE_POSITION_STOP_WORDS: ReadonlySet<string> = new Set([
+  "where", "group", "order", "limit", "having", "union", "intersect", "except",
+  "window", "offset", "fetch", "for", "on", "using",
+]);
+
+function extractTableRefs(strippedSql: string): string[] {
+  const tokenRe = /\(|\),|\.|\b[a-z_][a-z0-9_]*\b/gi;
+  const tokens: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(strippedSql)) !== null) tokens.push(m[0].toLowerCase());
+  const refs: string[] = [];
+  let expectTable = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+    if (tok === "from" || tok === "join") {
+      expectTable = true;
+      continue;
+    }
+    if (!expectTable) continue;
+    if (tok === "(") continue;
+    if (tok === "select" || tok === "with" || tok === ")" || tok === "," || TABLE_POSITION_STOP_WORDS.has(tok)) {
+      expectTable = false;
+      continue;
+    }
+    let ref = tok;
+    if (tokens[i + 1] === "." && tokens[i + 2] !== undefined && /^[a-z_]/.test(tokens[i + 2]!)) {
+      ref = `${tok}.${tokens[i + 2]}`;
+      i += 2;
+    }
+    refs.push(ref);
+    expectTable = false;
+  }
+  return refs;
+}
+
 export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: string } | { ok: false; error: string; code: string } {
   const trimmed = rawSql.trim().replace(/;+\s*$/, "");
   if (!trimmed) return { ok: false, error: "SQL query is required", code: "empty_sql" };
@@ -774,11 +809,8 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   if (reserved) {
     return { ok: false, error: `Reserved SQL keyword "${reserved}" cannot be used as a CTE name`, code: "table_not_allowlisted" };
   }
-  const tableRefRe = /\b(?:from|join)\s+(?!\()([a-z_][a-z0-9_]*(?:\s*\.\s*[a-z_][a-z0-9_]*)?)/gi;
-  let match: RegExpExecArray | null;
   let tableCount = 0;
-  while ((match = tableRefRe.exec(stripped)) !== null) {
-    const ref = match[1]!.replace(/\s+/g, "").toLowerCase();
+  for (const ref of extractTableRefs(stripped)) {
     if (ctes.has(ref)) continue;
     tableCount++;
     if (!ALLOWED_ANALYTICS_SQL_TABLES.has(ref)) {
