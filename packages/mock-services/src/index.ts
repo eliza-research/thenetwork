@@ -996,6 +996,7 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   corp_demand_exchange: ["/mock/corp/demand-exchange/*"],
   corp_channels: ["/mock/corp/channels/*"],
   corp_gpu_github: ["/mock/corp/gpu/*", "/mock/corp/github/*"],
+  age_assurance: ["/mock/age-assurance/*"],
 };
 
 export interface MockFaultRule extends FaultRule {

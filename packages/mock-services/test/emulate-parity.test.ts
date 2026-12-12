@@ -2004,9 +2004,9 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     }
   });
 
-  it("maps all 74 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
+  it("maps all 75 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
     const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
-    expect(manifest.entries).toHaveLength(74);
+    expect(manifest.entries).toHaveLength(75);
     const missingFaultMappings = manifest.entries
       .map((e) => e.service)
       .filter((svc) => {
