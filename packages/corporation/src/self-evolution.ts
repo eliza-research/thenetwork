@@ -211,18 +211,23 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "spec/memberage.md" ||
     lower === "spec/friendintroage.md" ||
     lower === "spec/matchlane.md" ||
-    /(?:^|\/)[^/]*(?:memberage|friendintroage|age-authority|teen|minor|age)[^/]*\.(?:ts|tsx|md|dfy|sql|json)$/i.test(lower)
+    /(?:^|\/)[^/]*(?:memberage|friendintroage|age-authority|teen|minor|age)[^/]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|md|dfy|sql|json)$/i.test(lower)
   ) {
     return { normalized, pathClass: "AgePolicy" };
   }
 
   // 2. ConsentOrLeak
+  const baseName = lower.split("/").pop() ?? lower;
   if (
     lower === "packages/core/src/guard.ts" ||
     lower === "packages/mcp/src/leaks.ts" ||
     lower === "spec/automatedreview.md" ||
     lower === "spec/carrierconsent.md" ||
-    /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower)
+    // Secret-bearing files are protected whatever they are named: a real .env (not the
+    // .env.example template) or a secret/credential/key file must never ride a routine tier.
+    (baseName.startsWith(".env") && baseName !== ".env.example") ||
+    /(?:^|\/)[^/]*(?:secret|credential|private[-_]?key|api[-_]?key)[^/]*$/i.test(lower) ||
+    /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|md|dfy|sql|json)$/i.test(lower)
   ) {
     return { normalized, pathClass: "ConsentOrLeak" };
   }
@@ -232,7 +237,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "spec/capitalledger.md" ||
     lower === "spec/fundraisingpolicy.md" ||
     lower === "spec/corpdemandexchange.md" ||
-    /(?:^|\/)[^/]*(?:billing|treasury|stripe|payout|corptreasury|sponsorship|corpsponsorship|capitalledger|fundraising|corpdemandexchange)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(
+    /(?:^|\/)[^/]*(?:billing|treasury|stripe|payout|corptreasury|sponsorship|corpsponsorship|capitalledger|fundraising|corpdemandexchange)[^/]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|md|dfy|sql|json)$/i.test(
       lower,
     )
   ) {
@@ -274,7 +279,13 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "alchemy.run.ts" ||
     lower === "deploy/canary-controller.ts" ||
     lower.endsWith(".lock") ||
-    lower.endsWith("lock.json")
+    lower.endsWith("lock.json") ||
+    baseName === "dockerfile" ||
+    baseName.startsWith("dockerfile.") ||
+    baseName.startsWith("docker-compose") ||
+    baseName.startsWith("wrangler.") ||
+    /^tsconfig[^/]*\.json$/.test(baseName) ||
+    baseName === ".npmrc"
   ) {
     return { normalized, pathClass: "CiOrLockfile" };
   }
