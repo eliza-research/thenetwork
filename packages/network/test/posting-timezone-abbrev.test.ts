@@ -23,6 +23,11 @@ test("postal codes and job titles do not imply working hours", () => {
   expect(parsePosting("Role based in MT").timezone).toBeUndefined();
   expect(parsePosting("Hiring a physical therapist (PT), $90k-$120k").timezone).toBeUndefined();
   expect(parsePosting("Remote, timezone: PT").timezone).toBe("America/Los_Angeles");
+  expect(parsePosting("Remote role, timezone: ET").timezone).toBe("America/New_York");
+  expect(parsePosting("Remote role, hours are ET").timezone).toBe("America/New_York");
+  expect(parsePosting("Remote role, timezone is ET").timezone).toBe("America/New_York");
+  expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, based in MT").timezone).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, located in CT").timezone).toBeUndefined();
 });
 
 test("an explicit schedule reaches the confirmed job", async () => {
