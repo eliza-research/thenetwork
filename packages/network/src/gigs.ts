@@ -240,9 +240,16 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
     rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
   }
+  let bare: RegExpExecArray | null = null;
+  if (!dollars && !/\$\s*\d/.test(text)) {
+    bare = /(?<![\w$./+-])(\d+(?:[.,]+\d+)*)\s*(?:(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s*(?:\/\s*(hr|hour|day)\b|(?:per|a|an)\s+(hr|hour|day)\b)/i.exec(text);
+    if (bare && /\busd\s*$/i.test(text.slice(0, bare.index))) bare = null;
+    if (bare && /^\s*(?:-|–|—|to)\s*\d/i.test(text.slice(bare.index + bare[0].length))) return { conflict: true };
+    if (bare) rateText = "$" + bare[1] + (bare[2] ? "-$" + bare[2] : "") + " per " + (bare[3] ?? bare[4]);
+  }
   const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
   if (!range) return undefined;
-  const matched = dollars ?? range;
+  const matched = dollars ?? bare ?? range;
   const prefix = text.slice(0, matched.index);
   const lead = GIG_RATE_LEAD.exec(prefix);
   const tail = text.slice(matched.index + matched[0].length).trimStart();
@@ -255,7 +262,7 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
   const hi = range[6] === undefined || duration ? lo
     : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
-  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || lead ? { conflict: true } : undefined;
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || bare || lead ? { conflict: true } : undefined;
   const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
     const t = (token ?? "").toLowerCase();
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
