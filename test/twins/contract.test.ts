@@ -1099,14 +1099,29 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       }),
     ).rejects.toMatchObject({ failure: "blocked", code: "opted_out" });
 
-    cloud.registerLoginCode({ code: "code-prod-1", codeVerifier: "ver-1", e164: "+12125550172" });
+    const verifier = "f".repeat(64);
+    const authorize = new URL("/network/sign-in", cloud.origin);
+    authorize.search = new URLSearchParams({
+      app: "ntwrk",
+      realm: "canonical",
+      state: "5".repeat(64),
+      challenge: createHash("sha256").update(verifier).digest("hex"),
+      phone: "+12125550172",
+      auto: "1",
+    }).toString();
+    const approved = await fetch(authorize, { redirect: "manual" });
+    expect(approved.status).toBe(303);
+    const callback = new URL(approved.headers.get("location")!);
+    expect(callback.origin).toBe("https://ntwrk.party");
+    const code = callback.searchParams.get("code")!;
     const delegation = productionCloudDelegation({
       secret: cloud.serviceSecret,
       now: () => clock.now(),
       env,
     });
-    const exchanged = await delegation.exchange("ntwrk", "code-prod-1", "ver-1");
+    const exchanged = await delegation.exchange("ntwrk", code, verifier);
     expect(exchanged).toBeDefined();
+    expect(await delegation.exchange("ntwrk", code, verifier)).toBeUndefined();
     expect(exchanged!.proof).toMatch(/^ensd_/);
     const { proof, ...identity } = exchanged!;
     expect(await delegation.validate("ntwrk", { proof, identity })).toBe("valid");
@@ -1142,10 +1157,14 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     const pendingCookie = startRes.headers.get("set-cookie")!.split(";")[0]!;
     const authUrl = new URL(((await startRes.json()) as { url: string }).url);
     expect(authUrl.origin).toBe(cloud.origin);
-    const ssoCode = `enso_${"a".repeat(64)}`;
-    cloud.registerLoginCode({ code: ssoCode, codeChallenge: authUrl.searchParams.get("challenge")!, e164: "+12125550175" });
+    authUrl.searchParams.set("auto", "1");
+    authUrl.searchParams.set("phone", "+12125550175");
+    const login = await fetch(authUrl, { redirect: "manual" });
+    expect(login.status).toBe(303);
+    const redirect = new URL(login.headers.get("location")!);
+    expect(redirect.origin).toBe("http://127.0.0.1:5101");
     const cbRes = (await ssoApi.fetch(
-      new Request(`http://127.0.0.1:5101/api/auth/cloud/callback?code=${ssoCode}&state=${authUrl.searchParams.get("state")}`, {
+      new Request(redirect, {
         headers: { host: "127.0.0.1:5101", cookie: pendingCookie },
       }),
     ))!;

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resolveDevLoopbackUrl, SimClock } from "@thenetwork/core";
+import { DEFAULT_CLOUD_STAGING_TOKEN } from "../src/services/cloud-auth.ts";
 import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { auditThenetworkExternalServices, REPO_ROOT } from "../../../scripts/vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../platform/src/external-recs/events.ts";
@@ -912,7 +913,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         issuedAt: Math.floor(clock.now() / 1000),
       }),
     });
-    expect(cloudValidate.status).toBe(200);
+    expect(cloudValidate.status).toBe(401);
 
     const s3Put = await fetch(`${mock.url}/s3/private-bucket/chunked.txt`, {
       method: "PUT",
@@ -1912,7 +1913,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       emulatorOrigin: mock.url,
       path: "/cloud/api/auth/sso-bridge/network-exchange",
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${DEFAULT_CLOUD_STAGING_TOKEN}` },
       body: { code: cloudCode, codeVerifier: verifier },
       fetchImpl: async (input, init) => {
         const res = await fetch(input, init);
@@ -1932,7 +1933,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       emulatorOrigin: mock.url,
       path: "/cloud/api/auth/sso-bridge/network-validate",
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${DEFAULT_CLOUD_STAGING_TOKEN}` },
       body: { proof: issuedProof },
     });
     expect(cloudValidateParity.ok, `eliza-cloud validate parity issues: ${JSON.stringify(cloudValidateParity.issues)}`).toBe(true);
