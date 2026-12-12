@@ -29,3 +29,9 @@ test("a subordinate remote team/meetings mention does not override hybrid or ons
   expect(parseGigPosting("need a tutor in Brooklyn, $50/hr, onsite, remote lessons available").mode).toBe("onsite");
   expect(parsePosting("hiring a data analyst, $90k-$120k, remote team").mode).toBe("remote");
 });
+
+test("remote clients do not override a stated hybrid or onsite mode", () => {
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, remote clients").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, onsite in Brooklyn, remote customers").mode).toBe("onsite");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, remote, Brooklyn clients").mode).toBe("remote");
+});
