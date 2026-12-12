@@ -564,7 +564,40 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
                     description: "Sunday morning book discussion",
                     eventUrl: "https://www.meetup.com/nyc-books/events/m1/",
                     dateTime: "2026-11-22T15:00:00Z",
-                    venue: { name: "McNally Jackson Cafe" },
+                    venue: { name: "McNally Jackson Cafe", city: "New York" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m2",
+                    title: "Boston Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/boston-books/events/m2/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Some Hall", city: "Boston" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m3",
+                    title: "Staten Island Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/staten-island-books/events/m3/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Island Hall", city: "Staten Island" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m4",
+                    title: "West New York Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/west-new-york-books/events/m4/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Jersey Hall", city: "West New York" },
                   },
                 },
               }],
@@ -718,7 +751,8 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(meetupRes.ok).toBe(true);
-    expect(meetupRes.candidates).toHaveLength(1);
+    // New York and Staten Island stay; Boston and West New York are dropped.
+    expect(meetupRes.candidates).toHaveLength(2);
 
     // Luma owned calendar API (no ?city= param!)
     const lumaOwned = await new LumaEventsProvider().fetchCandidates(

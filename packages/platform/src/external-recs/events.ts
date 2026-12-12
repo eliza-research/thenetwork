@@ -166,6 +166,19 @@ function cityMatchesAddress(addressText: string, city: City): boolean {
   return terms.some(term => term.length >= 2 && new RegExp(`\\b${term}\\b`).test(lower));
 }
 
+// A structured venue city is a whole locality name, not address text: match it
+// exactly so "West New York" does not pass an NYC search via the "new york"
+// substring, while zone localities such as Staten Island still count as NYC.
+function cityMatchesLocality(locality: string, city: City): boolean {
+  const lower = locality.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!lower) return true;
+  const spec = getCity(city);
+  if (!spec) return true;
+  const terms = new Set([spec.id, spec.name.toLowerCase(), spec.shortName.toLowerCase(),
+    ...spec.aliases.map(a => a.toLowerCase()), ...spec.zones.map(z => z.name.toLowerCase())]);
+  return terms.has(lower);
+}
+
 const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Float!, $lon: Float!, $first: Int!) {
   keywordSearch(filter: { query: $query, lat: $lat, lon: $lon, source: EVENTS }, input: { first: $first }) {
     edges {
@@ -286,6 +299,8 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         const startsAt = parseIsoMs(ev.dateTime);
         if (isEventPast(startsAt, nowMs)) continue;
         const venueObj = ev.venue && typeof ev.venue === "object" ? (ev.venue as Record<string, unknown>) : undefined;
+        const venueCity = typeof venueObj?.city === "string" ? venueObj.city : undefined;
+        if (venueCity && !cityMatchesLocality(venueCity, query.city)) continue;
         const venue = stripInlineContacts(cleanExternalSnippet(venueObj?.name, 100));
         const neighborhood = typeof venueObj?.neighborhood === "string" ? venueObj.neighborhood : undefined;
         const category = typeof ev.category === "string" ? ev.category : undefined;
