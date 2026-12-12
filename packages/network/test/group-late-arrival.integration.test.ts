@@ -350,6 +350,34 @@ test("an exact signed report reaches only the other booked person", async () => 
   expect(world.sent.slice(mark).filter(message => message.body === pairNotice).map(message => message.to)).toEqual(["b"]);
 });
 
+test.each([
+  ["running 1 and a quarter hours late", 75],
+  ["I’ll be one and a quarter hours late", 75],
+  ["running two and quarter hrs late", 90],
+  ["late by an hour and a quarter", 75],
+])("a quarter-hour report uses only the signed, anonymous notice for %s", async (body, etaMinutes) => {
+  const { world, meetingAt } = await booked(["a", "b"]);
+  world.clock.set(meetingAt - 10 * MINUTE);
+  const mark = world.mark();
+  const received = () => world.sent.slice(mark).filter(message => message.to === "b").map(message => message.body);
+  await report(world, "unsigned:a:quarter", body);
+  expect(received()).toEqual([]);
+  await report(world, "signed:a:quarter", body);
+  expect(received()).toEqual([pairNotice]);
+  expect(parseLateArrivalReport(body)).toEqual({ isLate: true, etaMinutes });
+});
+
+test("a quarter-hour en-route estimate stays in meetup coordination", async () => {
+  const { world, meetingAt } = await booked(["a", "b"]);
+  world.clock.set(meetingAt - 10 * MINUTE);
+  const mark = world.mark();
+  const body = "be there in one and a quarter hours";
+  expect(parseLateArrivalReport(body)).toEqual({ isLate: false });
+  await report(world, "signed:a:en-route", body);
+  expect(world.sent.slice(mark).filter(message => message.to === "b").map(message => message.body))
+    .toEqual(["Ana is on the way (about 75 min out)."]);
+});
+
 const firstPersonArrivalCases = {
   "onsite-first-person-direct": { text: "I got here.", arrived: true },
   "onsite-first-person-plural": { text: "We’re here.", arrived: true },
