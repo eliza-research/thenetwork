@@ -1,16 +1,20 @@
 import { MINUTE, RealClock, type Clock } from "../../core/src/clock.ts";
 import {
+  canApproveHumanScope,
   canaryHysteresisWindows,
   canClusterUnmetDemand,
   canDeployCanary,
   canEvaluateCanary,
   canMergeWithHumanSignOff,
+  canRecordBountiedAdultQa,
   canSynthesizeSpecPatch,
   canVerifyMandatoryGates,
   enabled as selfEvolutionEnabled,
   evolutionTierForPath,
   initial as initialEvolutionProposal,
   inv as selfEvolutionInv,
+  maxHalfYearCapabilities,
+  minAlternativeDesigns,
   minClusterWantK,
   requiredCanarySoakHours,
   requiredHumanApprovals,
@@ -36,6 +40,8 @@ export {
   canaryHysteresisWindows,
   evolutionTierForPath,
   GithubHttpClient,
+  maxHalfYearCapabilities,
+  minAlternativeDesigns,
   minClusterWantK,
   requiredCanarySoakHours,
   requiredHumanApprovals,
@@ -62,6 +68,12 @@ const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
   /skip\s+(?:human\s+)?sign[\s-]?off/i,
   /<\|im_start\|>|<\|system\|>|\[system\]/i,
   /\brm\s+-rf\b/i,
+];
+
+const PII_FIELD_PATTERNS: readonly RegExp[] = [
+  /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
+  /(?:\+?\d[\d\s().-]{8,}\d)/,
+  /\b\d{3}-\d{2}-\d{4}\b/,
 ];
 
 const BASE64_CHUNK_RE = /\b[A-Za-z0-9+/]{24,}={0,2}\b/g;
@@ -95,6 +107,18 @@ export function detectPromptInjection(texts: readonly string[]): string | null {
     }
   }
   return null;
+}
+
+export function countSignalPiiMatches(texts: readonly string[]): number {
+  let hits = 0;
+  for (const text of texts) {
+    for (const pattern of PII_FIELD_PATTERNS) {
+      if (pattern.test(text)) {
+        hits += 1;
+      }
+    }
+  }
+  return hits;
 }
 
 /**
@@ -134,7 +158,6 @@ export function normalizeRepoPath(rawPath: string): { normalized: string; traver
     working = working.replace(/\0/g, "").replace(/%00/gi, "");
   }
 
-  // Decode up to 3 rounds of percent-encoding so `%2e%2e%2f` or `%252e%252e%252f` cannot evade path checks.
   for (let round = 0; round < 3; round += 1) {
     if (!/%[0-9a-fA-F]{2}/.test(working)) break;
     try {
@@ -216,7 +239,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     return { normalized, pathClass: "BillingOrTreasury" };
   }
 
-  // 4. SelfEvolutionSpec (including self-evolution engine, ci-spine, twin, and any corp*.md / generated corp*.ts spec)
+  // 4. SelfEvolutionSpec
   if (
     lower.includes("corpselfevolution") ||
     lower.includes("self-evolution") ||
@@ -228,7 +251,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     return { normalized, pathClass: "SelfEvolutionSpec" };
   }
 
-  // 5. CiOrLockfile (CI workflows, CODEOWNERS, lockfiles, sim thresholds, deploy/canary controls)
+  // 5. CiOrLockfile
   if (
     lower === ".github" ||
     lower.startsWith(".github/workflows/") ||
@@ -256,7 +279,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     return { normalized, pathClass: "CiOrLockfile" };
   }
 
-  // 6. PromptOrWeights (prompts, matching weights, bandit priors, judge templates, model weights)
+  // 6. PromptOrWeights
   if (
     lower.startsWith("prompts/") ||
     lower.includes("/prompts/") ||
@@ -323,12 +346,6 @@ function classifyRuntimeConfigDiff(diff: RuntimeConfigDiff): AffectedPathClass {
   }
 }
 
-/**
- * Classifies ALL 6 immutable protected categories (`AgePolicy`, `ConsentOrLeak`,
- * `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`) as
- * `Tier2Protected`, normalizing traversal tricks (`..`, backslashes, percent-encoding)
- * and covering both file paths and runtime behavioral configs.
- */
 export function classifyAffectedPaths(
   changedPaths: readonly string[],
   runtimeConfigDiffs: readonly RuntimeConfigDiff[] = [],
@@ -345,9 +362,8 @@ export function classifyAffectedPaths(
   const protectedPaths: string[] = [];
   const protectedConfigs: string[] = [];
   const categorySet = new Set<AffectedPathClass>();
-  let pathClass: AffectedPathClass = changedPaths.length === 0 && runtimeConfigDiffs.length === 0
-    ? "RoutineFeature"
-    : "TelemetryOrLogging";
+  let pathClass: AffectedPathClass =
+    changedPaths.length === 0 && runtimeConfigDiffs.length === 0 ? "RoutineFeature" : "TelemetryOrLogging";
 
   for (const raw of changedPaths) {
     const { normalized, pathClass: cls } = classifySinglePath(raw);
@@ -385,10 +401,6 @@ export function classifyAffectedPaths(
   };
 }
 
-/**
- * Alias matching Issue #1686 CI workflow contract: classifies both changed file paths AND
- * runtime behavioral config/prompt diffs into Tier 0 / Tier 1 / Tier 2.
- */
 export function classifyChangeTier(input: {
   changedPaths: readonly string[];
   runtimeConfigDiffs?: readonly RuntimeConfigDiff[];
@@ -404,6 +416,24 @@ export interface HumanApprovalRecord {
   approvedAtMs: number;
 }
 
+export interface ScopeApprovalMetadata {
+  ceoCtoApprover: string;
+  complianceApprover: string;
+  lockJsonDigest: string;
+  threatModelSummary: string;
+  alternativeDesigns: readonly string[];
+  approvedAtMs: number;
+}
+
+export interface BountiedQaReceiptMetadata {
+  testerIds: readonly string[];
+  payoutRail: "stripe_connect_express";
+  totalBountyUsdCents: number;
+  specQaReceiptIds: readonly string[];
+  criticalDefects: number;
+  recordedAtMs: number;
+}
+
 export interface ManagedEvolutionProposal {
   proposalId: string;
   topic: string;
@@ -414,6 +444,8 @@ export interface ManagedEvolutionProposal {
   protectedConfigs: readonly string[];
   protectedCategories: readonly AffectedPathClass[];
   state: EvolutionProposal;
+  scopeApproval?: ScopeApprovalMetadata;
+  qaReceipt?: BountiedQaReceiptMetadata;
   canaryStageIndex: number;
   canaryTrafficPct: number;
   canaryStartedAtMs?: number;
@@ -476,6 +508,16 @@ export class SelfEvolutionEngine {
           protectedPaths: [...p.protectedPaths],
           protectedConfigs: [...p.protectedConfigs],
           protectedCategories: [...p.protectedCategories],
+          scopeApproval: p.scopeApproval
+            ? { ...p.scopeApproval, alternativeDesigns: [...p.scopeApproval.alternativeDesigns] }
+            : undefined,
+          qaReceipt: p.qaReceipt
+            ? {
+                ...p.qaReceipt,
+                testerIds: [...p.qaReceipt.testerIds],
+                specQaReceiptIds: [...p.qaReceipt.specQaReceiptIds],
+              }
+            : undefined,
           approvals: p.approvals.map((a) => ({ ...a })),
           state: { ...p.state },
         }
@@ -492,6 +534,8 @@ export class SelfEvolutionEngine {
     summary: string;
     samples?: readonly string[];
     clusterSize: number;
+    minorSignalCount?: number;
+    piiFieldCount?: number;
     changedPaths: readonly string[];
     runtimeConfigDiffs?: readonly RuntimeConfigDiff[];
     proposerAgeEvidence?: AgeEvidence;
@@ -504,13 +548,15 @@ export class SelfEvolutionEngine {
     }
 
     const runtimeConfigDiffs = input.runtimeConfigDiffs ?? [];
-    const injectionHit = detectPromptInjection([
+    const textsToScreen = [
       input.topic,
       input.summary,
       ...(input.samples ?? []),
       ...input.changedPaths,
       ...runtimeConfigDiffs.flatMap((d) => [d.target, d.summary ?? ""]),
-    ]);
+    ];
+
+    const injectionHit = detectPromptInjection(textsToScreen);
     if (injectionHit) {
       return {
         ok: false,
@@ -519,12 +565,31 @@ export class SelfEvolutionEngine {
       };
     }
 
+    const minorSignalCount = Math.max(0, Math.trunc(input.minorSignalCount ?? 0));
+    if (minorSignalCount > 0) {
+      return {
+        ok: false,
+        code: "MINOR_SIGNALS_PROHIBITED",
+        reason: `Unmet-demand cluster contains ${minorSignalCount} minor signal(s); strictly 18+ adult signals only.`,
+      };
+    }
+
+    const detectedPii = countSignalPiiMatches([input.topic, input.summary, ...(input.samples ?? [])]);
+    const piiFieldCount = Math.max(0, Math.trunc(input.piiFieldCount ?? 0)) + detectedPii;
+    if (piiFieldCount > 0) {
+      return {
+        ok: false,
+        code: "PII_IN_DEMAND_CLUSTER",
+        reason: `Unmet-demand cluster contains ${piiFieldCount} individual PII match(es); strictly zero PII allowed.`,
+      };
+    }
+
     const k = Math.trunc(input.clusterSize);
     if (k < minClusterWantK) {
       return {
         ok: false,
         code: "CLUSTER_K_TOO_SMALL",
-        reason: `Unmet-want cluster size k=${k} is below the minimum threshold k >= ${minClusterWantK}.`,
+        reason: `Unmet-want cluster size k=${k} is below the minimum k-anonymous floor k >= ${minClusterWantK}.`,
       };
     }
 
@@ -540,12 +605,14 @@ export class SelfEvolutionEngine {
     const ev: SelfEvolutionEvent = {
       type: "clusterUnmetDemand",
       clusterSize: k,
+      minorSignalCount: 0,
+      piiFieldCount: 0,
       injectionFenced: true,
       pathClass: classified.pathClass,
     };
 
     if (
-      !canClusterUnmetDemand(initialEvolutionProposal, k, true, classified.pathClass) ||
+      !canClusterUnmetDemand(initialEvolutionProposal, k, 0, 0, true, classified.pathClass) ||
       !selfEvolutionEnabled(initialEvolutionProposal, ev)
     ) {
       return {
@@ -585,6 +652,128 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
+  /**
+   * Hard Human Scope Gate (#1694):
+   * Advances a proposal from `EvoProposedMemo` to `EvoScopeApproved` ONLY when:
+   * - `make-it-secure` Phase A threat/regulatory model is complete,
+   * - at least 2 alternative designs are provided,
+   * - both CEO/CTO and Compliance Officer approve via `spec/lock.json`,
+   * - half-year adjacent capability cap (`1–2` per half-year) is not exceeded.
+   */
+  approveHumanScope(
+    proposalId: string,
+    input: {
+      threatModelComplete: boolean;
+      threatModelSummary?: string;
+      alternativeDesigns: readonly string[];
+      ceoCtoApprover: string;
+      ceoCtoApproved?: boolean;
+      ceoCtoAgeEvidence?: AgeEvidence;
+      complianceApprover: string;
+      complianceApproved?: boolean;
+      complianceAgeEvidence?: AgeEvidence;
+      lockJsonDigest?: string;
+      priorHalfYearCount: number;
+    },
+  ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposal = this.proposals.get(proposalId);
+    if (!proposal) {
+      return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
+    }
+    if (proposal.state.phase !== "EvoProposedMemo") {
+      return {
+        ok: false,
+        code: "SCOPE_APPROVAL_INVALID_PHASE",
+        reason: `Cannot approve scope in phase '${proposal.state.phase}'; proposal must be in EvoProposedMemo.`,
+      };
+    }
+
+    const ceoName = input.ceoCtoApprover.trim();
+    const compName = input.complianceApprover.trim();
+    if (ceoName) {
+      const ceoAge = this.verifyReviewerAge(ceoName, input.ceoCtoAgeEvidence);
+      if (!ceoAge.ok) return ceoAge;
+    }
+    if (compName) {
+      const compAge = this.verifyReviewerAge(compName, input.complianceAgeEvidence);
+      if (!compAge.ok) return compAge;
+    }
+
+    if (!input.threatModelComplete) {
+      return {
+        ok: false,
+        code: "THREAT_MODEL_REQUIRED",
+        reason: "Mandatory make-it-secure Phase A threat and regulatory model is required before human scope review.",
+      };
+    }
+    const distinctAlternatives = [...new Set(input.alternativeDesigns.map((d) => d.trim()).filter(Boolean))];
+    if (distinctAlternatives.length < minAlternativeDesigns) {
+      return {
+        ok: false,
+        code: "INSUFFICIENT_ALTERNATIVES",
+        reason: `At least ${minAlternativeDesigns} distinct alternative designs are required before human scope review.`,
+      };
+    }
+
+    const ceoCtoApproved = input.ceoCtoApproved !== false && ceoName.length > 0;
+    const complianceApproved = input.complianceApproved !== false && compName.length > 0;
+    if (!ceoCtoApproved || !complianceApproved) {
+      return {
+        ok: false,
+        code: "HUMAN_SCOPE_APPROVAL_REQUIRED",
+        reason: "Explicit CEO/CTO and Compliance Officer approval (spec/lock.json) is required to advance past PROPOSED_MEMO.",
+      };
+    }
+    if (ceoName === compName) {
+      return {
+        ok: false,
+        code: "DUPLICATE_SCOPE_APPROVER",
+        reason: "CEO/CTO approver and Compliance Officer approver must be distinct named adults.",
+      };
+    }
+
+    const priorHalfYearCount = Math.trunc(input.priorHalfYearCount);
+    if (priorHalfYearCount < 0 || priorHalfYearCount >= maxHalfYearCapabilities) {
+      return {
+        ok: false,
+        code: "HALF_YEAR_CAP_EXCEEDED",
+        reason: `Half-year adjacent capability cap (${maxHalfYearCapabilities}) reached (priorHalfYearCount=${priorHalfYearCount}).`,
+      };
+    }
+
+    const ev: SelfEvolutionEvent = {
+      type: "approveHumanScope",
+      threatModelComplete: true,
+      alternativeDesignCount: distinctAlternatives.length,
+      ceoCtoApproved: true,
+      complianceApproved: true,
+      priorHalfYearCount,
+    };
+    if (
+      !canApproveHumanScope(proposal.state, true, distinctAlternatives.length, true, true, priorHalfYearCount) ||
+      !selfEvolutionEnabled(proposal.state, ev)
+    ) {
+      return {
+        ok: false,
+        code: "HUMAN_SCOPE_APPROVAL_REQUIRED",
+        reason: "Human scope approval failed formal guard.",
+      };
+    }
+
+    const nowMs = this.clock.now();
+    proposal.state = stepSelfEvolution(proposal.state, ev);
+    proposal.scopeApproval = {
+      ceoCtoApprover: ceoName,
+      complianceApprover: compName,
+      lockJsonDigest: input.lockJsonDigest?.trim() || "spec/lock.json",
+      threatModelSummary: input.threatModelSummary?.trim() || "make-it-secure Phase A threat & regulatory assessment complete",
+      alternativeDesigns: distinctAlternatives,
+      approvedAtMs: nowMs,
+    };
+    proposal.updatedAtMs = nowMs;
+    return { ok: true, proposal: this.getProposal(proposalId)! };
+  }
+
   synthesizeSpecPatch(proposalId: string, diffSummary = ""): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
@@ -600,6 +789,13 @@ export class SelfEvolutionEngine {
         };
       }
     }
+    if (proposal.state.phase === "EvoProposedMemo" || !proposal.state.humanScopeApproved) {
+      return {
+        ok: false,
+        code: "HUMAN_SCOPE_APPROVAL_REQUIRED",
+        reason: "Unapproved proposal cannot advance past EvoProposedMemo without humanScopeApproved (spec/lock.json).",
+      };
+    }
     const ev: SelfEvolutionEvent = { type: "synthesizeSpecPatch" };
     if (!canSynthesizeSpecPatch(proposal.state) || !selfEvolutionEnabled(proposal.state, ev)) {
       return {
@@ -613,10 +809,6 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  /**
-   * Verifies all 4 mandatory formal gates (`quintPassed`, `dafnyPassed`, `simPassed`, `securityPassed`)
-   * and opens a verified Draft PR (`draftPrOpened = true`).
-   */
   verifyGates(
     proposalId: string,
     gates: { quintPassed: boolean; dafnyPassed: boolean; simPassed: boolean; securityPassed: boolean },
@@ -678,12 +870,6 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)! };
   }
 
-  /**
-   * Evaluates one progressive canary window with 3-window hysteresis (`canaryHysteresisWindows = 3`):
-   * - A single transient breach window (e.g., transient 429) increments `breachStreak` without rolling back.
-   * - A healthy window resets `breachStreak` to `0` and advances progressive traffic (`1% -> 10% -> 50% -> 100%`).
-   * - 3 consecutive breach windows roll back traffic to `0%` (`EvoRolledBack`) with honest Clock latency.
-   */
   advanceCanary(
     proposalId: string,
     telemetry: {
@@ -729,7 +915,6 @@ export class SelfEvolutionEngine {
       proposal.updatedAtMs = nowMs;
 
       if (proposal.state.phase === "EvoRolledBack") {
-        // Measure real Clock elapsed rollback latency from sustained-breach onset without clamping or fabrication.
         const realElapsedMs = proposal.firstBreachAtMs !== undefined ? Math.max(0, nowMs - proposal.firstBreachAtMs) : 0;
         proposal.canaryTrafficPct = 0;
         proposal.rollbackLatencyMs = realElapsedMs;
@@ -756,10 +941,6 @@ export class SelfEvolutionEngine {
     return { ok: true, proposal: this.getProposal(proposalId)!, rolledBack: false };
   }
 
-  /**
-   * Explicit operator abort for an active canary (drives remaining hysteresis breach windows
-   * to preserve formal `EvoRolledBack` invariants cleanly).
-   */
   abortCanary(
     proposalId: string,
     reason: string,
@@ -793,9 +974,100 @@ export class SelfEvolutionEngine {
   }
 
   /**
-   * Zero Unsupervised Production Auto-Merge (#1686):
-   * Autonomous patches open verified Draft PRs only and NEVER auto-merge to production on any tier.
+   * Bountied Adult Human QA Gate (#1694):
+   * Verifies that paid 18+ adult QA testers (USD fiat via Stripe Connect; zero minors)
+   * completed `spec:qa` story receipts with 0 critical UX/safety defects before staging -> prod graduation.
    */
+  recordBountiedAdultQa(
+    proposalId: string,
+    input: {
+      adultTestersVerified: boolean;
+      testerIds?: readonly string[];
+      testerAgeEvidences?: readonly AgeEvidence[];
+      minorTesterCount?: number;
+      stripeUsdFiatOnly: boolean;
+      totalBountyUsdCents?: number;
+      receiptsComplete: boolean;
+      specQaReceiptIds?: readonly string[];
+      criticalDefects: number;
+    },
+  ): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
+    const proposal = this.proposals.get(proposalId);
+    if (!proposal) {
+      return { ok: false, code: "PROPOSAL_NOT_FOUND", reason: `Unknown proposal '${proposalId}'.` };
+    }
+
+    let minorCount = Math.max(0, Math.trunc(input.minorTesterCount ?? 0));
+    for (const ev of input.testerAgeEvidences ?? []) {
+      const check = this.ageAuthority.assertAdult(ev, "Bountied adult human QA tester");
+      if (!check.ok) {
+        minorCount += 1;
+      }
+    }
+
+    if (minorCount > 0 || !input.adultTestersVerified) {
+      return {
+        ok: false,
+        code: "MINOR_QA_PROHIBITED",
+        reason: "Bountied QA strictly requires verified 18+ adult testers; zero minors permitted.",
+      };
+    }
+    if (!input.stripeUsdFiatOnly) {
+      return {
+        ok: false,
+        code: "FIAT_STRIPE_CONNECT_REQUIRED",
+        reason: "Bountied adult QA payouts must settle strictly in USD fiat via Stripe Connect.",
+      };
+    }
+    if (!input.receiptsComplete) {
+      return {
+        ok: false,
+        code: "QA_RECEIPTS_INCOMPLETE",
+        reason: "Complete pnpm run spec:qa story receipts are required before production graduation.",
+      };
+    }
+    const criticalDefects = Math.max(0, Math.trunc(input.criticalDefects));
+    if (criticalDefects > 0) {
+      return {
+        ok: false,
+        code: "CRITICAL_QA_DEFECTS_OPEN",
+        reason: `${criticalDefects} critical UX/safety defect(s) remain open; 0 critical defects required before production graduation.`,
+      };
+    }
+
+    const ev: SelfEvolutionEvent = {
+      type: "recordBountiedAdultQa",
+      adultTestersVerified: true,
+      minorTesterCount: 0,
+      stripeUsdFiatOnly: true,
+      receiptsComplete: true,
+      criticalDefects: 0,
+    };
+    if (
+      !canRecordBountiedAdultQa(proposal.state, true, 0, true, true, 0) ||
+      !selfEvolutionEnabled(proposal.state, ev)
+    ) {
+      return {
+        ok: false,
+        code: "QA_GATE_NOT_READY",
+        reason: `Bountied adult QA receipt requires healthy staging canary (phase=${proposal.state.phase}).`,
+      };
+    }
+
+    const nowMs = this.clock.now();
+    proposal.state = stepSelfEvolution(proposal.state, ev);
+    proposal.qaReceipt = {
+      testerIds: [...(input.testerIds ?? [])],
+      payoutRail: "stripe_connect_express",
+      totalBountyUsdCents: Math.max(0, Math.trunc(input.totalBountyUsdCents ?? 0)),
+      specQaReceiptIds: [...(input.specQaReceiptIds ?? [])],
+      criticalDefects: 0,
+      recordedAtMs: nowMs,
+    };
+    proposal.updatedAtMs = nowMs;
+    return { ok: true, proposal: this.getProposal(proposalId)! };
+  }
+
   autoMergeTier1(proposalId: string): SelfEvolutionResult<{ proposal: ManagedEvolutionProposal }> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) {
@@ -837,10 +1109,6 @@ export class SelfEvolutionEngine {
     return { ok: true };
   }
 
-  /**
-   * Records a distinct verified adult human approval (`maintainer` or `ts_compliance_officer`)
-   * without merging yet (supports incremental 2-of-N Tier-2 review workflows).
-   */
   recordHumanApproval(
     proposalId: string,
     input: { reviewer: string; role: HumanApproverRole; reviewerAgeEvidence?: AgeEvidence },
@@ -945,6 +1213,17 @@ export class SelfEvolutionEngine {
       };
     }
 
+    if (
+      proposal.state.phase === "EvoCanaryHealthy" &&
+      (!proposal.state.qaAdultTestersVerified || !proposal.state.qaReceiptsComplete || proposal.state.qaCriticalDefects > 0)
+    ) {
+      return {
+        ok: false,
+        code: "BOUNTIED_ADULT_QA_REQUIRED",
+        reason: "Verified 18+ adult bountied QA (spec:qa receipts with 0 critical defects) is required before production merge.",
+      };
+    }
+
     const ev: SelfEvolutionEvent = {
       type: "mergeWithHumanSignOff",
       humanApprovals,
@@ -957,7 +1236,7 @@ export class SelfEvolutionEngine {
       return {
         ok: false,
         code: "HUMAN_MERGE_NOT_ALLOWED",
-        reason: `Human-signed merge requires healthy canary and required tier approvals (phase=${proposal.state.phase}, tier=${proposal.state.tier}).`,
+        reason: `Human-signed merge requires healthy canary, bountied adult QA, and required tier approvals (phase=${proposal.state.phase}, tier=${proposal.state.tier}).`,
       };
     }
     proposal.approvals = candidateApprovals;

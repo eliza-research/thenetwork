@@ -411,6 +411,11 @@
         "7a247e0b398d",
         "2e9486b41f04",
         "dfe1d21e46e9"
+      ],
+      "Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds": [
+        "a1fb1bb9d36f",
+        "2f9e1d23dfb0",
+        "dfe1d21e46e9"
       ]
     },
     "spec/backendHealth.md": {
@@ -2141,22 +2146,22 @@
     },
     "spec/corpSelfEvolution.md": {
       "@document": [
-        "82503f1a47af"
+        "b89fda631cfd"
       ],
-      "## Story: Synthesize and verify changes only from fenced, clustered demand": [
-        "c40024be3330"
+      "## Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval": [
+        "936609c1e9c2"
       ],
-      "Story: Synthesize and verify changes only from fenced, clustered demand / Demand clustering requires k >= 10, prompt-injection fencing, and strict Tier 0/1/2 classification across all 6 immutable categories": [
-        "f7ca8f09f023",
-        "632fb25a4a14"
+      "Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval / Demand clustering requires k >= 25 unique adults, zero minor or PII signals, prompt-injection fencing, and Tier 0/1/2 classification": [
+        "d6edf00ce15b",
+        "2f5746575a9d"
       ],
-      "## Story: Gate canary deployment on all 4 gates, enforce zero unsupervised auto-merge, and roll back on 3-window sustained breach": [
-        "7ebea565de20"
+      "## Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback": [
+        "04148f3ae19c"
       ],
-      "Story: Gate canary deployment on all 4 gates, enforce zero unsupervised auto-merge, and roll back on 3-window sustained breach / All 4 mandatory gates precede verified Draft PR and canary, production merges always require human approval, and 3-window hysteresis prevents transient rollback oscillation": [
-        "7a2896fc77f6",
-        "04dd5ff69bff",
-        "33f05826d2cc"
+      "Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback / All 4 mandatory gates, 3-window hysteresis rollback, bountied adult human QA, and zero unsupervised auto-merge govern production graduation": [
+        "ec92c61484d8",
+        "d5c65bd2319e",
+        "d670ef1c40ee"
       ]
     },
     "spec/corpSponsorship.md": {
@@ -2190,7 +2195,7 @@
       ],
       "Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first": [
         "395caa9e6c10",
-        "73dbcffaaeb7"
+        "2bbf1fb35de8"
       ],
       "## Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance": [
         "303f58ac0bd7"
@@ -2198,7 +2203,7 @@
       "Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance / Pool issuance and Digital Member Assembly enforce 50/50 balance, vote caps, and adult-only ownership": [
         "2cd131dfb4b2",
         "3968dc9dfd83",
-        "7d5811fdc001"
+        "f2b0009d26ad"
       ],
       "## Story: Sequence securities offerings under SEC Rule 152": [
         "b806cbcac8f1"
@@ -2206,7 +2211,15 @@
       "Story: Sequence securities offerings under SEC Rule 152 / Rule 152 sequence lock forbids concurrent offerings across 506(b), 506(c), Reg CF, and Reg A+": [
         "45e8db765519",
         "dab6cbaf050e",
-        "afd895698840"
+        "0811f12c2d74"
+      ],
+      "## Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle": [
+        "64787a63cf3e"
+      ],
+      "Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review": [
+        "7d729f6d98bd",
+        "44be2d5d33e9",
+        "0811f12c2d74"
       ]
     },
     "spec/corpVideoOutreach.md": {

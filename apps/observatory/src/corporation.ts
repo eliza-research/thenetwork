@@ -563,7 +563,7 @@ export class ObservatoryCorporationRuntime {
           proposerId: "corp_orchestrator",
           topic: "Expand outbound leak guard phone pattern coverage",
           summary: "Add international E.164 formatting normalization to outbound leak guard.",
-          clusterSize: 22,
+          clusterSize: 26,
           changedPaths: ["packages/core/src/guard.ts"],
           diffSummary: "Tighten E.164 phone redaction in ConsentOrLeak protected path.",
           gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },

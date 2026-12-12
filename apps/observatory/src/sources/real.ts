@@ -18,6 +18,8 @@ import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
 import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../../packages/core/src/generated/friendIntroAge.ts";
 import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../../packages/core/src/generated/matchLane.ts";
 import { JUDGE_VERDICTS } from "@thenetwork/engine/src/reviewJudge.ts";
+import { safetyHoldKillTripped } from "@thenetwork/core/src/generated/automatedReview.ts";
+import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
 import { copy, OUTREACH, teenMeetingEndOf } from "@thenetwork/network";
 import { CONNECTION } from "@thenetwork/network";
 import { facetOf, intentOf, loadSnapshot, presenceOf } from "@thenetwork/network/service/snapshot";
@@ -1232,11 +1234,28 @@ export class RealSource implements DataSource {
     const now = this.store.clock.now;
     const open = [...this.store.opps.values()].filter(o => o.state === "IN_REVIEW" && o.review);
     const held = open.filter(o => o.review!.exceptionReason);
+    let safetyHolds = 0;
+    let capacityHolds = 0;
+    for (const o of held) {
+      const cat = classifyReviewHoldCategory(null, o.review!.exceptionReason);
+      if (cat === "CapacityHold") capacityHolds += 1;
+      else if (cat === "SafetyHold") safetyHolds += 1;
+    }
+    const decidedCount = [...this.store.opps.values()].filter(o => o.review && (o.review.decision === "approve" || o.review.exceptionReason)).length;
+    const safetyEscalationRateBps = decidedCount > 0 ? Math.round((safetyHolds * 10_000) / decidedCount) : 0;
     return {
       matchingEnabled: this.netState?.matchingEnabled ?? false,
       teenIntrosStopped: this.netState?.teenStop ?? this.teenStop,
       network: {},
-      reviewJudge: this.netState ? { awaiting: open.length - held.length, exceptions: held.length, exceptionsOverdue: held.filter(o => now >= o.review!.deadline).length } : null,
+      reviewJudge: this.netState ? {
+        awaiting: open.length - held.length,
+        exceptions: held.length,
+        exceptionsOverdue: held.filter(o => now >= o.review!.deadline).length,
+        safetyHolds,
+        capacityHolds,
+        safetyEscalationRateBps,
+        safetyKillTripped: safetyHoldKillTripped(safetyHolds, decidedCount),
+      } : null,
       outreach: JSON.parse(JSON.stringify(OUTREACH)), history, canChange: !!this.service,
     };
   }

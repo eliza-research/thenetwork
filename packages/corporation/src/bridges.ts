@@ -21,7 +21,7 @@ const DEFAULT_EVOLUTION_CHANGED_PATHS: readonly string[] = [
 export interface SupplyDemandBridgeOptions {
   /** Minimum unmet-intent count in a city to surface a sponsorship cohort opportunity (default: 5). */
   sponsorshipMinGapK?: number;
-  /** Minimum unmet-intent cluster size to open a self-evolution discovery proposal (default: 10). */
+  /** Minimum unmet-intent cluster size to open a self-evolution discovery proposal (default: 25). */
   evolutionMinClusterK?: number;
   sponsorshipCategory?: SponsorCategory;
   sponsorshipVenueTier?: SponsorVenueTier;
@@ -63,7 +63,7 @@ export interface SupplyDemandBridgeResult {
  *   `SponsorshipEngine` adult-only cohort opportunities (preserving the formal `k >= 25`
  *   adult cohort anonymity floor; smaller adult pools are surfaced as deferred without
  *   weakening `minSponsorCohortK`).
- * - Larger unmet-demand clusters (`>= 10`) are routed into `SelfEvolutionEngine.clusterDemand`
+ * - Larger unmet-demand clusters (`>= 25`) are routed into `SelfEvolutionEngine.clusterDemand`
  *   discovery with prompt-injection fencing and routine non-protected path classification.
  */
 export function bridgeSupplyDemandToCorporation(
