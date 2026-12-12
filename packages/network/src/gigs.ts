@@ -303,10 +303,10 @@ export function parseGigPosting(body: string): GigPostingDraft {
     d.privateHome = true;
   }
 
-  if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
+  if (/\b(?:today|tonight|same[- ]day)\b/i.test(t) || /\b(?:asap|as soon as possible)\b/i.test(t.replace(/\b(?:not|never|no)\s+(?:asap|as soon as possible)\b/gi, " "))) d.turnaround = "same_day";
   else if (gigDueWithinTwoDays(t)) d.turnaround = "48h";
   else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
-  else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
+  else if (/\b(?:flexible|no rush|no hurry|whenever(?: works)?|at your convenience)\b/i.test(t)) d.turnaround = "flexible";
 
   const skills: string[] = [];
   for (const [rx, sk] of SKILL_HINTS) {
