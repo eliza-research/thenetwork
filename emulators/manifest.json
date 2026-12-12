@@ -414,8 +414,8 @@
         "packages/mock-services/src/web/dating.ts"
       ],
       "status": "verified",
-      "contractHash": "b70a38a29b9491467a87046b8d5181dd4979a404a02484aa55ba567dc3cfa600",
-      "verifiedAt": "2026-12-11T21:37:43.743Z",
+      "contractHash": "debde18dfc1e4ed9a7fc07322552bf83ce9ec6f63a9f889bd88b1b1a51f0735e",
+      "verifiedAt": "2026-12-12T10:09:27.605Z",
       "verifiedEndpoints": [
         "GET /web/dating/hinge"
       ],
