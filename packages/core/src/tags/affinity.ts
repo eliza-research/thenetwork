@@ -369,8 +369,9 @@ export function directedTagAffinityPm(
     // Check complementary edges
     for (const edge of complementsOf(sa.tagId)) {
       if (!edgeActiveInLane(edge.lanes, lane)) continue;
+      if (edge.srcPolarity && SEEK_POLARITIES.has(sa.polarity) && !SEEK_POLARITIES.has(edge.srcPolarity)) continue;
       for (const sb of b) {
-        if (tagSubsumes(edge.dst, sb.tagId) && edge.weightPm > bestCredit) {
+        if (tagSubsumes(edge.dst, sb.tagId) && !(edge.dstPolarity && SEEK_POLARITIES.has(sb.polarity) && !SEEK_POLARITIES.has(edge.dstPolarity)) && edge.weightPm > bestCredit) {
           bestCredit = edge.weightPm;
         }
       }
