@@ -203,7 +203,7 @@ export function readOpeningCount(text: string): number {
 
 /** Read job-post fields from one text (rules only). Fields not in the text stay undefined. */
 export function parsePosting(body: string): PostingDraft {
-  const t = commandText(body).replace(/\s+/g, " ").trim();
+  const t = commandText(body).replace(/\s+/g, " ").trim().replace(/\b(hiring\s+)(\d+)\s*x\s+/gi, "$1$2 ");
   const d: PostingDraft = {};
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
