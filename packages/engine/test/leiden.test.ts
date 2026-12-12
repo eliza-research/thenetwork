@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { buildAdultCsrGraph, type AdultGraphMemberInput, type CsrAdultGraph } from "../src/leiden.ts";
-import { computeAdamicAdar } from "../src/leiden.ts";
+import { computeAdamicAdar, computeBurtBrokerage } from "../src/leiden.ts";
 
 const ringWeight = (n: number) => 0.22 / (1 + Math.log(1 + n));
 
@@ -93,3 +93,30 @@ describe("computeAdamicAdar held/paused targets", () => {
     expect(out.get("alice")).toBeUndefined();       
   });       
 });         
+
+describe("non-positive and non-finite strengths", () => {
+  const two = [
+    { id: "a", age: 30, city: "nyc", desireTags: ["hiking"] },
+    { id: "b", age: 30, city: "la", desireTags: ["surfing"] },
+  ];
+  test("a negative or NaN strength creates no edge; a positive one still does", () => {
+    for (const s of [-5, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      const g = buildAdultCsrGraph(two, new Map([["a", new Map([["b", s]])]]), new Set(), new Set());
+      expect(edgeWeight(g, "a", "b")).toBeUndefined();
+      expect(g.totalEdgeWeight).toBe(0);
+    }
+    const ok = buildAdultCsrGraph(two, new Map([["a", new Map([["b", 0.5]])]]), new Set(), new Set());
+    expect(edgeWeight(ok, "a", "b")).toBeCloseTo(0.5, 5);
+  });
+  test("a NaN brokerage weight does not poison the score", () => {
+    const pos = new Map([["alice", new Map([["carol", Number.NaN], ["bob", 1], ["dave", 1]])]]);
+    const out = computeBurtBrokerage(["alice"], pos, new Set());
+    expect(Number.isFinite(out.get("alice"))).toBe(true);
+  });
+  test("NaN and negative Adamic-Adar legs produce no score", () => {
+    const nanLeg = new Map([["alice", new Map([["carol", Number.NaN]])], ["carol", new Map([["alice", 0.9], ["bob", 0.8]])]]);
+    expect(computeAdamicAdar(ids, nanLeg, none, none, none, none).get("alice")).toBeUndefined();
+    const negLeg = new Map([["alice", new Map([["carol", 0.9]])], ["carol", new Map([["alice", 0.9], ["bob", -0.8]])]]);
+    expect(computeAdamicAdar(ids, negLeg, none, none, none, none).get("alice")?.has("bob") ?? false).toBe(false);
+  });
+});

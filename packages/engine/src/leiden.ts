@@ -61,6 +61,7 @@ export function buildAdultCsrGraph(
       const v = idToIdx.get(iv);
       if (v === undefined || u >= v) continue;
       if (blocked.has(canonicalPairKey(iu, iv))) continue;
+      if (!(strength > 0)) continue;
       addUndirected(u, v, Math.max(0.1, Math.min(1, strength)));
     }
   }
@@ -568,7 +569,7 @@ export function computeBurtBrokerage(
     }
     let totalI = 0;
     for (const [j, w] of nbrs) {
-      if (!minors.has(j)) totalI += w;
+      if (!minors.has(j) && Number.isFinite(w) && w > 0) totalI += w;
     }
     if (totalI <= 0) {
       out.set(i, 0);
@@ -577,14 +578,14 @@ export function computeBurtBrokerage(
 
     const pFromI = new Map<MemberId, number>();
     for (const [j, w] of nbrs) {
-      if (!minors.has(j)) pFromI.set(j, w / totalI);
+      if (!minors.has(j) && Number.isFinite(w) && w > 0) pFromI.set(j, w / totalI);
     }
 
     const totalOfQ = new Map<MemberId, number>();
     for (const [q] of pFromI) {
       let sq = 0;
       const qNbrs = positive.get(q);
-      if (qNbrs) for (const [k, wk] of qNbrs) if (!minors.has(k)) sq += wk;
+      if (qNbrs) for (const [k, wk] of qNbrs) if (!minors.has(k) && Number.isFinite(wk) && wk > 0) sq += wk;
       totalOfQ.set(q, sq);
     }
 
@@ -596,7 +597,7 @@ export function computeBurtBrokerage(
         const sq = totalOfQ.get(q) ?? 0;
         if (sq <= 0) continue;
         const wqj = positive.get(q)?.get(j) ?? 0;
-        if (wqj > 0) indirect += piq * (wqj / sq);
+        if (Number.isFinite(wqj) && wqj > 0) indirect += piq * (wqj / sq);
       }
       const sum = pij + indirect;
       constraint += sum * sum;
@@ -628,6 +629,7 @@ export function computeAdamicAdar(
     for (const x of [...direct.keys()].sort()) {
       if (minors.has(x) || holds.has(x) || paused.has(x)) continue;
       const sx = direct.get(x)!;
+      if (!Number.isFinite(sx) || sx <= 0) continue;
       const xNbrs = positive.get(x);
       if (!xNbrs || xNbrs.size <= 1) continue;
       const invLogDeg = 1 / Math.log(1 + xNbrs.size);
@@ -635,7 +637,7 @@ export function computeAdamicAdar(
       const cap = Math.min(entries.length, MAX_HUB_FANOUT);
       for (let k = 0; k < cap; k++) {
         const [b, sb] = entries[k]!;
-        if (b === a || minors.has(b) || holds.has(b) || paused.has(b) || direct.has(b)) continue;
+        if (b === a || minors.has(b) || holds.has(b) || paused.has(b) || direct.has(b) || !Number.isFinite(sb) || sb <= 0) continue;
         if (blocked.has(canonicalPairKey(a, b))) continue;
         scores.set(b, (scores.get(b) ?? 0) + sx * sb * invLogDeg);
       }
