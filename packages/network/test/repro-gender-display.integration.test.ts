@@ -28,10 +28,11 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
     await dropDb(url);
   });
 
-  test("a gender correction at the second read-back is shown again for confirmation", async () => {
+  const serve = async (instance: string) => {
+    await svc?.close();
     const clock = new SimClock(START);
     const s = svc = new NetworkService({
-      url, clock, instance: "gender-display", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "slop:nyc" }],
+      url, clock, instance, log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "slop:nyc" }],
       webhookSecret: SECRET, network: { seed: 1 }, photoStorage: null, notify: false,
       adapter: () => new DryRunAdapter(() => {}), reviewJudge: simulatedServiceJudge({ exceptions: false }),
     });
@@ -60,6 +61,11 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
       const m = live.members.find(x => x.id === id)!;
       return { tags: (m.appTags ?? []).map(t => t.tag), onboarding: m.onboarding as any };
     };
+    return { text, lastOutbound, memberIdOf, stored };
+  };
+
+  test("a gender correction at the second read-back is shown again for confirmation", async () => {
+    const { text, lastOutbound, memberIdOf, stored } = await serve("gender-display");
     const settle = async (e164: string) => {
       const answered: string[] = [];
       for (let i = 0; i < 10; i++) {
@@ -106,5 +112,24 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
     expect(sm.tags).not.toContain("romance:seeks:man");
     expect(sm.onboarding.confirmed).toBe(true);
     expect(sm.onboarding.matchable).toBe(true);
+  }, T);
+
+  test.each([
+    ["34M seeking 28F", "+12125550193", 34, "man", "woman", "Women"],
+    ["27f looking for 30m", "+12125550194", 27, "woman", "man", "Men"],
+    ["29/f seeking 31/m", "+12125550195", 29, "woman", "man", "Men"],
+    ["38m, looking for a 33f", "+12125550196", 38, "man", "woman", "Women"],
+    ["34M want a 28F", "+12125550197", 34, "man", "woman", "Women"],
+    ["34M seeking someone 28F", "+12125550198", 34, "man", "woman", "Women"],
+  ] as const)("the age and letter after a seeking phrase: %s names the match, not the member", async (shorthand, phone, age, own, other, seeks) => {
+    const { text, lastOutbound, memberIdOf, stored } = await serve(`seeking-shorthand-${phone}`);
+    for (const line of ["slop", `Ana, ${age}`, shorthand, seeks, "25-35", "10 miles", "Williamsburg"]) await text(phone, line);
+    const readBack = await lastOutbound(phone);
+    expect(readBack).toContain(`you're a ${own}`);
+    expect(readBack).not.toContain(`you're a ${other}`);
+    const m = await stored(await memberIdOf(phone));
+    expect(m.tags).toContain(`romance:is:${own}`);
+    expect(m.tags).not.toContain(`romance:is:${other}`);
+    expect(m.onboarding.age?.value).toBe(age);
   }, T);
 });

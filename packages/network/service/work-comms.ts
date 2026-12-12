@@ -1,6 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   LeakGuard,
+  optOutPhrase,
+  parseOptOut,
   resolveDevLoopbackUrl,
   resolvePublicHttpsUrl,
   type AppId,
@@ -103,9 +105,33 @@ function isResendEndpoint(url: string): boolean {
   }
 }
 
-function dailyRoomName(oppId: string): string {
-  const slug = oppId.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
-  return slug ? `ntwrk-${slug}` : "ntwrk-room";
+const DAILY_MAX_ROOM_NAME_LEN = 41;
+
+export function dailyRoomName(oppId: string): string {
+  const slug = oppId.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^-+|-+$/g, "");
+  if (!slug) return "ntwrk-room";
+  const direct = `ntwrk-${slug}`;
+  if (direct.length <= DAILY_MAX_ROOM_NAME_LEN) return direct;
+  const hash = createHash("sha256").update(oppId).digest("hex").slice(0, 12);
+  // "ntwrk-" (6) + prefix (<= 22) + "-" (1) + hash (12) = <= 41 chars
+  const prefix = slug.slice(0, DAILY_MAX_ROOM_NAME_LEN - 6 - 1 - hash.length).replace(/-+$/, "");
+  return prefix ? `ntwrk-${prefix}-${hash}` : `ntwrk-${hash}`;
+}
+
+function dailyMeetingTokensEndpoint(meetingsUrl: string): string {
+  const clean = trimTrailingSlash(meetingsUrl);
+  if (clean.endsWith("/rooms")) return `${clean.slice(0, -"/rooms".length)}/meeting-tokens`;
+  return `${clean}/meeting-tokens`;
+}
+
+function attachDailyMeetingToken(roomUrl: string, token: string): string {
+  try {
+    const parsed = new URL(roomUrl);
+    parsed.searchParams.set("t", token);
+    return parsed.toString();
+  } catch {
+    return roomUrl;
+  }
 }
 
 export function workEmailTagValue(oppId: string): string {
@@ -205,6 +231,7 @@ export function workEmailTransportFromEnv(
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
             "idempotency-key": idempotencyKey,
+            "user-agent": "thenetwork/1.0",
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -249,6 +276,48 @@ export function videoMeetingTransportFromEnv(
   const resolvedBase = resolveDevLoopbackUrl(validated, validated, env);
   const dailyMode = isDailyVideoProvider(resolvedBase, env);
   const meetingsUrl = videoMeetingsEndpoint(resolvedBase, dailyMode);
+  const dailyTokensUrl = dailyMode ? dailyMeetingTokensEndpoint(meetingsUrl) : undefined;
+
+  async function withDailyMeetingToken(
+    roomName: string,
+    roomUrl: string,
+    nbf: number,
+    exp: number,
+  ): Promise<string> {
+    if (!dailyMode || !dailyTokensUrl || !roomName) return roomUrl;
+    try {
+      const tokenRes = await fetchImpl(dailyTokensUrl, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+          "user-agent": "thenetwork/1.0",
+        },
+        body: JSON.stringify({
+          properties: {
+            room_name: roomName,
+            nbf,
+            exp,
+            eject_at_token_exp: true,
+          },
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!tokenRes.ok) {
+        await tokenRes.body?.cancel().catch(() => {});
+        return roomUrl;
+      }
+      const tokenData = (await tokenRes.json().catch(() => ({}))) as Record<string, unknown>;
+      const token = typeof tokenData.token === "string" ? tokenData.token.trim() : "";
+      if (!token) return roomUrl;
+      const joined = attachDailyMeetingToken(roomUrl, token);
+      return isValidWorkVideoLink(joined) ? joined : roomUrl;
+    } catch {
+      return roomUrl;
+    }
+  }
+
   return {
     async create(req: VideoMeetingDispatchRequest): Promise<VideoMeetingDispatchResult> {
       if (checkWorkCommsTextBaseline(req.title).length > 0) {
@@ -257,13 +326,15 @@ export function videoMeetingTransportFromEnv(
       const durationMinutes = req.durationMinutes ?? 30;
       const idempotencyKey = `work-video:${req.app}:${req.oppId}:${req.startAt}`;
       const startSec = Math.floor(req.startAt / 1000);
+      const nbf = Math.max(0, startSec - 600);
+      const exp = startSec + durationMinutes * 60 + 1800;
       const payload = dailyMode
         ? {
             name: dailyRoomName(req.oppId),
             privacy: "private",
             properties: {
-              nbf: Math.max(0, startSec - 600),
-              exp: startSec + durationMinutes * 60 + 1800,
+              nbf,
+              exp,
             },
           }
         : {
@@ -281,6 +352,7 @@ export function videoMeetingTransportFromEnv(
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
             "idempotency-key": idempotencyKey,
+            "user-agent": "thenetwork/1.0",
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -297,12 +369,13 @@ export function videoMeetingTransportFromEnv(
                 headers: {
                   "content-type": "application/json",
                   authorization: `Bearer ${apiKey}`,
+                  "user-agent": "thenetwork/1.0",
                 },
                 body: JSON.stringify({
                   privacy: "private",
                   properties: {
-                    nbf: Math.max(0, startSec - 600),
-                    exp: startSec + durationMinutes * 60 + 1800,
+                    nbf,
+                    exp,
                   },
                 }),
                 signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -311,7 +384,8 @@ export function videoMeetingTransportFromEnv(
               const updData = (await upd.json().catch(() => ({}))) as Record<string, unknown>;
               const updUrl = typeof updData.url === "string" ? updData.url.trim() : "";
               if (!updUrl || !isValidWorkVideoLink(updUrl)) return { ok: false, error: "invalid_video_url" };
-              return { ok: true, id: roomName, url: updUrl };
+              const joinUrl = await withDailyMeetingToken(roomName, updUrl, nbf, exp);
+              return { ok: true, id: roomName, url: joinUrl };
             }
           }
           return { ok: false, error: `http_${res.status}` };
@@ -335,7 +409,8 @@ export function videoMeetingTransportFromEnv(
             : typeof data.name === "string"
               ? data.name
               : undefined;
-        return { ok: true, ...(id ? { id } : {}), url };
+        const joinUrl = dailyMode ? await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp) : url;
+        return { ok: true, ...(id ? { id } : {}), url: joinUrl };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
       }
@@ -351,11 +426,13 @@ export function videoMeetingTransportFromEnv(
       const method = req.meetingId ? (dailyMode ? "POST" : "PATCH") : "POST";
       const idempotencyKey = `work-video-update:${req.oppId}:${req.startAt}`;
       const startSec = Math.floor(req.startAt / 1000);
+      const nbf = Math.max(0, startSec - 600);
+      const exp = startSec + durationMinutes * 60 + 1800;
       const payload = dailyMode
         ? {
             properties: {
-              nbf: Math.max(0, startSec - 600),
-              exp: startSec + durationMinutes * 60 + 1800,
+              nbf,
+              exp,
             },
           }
         : {
@@ -372,6 +449,7 @@ export function videoMeetingTransportFromEnv(
             "content-type": "application/json",
             authorization: `Bearer ${apiKey}`,
             "idempotency-key": idempotencyKey,
+            "user-agent": "thenetwork/1.0",
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -396,7 +474,8 @@ export function videoMeetingTransportFromEnv(
             : typeof data.name === "string"
               ? data.name
               : req.meetingId;
-        return { ok: true, ...(id ? { id } : {}), url };
+        const joinUrl = dailyMode ? await withDailyMeetingToken(id ?? dailyRoomName(req.oppId), url, nbf, exp) : url;
+        return { ok: true, ...(id ? { id } : {}), url: joinUrl };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : "network_error" };
       }
@@ -463,8 +542,19 @@ export function parseWorkEmailBounceWebhook(payload: unknown): WorkEmailBounceEv
     data.id,
     obj.messageId,
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
+  const bounceObj = data.bounce && typeof data.bounce === "object" && !Array.isArray(data.bounce)
+    ? (data.bounce as Record<string, unknown>)
+    : undefined;
+  const bounceMessage = typeof bounceObj?.message === "string" ? bounceObj.message.trim() : undefined;
+  const bounceSubType = typeof bounceObj?.subType === "string"
+    ? bounceObj.subType.trim()
+    : typeof bounceObj?.sub_type === "string"
+      ? bounceObj.sub_type.trim()
+      : undefined;
   const reason = [
     data.reason,
+    bounceMessage,
+    bounceSubType,
     obj.reason,
     rawType || undefined,
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
@@ -494,8 +584,10 @@ const WORK_OOO_RE =
   /\b(?:out\s+of\s+(?:the\s+)?office|automatic\s+reply|auto[\s-]*reply|on\s+(?:pto|vacation|leave)|away\s+from\s+(?:the\s+)?office)\b/i;
 const WORK_MINOR_RE =
   /\b(?:i(?:'m|\s+am)\s+(?:1[0-7]|[5-9])\b|(?:1[0-7])\s*(?:yo|y\/o|years?\s+old)|in\s+high\s+school|high\s+school\s+(?:student|freshman|sophomore|junior|senior)|under\s+18)\b/i;
-const WORK_STOP_RE =
-  /\b(?:stop|unsubscribe|opt[\s-]*out|do\s+not\s+(?:contact|email)|remove\s+me|leave\s+me\s+alone)\b/i;
+const workEmailSentences = (text: string) =>
+  text.split(/\r?\n/).filter(line => !/^\s*>/.test(line)).flatMap(line => line.split(/(?<=[.!?])\s+/));
+const workEmailOptsOut = (text: string) =>
+  parseOptOut(text).match !== "none" || workEmailSentences(text).some(sentence => optOutPhrase(sentence));
 const WORK_SOFT_BOUNCE_RE =
   /\b(?:soft[\s_-]*bounce|transient|temporary|deferred|delivery\s+incomplete|mailbox\s+full|4\.\d+\.\d+)\b/i;
 
@@ -521,13 +613,24 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
   const subject = typeof data.subject === "string" ? data.subject : typeof obj.subject === "string" ? obj.subject : "";
   const text = [data.text, data.body, data.snippet, obj.text, obj.body]
     .find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
-  const bounceType = typeof data.bounce_type === "string"
-    ? data.bounce_type.trim().toLowerCase()
-    : typeof data.bounceType === "string"
-      ? data.bounceType.trim().toLowerCase()
-      : typeof obj.bounce_type === "string"
-        ? obj.bounce_type.trim().toLowerCase()
-        : "";
+  const bounceObj = data.bounce && typeof data.bounce === "object" && !Array.isArray(data.bounce)
+    ? (data.bounce as Record<string, unknown>)
+    : undefined;
+  const bounceMessage = typeof bounceObj?.message === "string" ? bounceObj.message.trim() : undefined;
+  const bounceSubType = typeof bounceObj?.subType === "string"
+    ? bounceObj.subType.trim()
+    : typeof bounceObj?.sub_type === "string"
+      ? bounceObj.sub_type.trim()
+      : undefined;
+  const bounceType = typeof bounceObj?.type === "string"
+    ? bounceObj.type.trim().toLowerCase()
+    : typeof data.bounce_type === "string"
+      ? data.bounce_type.trim().toLowerCase()
+      : typeof data.bounceType === "string"
+        ? data.bounceType.trim().toLowerCase()
+        : typeof obj.bounce_type === "string"
+          ? obj.bounce_type.trim().toLowerCase()
+          : "";
   const dsnCode = typeof data.dsn_code === "string"
     ? data.dsn_code.trim()
     : typeof data.dsnCode === "string"
@@ -564,15 +667,29 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
   const toList = Array.isArray(data.to) ? data.to : Array.isArray(obj.to) ? obj.to : [];
   const firstTo = toList.find((v): v is string => typeof v === "string" && v.includes("@"));
-  const email = [
-    data.email,
-    data.from,
-    data.recipient,
-    obj.email,
-    obj.from,
-    obj.recipient,
-    firstTo,
-  ].find((v): v is string => typeof v === "string" && v.includes("@"))?.trim().toLowerCase();
+  // On outbound delivery/bounce/complaint/unsubscribe webhooks (e.g. Resend email.bounced,
+  // email.delivery_delayed, email.complained), `data.from` is our own sender address
+  // ("intros@peon.biz") and the affected recipient is in `data.to[0]`. Never pick `from`.
+  const isDeliveryOrFeedbackEvent =
+    rawType === "email.bounced" ||
+    rawType === "email.soft_bounced" ||
+    rawType === "email.delivery_delayed" ||
+    rawType === "email.deferred" ||
+    rawType === "email.complained" ||
+    rawType === "email.unsubscribed" ||
+    rawType === "bounce" ||
+    rawType === "bounced" ||
+    rawType === "soft_bounce" ||
+    rawType.includes("delivery_delayed") ||
+    obj.bounced === true ||
+    Boolean(bounceObj);
+  const emailCandidates = isDeliveryOrFeedbackEvent
+    ? [data.email, data.recipient, obj.email, obj.recipient, firstTo]
+    : [data.email, data.from, data.recipient, obj.email, obj.from, obj.recipient, firstTo];
+  const email = emailCandidates
+    .find((v): v is string => typeof v === "string" && v.includes("@"))
+    ?.trim()
+    .toLowerCase();
   const messageId = [
     data.email_id,
     data.messageId,
@@ -581,6 +698,8 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
   const reason = [
     data.reason,
+    bounceMessage,
+    bounceSubType,
     obj.reason,
     rawType || undefined,
   ].find((v): v is string => typeof v === "string" && v.trim().length > 0)?.trim();
@@ -598,12 +717,15 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
   }
   const isSoftBounce =
     rawType === "email.soft_bounced" ||
+    rawType === "email.delivery_delayed" ||
+    rawType.includes("delivery_delayed") ||
     rawType === "soft_bounce" ||
     rawType === "email.deferred" ||
     bounceType === "soft" ||
     bounceType === "transient" ||
     /^4\.\d+\.\d+$/.test(dsnCode) ||
-    (rawType.includes("bounce") && WORK_SOFT_BOUNCE_RE.test(`${reason ?? ""} ${combined}`));
+    ((rawType.includes("bounce") || Boolean(bounceObj)) &&
+      WORK_SOFT_BOUNCE_RE.test(`${bounceSubType ?? ""} ${bounceMessage ?? ""} ${reason ?? ""} ${combined}`));
   if (isSoftBounce) {
     return { kind: "soft_bounce", ...meta };
   }
@@ -628,7 +750,7 @@ export function parseWorkEmailWebhookEvent(payload: unknown): WorkEmailWebhookEv
     rawType === "email.complained" ||
     rawType === "email.unsubscribed" ||
     rawType === "stop" ||
-    (text && WORK_STOP_RE.test(text))
+    (text !== undefined && workEmailOptsOut(text))
   ) {
     return { kind: "stop", ...meta };
   }

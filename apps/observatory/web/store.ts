@@ -14,6 +14,7 @@ import { CITY_TZ, fromLocal, localParts } from "../../../packages/core/src/time.
 import { APP_IDS, DOMAIN_IDS, DOMAIN_LABELS, isCity, isDomainId, type City, type DomainId } from "../../../packages/core/src/types.ts";
 import { NEIGHBORHOOD, SF_NEIGHBORHOOD } from "@thenetwork/network/geo";
 import type { ConsoleApp } from "../src/apps.ts";
+import type { CorporationOverview } from "../src/corporation.ts";
 import type { DrawerSize } from "@thenetwork/ui";
 import type {
   AnomalyAlert, CohortMatrix, FunnelResult, OutreachHeatmap, SafetyInvariantCounters, SliceQuery, SliceResult, TimeSeriesPoint,
@@ -27,9 +28,45 @@ import type {
   MemberPhoto, PersonAppPanel, PersonSummary, RevealGrant, ReviewDecision, ReviewReason, RunDiff, SafetyAction, SafetyInfo, SearchHit, StaffPlanPreview, StaffProbePreview, StaffRole, StaffUser,
 } from "../src/types.ts";
 
-export { DOMAIN_IDS, DOMAIN_LABELS, type DomainId };
+export { DOMAIN_IDS, DOMAIN_LABELS, type CorporationOverview, type DomainId };
 export type DomainFilter = Record<DomainId, boolean>;
 export const DEFAULT_DOMAINS: DomainFilter = { dating: true, friendship: true, business: true };
+
+export interface CorporationCycleResponse {
+  ok: boolean;
+  day?: {
+    dayId: string;
+    dayKey: string;
+    activeMau: number;
+    treasuryCashCents: number;
+    generalInferenceRoute: string;
+    minorJudgeRoute: string;
+    allInvariantsHold: boolean;
+  };
+  overview?: CorporationOverview;
+  code?: string;
+  error?: string;
+}
+
+export interface CorporationMutationResponse {
+  ok: boolean;
+  decision?: "approved" | "rejected";
+  memberId?: string;
+  keyId?: string;
+  purgedRecords?: number;
+  vote?: {
+    voteId: string;
+    proposalId: string;
+    voterId: string;
+    choice: "for" | "against" | "abstain";
+    delegatedVoteBps: number;
+    tenureDays: number;
+    atMs: number;
+  };
+  overview?: CorporationOverview;
+  code?: string;
+  error?: string;
+}
 
 export interface IntentDemandSignal {
   appId?: string;
@@ -297,6 +334,7 @@ export interface UIState {
   drawerOpen: boolean;
   drawerSize: DrawerSize;
   view: "map" | "graph";
+  corporationOpen: boolean;
   query: string;
   popover: string | null;
   reviewView: "pending" | "decided" | "judged";
@@ -635,7 +673,7 @@ class ObsStore {
   ui: UIState = {
     focus: parseHash(), picks: [], filters: { ...DEFAULT_FILTERS, domains: parseHashDomains() ?? { ...DEFAULT_DOMAINS } }, colorBy: "community",
     edgeTypes: Object.fromEntries(EDGE_TYPES.map(t => [t, t !== "invited_by" && t !== "vouched_for"])), showOpps: true, legendOpen: false,
-    drawer: "feed", drawerOpen: true, drawerSize: "compact", view: "map", query: "", popover: null, reviewView: "pending", requestSegment: initialWorkspace.requestSegment,
+    drawer: "feed", drawerOpen: true, drawerSize: "compact", view: "map", corporationOpen: false, query: "", popover: null, reviewView: "pending", requestSegment: initialWorkspace.requestSegment,
     ...loadUIPrefs(),
   };
   /** Bumped on every change; React re-renders off it. */
@@ -1238,6 +1276,31 @@ class ObsStore {
   cost() { return this.fetch<import("../src/ops.ts").CostSummary & { ok: boolean }>("/api/ops/cost"); }
   /** The weekly bias monitor reports (real mode; admin or analyst). */
   bias() { return this.fetch<{ ok: boolean; reports?: BiasReportView[]; error?: string }>("/api/bias"); }
+  corporationOverview(signal?: AbortSignal) { return this.fetch<CorporationOverview>("/api/corporation/overview", undefined, signal); }
+  corporationCycle(body: { city?: string; activeMau?: number; includeTier2Proposal?: boolean } = {}) {
+    return this.fetch<CorporationCycleResponse>("/api/corporation/cycle", body);
+  }
+  corporationEvolutionSignoff(body: { proposalId: string; decision: "approve" | "reject"; reason: string; reviewer?: string }) {
+    return this.fetch<CorporationMutationResponse>("/api/corporation/evolution/signoff", body);
+  }
+  corporationFlywheelShred(body: { memberId?: string; keyId?: string; reason?: string }) {
+    return this.fetch<CorporationMutationResponse>("/api/corporation/flywheel/shred", body);
+  }
+  corporationTreasuryVote(body: {
+    proposalId: string;
+    voterId: string;
+    voterAge: number;
+    tenureDays: number;
+    hasVerifiedIrlOrWork: boolean;
+    delegatedVoteBps: number;
+    choice: "for" | "against" | "abstain";
+  }) {
+    return this.fetch<CorporationMutationResponse>("/api/corporation/treasury/vote", body);
+  }
+  setCorporationOpen(open: boolean) {
+    if (this.ui.corporationOpen === open) return;
+    this.setUI({ corporationOpen: open });
+  }
   audit(q: { limit?: number; actor?: string; targetId?: string } = {}) {
     const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
     return this.fetch<{ sink: string; entries: AuditEntry[] }>(`/api/audit?${p}`);
@@ -1554,6 +1617,10 @@ class ObsStore {
   // spec/consoleNavigation.md, "Escape closes one thing at a time"
   /** Esc does the one step that the generated `pressEscape` takes: close the popover, clear the search, clear the picks or clear the focus. */
   escape() {
+    if (this.ui.corporationOpen) {
+      this.setUI({ corporationOpen: false });
+      return;
+    }
     const had = !!this.ui.focus;
     this.commitNav(pressEscape(this.nav()));
     if (had && !this.ui.focus) this.pushHash(null);

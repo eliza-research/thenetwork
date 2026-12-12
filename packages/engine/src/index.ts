@@ -1,4 +1,4 @@
-export { runEngine, type EngineDeps, type EngineResult } from "./engine.ts";
+export { computeCitySupplyDemand, runEngine, type CitySupplyDemandSignal, type EngineDeps, type EngineResult } from "./engine.ts";
 export { DEFAULT_CONFIG, ENGINE_VERSION, GENERATOR_NAMES, configHash, resolveConfig, type EngineConfig, type EngineConfigInput, type GeneratorName } from "./config.ts";
 export * from "./types.ts";
 export { localEmbed, cosine, tokenize, type EmbedFn } from "./embed.ts";

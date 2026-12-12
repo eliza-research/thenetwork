@@ -253,6 +253,7 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
       if (req.method === "GET" && url.pathname === "/cdn-cgi/access/certs") {
         return jsonResponse({
           keys: [...st.keys.values()].map((k) => k.publicJwk),
+          public_cert: { kid: st.currentKey.kid, cert: st.currentKey.certPem },
           public_certs: [...st.keys.values()].map((k) => ({ kid: k.kid, cert: k.certPem })),
         });
       }
@@ -265,6 +266,9 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
     return {
       aud: mintOpts.aud ?? [aud],
       email: mintOpts.email,
+      sub: `user:${mintOpts.email}`,
+      identity_nonce: `nonce_${nowSec}`,
+      country: "US",
       iss: mintOpts.iss ?? issuer,
       iat: mintOpts.iatSec ?? nowSec,
       exp: mintOpts.expSec ?? nowSec + 3600,

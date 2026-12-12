@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
+import { localParts } from "../../../packages/core/src/time.ts";
 import {
   AnalyticsEngine,
   detectAnomalies,
@@ -50,6 +51,7 @@ import type {
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import type { UnifiedFunnelEvent } from "../../../packages/sim/src/unifiedWorld.ts";
 import { supplyDemandCellReportable } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import { marketingCityTimezone } from "./cities.ts";
 import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import type { AnalyticsRollupRecord, MarketingStore } from "./store.ts";
@@ -175,48 +177,23 @@ class ResilientTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 }
 
-const WEEKDAY_MAP: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-};
-
-const TZ_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
-
-function getTzFormatter(tz: string): Intl.DateTimeFormat {
-  let fmt = TZ_FORMATTER_CACHE.get(tz);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      weekday: "short",
-      hour: "2-digit",
-      hour12: false,
-    });
-    TZ_FORMATTER_CACHE.set(tz, fmt);
-  }
-  return fmt;
-}
-
-function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
-  const tz = getCity(city.trim().toLowerCase())?.tz;
-  const d = new Date(tsMs);
+/**
+ * Convert an epoch timestamp to the city's local weekday and hour using the
+ * repository-wide Mon=0..Sun=6 convention (`localParts().weekday` and `HeatmapGrid`).
+ */
+export function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
+  const normalized = city.trim().toLowerCase();
+  const tz = marketingCityTimezone(normalized) ?? getCity(normalized)?.tz;
   if (!tz) {
-    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+    const d = new Date(tsMs);
+    return { dayOfWeek: (d.getUTCDay() + 6) % 7, hour: d.getUTCHours() };
   }
   try {
-    const parts = getTzFormatter(tz).formatToParts(d);
-    const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
-    const hourStr = parts.find((p) => p.type === "hour")?.value ?? "";
-    const dayOfWeek = WEEKDAY_MAP[weekday] ?? d.getUTCDay();
-    const parsedHour = Number.parseInt(hourStr, 10);
-    const hour = Number.isFinite(parsedHour) ? parsedHour % 24 : d.getUTCHours();
-    return { dayOfWeek, hour };
+    const parts = localParts(tsMs, tz);
+    return { dayOfWeek: parts.weekday, hour: parts.hour };
   } catch {
-    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+    const d = new Date(tsMs);
+    return { dayOfWeek: (d.getUTCDay() + 6) % 7, hour: d.getUTCHours() };
   }
 }
 
@@ -245,12 +222,12 @@ export class MarketingAnalyticsRuntime {
     expiresAt: number;
     value: {
       engine: AnalyticsEngine;
-      commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+      commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
     };
   } | null = null;
   private engineInFlight: Promise<{
     engine: AnalyticsEngine;
-    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
   }> | null = null;
 
   constructor(opts: {
@@ -580,15 +557,15 @@ export class MarketingAnalyticsRuntime {
       spendCents: ev.costCents,
     });
     if (ev.stage === "outreach_sent" || ev.stage === "prospect_reply" || ev.stage === "opt_out_stop") {
-      const d = new Date(ev.ts);
+      const { dayOfWeek, hour } = toCityLocalDayHour(ev.ts, ev.city);
       this.ingestOutreachTelemetry({
         occurredAt: ev.ts,
         appId: ev.app,
         city: ev.city,
         channel: ev.platform,
         campaignId: ev.armId,
-        localDayOfWeek: d.getUTCDay(),
-        localHour: d.getUTCHours(),
+        localDayOfWeek: dayOfWeek,
+        localHour: hour,
         sent: ev.stage === "outreach_sent" ? 1 : 0,
         delivered: ev.stage === "outreach_sent" ? 1 : 0,
         clicked: 0,
@@ -612,7 +589,7 @@ export class MarketingAnalyticsRuntime {
 
   private async buildEngine(): Promise<{
     engine: AnalyticsEngine;
-    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
   }> {
     const now = this.clock.now();
     if (this.engineCache && now < this.engineCache.expiresAt) {
@@ -638,7 +615,7 @@ export class MarketingAnalyticsRuntime {
 
   private async computeEngineSnapshot(): Promise<{
     engine: AnalyticsEngine;
-    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number }>;
+    commitEntries: Array<{ campaignId: string; adapterId: string; amountCents: number; occurredAt: number; city?: string; appId?: string; desireLane?: string }>;
   }> {
     const engine = new AnalyticsEngine({ clock: this.clock });
     const [attrEvents, outreachMsgs, budgetEntries, campaigns, agents] = await Promise.all([
@@ -726,12 +703,18 @@ export class MarketingAnalyticsRuntime {
 
     const commitEntries = budgetEntries
       .filter((b) => b.entryType === "commit" || b.entryType === "refund")
-      .map((b) => ({
-        campaignId: b.campaignId,
-        adapterId: b.adapterId,
-        amountCents: b.entryType === "refund" ? -b.amountCents : b.amountCents,
-        occurredAt: Date.parse(b.createdAt) || this.clock.now(),
-      }));
+      .map((b) => {
+        const campaign = campaignById.get(b.campaignId);
+        return {
+          campaignId: b.campaignId,
+          adapterId: b.adapterId,
+          amountCents: b.entryType === "refund" ? -b.amountCents : b.amountCents,
+          occurredAt: Date.parse(b.createdAt) || this.clock.now(),
+          city: campaign?.city,
+          appId: campaign?.appId,
+          desireLane: campaign?.desireLane ?? undefined,
+        };
+      });
 
     const attrOutreachIds = new Set<string>();
     for (const ev of attrEvents) {
@@ -877,11 +860,15 @@ export class MarketingAnalyticsRuntime {
     const spendByCampaign = new Map<string, number>();
     for (const entry of commitEntries) {
       if (filter.campaignId && entry.campaignId !== filter.campaignId) continue;
+      if (filter.city && entry.city !== filter.city) continue;
+      if (filter.appId && filter.appId !== "all" && entry.appId !== filter.appId && entry.appId !== "all") continue;
+      if (filter.desireLane && entry.desireLane !== filter.desireLane) continue;
       if (filter.fromMs !== undefined && entry.occurredAt < filter.fromMs) continue;
       if (filter.toMs !== undefined && entry.occurredAt > filter.toMs) continue;
+      // Entries are newest-first, so a refund precedes its commit: sum signed, clamp once below.
       spendByCampaign.set(
         entry.campaignId,
-        Math.max(0, (spendByCampaign.get(entry.campaignId) ?? 0) + entry.amountCents),
+        (spendByCampaign.get(entry.campaignId) ?? 0) + entry.amountCents,
       );
     }
     const indicesByCampaign = new Map<string, number[]>();
@@ -894,7 +881,7 @@ export class MarketingAnalyticsRuntime {
     }
     const allocatedExtra = new Array<number>(baseRows.length).fill(0);
     for (const [cid, indices] of indicesByCampaign.entries()) {
-      const totalExtra = spendByCampaign.get(cid) ?? 0;
+      const totalExtra = Math.max(0, spendByCampaign.get(cid) ?? 0);
       if (totalExtra <= 0 || indices.length === 0) continue;
       const signupTotal = indices.reduce((sum, idx) => sum + (baseRows[idx]?.verifiedAdultSignups ?? 0), 0);
       const visitTotal = indices.reduce((sum, idx) => sum + (baseRows[idx]?.visits ?? 0), 0);
@@ -1000,6 +987,9 @@ export class MarketingAnalyticsRuntime {
     };
     for (const entry of commitEntries) {
       if (filter.campaignId && entry.campaignId !== filter.campaignId) continue;
+      if (filter.city && entry.city !== filter.city) continue;
+      if (filter.appId && filter.appId !== "all" && entry.appId !== filter.appId && entry.appId !== "all") continue;
+      if (filter.desireLane && entry.desireLane !== filter.desireLane) continue;
       if (filter.fromMs !== undefined && entry.occurredAt < filter.fromMs) continue;
       if (filter.toMs !== undefined && entry.occurredAt > filter.toMs) continue;
       const b = bucketFor(entry.occurredAt);

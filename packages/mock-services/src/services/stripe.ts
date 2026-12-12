@@ -223,7 +223,19 @@ async function parseStripeBody(req: Request): Promise<Record<string, unknown>> {
   if (ct.includes("application/json")) {
     return parseJsonBody(req);
   }
-  return parseFormBody(req);
+  const flat = await parseFormBody(req);
+  const out: Record<string, unknown> = { ...flat };
+  const nestedMeta: Record<string, string> = {};
+  for (const [k, v] of Object.entries(flat)) {
+    const metaMatch = /^metadata\[([^\]]+)\]$/.exec(k);
+    if (metaMatch?.[1]) {
+      nestedMeta[metaMatch[1]] = v;
+    }
+  }
+  if (Object.keys(nestedMeta).length > 0) {
+    out.metadata = nestedMeta;
+  }
+  return out;
 }
 
 const STRIPE_RATE_LIMIT = { limit: 200, windowMs: 60_000 };
@@ -488,7 +500,7 @@ export async function handleStripeRequest(
       if (amount > ctx.state.stripeBalanceCents) {
         return {
           service: "stripe",
-          response: jsonResponse({ error: { type: "invalid_request_error", code: "insufficient_funds", message: "Insufficient funds in balance for payout" } }, 402, headers),
+          response: jsonResponse({ error: { type: "invalid_request_error", code: "balance_insufficient", message: "Insufficient funds in balance for payout" } }, 400, headers),
           rateLimit: rateMeta,
         };
       }
@@ -668,13 +680,18 @@ export async function handleStripeRequest(
   // ---- Connect Transfers & Reversals ----
   if (subPath === "/transfers") {
     if (req.method === "GET") {
-      const list = [...ctx.state.stripeTransfers.values()].map((t) => ({
+      const transferGroupFilter = url.searchParams.get("transfer_group")?.trim() || "";
+      const limitParam = Number(url.searchParams.get("limit") ?? "100") || 100;
+      const limit = Math.max(1, Math.min(100, Math.floor(limitParam)));
+      const allMatched = [...ctx.state.stripeTransfers.values()]
+        .filter((t) => !transferGroupFilter || t.transfer_group === transferGroupFilter);
+      const list = allMatched.slice(0, limit).map((t) => ({
         ...t,
         reversals: { object: "list", data: t.reversals },
       }));
       return {
         service: "stripe",
-        response: jsonResponse({ object: "list", data: list, has_more: false }, 200, headers),
+        response: jsonResponse({ object: "list", data: list, has_more: allMatched.length > limit }, 200, headers),
         rateLimit: rateMeta,
       };
     }
@@ -695,8 +712,8 @@ export async function handleStripeRequest(
         return {
           service: "stripe",
           response: jsonResponse(
-            { error: { type: "invalid_request_error", code: "insufficient_funds", message: "Insufficient funds in balance for transfer" } },
-            402,
+            { error: { type: "invalid_request_error", code: "balance_insufficient", message: "Insufficient funds in balance for transfer" } },
+            400,
             headers,
           ),
           rateLimit: rateMeta,
@@ -706,6 +723,7 @@ export async function handleStripeRequest(
       const currency = strField(body, "currency", "usd").toLowerCase();
       const destination = strField(body, "destination", "acct_mock");
       const description = strField(body, "description") || undefined;
+      const transferGroup = strField(body, "transfer_group") || undefined;
       const metadata: Record<string, string> = {};
       if (body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)) {
         for (const [k, v] of Object.entries(body.metadata as Record<string, unknown>)) {
@@ -729,6 +747,7 @@ export async function handleStripeRequest(
         destination,
         reversed: false,
         ...(description ? { description } : {}),
+        ...(transferGroup ? { transfer_group: transferGroup } : {}),
         metadata,
         created,
         reversals: [],
@@ -745,6 +764,7 @@ export async function handleStripeRequest(
         destination: transfer.destination,
         reversed: transfer.reversed,
         ...(transfer.description ? { description: transfer.description } : {}),
+        ...(transfer.transfer_group ? { transfer_group: transfer.transfer_group } : {}),
         metadata: transfer.metadata,
         created: transfer.created,
         reversals: { object: "list", data: transfer.reversals },

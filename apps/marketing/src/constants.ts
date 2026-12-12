@@ -7,9 +7,13 @@ import {
 } from "../../../packages/core/src/generated/marketingDevice.ts";
 import {
   banditMaxStopRateBps,
+  banditMinStopSamples,
+  banditQ1Q2MaxCpaCents,
+  banditSteadyStateMaxCpaCents,
   consumerLifetimeBonusCapCents,
   marketingAdultAge,
   marketingMaxAge,
+  minPayableVestingTier,
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
@@ -64,6 +68,9 @@ export interface AutomatedEmailTemplate {
 
 export {
   banditMaxStopRateBps,
+  banditMinStopSamples,
+  banditQ1Q2MaxCpaCents,
+  banditSteadyStateMaxCpaCents,
   consumerLifetimeBonusCapCents,
   deviceBatteryMax,
   deviceBatteryMin,
@@ -71,6 +78,7 @@ export {
   deviceTempMinC,
   marketingAdultAge,
   marketingMaxAge,
+  minPayableVestingTier,
   mvnoBonusCapCents,
   w9AnnualThresholdCents,
 };
@@ -356,7 +364,23 @@ export const DEFAULT_DAILY_TURN_CAP = 60;
 export const DEFAULT_OPERATOR_TURN_CAP = 80;
 export const DEFAULT_REVIEW_BACKLOG_LIMIT = 20;
 export const DEFAULT_OUTBOUND_BACKLOG_LIMIT = 200;
-export const DEFAULT_BANDIT_MAX_CPA_CENTS = 2_125;
+export const BANDIT_MAX_CPA_CENTS_BY_PHASE = {
+  q1_q2_calibration: banditQ1Q2MaxCpaCents,
+  q3_q4_growth: 3_500,
+  q5_plus_steady: banditSteadyStateMaxCpaCents,
+} as const;
+
+export type BanditCpaPhase = keyof typeof BANDIT_MAX_CPA_CENTS_BY_PHASE;
+
+export function resolveBanditMaxCpaCents(
+  phase: BanditCpaPhase = "q1_q2_calibration",
+): number {
+  return BANDIT_MAX_CPA_CENTS_BY_PHASE[phase];
+}
+
+export const DEFAULT_BANDIT_MAX_CPA_CENTS = banditQ1Q2MaxCpaCents;
+export const AGENCY_PAYOUT_HOLDBACK_RATE = 0.5;
+export const MIN_BILATERAL_ORGANIC_INTERACTIONS = 2;
 export const DEFAULT_APOLLO_DAILY_CREDIT_CAP = 50;
 export const DEFAULT_APOLLO_MONTHLY_CREDIT_CAP = 1_000;
 export const DEFAULT_APOLLO_DAILY_SEARCH_CAP = 100;
@@ -913,7 +937,7 @@ export function isSocialPlaybookChannel(
 const OBJECTION_AI_RE = /\b(are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real)|is\s+(?:it|this|that)\s+(?:an?\s+)?(?:ai|bot|robot|automated|human|real\s+(?:person|human))|bot\?|ai\?)\b/i;
 const OBJECTION_SPAM_RE = /\b(spam|scam|mlm|pyramid|phishing|legit|fake|sketchy|cold\s+pitch)\b/i;
 const OBJECTION_PRIVACY_RE =
-  /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private|how\s+did\s+you\s+(?:get|find)\s+my|where\s+did\s+you\s+(?:get|find)\s+my|who\s+gave\s+you\s+my)\b/i;
+  /\b(privacy|data|sell\s+my\s+info|phone\s+number|scrape|tracking|private|how\s+did\s+you\s+(?:find|get)\s+(?:me|my)|where\s+did\s+you\s+(?:find|get)\s+(?:me|my)|who\s+gave\s+you\s+my)\b/i;
 const OBJECTION_FREE_RE =
   /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join)\b/i;
 const OBJECTION_READY_RE =
@@ -922,7 +946,7 @@ const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
 const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
 
 const SOCIAL_REFUSAL_RE =
-  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|don'?t\s+(?:contact|email|message))\b/i;
+  /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|please\s+remove\s+me|remove\s+me|don'?t\s+(?:contact|email|message|dm))\b/i;
 
 const INTERROGATIVE_CLAUSE_START_RE =
   /^(?:am|is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has|had)(?:n't|'s|'re|'ve|'ll|'d)?\b|^(?:who|what|why|how|when|where|which|whose|whom)\b/i;

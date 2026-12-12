@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { SQL } from "../src/runtime/postgres.ts";
 import {
   AnalyticsEngine,
   BufferedTrajectoryWriter,
@@ -24,6 +26,7 @@ import {
   MemoryTrajectoryKeyRing,
   MemoryTrajectoryManifestStore,
   MINUTE,
+  PgTrajectoryManifestStore,
   R2TrajectoryBlobStore,
   resolveDesireLane,
   SimClock,
@@ -32,9 +35,12 @@ import {
   type FunnelEvent,
   type MemberLifecycleRecord,
   type OutreachTelemetryRecord,
+  type TrajectoryManifestRow,
   type TrajectorySpan,
 } from "../src/index.ts";
-import { migrations } from "../../db/migrate.ts";
+import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { migrate, migrations } from "../../db/migrate.ts";
+import { pgAvailable } from "../../platform/test/pg.ts";
 
 const MASTER_KEY = "test-master-trajectory-key-at-least-32-bytes-long!!";
 
@@ -429,6 +435,667 @@ describe("Trajectory blob stores, zstd NDJSON, crypto-shredding, and minor redac
     await ringProcessB.shredPerson(personId);
     expect(await ringProcessA.resolveDek(created.dekRef)).toBeUndefined();
   });
+
+  it("attributes multi-span adult traces to the resolved personId and purges earlier buffered spans when a minor is flagged", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 15, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const keyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "w-multi",
+      flushIntervalMs: 0,
+    });
+
+    const adultPerson = "66666666-6666-4666-8666-666666666666";
+    const minorPerson = "77777777-7777-4777-8777-777777777777";
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-adult-multi",
+      spanId: "sp-adult-turn",
+      app: "slop",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now(),
+      durationMs: 10,
+      status: "ok",
+      payload: { step: "intake" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-adult-multi",
+      spanId: "sp-adult-llm",
+      app: "slop",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat",
+      startedAt: clock.now() + 10,
+      durationMs: 45,
+      entityType: "member",
+      entityId: "mem_adult",
+      personId: adultPerson,
+      status: "ok",
+      metrics: { model: "gpt-6-luna", inputTokens: 120, outputTokens: 30, costMicros: 40 },
+      payload: { note: "resolved adult turn" },
+    });
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-minor-multi",
+      spanId: "sp-minor-pre-gate",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 20,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      status: "ok",
+      payload: { rawText: "pre-gate minor text that must never persist" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-minor-multi",
+      spanId: "sp-minor-judge",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 30,
+      durationMs: 25,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      isMinor: true,
+      status: "flagged",
+      flags: ["teen_strict"],
+      payload: { rawText: "flagged minor text" },
+    });
+
+    const hotMinorSpans = writer.tailHot({ app: "friends", traceId: "trace-minor-multi" });
+    expect(hotMinorSpans).toHaveLength(2);
+    for (const hotSpan of hotMinorSpans) {
+      expect(hotSpan.personId).toBeUndefined();
+      expect(hotSpan.payload).toBeUndefined();
+      expect(hotSpan.flags).toContain("minor_redacted");
+    }
+
+    await writer.shutdown();
+
+    expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
+    const minorManifest = await manifestStore.getByTraceId("friends", "trace-minor-multi");
+    expect(minorManifest?.personId).toBeNull();
+    expect(minorManifest?.flags).toContain("minor_redacted");
+
+    const minorRead = await writer.readTrace("friends", "trace-minor-multi", { decrypt: true });
+    expect(minorRead).toHaveLength(2);
+    expect(minorRead.every(s => s.payloadState === "redacted" && s.payload === undefined)).toBe(true);
+
+    const adultManifest = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    expect(adultManifest?.personId).toBe(adultPerson);
+    expect(adultManifest?.model).toBe("gpt-6-luna");
+
+    await writer.shredPerson(adultPerson);
+    const adultManifestAfterShred = await manifestStore.getByTraceId("slop", "trace-adult-multi");
+    expect(adultManifestAfterShred?.personId).toBeNull();
+  });
+
+  it("redacts pre-gate minor spans already detached in an in-flight flush batch before persisting DEKs, payloads, or manifests", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tn-traj-inflight-"));
+    tempDirs.push(dir);
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 16, 0, 0));
+    const blobStore = new LocalFsTrajectoryBlobStore(dir);
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const baseKeyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+
+    const adultPerson = "88888888-8888-4888-8888-888888888888";
+    const minorAfterPause = "99999999-9999-4999-8999-999999999999";
+    const minorBeforePause = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    let enteredAdultDek!: () => void;
+    const adultDekEntered = new Promise<void>(resolve => {
+      enteredAdultDek = resolve;
+    });
+    let releaseAdultDek!: () => void;
+    const adultDekRelease = new Promise<void>(resolve => {
+      releaseAdultDek = resolve;
+    });
+    const dekRequests: string[] = [];
+
+    const gatedKeyRing = {
+      async getOrCreateDek(subject: { personId?: string; isMinor?: boolean; dayKey: string }) {
+        if (subject.personId) dekRequests.push(subject.personId);
+        if (subject.personId === adultPerson) {
+          enteredAdultDek();
+          await adultDekRelease;
+        }
+        return baseKeyRing.getOrCreateDek(subject);
+      },
+      resolveDek: baseKeyRing.resolveDek.bind(baseKeyRing),
+      shredPerson: baseKeyRing.shredPerson.bind(baseKeyRing),
+    };
+
+    const writer = new BufferedTrajectoryWriter({
+      blobStore,
+      manifestStore,
+      keyRing: gatedKeyRing,
+      clock,
+      workerId: "w-inflight",
+      flushIntervalMs: 0,
+    });
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-a-minor-before",
+      spanId: "sp-minor-before-1",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now(),
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_teen_before",
+      personId: minorBeforePause,
+      status: "ok",
+      payload: { rawText: "pre-gate minor already encoded before pause" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-m-adult-pause",
+      spanId: "sp-adult-pause",
+      app: "friends",
+      city: "nyc",
+      kind: "llm",
+      name: "llm.chat",
+      startedAt: clock.now() + 5,
+      durationMs: 20,
+      entityType: "member",
+      entityId: "mem_adult_pause",
+      personId: adultPerson,
+      status: "ok",
+      payload: { note: "adult span pausing batch" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-z-minor-after",
+      spanId: "sp-minor-after-1",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 10,
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_teen_after",
+      personId: minorAfterPause,
+      status: "ok",
+      payload: { rawText: "pre-gate minor waiting in detached batch" },
+    });
+
+    const flushPromise = writer.flush();
+    await adultDekEntered;
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-z-minor-after",
+      spanId: "sp-minor-after-2",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 20,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen_after",
+      personId: minorAfterPause,
+      isMinor: true,
+      status: "flagged",
+      payload: { rawText: "judge flagged minor after pause" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-a-minor-before",
+      spanId: "sp-minor-before-2",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 25,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen_before",
+      personId: minorBeforePause,
+      isMinor: true,
+      status: "flagged",
+      payload: { rawText: "judge flagged minor before pause" },
+    });
+
+    releaseAdultDek();
+    await flushPromise;
+
+    expect(dekRequests).not.toContain(minorAfterPause);
+    expect(baseKeyRing.hasPersonDek(minorAfterPause)).toBe(false);
+    expect(baseKeyRing.hasPersonDek(minorBeforePause)).toBe(false);
+
+    const manifestAfter = await manifestStore.getByTraceId("friends", "trace-z-minor-after");
+    expect(manifestAfter?.personId).toBeNull();
+    expect(manifestAfter?.flags).toContain("minor_redacted");
+    const readAfter = await writer.readTrace("friends", "trace-z-minor-after", { decrypt: true });
+    expect(readAfter).toHaveLength(1);
+    expect(readAfter[0]?.payloadState).toBe("redacted");
+    expect(readAfter[0]?.payload).toBeUndefined();
+
+    const manifestBefore = await manifestStore.getByTraceId("friends", "trace-a-minor-before");
+    expect(manifestBefore?.personId).toBeNull();
+    expect(manifestBefore?.flags).toContain("minor_redacted");
+    const readBefore = await writer.readTrace("friends", "trace-a-minor-before", { decrypt: true });
+    expect(readBefore).toHaveLength(1);
+    expect(readBefore[0]?.payloadState).toBe("redacted");
+    expect(readBefore[0]?.payload).toBeUndefined();
+
+    await writer.shutdown();
+  });
+
+  it("shreds minor DEKs and clears mixed-trace manifest attribution when isMinor arrives during blobStore.put", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tn-traj-postput-"));
+    tempDirs.push(dir);
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 17, 0, 0));
+    const baseBlobStore = new LocalFsTrajectoryBlobStore(dir);
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const keyRing = new MemoryTrajectoryKeyRing(MASTER_KEY);
+
+    const adultPerson = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const minorPerson = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+    let enteredPut!: () => void;
+    const putEntered = new Promise<void>(resolve => {
+      enteredPut = resolve;
+    });
+    let releasePut!: () => void;
+    const putRelease = new Promise<void>(resolve => {
+      releasePut = resolve;
+    });
+    let gatedOnce = false;
+
+    const gatedBlobStore = {
+      kind: baseBlobStore.kind,
+      async put(key: string, bytes: Uint8Array, contentType: string) {
+        if (!gatedOnce) {
+          gatedOnce = true;
+          enteredPut();
+          await putRelease;
+        }
+        return baseBlobStore.put(key, bytes, contentType);
+      },
+      get: baseBlobStore.get.bind(baseBlobStore),
+      list: baseBlobStore.list.bind(baseBlobStore),
+      delete: baseBlobStore.delete.bind(baseBlobStore),
+    };
+
+    const writer = new BufferedTrajectoryWriter({
+      blobStore: gatedBlobStore,
+      manifestStore,
+      keyRing,
+      clock,
+      workerId: "w-postput",
+      flushIntervalMs: 0,
+    });
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-mixed-postput",
+      spanId: "sp-mixed-adult",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now(),
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_adult",
+      personId: adultPerson,
+      status: "ok",
+      payload: { note: "adult turn" },
+    });
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-mixed-postput",
+      spanId: "sp-mixed-minor",
+      app: "friends",
+      city: "nyc",
+      kind: "turn",
+      name: "system.turn",
+      startedAt: clock.now() + 10,
+      durationMs: 10,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      status: "ok",
+      payload: { rawText: "teen secret" },
+    });
+
+    const flushPromise = writer.flush();
+    await putEntered;
+
+    writer.record({
+      schemaVersion: 1,
+      traceId: "trace-other-minor-flag",
+      spanId: "sp-other-flag",
+      app: "friends",
+      city: "nyc",
+      kind: "review_judge",
+      name: "judge.teen_strict",
+      startedAt: clock.now() + 20,
+      durationMs: 15,
+      entityType: "member",
+      entityId: "mem_teen",
+      personId: minorPerson,
+      isMinor: true,
+      status: "flagged",
+      payload: { rawText: "minor flag on another trace" },
+    });
+
+    releasePut();
+    await flushPromise;
+
+    expect(keyRing.hasPersonDek(minorPerson)).toBe(false);
+    const mixedManifest = await manifestStore.getByTraceId("friends", "trace-mixed-postput");
+    expect(mixedManifest?.personId).toBeNull();
+    expect(mixedManifest?.flags).toContain("minor_redacted");
+
+    const mixedRead = await writer.readTrace("friends", "trace-mixed-postput", { decrypt: true });
+    expect(mixedRead).toHaveLength(2);
+    const minorSpanRead = mixedRead.find(s => s.spanId === "sp-mixed-minor");
+    expect(minorSpanRead?.payload).toBeUndefined();
+    expect(minorSpanRead?.payloadState).toBe("shredded");
+
+    await writer.shutdown();
+  });
+
+  it("redacts a batch already flushing when the person is shredded mid-flush", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 15, 0, 0));
+    const blobStore = new MemoryTrajectoryBlobStore();
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const personId = "66666666-6666-4666-8666-666666666666";
+    let releaseDek!: () => void;
+    const dekGate = new Promise<void>(resolve => { releaseDek = resolve; });
+    let dekCalls = 0;
+    const keyRing = {
+      async getOrCreateDek({ personId: subjectId }: { personId?: string }) {
+        dekCalls++;
+        await dekGate;
+        return { dekRef: `person:${subjectId}:v1`, key: Buffer.alloc(32, 7) };
+      },
+      async resolveDek() { return undefined; },
+      async shredPerson() {},
+    };
+    const writer = new BufferedTrajectoryWriter({
+      blobStore, manifestStore, keyRing, clock, workerId: "api-1", flushIntervalMs: 0,
+    });
+    for (const spanId of ["sp-shred-1", "sp-shred-2"]) {
+      writer.record({
+        schemaVersion: 1, traceId: "trace-shred-race", spanId, app: "ntwrk", city: "nyc",
+        kind: "llm", name: "llm.chat_completions", startedAt: clock.now(), durationMs: 10,
+        entityType: "member", entityId: "m1", personId, status: "ok",
+        payload: { note: "payload recorded before the shred" },
+      });
+    }
+    const flushing = writer.flush();
+    await writer.shredPerson(personId);
+    releaseDek();
+    await flushing;
+
+    expect(dekCalls).toBe(1);
+    const manifest = await manifestStore.getByTraceId("ntwrk", "trace-shred-race");
+    expect(manifest?.personId).toBeNull();
+    expect(manifest?.flags).toContain("shredded");
+    const spans = await writer.readTrace("ntwrk", "trace-shred-race", { decrypt: true });
+    expect(spans).toHaveLength(2);
+    for (const span of spans) {
+      expect(span.payloadState).toBe("redacted");
+      expect(span.payload).toBeUndefined();
+      expect(span.flags).toContain("shredded");
+    }
+  });
+
+  it("trajectoryBlobStoreFromEnv rejects unknown TRAJECTORY_STORAGE and handles blank env defaults", () => {
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "s3",
+        PLATFORM_ENV: "dev",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE must be one of r2, local, memory/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "gcs",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE must be one of r2, local, memory/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "s3",
+        PLATFORM_ENV: "production",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE must be one of r2, local, memory/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "local",
+        PLATFORM_ENV: "production",
+      }),
+    ).toThrow(/TRAJECTORY_STORAGE=local is allowed only when PLATFORM_ENV=dev/);
+
+    const prodDefaultFromBlank = trajectoryBlobStoreFromEnv({
+      PLATFORM_ENV: "production",
+      TRAJECTORY_STORAGE: "   ",
+      TRAJECTORY_R2_ENDPOINT: "",
+      TRAJECTORY_R2_ACCOUNT_ID: "acct-123",
+      TRAJECTORY_R2_BUCKET: "traj-bucket",
+      TRAJECTORY_R2_ACCESS_KEY_ID: "k",
+      TRAJECTORY_R2_SECRET_ACCESS_KEY: "s",
+    });
+    expect(prodDefaultFromBlank.kind).toBe("r2");
+
+    const devDefaultFromBlank = trajectoryBlobStoreFromEnv({
+      PLATFORM_ENV: "dev",
+      TRAJECTORY_STORAGE: "",
+      TRAJECTORY_DIR: "   ",
+    });
+    expect(devDefaultFromBlank.kind).toBe("local");
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: " r2 ",
+        TRAJECTORY_R2_ACCOUNT_ID: "acct",
+        TRAJECTORY_R2_BUCKET: " photos-bucket ",
+        R2_BUCKET: "photos-bucket",
+        TRAJECTORY_R2_ACCESS_KEY_ID: "k",
+        TRAJECTORY_R2_SECRET_ACCESS_KEY: "s",
+      }),
+    ).toThrow(/R2_BUCKET/);
+
+    expect(() =>
+      trajectoryBlobStoreFromEnv({
+        TRAJECTORY_STORAGE: "r2",
+        TRAJECTORY_R2_ACCOUNT_ID: "acct",
+        TRAJECTORY_R2_BUCKET: "backup-bucket ",
+        BACKUP_R2_BUCKET: " backup-bucket",
+        TRAJECTORY_R2_ACCESS_KEY_ID: "k",
+        TRAJECTORY_R2_SECRET_ACCESS_KEY: "s",
+      }),
+    ).toThrow(/BACKUP_R2_BUCKET/);
+  });
+
+  it("PgTrajectoryManifestStore.insertBatch updates person_id and metadata on conflict to match MemoryTrajectoryManifestStore", async () => {
+    const columns = [
+      "trace_id",
+      "app_id",
+      "city",
+      "kind",
+      "entity_type",
+      "entity_id",
+      "person_id",
+      "status",
+      "model",
+      "span_count",
+      "input_tokens",
+      "output_tokens",
+      "cost_micros",
+      "duration_ms",
+      "flags",
+      "storage_driver",
+      "object_key",
+      "byte_offset",
+      "byte_length",
+      "started_at",
+    ] as const;
+
+    const table = new Map<string, Record<string, unknown>>();
+
+    const execInsert = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const q = strings.join(" ").replace(/\s+/g, " ").trim().toLowerCase();
+      if (!q.startsWith("insert into analytics.trajectory_manifests")) return [];
+      const incoming: Record<string, unknown> = {};
+      columns.forEach((col, i) => {
+        incoming[col] = values[i];
+      });
+      const pk = `${String(incoming.app_id)}::${String(incoming.trace_id)}::${String(incoming.object_key)}`;
+      const existing = table.get(pk);
+      if (!existing) {
+        table.set(pk, { ...incoming });
+        return [];
+      }
+      const conflictIdx = q.indexOf("do update set");
+      if (conflictIdx >= 0) {
+        const setClause = q.slice(conflictIdx + "do update set".length);
+        for (const match of setClause.matchAll(/([a-z_]+)\s*=\s*excluded\.([a-z_]+)/g)) {
+          const targetCol = match[1]!;
+          const sourceCol = match[2]!;
+          existing[targetCol] = incoming[sourceCol];
+        }
+      }
+      return [];
+    };
+
+    const tx = Object.assign(execInsert, {
+      array: (vals: readonly string[]) => [...vals],
+    });
+
+    const fakeSql = Object.assign(
+      async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const q = strings.join(" ").toLowerCase();
+        if (q.includes("update analytics.trajectory_manifests set person_id = null")) {
+          const needle = String(values[0]).trim().toLowerCase();
+          for (const row of table.values()) {
+            if (typeof row.person_id === "string" && row.person_id.trim().toLowerCase() === needle) {
+              row.person_id = null;
+            }
+          }
+        }
+        return [];
+      },
+      {
+        begin: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx),
+        unsafe: async (_query: string, params: unknown[]) => {
+          const appId = params[0];
+          const traceId = params[1];
+          return [...table.values()]
+            .filter(r => r.app_id === appId && r.trace_id === traceId)
+            .map(r => ({ ...r }));
+        },
+      },
+    ) as unknown as import("../src/runtime/postgres.ts").SQL;
+
+    const pgStore = new PgTrajectoryManifestStore(fakeSql);
+    const memStore = new MemoryTrajectoryManifestStore();
+
+    const personA = "11111111-1111-4111-8111-1111111111AA";
+    const personB = "22222222-2222-4222-8222-222222222222";
+    const baseRow: TrajectoryManifestRow = {
+      traceId: "trace-upsert-1",
+      appId: "slop",
+      city: "nyc",
+      kind: "llm",
+      entityType: "member",
+      entityId: "mem_1",
+      personId: personA,
+      status: "ok",
+      model: "model-a",
+      spanCount: 1,
+      inputTokens: 100,
+      outputTokens: 25,
+      costMicros: 50,
+      durationMs: 120,
+      flags: [],
+      storageDriver: "r2",
+      objectKey: "trajectories/raw/app=slop/dt=2026-12-07/hr=15/w-1.ndjson.zst",
+      byteOffset: 0,
+      byteLength: 256,
+      startedAt: Date.UTC(2026, 11, 7, 15, 0, 0),
+    };
+
+    const redactedRow: TrajectoryManifestRow = {
+      ...baseRow,
+      city: "sf",
+      kind: "review_judge",
+      entityType: "human",
+      entityId: "mem_1_redacted",
+      personId: null,
+      status: "flagged",
+      model: "model-b",
+      spanCount: 2,
+      flags: ["minor_redacted"],
+      storageDriver: "local",
+      byteLength: 300,
+      startedAt: Date.UTC(2026, 11, 7, 15, 1, 0),
+    };
+
+    await pgStore.insertBatch([baseRow]);
+    await memStore.insertBatch([baseRow]);
+    await pgStore.insertBatch([redactedRow]);
+    await memStore.insertBatch([redactedRow]);
+
+    const pgAfterRedact = await pgStore.getByTraceId("slop", "trace-upsert-1");
+    const memAfterRedact = await memStore.getByTraceId("slop", "trace-upsert-1");
+    expect(pgAfterRedact).toEqual(memAfterRedact);
+    expect(pgAfterRedact?.personId).toBeNull();
+    expect(pgAfterRedact?.model).toBe("model-b");
+    expect(pgAfterRedact?.city).toBe("sf");
+
+    const attributedRow: TrajectoryManifestRow = {
+      ...redactedRow,
+      traceId: "trace-upsert-2",
+      personId: null,
+      flags: [],
+    };
+    const attributedUpdate: TrajectoryManifestRow = {
+      ...attributedRow,
+      personId: personB,
+    };
+
+    await pgStore.insertBatch([attributedRow]);
+    await memStore.insertBatch([attributedRow]);
+    await pgStore.insertBatch([attributedUpdate]);
+    await memStore.insertBatch([attributedUpdate]);
+
+    expect(await pgStore.getByTraceId("slop", "trace-upsert-2")).toEqual(
+      await memStore.getByTraceId("slop", "trace-upsert-2"),
+    );
+    expect((await pgStore.getByTraceId("slop", "trace-upsert-2"))?.personId).toBe(personB);
+
+    await memStore.insertBatch([{ ...baseRow, traceId: "trace-clear-case", personId: ` ${personA} ` }]);
+    await memStore.clearPerson(personA.toLowerCase());
+    expect((await memStore.getByTraceId("slop", "trace-clear-case"))?.personId).toBeNull();
+  });
 });
 
 describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
@@ -671,10 +1338,13 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
       ...sliceResult,
       rows: [
         { bucket: "=SUM(A1:A2)", dimensions: { channel: "email alice@example.com", ageBand: "18+" }, value: 42, sampleCount: 42, suppressed: false },
+        { bucket: " =SUM(A1:A2)", dimensions: { channel: "  +2+2", ageBand: "18+" }, value: 42, sampleCount: 42, suppressed: false },
         teenRow,
       ],
     });
     expect(csv).toContain("'=SUM(A1:A2)");
+    expect(csv).toContain("' =SUM(A1:A2)");
+    expect(csv).toContain("'  +2+2");
     expect(csv).not.toContain("alice@example.com");
     expect(csv).toContain("<5");
 
@@ -691,9 +1361,211 @@ describe("Intent taxonomy and AnalyticsEngine", () => {
     expect(rollupFunnel.steps[4]?.count).toBe(20);
   });
 
+  it("keeps spend on the row whose campaign id contains the key separator", () => {
+    const start = Date.UTC(2026, 9, 5, 12, 0, 0);
+    const clock = new SimClock(start + 45 * DAY);
+    const engine = new AnalyticsEngine({ clock, kFloor: K_ANONYMITY_FLOOR });
+
+    const events: FunnelEvent[] = [];
+    let eid = 0;
+    const pushEvent = (e: Omit<FunnelEvent, "eventId">) => events.push({ eventId: `ev_${++eid}`, ...e });
+    pushEvent({ occurredAt: start, appId: "slop", city: "nyc", stage: "outreach_sent", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", spendCents: 700 });
+    pushEvent({ occurredAt: start + 10 * MINUTE, appId: "slop", city: "nyc", stage: "site_visit", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+" });
+    pushEvent({ occurredAt: start + 20 * MINUTE, appId: "slop", city: "nyc", stage: "signup_verified", actorKey: "pipe_actor", channel: "email", campaignId: "cmp|pipe", desireLane: "soulmate_dating", ageBand: "18+", isAdultVerified: true });
+    engine.ingestEvents(events);
+
+    const rows = engine.computeAttribution({ appId: "slop" }, "last_touch");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.channel).toBe("email");
+    expect(rows[0]?.campaignId).toBe("cmp|pipe");
+    expect(rows[0]?.desireLane).toBe("soulmate_dating");
+    expect(rows[0]?.spendCents).toBe(700);
+    expect(rows[0]?.verifiedAdultSignups).toBe(1);
+  });
+
   it("registers migration 0104 cleanly without duplicate or reserved prefixes", () => {
     const list = migrations();
     const m = list.find(entry => entry.id === "0104_trajectories_analytics_scale");
     expect(m).toBeDefined();
+  });
+});
+
+describe("funnel drop-off reasons", () => {
+  it("counts only drop-offs: retained and brand-new members are not churn", () => {
+    const start = Date.UTC(2026, 10, 1);
+    const clock = new SimClock(start + 30 * DAY);
+    const engine = new AnalyticsEngine({ clock });
+    const base = { appId: "slop" as const, city: "nyc" as const, ageBand: "18+" as const, onboardingComplete: true };
+    engine.ingestMembers([
+      { ...base, memberKey: "retained", joinedAt: start, activeDays: [1, 7, 14], firstProposalAt: start + DAY, firstMeetingAt: start + 2 * DAY, firstMeetingEnjoyment: 5 },
+      { ...base, memberKey: "new", joinedAt: start + 30 * DAY, activeDays: [0] },
+      { ...base, memberKey: "stopped", joinedAt: start, activeDays: [1], optedOutAt: start + 3 * DAY },
+    ]);
+    const funnel = engine.computeFunnel({ appId: "slop" });
+    expect(funnel.dropOffReasons).toEqual([
+      { reason: "churn_explicit_stop", count: 1, share: 1, suppressed: false },
+    ]);
+  });
+});
+
+describe("trajectory trace across flush chunks", () => {
+  it("readTrace returns spans from every chunk and the manifest aggregates them", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore: new MemoryTrajectoryBlobStore(),
+      manifestStore,
+      clock,
+      workerId: "api-1",
+      flushIntervalMs: 0,
+      maxBatchSpans: 50,
+    });
+    const span = (spanId: string, startedAt: number): TrajectorySpan => ({
+      schemaVersion: 1, traceId: "trace-retry", spanId, app: "slop", city: "nyc", kind: "llm",
+      name: "llm.chat", startedAt, durationMs: 100, status: "ok",
+      metrics: { model: "m", inputTokens: 10, outputTokens: 5, costMicros: 7 },
+    });
+    writer.record(span("attempt-1", clock.now()));
+    await writer.flush();
+    writer.record(span("attempt-2", clock.now() + 60_000));
+    await writer.flush();
+    const spans = await writer.readTrace("slop", "trace-retry");
+    expect(spans.map(s => s.spanId)).toEqual(["attempt-1", "attempt-2"]);
+    const manifest = await manifestStore.getByTraceId("slop", "trace-retry");
+    expect(manifest?.spanCount).toBe(2);
+    expect(manifest?.inputTokens).toBe(20);
+    expect(manifest?.startedAt).toBe(clock.now());
+  });
+
+  it("pages past the 1000-row query limit when a trace has more chunks", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore: new MemoryTrajectoryBlobStore(),
+      manifestStore,
+      clock,
+      workerId: "api-1",
+      flushIntervalMs: 0,
+      maxBatchSpans: 50,
+    });
+    for (let i = 0; i < 1001; i++) {
+      writer.record({
+        schemaVersion: 1, traceId: "trace-many-chunks", spanId: `chunk-${i}`, app: "slop", city: "nyc",
+        kind: "llm", name: "llm.chat", startedAt: clock.now() + i, durationMs: 1, status: "ok",
+        metrics: { model: "m", inputTokens: 1, outputTokens: 1, costMicros: 1 },
+      });
+      await writer.flush();
+    }
+    const spans = await writer.readTrace("slop", "trace-many-chunks");
+    expect(spans).toHaveLength(1001);
+    expect(spans[0]?.spanId).toBe("chunk-0");
+    const manifest = await manifestStore.getByTraceId("slop", "trace-many-chunks");
+    expect(manifest?.spanCount).toBe(1001);
+  });
+});
+
+const pgEnabled = pgAvailable || process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1";
+
+describe.skipIf(!pgEnabled)("PgTrajectoryManifestStore real PostgreSQL upsert conflict and clearPerson", () => {
+  const user = process.env.USER?.trim() || "postgres";
+  const adminUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/postgres`;
+  const dbName = `traj_manifest_pg_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const dbUrl = `postgres://${encodeURIComponent(user)}@localhost:${DEV_PG_PORT}/${dbName}`;
+  let sql: SQL | undefined;
+
+  async function execAdmin(query: string): Promise<void> {
+    const admin = new SQL({ url: adminUrl, max: 1, idleTimeout: 5 });
+    try {
+      await admin.unsafe("set lock_timeout = '10s'");
+      await admin.unsafe(query);
+    } finally {
+      await admin.close();
+    }
+  }
+
+  beforeAll(async () => {
+    if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") {
+      await devPgUp();
+    }
+    await execAdmin(`drop database if exists ${dbName} with (force)`);
+    await execAdmin(`create database ${dbName}`);
+    await migrate(dbUrl, { lockTimeout: "15s" });
+    sql = new SQL({ url: dbUrl, max: 4, idleTimeout: 10 });
+  }, 120_000);
+
+  afterAll(async () => {
+    await sql?.close();
+    await execAdmin(`drop database if exists ${dbName} with (force)`);
+  }, 60_000);
+
+  it("updates person_id, kind, model, and metadata on conflict and clears padded uppercase UUIDs", async () => {
+    const pgStore = new PgTrajectoryManifestStore(sql!);
+    const personA = "11111111-1111-4111-8111-1111111111aa";
+    const personB = "22222222-2222-4222-8222-2222222222bb";
+
+    const initialRow: TrajectoryManifestRow = {
+      traceId: "trace-pg-upsert-1",
+      appId: "slop",
+      city: "nyc",
+      kind: "llm",
+      entityType: "member",
+      entityId: "mem_pg_1",
+      personId: personA,
+      status: "ok",
+      model: "model-a",
+      spanCount: 1,
+      inputTokens: 100,
+      outputTokens: 25,
+      costMicros: 50,
+      durationMs: 120,
+      flags: [],
+      storageDriver: "r2",
+      objectKey: "trajectories/raw/app=slop/dt=2026-12-07/hr=15/pg-1.ndjson.zst",
+      byteOffset: 0,
+      byteLength: 256,
+      startedAt: Date.UTC(2026, 11, 7, 15, 0, 0),
+    };
+
+    const conflictedRow: TrajectoryManifestRow = {
+      ...initialRow,
+      city: "sf",
+      kind: "review_judge",
+      entityType: "human",
+      entityId: "mem_pg_1_updated",
+      personId: personB,
+      status: "flagged",
+      model: "model-b",
+      spanCount: 2,
+      flags: ["minor_redacted"],
+      storageDriver: "local",
+      byteLength: 300,
+      startedAt: Date.UTC(2026, 11, 7, 15, 1, 0),
+    };
+
+    await pgStore.insertBatch([initialRow]);
+    await pgStore.insertBatch([conflictedRow]);
+
+    const afterUpdate = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    expect(afterUpdate).toEqual(conflictedRow);
+
+    const redactedRow: TrajectoryManifestRow = {
+      ...conflictedRow,
+      personId: null,
+      kind: "safety",
+      model: "model-redacted",
+    };
+    await pgStore.insertBatch([redactedRow]);
+    const afterRedact = await pgStore.getByTraceId("slop", "trace-pg-upsert-1");
+    expect(afterRedact).toEqual(redactedRow);
+
+    await pgStore.insertBatch([{ ...conflictedRow, traceId: "trace-pg-clear-1" }]);
+    await pgStore.clearPerson("   ");
+    expect((await pgStore.getByTraceId("slop", "trace-pg-clear-1"))?.personId).toBe(personB);
+
+    await pgStore.clearPerson(`  ${personB.toUpperCase()}  `);
+    const afterClear = await pgStore.getByTraceId("slop", "trace-pg-clear-1");
+    expect(afterClear?.personId).toBeNull();
+    expect(afterClear?.model).toBe("model-b");
+    expect(afterClear?.kind).toBe("review_judge");
   });
 });

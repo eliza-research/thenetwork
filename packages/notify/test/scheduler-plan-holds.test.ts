@@ -58,4 +58,36 @@ describe("Notifier.plan hold invariants", () => {
     expect(sends).toEqual([]);
     expect(holds).toEqual([]);
   });
+
+  test("one person's directory error holds only that person, later people still plan", async () => {
+    const store = new MemoryNotifyStore();
+    const good = makeRecipient({ personId: "b-good" });
+    const notifier = new Notifier(store, {
+      get: id => { if (id === "a-bad") throw new Error("directory boom"); return id === good.personId ? good : undefined; },
+    });
+    for (const personId of ["a-bad", good.personId])
+      await notifier.add({ personId, app: "friends", eventType: "plan", subjectId: personId, urgency: "requested", summary: "Dinner at 7." }, NOW);
+
+    const { sends, holds } = await notifier.plan(NOW);
+    expect(sends.map(s => s.personId)).toEqual([good.personId]);
+    expect(holds).toEqual([{ personId: "a-bad", reason: "error" }]);
+  });
+
+  test("one person's enqueue error holds only that person, later people still dispatch", async () => {
+    const store = new MemoryNotifyStore();
+    const bad = makeRecipient({ personId: "a-bad", to: "+12125550101" });
+    const good = makeRecipient({ personId: "b-good", to: "+12125550102" });
+    const people = new Map([[bad.personId, bad], [good.personId, good]]);
+    const notifier = new Notifier(store, { get: id => people.get(id) });
+    for (const personId of [bad.personId, good.personId])
+      await notifier.add({ personId, app: "friends", eventType: "plan", subjectId: personId, urgency: "requested", summary: "Dinner at 7." }, NOW);
+
+    const enqueued: string[] = [];
+    const { sent, holds } = await notifier.dispatch(NOW, {
+      enqueue: input => { if (input.to === bad.to) throw new Error("enqueue boom"); enqueued.push(input.to); },
+    });
+    expect(sent.map(s => s.personId)).toEqual([good.personId]);
+    expect(enqueued).toEqual([good.to]);
+    expect(holds).toEqual([{ personId: bad.personId, reason: "error" }]);
+  });
 });

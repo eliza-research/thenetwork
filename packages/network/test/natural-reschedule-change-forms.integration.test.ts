@@ -1,0 +1,51 @@
+import { expect, test } from "vitest";
+import { HOUR } from "@thenetwork/core";
+import { PLAN_VENUES } from "../src/plans.ts";
+import { parseNaturalReschedule } from "../src/rescheduling.ts";
+import { Mini } from "./mini.ts";
+
+// spec/meetingReschedule.md, "A request selects one future booking and one viable slot"
+const ids = ["a", "b", "c"];
+const originalAt = Date.UTC(2026, 9, 10, 17);
+const proposedAt = Date.UTC(2026, 9, 11, 18);
+
+async function bookedFixture() {
+  const w = new Mini(ids.map(id => ({
+    id, name: `${id.toUpperCase()}nton Q`, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"],
+    skills: ["belaying"], wants: [{ objective: "find climbing partners", category: "hobby" as const }],
+  })), { plans: false });
+  await w.onboard(...ids);
+  const id = w.propose(ids);
+  await w.answerProbes(ids);
+  expect(w.meetings).toHaveLength(1);
+  const state = w.net.exportState();
+  const o = state.opps.find(item => item.id === id)!;
+  expect(o.stage).toBe("scheduled");
+  const venue = PLAN_VENUES.find(place => place.id === "mccarren-park")!;
+  Object.assign(o, { meetingAt: originalAt, venue: venue.name, venueArea: venue.area });
+  w.net.importState(state);
+  const booking = () => w.net.exportState().opps.find(item => item.id === id)!;
+  return { w, booking };
+}
+
+test("a change-form reschedule text starts an offer for the named day and time", async () => {
+  const { w, booking } = await bookedFixture();
+  await w.say("a", "change it to Sunday at 2pm");
+  await w.run(HOUR);
+  expect(booking()).toMatchObject({ meetingAt: originalAt, reschedule: { proposedAt, accepted: ["a"], roster: ids } });
+  expect(w.to("a").some(message => message.body.includes("I've asked the others about moving to"))).toBe(true);
+});
+
+test("change-form reschedule texts parse to the named start and refusals stay unparsed", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 17);
+  const opts = { nowMs, tz: "America/New_York", originalAt };
+  const expected = { kind: "request", originalAt, proposedAt };
+  expect(parseNaturalReschedule("change it to Sunday at 2pm", opts)).toEqual(expected);
+  expect(parseNaturalReschedule("change our meeting to Sunday at 2pm", opts)).toEqual(expected);
+  expect(parseNaturalReschedule("move my meeting to Sunday at 2pm", opts)).toEqual(expected);
+  expect(parseNaturalReschedule("change it to Monday at 2pm", opts)).toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 5, 18) });
+  expect(parseNaturalReschedule("don't change it to Sunday at 2pm", opts)).toBeUndefined();
+  expect(parseNaturalReschedule("change my mind about Sunday", opts)).toBeUndefined();
+  expect(parseNaturalReschedule("change it to McCarren Park", opts)).toBeUndefined();
+  expect(parseNaturalReschedule("change it to Sunday at 2pm if it rains", opts)).toBeUndefined();
+});

@@ -17,7 +17,11 @@ export function resolveTileUrl(envTileUrl?: string): string {
     typeof window !== "undefined"
       ? (window as unknown as { __OBS_TILE_URL__?: string }).__OBS_TILE_URL__?.trim()
       : undefined;
-  return configured || envTileUrl || "/api/tiles/{z}/{x}/{y}.svg";
+  const metaUrl =
+    typeof document !== "undefined"
+      ? document.querySelector<HTMLMetaElement>('meta[name="observatory-tile-url"]')?.content?.trim()
+      : undefined;
+  return configured || metaUrl || envTileUrl || "/api/tiles/{z}/{x}/{y}.svg";
 }
 
 export function isDarkTheme(): boolean {

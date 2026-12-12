@@ -1,4 +1,4 @@
-import { hash32, Rng } from "@thenetwork/core";
+import { ADULT_AGE, hash32, Rng } from "@thenetwork/core";
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { buildSeedPersonas } from "../seeds/personas.ts";
 import type { SeedCity } from "../seeds/types.ts";
@@ -6,6 +6,7 @@ import type {
   EmailDomainState,
   EmailMessageRecord,
   GmailWebRowRecord,
+  LinkedInInvitationRecord,
   MockSessionState,
   SocialAccountState,
   SocialPlatform,
@@ -1464,13 +1465,29 @@ export async function triggerCitizenEvent(
 
   const resolveInvitation = () => {
     if (input.invitationId) return ctx.state.linkedinInvitations.get(input.invitationId);
+    let first: LinkedInInvitationRecord | undefined;
     for (const inv of ctx.state.linkedinInvitations.values()) {
-      if (inv.toCitizenId === citizen.citizenId || normalizeHandle(inv.toHandle) === citizen.identities.linkedinHandle) {
-        return inv;
+      const invToHandle = inv.toHandle ?? inv.handle ?? "";
+      if (inv.toCitizenId === citizen.citizenId || (invToHandle && normalizeHandle(invToHandle) === citizen.identities.linkedinHandle)) {
+        if (inv.status === "pending") return inv;
+        first ??= inv;
       }
     }
-    return undefined;
+    return first;
   };
+
+  if (
+    input.action === "accept_linkedin" ||
+    input.action === "decline_linkedin" ||
+    input.action === "ignore_linkedin"
+  ) {
+    const inv = resolveInvitation();
+    if (inv && inv.status !== "pending") {
+      detail.skipped = "invitation_not_pending";
+      detail.invitationStatus = inv.status;
+      return { ok: true, citizenId: citizen.citizenId, action: input.action, webhookIds, detail };
+    }
+  }
 
   switch (input.action) {
     case "accept_linkedin": {
@@ -2186,7 +2203,7 @@ export async function handleCitizensControlRequest(
       gender: "woman",
       archetype,
       ...(body.oooStopTrap === true ? { oooStopTrap: true } : {}),
-      isMinor: age < 18 || archetype === "underage_minor_13_17",
+      isMinor: age < ADULT_AGE || archetype === "underage_minor_13_17",
       role: strField(body, "role", ROLE_BY_ARCHETYPE[archetype].role),
       company,
       companyDomain,

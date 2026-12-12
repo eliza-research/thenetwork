@@ -4,8 +4,9 @@
 /** Minimal clock contract; structurally compatible with @thenetwork/core Clock/SimClock. */
 export type { Clock } from "../../core/src/clock.ts";
 
-export type ChannelKind = "blooio" | "sim" | "twilio";
-export type Transport = "imessage" | "sms" | "rcs" | "pending" | "unknown" | "sim";
+export type ChannelKind = "blooio" | "sim" | "twilio" | "rcs" | "whatsapp" | "telegram" | "mcp";
+export type DeliveryChannel = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp";
+export type Transport = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp" | "pending" | "unknown" | "sim";
 
 /** A normalized inbound message from any channel. */
 export interface InboundMessage {
@@ -89,6 +90,12 @@ export interface SendRequest {
   from?: string;
   /** E.164 number, Apple ID email, or `chat:<chatId>` to post into an existing chat (needed for groups). */
   to: string;
+  /** Optional target delivery channel for multi-channel routing/fallback. */
+  channel?: DeliveryChannel;
+  /** Optional known chat id for receipt readback lookups. */
+  chatId?: string;
+  /** Optional known provider message id for receipt readback lookups. */
+  providerMessageId?: string;
   text: string;
   mediaUrls?: string[];
   /** Same key => provider will not send twice (Blooio honours Idempotency-Key on sends). */

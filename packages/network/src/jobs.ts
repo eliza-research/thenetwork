@@ -71,9 +71,12 @@ const TITLE_OPENING_COUNT = /\bhiring\s+(\d+|one|two|three|four|five|six|seven|e
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
-const MODE = "remote|hybrid|on-?site|in[- ]office|in person";
+const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
 const REFUSED_MODE = new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:${MODE})\\b(?:\\s+(?:or|nor)\\s+(?:${MODE})\\b)*`, "gi");
-const REFUSED_REMOTE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])remote\b/i;
+const REFUSED_REMOTE =
+  /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|work(?:ing)?[- ]from[- ]home|wfh)\b|\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/i;
+const REFUSED_WFH =
+  /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
 const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in person)\b/i;
 const NO_SPONSORSHIP = /\bno (?:visa )?sponsorship(?:\s+available)?\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/gi;
 const PAY_RANGE = /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s*(?:-|–|—|to)\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
@@ -111,7 +114,7 @@ const AREAS = [...new Set([...BOROUGHS, ...NEIGHBORHOODS.map(n => n.name.toLower
 const AREA_IDS = new Set(AREAS.map(slug));
 const AREA_TEXT = new RegExp(`\\b(?:${AREAS.map(area => area.split(/[^a-z0-9']+/).filter(Boolean).join("[\\s_-]+")).join("|")})\\b`, "gi");
 
-const START_POSTING = /^\s*(?:please\s*,?\s+)?(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b|(?:i|we)\s+(?:want|need|'d like|would like|am looking|are looking|'m looking|'re looking)\s+to\s+hire\b|(?:(?:i|we)\s+(?:want|need|would\s+like)|(?:i|we)'d\s+like)\s+to\s+create\s+(?:a\s+)?(?:new\s+)?job\b(?![^.!?\n]*\?)|looking\s+to\s+hire\b|hiring\s*:|(?:post(?:ing)?|create)\s+(?:a\s+)?(?:new\s+)?job\b|new\s+job\s+post|job\s+post(?:ing)?\s*:)/i;
+const START_POSTING = /^\s*(?:please\s*,?\s+)?(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b(?![^.!?\n]*\?)|(?:i|we)\s+(?:want|need|'d like|would like|am looking|are looking|'m looking|'re looking)\s+to\s+hire\b(?![^.!?\n]*\?)|(?:(?:i|we)\s+(?:want|need|would\s+like)|(?:i|we)'d\s+like)\s+to\s+create\s+(?:a\s+)?(?:new\s+)?job\b(?![^.!?\n]*\?)|looking\s+to\s+hire\b(?![^.!?\n]*\?)|hiring\s*:(?![^.!?\n]*\?)|(?:post(?:ing)?|create)\s+(?:a\s+)?(?:new\s+)?job\b(?![^.!?\n]*\?)|new\s+job\s+post(?![^.!?\n]*\?)|job\s+post(?:ing)?\s*:(?![^.!?\n]*\?))/i;
 const UPDATE_POSTING = /^\s*(?:please\s+)?(?:update|change|edit)\s+(?:(?:the\s+)?(?:pay|salary|openings?|mode|details?)\s+(?:on|for)\s+)?(?:my|our|the)\s+(?!minds?\b|subject\b|opinion\b|stance\b)(.*?)\b(job(?:\s+post(?:ing)?)?|posting|post|role)\b(?!-(?=\S))(?=\s*(?:[:;,.!?—–-]|$|[0-9]|to\b)|'s\b)/i;
 const CLOSE_POSTING = /^\s*(?:please\s*,?\s+)?(?:close|take\s+down|remove|cancel|delete)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!]|$|\b(?:please|thanks|thank\s+you)\b\s*[.!]*\s*$))/i;
 const FILLED_POSTING = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
@@ -175,7 +178,7 @@ export function parsePosting(body: string): PostingDraft {
   const d: PostingDraft = {};
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
-  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d|\$|\d))/i.exec(titleText);
+  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText);
   if (title) {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
@@ -185,10 +188,11 @@ export function parsePosting(body: string): PostingDraft {
   const pay = payRange(t);
   if (pay) [d.payMin, d.payMax] = pay;
   // A refused work mode ("not remote") is removed before the mode is read.
-  const modeText = t.replace(REFUSED_MODE, " ");
+  const modeText = t.replace(REFUSED_MODE, " ").replace(REFUSED_WFH, " ");
   if (/\bremote\b/i.test(modeText)) d.mode = "remote";
   else if (/\bhybrid\b/i.test(modeText)) d.mode = "hybrid";
   else if (/\b(on-?site|in[- ]office|in person)\b/i.test(modeText)) d.mode = "onsite";
+  else if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) d.mode = "remote";
   else if (REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t)) d.mode = "onsite";
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const site = POSTING_SITE.exec(modeText);
@@ -308,7 +312,7 @@ export interface IntakeStep { draft?: PostingDraft; text: string; ready: boolean
  */
 export function postingRevision(p: JobPosting): string {
   return JSON.stringify([
-    p.id, p.title, p.family, p.seniority, p.jobType, p.timezone, p.openings, p.payMin, p.payMax, p.mode, p.area, p.sponsors,
+    p.id, p.managerId, p.title, p.family, p.seniority, p.jobType, p.timezone, p.openings, p.payMin, p.payMax, p.mode, p.area, p.city, p.sponsors,
     p.status, p.closedReason, p.createdAt, p.updatedAt,
     p.must.map(m => `${m.skill}:${m.level}`).sort(),
     [...p.nice].sort(),
@@ -392,6 +396,15 @@ export function postingDetailsChanged(body: string, draft: PostingDraft, open: r
     JSON.stringify(value) !== JSON.stringify(draft[field as keyof PostingDraft]));
 }
 
+/** The posting a filled text names, or "" when it names none ("filled my job posting"). */
+function filledTarget(filled: RegExpExecArray): string {
+  // Strip a polite tail first ("filled my job posting please", "..., thanks!"): the close
+  // path already accepts the same tails, so a filled text should read the same way.
+  const polite = filled[1]?.replace(/[,;\s]+(?:please|thanks|thank\s+you)\s*$/i, "") ?? "";
+  const named = polite.replace(/\s+(?:job|post|posting|role)\s*$/i, "");
+  return /^(?:job|post|posting|role)$/i.test(named) ? "" : named;
+}
+
 /**
  * Read a new draft, an update, a close, or a reply to the waiting draft in a handled turn. Returns the
  * next message: a question for a missing field, or the read-back (ready: a yes saves it). The waiting
@@ -410,10 +423,14 @@ export function readPostingText(body: string, ctx: {
   let filled = filledPosting(t);
   if (filled && !close && !/^\s*we\s+/i.test(t)) {
     const open = ctx.postings.filter(p => p.active);
-    const target = filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "";
+    const target = filledTarget(filled);
     const readBack = filled[1] === undefined && ctx.draft?.close && ctx.draft.id !== undefined
       && open.some(p => p.id === ctx.draft!.id);
-    if (!readBack && pickPosting(target, open) === undefined) filled = undefined;
+    // An unnamed filled text ("filled my job posting") names no posting: drop it only
+    // when there is nothing open to ask about, so it reads back the only open posting
+    // or asks which one, like the close path. A named text that matches nothing
+    // ("filled my calendar this week") still drops.
+    if (!readBack && (target === "" ? open.length === 0 : pickPosting(target, open) === undefined)) filled = undefined;
   }
   const newPost = START_POSTING.test(t) || isBareHiringPost(t);
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
@@ -422,7 +439,7 @@ export function readPostingText(body: string, ctx: {
   if (close || filled || pending?.close) {
     const open = ctx.postings.filter(p => p.active);
     if (!open.length) return { text: POSTING_COPY.nothingToClose, ready: false };
-    const target = close?.[1] ?? (filled ? filled[1]?.replace(/\s+(?:job|post|posting|role)\s*$/i, "") ?? "" : t);
+    const target = close?.[1] ?? (filled ? filledTarget(filled) : t);
     const pick = pickPosting(target, open);
     const closeReason = filled ? "filled" : pending?.closeReason ?? "closed";
     const draft: PostingDraft = { close: true, closeReason, ...(pending?.asks !== undefined ? { asks: pending.asks } : {}) };
@@ -498,7 +515,9 @@ export function postingFromDraft(d: PostingDraft, managerId: MemberId, now: numb
   const jobType = d.jobType ?? prev?.jobType;
   const timezone = d.timezone ?? prev?.timezone;
   return {
-    id: d.id, managerId, title, family: d.family ?? prev?.family ?? slug(title), ...(d.seniority ?? prev?.seniority ? { seniority: d.seniority ?? prev?.seniority } : {}),
+    // An unstated level saves as mid-level: the matcher builds no Hire
+    // membership without a seniority, so the post would never be shown.
+    id: d.id, managerId, title, family: d.family ?? prev?.family ?? slug(title), seniority: d.seniority ?? prev?.seniority ?? 3,
     ...(jobType ? { jobType } : {}), ...(timezone ? { timezone } : {}),
     openings: d.openings ?? prev?.openings ?? 1, payMin, payMax, mode, ...(area ? { area } : {}), ...(d.city ?? prev?.city ? { city: d.city ?? prev?.city } : {}),
     must: d.must ?? prev?.must ?? [], nice: d.nice ?? prev?.nice ?? [], ...((d.sponsors ?? prev?.sponsors) !== undefined ? { sponsors: (d.sponsors ?? prev?.sponsors)! } : {}),

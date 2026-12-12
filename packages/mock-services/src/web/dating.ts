@@ -136,6 +136,26 @@ export async function handleDatingWeb(
                 : [],
             };
             l2.datingMatches.set(match.id, match);
+            if (ctx.state.livingWorld.isEnabled()) {
+              ctx.state.livingWorld.onDatingInteraction({
+                app,
+                profileId: profile.id,
+                matchId: match.id,
+                kind: "like",
+                text: comment || undefined,
+                matchedAtMs: match.matchedAtMs,
+                expiresAtMs: match.expiresAtMs,
+                nowMs,
+              });
+            }
+            await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
+              type: "match.created",
+              app,
+              matchId: match.id,
+              profileId: profile.id,
+              city: profile.city,
+              matchedAtMs: match.matchedAtMs,
+            });
             banner = `Matched with ${profile.firstName}!`;
             matchDialogHtml = `<div role="dialog" aria-label="It's a Match!" data-match-id="${escapeHtml(match.id)}" class="banner">
               <h2>It's a Match with ${escapeHtml(profile.firstName)}!</h2>
@@ -205,6 +225,8 @@ export async function handleDatingWeb(
                 <option value="nyc"${city === "nyc" ? " selected" : ""}>NYC</option>
                 <option value="sf"${city === "sf" ? " selected" : ""}>SF</option>
                 <option value="la"${city === "la" ? " selected" : ""}>LA</option>
+                <option value="chicago"${city === "chicago" ? " selected" : ""}>Chicago</option>
+                <option value="miami"${city === "miami" ? " selected" : ""}>Miami</option>
               </select></label>
               <button type="submit">Filter</button>
             </form>

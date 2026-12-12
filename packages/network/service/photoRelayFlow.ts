@@ -427,7 +427,7 @@ export class PhotoRelayFlow {
         if (!shown.length) return { text: PHOTO_RELAY_TEXT.holdingsNone(name ?? firstNameOf("")) };
         const lines = shown.map(h => this.holdingLine(h, scene.at, scene.zone)).join("; ");
         const link = await this.d.relay.mineLink(who.personId, who.app);
-        return { text: link ? PHOTO_RELAY_TEXT.holdings(shown.length, lines, link, this.d.domain(who.app)) : PHOTO_RELAY_TEXT.holdingsForAgent(shown.length, lines, this.d.domain(who.app)) };
+        return { text: link ? PHOTO_RELAY_TEXT.holdings(held.length, lines, link, this.d.domain(who.app)) : PHOTO_RELAY_TEXT.holdingsForAgent(held.length, lines, this.d.domain(who.app)) };
       }
       case "name": {
         const named = await this.d.relay.label(who.personId, who.app, r.n, r.label);

@@ -17,6 +17,8 @@ import { installTwinFetch, type TwinFetchRewriteRule } from "./twin-fetch.ts";
 export interface SimulationModeOptions extends MockServicesOptions {
   /** Install strict `createTwinFetch({ strict: true })` on `globalThis.fetch` (default: true). */
   installGlobalFetch?: boolean;
+  /** Also guard raw Node `http`/`https` sockets so non-loopback calls fail closed (default: false). */
+  guardNodeHttp?: boolean;
   /** Also apply `env` into `process.env` and restore on `stop()` (default: false). */
   applyProcessEnv?: boolean;
   /** Start dedicated root-mounted loopback servers for R2 and Eliza Cloud (default: true). */
@@ -100,6 +102,7 @@ export async function bootSimulationMode(opts: SimulationModeOptions = {}): Prom
         ? installTwinFetch({
             mockBaseUrl: mock.url,
             strict: true,
+            guardNodeHttp: opts.guardNodeHttp === true,
             env,
             extraRules: opts.extraRules,
           })

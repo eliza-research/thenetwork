@@ -2,9 +2,10 @@ import {
   canBeMatched,
   DAY,
   externalAttributionLabel,
+  externalDailyMemberCap,
   externalDefaultMinInNetwork,
   externalDefaultWaitHours,
-  externalFallbackBudgetAllowed,
+  externalWeeklyMemberCap,
   externalFallbackTriggered,
   externalRecAllowedForAge,
   externalRecAllowedInApp,
@@ -20,6 +21,7 @@ import {
   type MemberId,
 } from "@thenetwork/core";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { devShortcutsAllowed, isProduction, platformEnv } from "../../platform/src/env.ts";
 import {
   CompositeExternalRecProvider,
   createCareerExternalProviders,
@@ -34,6 +36,28 @@ import {
   type ExternalRecProvider,
 } from "../../platform/src/external-recs/index.ts";
 
+export class SimulatedExternalProviderForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SimulatedExternalProviderForbiddenError";
+  }
+}
+
+/**
+ * Fail-closed guard governing whether synthetic `SimulatedExternalProvider` recommendations
+ * may be instantiated. Always refused in `production` / `staging` or when `NODE_ENV=production`,
+ * and refused when environment is undeclared unless `SIMULATION_MODE=1`.
+ */
+export function isSimulatedExternalProviderAllowed(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (isProduction(env)) return false;
+  const pEnv = platformEnv(env);
+  if (pEnv === "staging") return false;
+  if (pEnv === "dev") return true;
+  return env.SIMULATION_MODE === "1" || devShortcutsAllowed(env);
+}
+
 export interface FallbackProviderConfig {
   readonly clock: Clock;
   readonly sql?: SQL | null;
@@ -43,7 +67,23 @@ export interface FallbackProviderConfig {
 }
 
 export function createDefaultExternalRecProvider(cfg: FallbackProviderConfig): CompositeExternalRecProvider {
+  const effectiveEnv = cfg.env ?? process.env;
   const allowLiveNetwork = cfg.allowLiveNetwork ?? false;
+  const simulatedAllowed = isSimulatedExternalProviderAllowed(effectiveEnv);
+  if (cfg.providers) {
+    const hasSimulated = cfg.providers.some(
+      (provider) => provider instanceof SimulatedExternalProvider || provider.id === "simulated",
+    );
+    if (hasSimulated && !simulatedAllowed) {
+      throw new SimulatedExternalProviderForbiddenError(
+        `Refusing to use SimulatedExternalProvider outside dev/simulation mode (PLATFORM_ENV=${effectiveEnv.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${effectiveEnv.NODE_ENV ?? "undeclared"}). Set NETWORK_EXTERNAL_FALLBACK_LIVE=1 to use real external providers.`,
+      );
+    }
+  } else if (!allowLiveNetwork && !simulatedAllowed) {
+    throw new SimulatedExternalProviderForbiddenError(
+      `Refusing to instantiate SimulatedExternalProvider outside dev/simulation mode (PLATFORM_ENV=${effectiveEnv.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${effectiveEnv.NODE_ENV ?? "undeclared"}). Set NETWORK_EXTERNAL_FALLBACK_LIVE=1 to enable live external providers.`,
+    );
+  }
   const providers: ExternalRecProvider[] = cfg.providers
     ? [...cfg.providers]
     : allowLiveNetwork
@@ -449,19 +489,44 @@ export class ExternalFallbackOrchestrator {
   constructor(opts: {
     readonly clock: Clock;
     readonly provider?: CompositeExternalRecProvider;
+    readonly providers?: readonly ExternalRecProvider[];
     readonly sql?: SQL | null;
     readonly env?: Record<string, string | undefined>;
     readonly allowLiveNetwork?: boolean;
     readonly onSupplyGap?: (signal: SupplyGapPocketSignal) => Promise<void> | void;
   }) {
     this.clock = opts.clock;
-    this.provider = opts.provider ?? createDefaultExternalRecProvider({
-      clock: opts.clock,
-      sql: opts.sql,
-      env: opts.env,
-      allowLiveNetwork: opts.allowLiveNetwork,
-    });
+    const effectiveEnv = opts.env ?? process.env;
+    if (opts.provider) {
+      const deployedEnv = isProduction(effectiveEnv) || platformEnv(effectiveEnv) === "staging";
+      const explicitEnvBlocksSimulated = opts.env !== undefined && !isSimulatedExternalProviderAllowed(opts.env);
+      if (
+        opts.provider.getHealthSnapshots()["simulated"] !== undefined
+        && (deployedEnv || explicitEnvBlocksSimulated)
+      ) {
+        throw new SimulatedExternalProviderForbiddenError(
+          `Refusing to use SimulatedExternalProvider outside dev/simulation mode (PLATFORM_ENV=${effectiveEnv.PLATFORM_ENV ?? "undeclared"}, NODE_ENV=${effectiveEnv.NODE_ENV ?? "undeclared"}). Set NETWORK_EXTERNAL_FALLBACK_LIVE=1 to use real external providers.`,
+        );
+      }
+      this.provider = opts.provider;
+    } else {
+      this.provider = createDefaultExternalRecProvider({
+        clock: opts.clock,
+        sql: opts.sql,
+        env: opts.env,
+        allowLiveNetwork: opts.allowLiveNetwork,
+        providers: opts.providers,
+      });
+    }
     this.onSupplyGap = opts.onSupplyGap;
+  }
+
+  hasSimulatedProvider(): boolean {
+    return this.provider.getHealthSnapshots()["simulated"] !== undefined;
+  }
+
+  hasConfiguredProviders(): boolean {
+    return Object.keys(this.provider.getHealthSnapshots()).length > 0;
   }
 
   private sessionKey(appId: AppId, memberId: MemberId): string {
@@ -628,8 +693,8 @@ export class ExternalFallbackOrchestrator {
     return externalFallbackTriggered(input.inNetworkCount, minInNetwork, input.hoursWaited, waitHours);
   }
 
-  async checkBudget(tx: SQL | null, appId: AppId, memberId: MemberId, now = this.clock.now()): Promise<boolean> {
-    if (!tx) return true;
+  async checkBudget(tx: SQL | null, appId: AppId, memberId: MemberId, now = this.clock.now()): Promise<number> {
+    if (!tx) return Number.POSITIVE_INFINITY;
     try {
       const dayAgo = new Date(now - DAY);
       const weekAgo = new Date(now - 7 * DAY);
@@ -639,9 +704,12 @@ export class ExternalFallbackOrchestrator {
           count(*) filter (where created_at >= ${weekAgo})::int as weekly
         from network.external_rec_feedback
         where app_id = ${appId} and member_id = ${memberId} and action = 'shown'`;
-      return externalFallbackBudgetAllowed(Number(row?.daily ?? 0), Number(row?.weekly ?? 0), false);
+      return Math.min(
+        externalDailyMemberCap - Number(row?.daily ?? 0),
+        externalWeeklyMemberCap - Number(row?.weekly ?? 0),
+      );
     } catch (err) {
-      if (isMissingRelation(err)) return true;
+      if (isMissingRelation(err)) return Number.POSITIVE_INFINITY;
       throw err;
     }
   }
@@ -650,6 +718,9 @@ export class ExternalFallbackOrchestrator {
     const now = this.clock.now();
     if (!this.shouldTrigger(input)) {
       return { triggered: false, recs: [], publicLinks: [] };
+    }
+    if (!this.hasConfiguredProviders()) {
+      return { triggered: false, blockedReason: "live_providers_required", recs: [], publicLinks: [] };
     }
 
     const isMinor = !canBeMatched(input.memberAge);
@@ -665,12 +736,12 @@ export class ExternalFallbackOrchestrator {
       return { triggered: false, blockedReason: "age_disallowed", recs: [], publicLinks: [] };
     }
 
-    const budgetOk = input.replay ? true : await this.checkBudget(tx, input.appId, input.memberId, now);
-    if (!budgetOk) {
+    const remaining = input.replay ? Number.POSITIVE_INFINITY : await this.checkBudget(tx, input.appId, input.memberId, now);
+    if (remaining <= 0) {
       return { triggered: false, blockedReason: "budget_exceeded", recs: [], publicLinks: [] };
     }
 
-    const limit = Math.max(1, Math.min(5, input.limit ?? 3));
+    const limit = Math.max(1, Math.min(5, input.limit ?? 3, remaining));
     const offset = Math.max(0, input.offset ?? 0);
 
     const res = await this.provider.query({

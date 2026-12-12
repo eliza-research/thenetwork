@@ -91,7 +91,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     await mockServer.stop();
   });
 
-  test("meta pause and resume transition campaign status via POST /ads/meta/v21.0/:id", async () => {
+  test("meta pause and resume transition campaign status via POST /ads/meta/v22.0/:id", async () => {
     const registry = new AdAdapterRegistry({
       env: mockEnv,
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
@@ -116,7 +116,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
 
     const traffic = await fetchTwinTraffic(mockServer.url, "meta_ads");
-    const statusHits = traffic.filter((e) => e.method === "POST" && e.path === `/ads/meta/v21.0/${extId}`);
+    const statusHits = traffic.filter((e) => e.method === "POST" && e.path === `/ads/meta/v22.0/${extId}`);
     expect(statusHits).toHaveLength(2);
   });
 
@@ -146,7 +146,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
 
     const traffic = await fetchTwinTraffic(mockServer.url, "google_ads");
     const mutateHits = traffic.filter(
-      (e) => e.method === "POST" && e.path === "/ads/google/v18/customers/123/campaigns:mutate",
+      (e) => e.method === "POST" && e.path === "/ads/google/v23/customers/123/campaigns:mutate",
     );
     expect(mutateHits).toHaveLength(3);
   });
@@ -157,6 +157,9 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
     });
     const extId = await launchOnTwin(registry, "tiktok_ads", "adv_7", 1);
+    // Create must carry advertiser_id so the twin stores the campaign under
+    // the same advertiser the status update later scopes to.
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.accountId).toBe("adv_7");
 
     const paused = await registry.pauseCampaign({
       platform: "tiktok_ads",
@@ -178,6 +181,51 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     expect(
       traffic.filter((e) => e.method === "POST" && e.path === "/ads/tiktok/open_api/v1.3/campaign/status/update/"),
     ).toHaveLength(2);
+  });
+
+  test("tiktok pause sends the resolved advertiser_id for blank or padded accountId", async () => {
+    const registry = new AdAdapterRegistry({
+      env: mockEnv,
+      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
+    });
+    const defaultId = await launchOnTwin(registry, "tiktok_ads", "", 11);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === defaultId)?.accountId).toBe(
+      "act_default",
+    );
+    const pausedDefault = await registry.pauseCampaign({
+      platform: "tiktok_ads",
+      externalCampaignId: defaultId,
+      accountId: "",
+    });
+    expect(pausedDefault.ok, pausedDefault.reason).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === defaultId)?.status).toBe(
+      "PAUSED",
+    );
+
+    const foreignId = await launchOnTwin(registry, "tiktok_ads", "adv_9", 13);
+    const pausedBlankForeign = await registry.pauseCampaign({
+      platform: "tiktok_ads",
+      externalCampaignId: foreignId,
+      accountId: "",
+    });
+    expect(pausedBlankForeign.ok).toBe(false);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === foreignId)?.status).toBe(
+      "ACTIVE",
+    );
+
+    const paddedId = await launchOnTwin(registry, "tiktok_ads", " adv_7 ", 12);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === paddedId)?.accountId).toBe(
+      "adv_7",
+    );
+    const pausedPadded = await registry.pauseCampaign({
+      platform: "tiktok_ads",
+      externalCampaignId: paddedId,
+      accountId: " adv_7 ",
+    });
+    expect(pausedPadded.ok, pausedPadded.reason).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === paddedId)?.status).toBe(
+      "PAUSED",
+    );
   });
 
   test("tiktok HTTP 200 with a non-zero code is a failure, not a pause", async () => {
@@ -278,7 +326,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
       body: JSON.stringify({
         id: "meta-pause-500",
         service: "meta_ads",
-        pathPattern: `/ads/meta/v21.0/${extId}`,
+        pathPattern: `/ads/meta/v22.0/${extId}`,
         probability: 1,
         fault: { kind: "http_error", status: 500, body: { error: "boom" } },
       }),
@@ -319,7 +367,7 @@ describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twi
     const meta = statuses.find((s) => s.platform === "meta_ads");
     expect(meta?.configured).toBe(true);
     expect(meta?.mockMode).toBe(false);
-    expect(meta?.campaignUrl).toContain("https://graph.facebook.com/v21.0/");
+    expect(meta?.campaignUrl).toContain("https://graph.facebook.com/v22.0/");
   });
 
   test("every platform transitions ACTIVE -> PAUSED via its real twin endpoint", async () => {

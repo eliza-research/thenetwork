@@ -949,7 +949,7 @@ export function createPlaywrightGmailDriver(opts: {
               if (sameOrigin && accounts.length > 1) {
                 return { kind: "ambiguous" as const, status: "account_unverified" as const, reason: "ambiguous_active_account", accounts: [] };
               }
-              const pathSlot = /^\/mail\/u\/(\d+)\//.exec(location.pathname)?.[1];
+              const pathSlot = /(?:^|\/gmail)\/mail\/u\/(\d+)\//.exec(location.pathname)?.[1];
               const resolvedSlot = pathSlot === undefined ? undefined : Number(pathSlot);
               const matched = sameOrigin && accounts.length === 1 && (!account || accounts[0] === account);
               if (matched) {

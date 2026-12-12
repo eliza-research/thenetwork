@@ -1,3 +1,12 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import https from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleepMs } from "node:timers/promises";
 import { hash32, Rng, type Clock } from "@thenetwork/core";
 import {
@@ -30,6 +39,11 @@ import {
   type SeedProfile,
 } from "./seeds/index.ts";
 import { advanceAdAuctions, handleAdsRequest } from "./services/ads.ts";
+import {
+  AGE_ASSURANCE_TWIN_SECRET,
+  handleAgeAssuranceRequest,
+  summarizeAgeAssuranceState,
+} from "./services/age-assurance.ts";
 import { handleApolloRequest } from "./services/apollo.ts";
 import { handleBeaconAndDubRequest } from "./services/beacon.ts";
 import {
@@ -40,8 +54,13 @@ import {
   triggerBlooioInbound,
 } from "./services/blooio.ts";
 import {
+  getCfAccessJwks,
+  handleCfAccessControlRequest,
   handleCfAccessRequest,
+  mintCfAccessJwt,
+  rotateCfAccessKey,
   summarizeCfAccessState,
+  type MockCfAccessMintOptions,
 } from "./services/cf-access.ts";
 import {
   ALL_CITIZEN_ARCHETYPES,
@@ -74,6 +93,42 @@ import {
   setCloudOptedOut,
   summarizeCloudAuthState,
 } from "./services/cloud-auth.ts";
+import {
+  handleCorpChannelsRequest,
+  summarizeCorpChannelsState,
+} from "./services/corp-channels.ts";
+import {
+  handleCorpComputePoolRequest,
+  summarizeCorpComputePoolState,
+} from "./services/corp-compute-pool.ts";
+import {
+  handleCorpDemandExchangeRequest,
+  summarizeCorpDemandExchangeState,
+} from "./services/corp-demand-exchange.ts";
+import {
+  handleCorpEvolutionRequest,
+  summarizeCorpEvolutionState,
+} from "./services/corp-evolution.ts";
+import {
+  handleCorpGpuGithubRequest,
+  summarizeCorpGpuGithubState,
+} from "./services/corp-gpu-github.ts";
+import {
+  handleCorpMissionsRequest,
+  summarizeCorpMissionsState,
+} from "./services/corp-missions.ts";
+import {
+  handleCorpSponsorshipRequest,
+  summarizeCorpSponsorshipState,
+} from "./services/corp-sponsorship.ts";
+import {
+  handleCorpTreasuryRequest,
+  summarizeCorpTreasuryState,
+} from "./services/corp-treasury.ts";
+import {
+  handleCorpVideoAvatarRequest,
+  summarizeCorpVideoAvatarState,
+} from "./services/corp-video-avatar.ts";
 import { handleDatingRequest } from "./services/dating.ts";
 import { getDevicesTwinState, handleDevicesRequest, summarizeDevicesState } from "./services/devices.ts";
 import { handleDiscoveryRequest } from "./services/discovery.ts";
@@ -92,15 +147,7 @@ import {
 } from "./services/gmail-web.ts";
 import { handleJobsRequest } from "./services/jobs.ts";
 import { addLlmScript, clearLlmScripts, handleLlmRequest } from "./services/llm.ts";
-import {
-  getCfAccessJwks,
-  handleCfAccessControlRequest,
-  handleOpsRequest,
-  handleWebhooksSinkRequest as handleOpsWebhooksSinkRequest,
-  mintCfAccessJwt,
-  rotateCfAccessKey,
-  type MockCfAccessMintOptions,
-} from "./services/ops.ts";
+import { handleOpsRequest } from "./services/ops.ts";
 import {
   getRentAHumanTwinState,
   handleRentAHumanRequest,
@@ -118,7 +165,7 @@ import {
   registerStripeWebhook,
   summarizeStripeState,
 } from "./services/stripe.ts";
-import { handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
+import { classifyTwilioKeyword, handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
 import { handleWdaRequest } from "./services/wda.ts";
 import {
   getVenuesTwinState,
@@ -148,7 +195,9 @@ import {
   signTremendousPayload,
   signTwilioSignature,
   WebhookDispatcher,
+  type DispatchedWebhookResult,
 } from "./webhooks.ts";
+import type { ExternalDisposition, LivingWorldEngineOptions } from "./world/index.ts";
 
 export * from "./state.ts";
 export * from "./chaos.ts";
@@ -157,6 +206,7 @@ export * from "./webhooks.ts";
 export * from "./twin-fetch.ts";
 export * from "./twin-env.ts";
 export * from "./sim-mode.ts";
+export * from "./world/index.ts";
 export {
   getLayer2State,
   seedLayer2State,
@@ -211,7 +261,225 @@ export { getRentAHumanTwinState, signRentAHumanPayload, summarizeRentAHumanState
 export { getStripeTwinState, registerStripeWebhook, summarizeStripeState } from "./services/stripe.ts";
 export { getVenuesTwinState, setTwinVenueStatus, summarizeVenuesState } from "./services/venues.ts";
 export { getWorkersAiTwinState, summarizeWorkersAiState } from "./services/workers-ai.ts";
+export {
+  summarizeCorpChannelsState,
+  summarizeAgeAssuranceState,
+  AGE_ASSURANCE_TWIN_SECRET,
+  summarizeCorpComputePoolState,
+  summarizeCorpDemandExchangeState,
+  summarizeCorpEvolutionState,
+  summarizeCorpGpuGithubState,
+  summarizeCorpMissionsState,
+  summarizeCorpSponsorshipState,
+  summarizeCorpTreasuryState,
+  summarizeCorpVideoAvatarState,
+};
 export { getCfAccessJwks, mintCfAccessJwt, rotateCfAccessKey, type MockCfAccessMintOptions };
+
+export interface LivingWorldWebhookTarget {
+  service: WebhookSubscription["service"];
+  url: string;
+  secret?: string;
+  events?: string[];
+}
+
+export interface MockServicesTlsOptions {
+  readonly cert: string;
+  readonly key: string;
+  readonly ca?: string;
+}
+
+export interface MockLoopbackTlsBundle {
+  readonly dir: string;
+  readonly caCertPath: string;
+  readonly certPath: string;
+  readonly keyPath: string;
+  readonly caCertPem: string;
+  readonly certPem: string;
+  readonly keyPem: string;
+  /** Env vars so child Node processes trust this ephemeral loopback CA without disabling TLS verification. */
+  env(): Record<string, string>;
+  /** Fetch helper trusting this bundle's CA for loopback HTTPS requests. */
+  fetch: typeof fetch;
+  /** Remove the ephemeral temp directory and key material. */
+  cleanup(): void;
+}
+
+/**
+ * Generate an ephemeral self-signed loopback CA + SAN (`127.0.0.1`, `localhost`) certificate bundle
+ * so `MockServicesServer` can serve HTTPS/TLS twins on the same canonical gateway as HTTP twins.
+ */
+export function createMockLoopbackTlsBundle(prefix = "mock-services-tls-"): MockLoopbackTlsBundle {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const caKeyPath = join(dir, "ca.key.pem");
+  const caCertPath = join(dir, "ca.cert.pem");
+  const keyPath = join(dir, "server.key.pem");
+  const csrPath = join(dir, "server.csr.pem");
+  const certPath = join(dir, "server.cert.pem");
+  const extPath = join(dir, "server.ext.cnf");
+
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=MockServices-Loopback-CA",
+        "-addext",
+        "basicConstraints=critical,CA:TRUE,pathlen:0",
+        "-addext",
+        "keyUsage=critical,keyCertSign,cRLSign",
+        "-keyout",
+        caKeyPath,
+        "-out",
+        caCertPath,
+      ],
+      { stdio: "pipe" },
+    );
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=localhost",
+        "-keyout",
+        keyPath,
+        "-out",
+        csrPath,
+      ],
+      { stdio: "pipe" },
+    );
+    writeFileSync(
+      extPath,
+      [
+        "authorityKeyIdentifier=keyid,issuer",
+        "basicConstraints=CA:FALSE",
+        "keyUsage=digitalSignature,keyEncipherment",
+        "extendedKeyUsage=serverAuth",
+        "subjectAltName=IP:127.0.0.1,DNS:localhost",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    execFileSync(
+      "openssl",
+      [
+        "x509",
+        "-req",
+        "-in",
+        csrPath,
+        "-CA",
+        caCertPath,
+        "-CAkey",
+        caKeyPath,
+        "-CAcreateserial",
+        "-out",
+        certPath,
+        "-days",
+        "2",
+        "-sha256",
+        "-extfile",
+        extPath,
+      ],
+      { stdio: "pipe" },
+    );
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error(`Failed to generate loopback TLS bundle: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const caCertPem = readFileSync(caCertPath, "utf8");
+  const certPem = readFileSync(certPath, "utf8");
+  const keyPem = readFileSync(keyPath, "utf8");
+  const agent = new https.Agent({ ca: caCertPem, keepAlive: false });
+
+  const tlsFetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const reqObj = input instanceof Request ? input : new Request(typeof input === "string" ? input : input.toString(), init);
+    const parsed = new URL(reqObj.url);
+    if (parsed.protocol !== "https:") {
+      return fetch(reqObj);
+    }
+    const method = reqObj.method || "GET";
+    const headers: Record<string, string> = {};
+    reqObj.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    const bodyBuf = method !== "GET" && method !== "HEAD" ? Buffer.from(await reqObj.arrayBuffer()) : undefined;
+    if (bodyBuf && bodyBuf.byteLength > 0 && !headers["content-length"]) {
+      headers["content-length"] = String(bodyBuf.byteLength);
+    }
+
+    return await new Promise<Response>((resolveResponse, rejectResponse) => {
+      const hreq = https.request(
+        {
+          protocol: parsed.protocol,
+          hostname: parsed.hostname,
+          port: parsed.port || 443,
+          path: `${parsed.pathname}${parsed.search}`,
+          method,
+          headers,
+          agent,
+          ca: caCertPem,
+          servername: parsed.hostname === "127.0.0.1" ? "localhost" : parsed.hostname,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => {
+            const respHeaders = new Headers();
+            for (const [k, v] of Object.entries(res.headers)) {
+              if (v === undefined) continue;
+              if (Array.isArray(v)) {
+                for (const item of v) respHeaders.append(k, item);
+              } else {
+                respHeaders.set(k, v);
+              }
+            }
+            const status = res.statusCode ?? 500;
+            const raw = Buffer.concat(chunks);
+            const body = status === 204 || status === 304 || method === "HEAD" ? null : raw;
+            resolveResponse(new Response(body, { status, headers: respHeaders }));
+          });
+        },
+      );
+      hreq.on("error", rejectResponse);
+      if (reqObj.signal) {
+        if (reqObj.signal.aborted) {
+          hreq.destroy(new Error("The operation was aborted."));
+          return;
+        }
+        reqObj.signal.addEventListener("abort", () => hreq.destroy(new Error("The operation was aborted.")), { once: true });
+      }
+      if (bodyBuf && bodyBuf.byteLength > 0) hreq.write(bodyBuf);
+      hreq.end();
+    });
+  }) as typeof fetch;
+
+  return {
+    dir,
+    caCertPath,
+    certPath,
+    keyPath,
+    caCertPem,
+    certPem,
+    keyPem,
+    env: () => ({ NODE_EXTRA_CA_CERTS: caCertPath }),
+    fetch: tlsFetch,
+    cleanup: () => {
+      agent.destroy();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
 
 export interface MockServicesOptions {
   port?: number;
@@ -223,8 +491,14 @@ export interface MockServicesOptions {
   maxTrafficEntries?: number;
   maxRequestLog?: number;
   webhookFetch?: typeof fetch;
+  /** Optional HTTPS/TLS termination. Pass `{ cert, key, ca? }` or `true` to auto-generate an ephemeral loopback TLS bundle. */
+  tls?: MockServicesTlsOptions | true;
   /** Test-only opt-in to keep raw Authorization header in legacy `/_mock/state/requests` (default: false — redacted via `redactHeaders`). */
   exposeRawAuthInCapturedRequests?: boolean;
+  /** Opt-in Living External World Engine options (strictly disabled by default). */
+  livingWorld?: LivingWorldEngineOptions & {
+    webhookTargets?: readonly LivingWorldWebhookTarget[];
+  };
 }
 
 export interface MockHandlerRuntime {
@@ -244,6 +518,8 @@ export interface MockServicesServer extends MockHandlerRuntime {
   server: HttpServer;
   port: number;
   url: string;
+  https?: boolean;
+  tls?: MockLoopbackTlsBundle;
   stop: (force?: boolean) => Promise<void>;
 }
 
@@ -284,6 +560,15 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ops/apollo") || pathname.startsWith("/apollo/")) return "apollo";
   if (pathname.startsWith("/ops/stripe")) return "stripe";
   if (pathname.startsWith("/ops/rentahuman")) return "rentahuman";
+  if (pathname.startsWith("/ops/elevenlabs")) return "elevenlabs";
+  if (pathname.startsWith("/ops/hedra")) return "hedra";
+  if (pathname.startsWith("/ops/heygen")) return "heygen";
+  if (pathname.startsWith("/ops/kling")) return "kling";
+  if (pathname.startsWith("/ops/runway")) return "runway";
+  if (pathname.startsWith("/ops/lob")) return "lob";
+  if (pathname.startsWith("/ops/printful")) return "printful";
+  if (pathname.startsWith("/ops/fourover")) return "fourover";
+  if (pathname.startsWith("/ops/tremendous")) return "tremendous";
   if (
     pathname === "/ops/alert" ||
     pathname === "/ops/heartbeat" ||
@@ -293,13 +578,21 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname === "/ops/telemetry" ||
     pathname === "/telemetry-sink"
   ) return "webhooks_sink";
+  if (pathname === "/telemetry/sink") return "telemetry";
   if (pathname.startsWith("/ops/")) return "ops";
   if (pathname.startsWith("/tiles/")) return "tiles";
   if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
   if (pathname.startsWith("/cf/")) return "workers_ai";
-  if (pathname.startsWith("/cf-access/")) return "cf_access";
+  if (pathname.startsWith("/cf-access/") || pathname === "/cdn-cgi/access/certs") return "cf_access";
   if (pathname.startsWith("/google/places/") || pathname.startsWith("/venues/") || pathname === "/mcp/yelp") return "venues";
-  if (pathname.startsWith("/cloud/")) return "cloud_auth";
+  if (
+    pathname.startsWith("/cloud/") ||
+    pathname === "/authorize" ||
+    pathname === "/network/sign-in" ||
+    pathname.startsWith("/api/v1/network/") ||
+    pathname.startsWith("/api/auth/sso-bridge/") ||
+    pathname.startsWith("/api/v1/calendar/")
+  ) return "cloud_auth";
   if (pathname.startsWith("/wda/adb/")) return "devices";
   if (pathname.startsWith("/wda")) return "wda";
   if (pathname.startsWith("/web/dating/")) return "dating";
@@ -320,7 +613,6 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
-  if (pathname.startsWith("/municipal/") || pathname.startsWith("/public-events/")) return "public_events";
   if (pathname.startsWith("/discovery/")) return "discovery";
   if (pathname.startsWith("/webhooks-sink/")) return "webhooks_sink";
   if (
@@ -328,6 +620,15 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname.startsWith("/work-email/") ||
     pathname.startsWith("/video/")
   ) return "work_comms";
+  if (pathname.startsWith("/mock/corp/video-avatar")) return "corp_video_avatar";
+  if (pathname.startsWith("/mock/corp/sponsorship")) return "corp_sponsorship";
+  if (pathname.startsWith("/mock/corp/compute-pool")) return "corp_compute_pool";
+  if (pathname.startsWith("/mock/corp/missions")) return "corp_missions";
+  if (pathname.startsWith("/mock/corp/evolution")) return "corp_evolution";
+  if (pathname.startsWith("/mock/corp/treasury")) return "corp_treasury";
+  if (pathname.startsWith("/mock/corp/demand-exchange")) return "corp_demand_exchange";
+  if (pathname.startsWith("/mock/corp/channels")) return "corp_channels";
+  if (pathname.startsWith("/mock/corp/gpu") || pathname.startsWith("/mock/corp/github")) return "corp_gpu_github";
   return null;
 }
 
@@ -381,8 +682,42 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       workComms: summarizeWorkCommsState(state),
       citizens: summarizeCitizensState(state),
       layer2: summarizeLayer2State(state),
+      corp: {
+        videoAvatar: summarizeCorpVideoAvatarState(state),
+        sponsorship: summarizeCorpSponsorshipState(state),
+        computePool: summarizeCorpComputePoolState(state),
+        missions: summarizeCorpMissionsState(state),
+        evolution: summarizeCorpEvolutionState(state),
+        treasury: summarizeCorpTreasuryState(state),
+        demandExchange: summarizeCorpDemandExchangeState(state),
+        channels: summarizeCorpChannelsState(state),
+        gpuGithub: summarizeCorpGpuGithubState(state),
+      },
     };
   }
+  if (service === "corp") {
+    return {
+      videoAvatar: summarizeCorpVideoAvatarState(state),
+      sponsorship: summarizeCorpSponsorshipState(state),
+      computePool: summarizeCorpComputePoolState(state),
+      missions: summarizeCorpMissionsState(state),
+      evolution: summarizeCorpEvolutionState(state),
+      treasury: summarizeCorpTreasuryState(state),
+      demandExchange: summarizeCorpDemandExchangeState(state),
+      channels: summarizeCorpChannelsState(state),
+      gpuGithub: summarizeCorpGpuGithubState(state),
+    };
+  }
+  if (service === "corp_video_avatar" || service === "corp-video-avatar") return summarizeCorpVideoAvatarState(state);
+  if (service === "corp_sponsorship" || service === "corp-sponsorship") return summarizeCorpSponsorshipState(state);
+  if (service === "corp_compute_pool" || service === "corp-compute-pool") return summarizeCorpComputePoolState(state);
+  if (service === "corp_missions" || service === "corp-missions") return summarizeCorpMissionsState(state);
+  if (service === "corp_evolution" || service === "corp-evolution") return summarizeCorpEvolutionState(state);
+  if (service === "corp_treasury" || service === "corp-treasury") return summarizeCorpTreasuryState(state);
+  if (service === "corp_demand_exchange" || service === "corp-demand-exchange") return summarizeCorpDemandExchangeState(state);
+  if (service === "corp_channels" || service === "corp-channels") return summarizeCorpChannelsState(state);
+  if (service === "corp_gpu_github" || service === "corp-gpu-github") return summarizeCorpGpuGithubState(state);
+  if (service === "age_assurance" || service === "age-assurance") return summarizeAgeAssuranceState(state);
   if (service === "citizens") return summarizeCitizensState(state);
   if (service === "workers_ai" || service === "workers-ai") return summarizeWorkersAiState(state);
   if (service === "venues") return { ...summarizeVenuesState(state), layer2: summarizeLayer2State(state, "venues") };
@@ -594,6 +929,9 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   hedra: ["/ops/hedra/*"],
   kling: ["/ops/kling/*"],
   klingai: ["/ops/kling/*"],
+  runway: ["/ops/runway/*"],
+  runwayml: ["/ops/runway/*"],
+  heygen: ["/ops/heygen/*"],
   ops: ["/ops/*"],
   s3: ["/s3/*"],
   r2: ["/s3/*"],
@@ -648,6 +986,17 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   ],
   openstreetmap: ["/tiles/*", "/_mock/tiles/*", "/api/tiles/*"],
   webhooks_sink: ["/webhooks-sink/*", "/telemetry-sink*"],
+  corp: ["/mock/corp/*"],
+  corp_video_avatar: ["/mock/corp/video-avatar/*"],
+  corp_sponsorship: ["/mock/corp/sponsorship/*"],
+  corp_compute_pool: ["/mock/corp/compute-pool/*"],
+  corp_missions: ["/mock/corp/missions/*"],
+  corp_evolution: ["/mock/corp/evolution/*"],
+  corp_treasury: ["/mock/corp/treasury/*"],
+  corp_demand_exchange: ["/mock/corp/demand-exchange/*"],
+  corp_channels: ["/mock/corp/channels/*"],
+  corp_gpu_github: ["/mock/corp/gpu/*", "/mock/corp/github/*"],
+  age_assurance: ["/mock/age-assurance/*"],
 };
 
 export interface MockFaultRule extends FaultRule {
@@ -860,7 +1209,22 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     startMs: opts.startMs ?? DEFAULT_MOCK_EPOCH_MS,
     clock: opts.clock,
     s3Dir: opts.s3Dir,
+    livingWorld: opts.livingWorld,
   });
+  if (opts.livingWorld?.webhookTargets && opts.livingWorld.webhookTargets.length > 0) {
+    const defState = registry.session("default");
+    for (const target of opts.livingWorld.webhookTargets) {
+      const id = registry.nextId(defState, "wh_lw");
+      defState.webhooks.set(id, {
+        id,
+        service: target.service,
+        url: target.url,
+        secret: target.secret ?? "mock-webhook-secret",
+        events: target.events && target.events.length > 0 ? [...target.events] : ["*"],
+        active: true,
+      });
+    }
+  }
   const chaos = new ChaosEngine();
   const traffic = new TrafficLog(opts.maxTrafficEntries ?? 10_000);
   const webhooks = new WebhookDispatcher(registry.clock, opts.webhookFetch);
@@ -1055,8 +1419,6 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     if (path.startsWith("/_mock/cf-access/")) {
       const cfCtrlRes = await handleCfAccessControlRequest(ctx, req, url);
       if (cfCtrlRes) return cfCtrlRes;
-      const cfRes = await handleCfAccessRequest(ctx, req, url);
-      if (cfRes) return cfRes.response;
     }
     if (path.startsWith("/_mock/tiles/")) {
       const tileRes = handleTilesRequest(ctx, req, url);
@@ -1381,6 +1743,268 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       const payload = (body.payload && typeof body.payload === "object" ? body.payload : body) as Record<string, unknown>;
       const results = await webhooks.dispatch(ctx.state, service, eventType, payload);
       return jsonResponse({ ok: true, results });
+    }
+
+    if (path === "/_mock/world/enable" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const cities = Array.isArray(body.cities)
+        ? body.cities
+            .map((c) => String(c).trim().toLowerCase())
+            .filter((c): c is SeedCity => c === "nyc" || c === "sf" || c === "la" || c === "chicago" || c === "miami")
+        : undefined;
+      const mode =
+        body.mode === "realtime" || body.mode === "accelerated" ? body.mode : undefined;
+      const config = ctx.state.livingWorld.enable({
+        ...(mode ? { mode } : {}),
+        ...(typeof body.seed === "number" && Number.isFinite(body.seed) ? { seed: Math.floor(body.seed) } : {}),
+        ...(typeof body.startMs === "number" && Number.isFinite(body.startMs) ? { startMs: body.startMs } : {}),
+        ...(cities && cities.length > 0 ? { cities } : {}),
+        ...(typeof body.timeScale === "number" && Number.isFinite(body.timeScale) ? { timeScale: body.timeScale } : {}),
+        ...(typeof body.autoConvertToSignup === "boolean" ? { autoConvertToSignup: body.autoConvertToSignup } : {}),
+        ...(typeof body.maxEventsPerDrain === "number" ? { maxEventsPerDrain: body.maxEventsPerDrain } : {}),
+      });
+      if (Array.isArray(body.webhookTargets)) {
+        for (const rawTarget of body.webhookTargets) {
+          if (!rawTarget || typeof rawTarget !== "object" || Array.isArray(rawTarget)) continue;
+          const t = rawTarget as Record<string, unknown>;
+          const svc = strField(t, "service") as WebhookSubscription["service"];
+          const targetUrl = strField(t, "url");
+          if (!svc || !targetUrl) continue;
+          const id = strField(t, "id") || registry.nextId(ctx.state, "wh_lw");
+          ctx.state.webhooks.set(id, {
+            id,
+            service: svc,
+            url: targetUrl,
+            secret: strField(t, "secret", "mock-webhook-secret"),
+            events: Array.isArray(t.events) ? t.events.map(String) : ["*"],
+            active: t.active !== false,
+          });
+        }
+      }
+      // Refresh Apollo cache so Unified ExternalWorldRegistry people are visible immediately
+      ctx.state.apollo.people.clear();
+      return jsonResponse({
+        ok: true,
+        config,
+        status: ctx.state.livingWorld.getStatus(registry.clock.now()),
+      });
+    }
+
+    if (path === "/_mock/world/disable" && req.method === "POST") {
+      const config = ctx.state.livingWorld.disable();
+      return jsonResponse({
+        ok: true,
+        config,
+        status: ctx.state.livingWorld.getStatus(registry.clock.now()),
+      });
+    }
+
+    if (path === "/_mock/world/status" && req.method === "GET") {
+      return jsonResponse({
+        ok: true,
+        ...ctx.state.livingWorld.getStatus(registry.clock.now()),
+      });
+    }
+
+    if (path === "/_mock/world/people" && req.method === "GET") {
+      const pop = ctx.state.livingWorld.getPopulation();
+      const cityRaw = (url.searchParams.get("city") ?? "").trim().toLowerCase();
+      const city =
+        cityRaw === "nyc" || cityRaw === "sf" || cityRaw === "la" || cityRaw === "chicago" || cityRaw === "miami"
+          ? cityRaw
+          : undefined;
+      const disp = (url.searchParams.get("disposition") ?? "").trim() as ExternalDisposition | "";
+      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get("limit") ?? "200") || 200));
+      let list = disp ? pop.listByDisposition(disp, city) : pop.listByCity(city);
+      if (q) {
+        list = list.filter((p) =>
+          `${p.id} ${p.name} ${p.city} ${p.disposition} ${p.linkedin.handle} ${p.apollo.email} ${p.apollo.phone}`
+            .toLowerCase()
+            .includes(q),
+        );
+      }
+      const people = list.slice(0, limit).map((p) => ({
+        id: p.id,
+        city: p.city,
+        neighborhood: p.neighborhood,
+        name: p.name,
+        age: p.age,
+        disposition: p.disposition,
+        primaryApp: p.primaryApp,
+        linkedin: { ...p.linkedin },
+        apollo: { ...p.apollo },
+        social: { ...p.social },
+        suppressed: p.suppressed,
+        ...(p.suppressedReason ? { suppressedReason: p.suppressedReason } : {}),
+        ...(p.convertedMemberId ? { convertedMemberId: p.convertedMemberId } : {}),
+        ...(p.bdVenue ? { bdVenue: { ...p.bdVenue } } : {}),
+        ...(p.vip ? { vip: { ...p.vip } } : {}),
+      }));
+      return jsonResponse({
+        ok: true,
+        total: list.length,
+        people,
+      });
+    }
+
+    if (path === "/_mock/world/tick" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const advanceMsRaw = typeof body.advanceMs === "number" && Number.isFinite(body.advanceMs)
+        ? Math.max(0, Math.round(body.advanceMs))
+        : typeof body.hours === "number" && Number.isFinite(body.hours)
+          ? Math.max(0, Math.round(body.hours * 3_600_000))
+          : 0;
+      if (advanceMsRaw > 0 && body.advanceClock !== false) {
+        registry.clock.advance(advanceMsRaw);
+      }
+      const nowMs = registry.clock.now();
+      const summary = ctx.state.livingWorld.drainDue(nowMs);
+      const pop = ctx.state.livingWorld.getPopulation();
+      const l2 = getLayer2State(ctx.state);
+
+      // 1. Sync LinkedIn invitation & connection state from world population
+      for (const inv of ctx.state.linkedinInvitations.values()) {
+        const invHandle = inv.handle ?? inv.toHandle ?? "";
+        const invInvitee = inv.invitee ?? (invHandle ? `urn:li:person:${invHandle}` : "");
+        const person =
+          (invHandle ? pop.resolveByAnyIdentifier(invHandle) : undefined) ??
+          (invInvitee ? pop.resolveByAnyIdentifier(invInvitee) : undefined);
+        if (person && person.linkedin.connectionStatus !== "none") {
+          inv.status = person.linkedin.connectionStatus;
+          if (person.linkedin.respondedAtMs) {
+            inv.updatedAtMs = Math.max(inv.updatedAtMs, person.linkedin.respondedAtMs);
+          }
+          if (inv.status === "accepted" && invHandle) {
+            ctx.state.linkedinConnections.set(invHandle, {
+              id: inv.id,
+              handle: invHandle,
+              invitee: invInvitee,
+              status: "accepted",
+              updatedAtMs: inv.updatedAtMs,
+            });
+          }
+        }
+      }
+
+      // 2. Mirror Gmail inbox rows & email replies/bounces into gmailWeb + emailMessages
+      for (const row of summary.gmailInboxRows) {
+        const rowId = registry.nextId(ctx.state, "gmr");
+        ctx.state.gmailWeb.rows.push({
+          id: rowId,
+          bucket: row.bucket,
+          fromEmail: row.fromEmail,
+          fromName: row.fromName,
+          subject: row.subject,
+          snippet: row.snippet,
+          threadId: row.threadId ?? registry.nextId(ctx.state, "thr"),
+          receivedLabel: new Date(row.atMs).toUTCString(),
+          ...(row.bouncedRecipient ? { bouncedRecipient: row.bouncedRecipient } : {}),
+          kind: row.kind,
+          createdAtMs: row.atMs,
+        });
+        const emlId = registry.nextId(ctx.state, "lw_eml");
+        ctx.state.emailMessages.set(emlId, {
+          id: emlId,
+          provider: "resend",
+          from: row.fromEmail,
+          to: ["ops@ntwrk.party"],
+          subject: row.subject,
+          text: row.snippet,
+          status: row.kind === "bounce" ? "bounced" : row.kind === "stop" ? "unsubscribed" : "delivered",
+          opened: true,
+          clicked: false,
+          createdAtMs: row.atMs,
+        });
+      }
+
+      // 3. Apply per-surface twin state mutations & dispatch real signed HTTP webhooks
+      const dispatchedWebhooks: DispatchedWebhookResult[] = [];
+      for (const em of summary.webhooks) {
+        if (
+          SOCIAL_PLATFORMS.includes(em.service as SocialPlatform) &&
+          (em.eventType === "dm_reply" || em.eventType === "stop" || em.eventType === "spam_report") &&
+          typeof em.payload.body === "string"
+        ) {
+          const senderHandle =
+            typeof em.payload.senderHandle === "string"
+              ? em.payload.senderHandle
+              : typeof em.payload.from_handle === "string"
+                ? em.payload.from_handle
+                : em.personId;
+          ctx.state.socialDms.push({
+            id: registry.nextId(ctx.state, `${em.service}_in`),
+            platform: em.service as SocialPlatform,
+            fromHandle: senderHandle,
+            toHandle: "ntwrk_official",
+            text: em.payload.body,
+            createdAtMs: em.atMs,
+            delivered: true,
+          });
+        } else if (em.service === "dating") {
+          const matchId = typeof em.payload.matchId === "string" ? em.payload.matchId : "";
+          const match = matchId ? l2.datingMatches.get(matchId) : undefined;
+          if (match) {
+            if (em.eventType === "message.received" && typeof em.payload.text === "string") {
+              match.messages.push({
+                id: registry.nextId(ctx.state, "dmsg"),
+                sender: "prospect",
+                text: em.payload.text,
+                sentAtMs: em.atMs,
+              });
+            } else if (em.eventType === "match.reported") {
+              l2.datingMatches.set(matchId, { ...match, reported: true });
+            } else if (em.eventType === "match.expired") {
+              l2.datingMatches.set(matchId, { ...match, unmatched: true });
+            }
+          }
+        } else if (em.service === "twilio" && em.format === "form" && em.formParams) {
+          const fromPhone = em.formParams.From ?? "";
+          const smsBody = em.formParams.Body ?? "";
+          if (fromPhone && (em.formParams.OptOutType === "STOP" || classifyTwilioKeyword(smsBody) === "opt_out")) {
+            ctx.state.twilioOptedOut.add(fromPhone);
+          }
+          if (smsBody) {
+            ctx.state.twilioMessages.push({
+              sid: em.formParams.MessageSid ?? registry.nextId(ctx.state, "SM"),
+              account_sid: em.formParams.AccountSid ?? "ACmock",
+              from: fromPhone,
+              to: em.formParams.To ?? "+14155550100",
+              body: smsBody,
+              direction: "inbound",
+              status: "received",
+              date_created: new Date(em.atMs).toUTCString(),
+            });
+          }
+        } else if (em.service === "dub" && em.eventType === "link.clicked") {
+          const slug = typeof em.payload.key === "string" ? em.payload.key : typeof em.payload.slug === "string" ? em.payload.slug : "";
+          const linkId = slug ? ctx.state.dubBySlug.get(slug) : undefined;
+          const link = linkId ? ctx.state.dubLinks.get(linkId) : undefined;
+          if (link) {
+            link.clicks += 1;
+            link.updatedAtMs = em.atMs;
+          }
+        }
+
+        const results =
+          em.format === "form"
+            ? await webhooks.dispatchForm(
+                ctx.state,
+                em.service,
+                em.eventType,
+                em.formParams ?? {},
+                em.callbackUrl,
+              )
+            : await webhooks.dispatch(ctx.state, em.service, em.eventType, em.payload);
+        for (const r of results) dispatchedWebhooks.push(r);
+      }
+
+      return jsonResponse({
+        ok: true,
+        ...summary,
+        iso: registry.clock.iso(),
+        dispatchedWebhooks,
+      });
     }
 
     if (path === "/_mock/tick" && req.method === "POST") {
@@ -1715,6 +2339,14 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleVenuesRequest(ctx, req, url);
     } else if (p.startsWith("/cloud/")) {
       result = await handleCloudAuthRequest(ctx, req, url);
+    } else if (
+      p === "/authorize" ||
+      p === "/network/sign-in" ||
+      p.startsWith("/api/v1/network/") ||
+      p.startsWith("/api/auth/sso-bridge/") ||
+      p.startsWith("/api/v1/calendar/")
+    ) {
+      result = await handleCloudAuthRequest(ctx, req, url, { rootMounted: true });
     } else if (p.startsWith("/wda/adb/")) {
       result = await handleDevicesRequest(ctx, req, url);
     } else if (p.startsWith("/wda")) {
@@ -1777,17 +2409,15 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleStripeRequest(ctx, req, url);
     } else if (p.startsWith("/ops/rentahuman/") && p !== "/ops/rentahuman/api/mcp") {
       result = await handleRentAHumanRequest(ctx, req, url);
+    } else if (p.startsWith("/cf-access/") || p === "/cdn-cgi/access/certs") {
+      result = await handleCfAccessRequest(ctx, req, url);
     } else if (
-      p.startsWith("/ops/") ||
-      p.startsWith("/turnstile/") ||
-      p.startsWith("/cf-access/") ||
-      p === "/cdn-cgi/access/certs" ||
-      p === "/telemetry/sink" ||
-      p.startsWith("/tiles/")
+      p.startsWith("/webhooks-sink/") ||
+      p === "/telemetry/sink"
     ) {
+      result = await handleWebhooksSinkRequest(ctx, req, url);
+    } else if (p.startsWith("/ops/") || p.startsWith("/turnstile/")) {
       result = await handleOpsRequest(ctx, req, url);
-    } else if (p.startsWith("/webhooks-sink/")) {
-      result = await handleOpsWebhooksSinkRequest(ctx, req, url);
     } else if (p.startsWith("/work-comms/") || p.startsWith("/work-email/") || p.startsWith("/video/")) {
       const targetUrl = p.startsWith("/work-comms/")
         ? url
@@ -1799,6 +2429,26 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleWorkCommsRequest(ctx, req, targetUrl);
     } else if (p.startsWith("/discovery/") || p.startsWith("/municipal/") || p.startsWith("/public-events/")) {
       result = await handleDiscoveryRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/video-avatar")) {
+      result = await handleCorpVideoAvatarRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/sponsorship")) {
+      result = await handleCorpSponsorshipRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/compute-pool")) {
+      result = await handleCorpComputePoolRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/missions")) {
+      result = await handleCorpMissionsRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/evolution")) {
+      result = await handleCorpEvolutionRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/treasury")) {
+      result = await handleCorpTreasuryRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/demand-exchange")) {
+      result = await handleCorpDemandExchangeRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/channels")) {
+      result = await handleCorpChannelsRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/corp/gpu") || p.startsWith("/mock/corp/github")) {
+      result = await handleCorpGpuGithubRequest(ctx, req, url);
+    } else if (p.startsWith("/mock/age-assurance")) {
+      result = await handleAgeAssuranceRequest(ctx, req, url);
     }
 
     if (!result) {
@@ -1850,10 +2500,121 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
   };
 }
 
+async function serveMockHttps(
+  hostname: string,
+  port: number,
+  tlsOpts: MockServicesTlsOptions,
+  handler: (req: Request) => Promise<Response>,
+): Promise<HttpServer> {
+  const httpsServer = https.createServer(
+    {
+      cert: tlsOpts.cert,
+      key: tlsOpts.key,
+      ...(tlsOpts.ca ? { ca: tlsOpts.ca } : {}),
+    },
+    (incoming: IncomingMessage, out: ServerResponse) => {
+      void (async () => {
+        const method = incoming.method ?? "GET";
+        const hostHeader = incoming.headers.host ?? `${hostname}:${boundPort}`;
+        const rawUrl = `https://${hostHeader}${incoming.url ?? "/"}`;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(incoming.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) headers.append(k, item);
+          } else {
+            headers.set(k, v);
+          }
+        }
+        let body: Buffer | undefined;
+        if (method !== "GET" && method !== "HEAD") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of incoming) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          body = Buffer.concat(chunks);
+        }
+        const req = new Request(rawUrl, {
+          method,
+          headers,
+          ...(body && body.byteLength > 0 ? { body: new Uint8Array(body) } : {}),
+        });
+        const response = await handler(req);
+        out.statusCode = response.status;
+        response.headers.forEach((value, key) => {
+          if (key !== "set-cookie") out.setHeader(key, value);
+        });
+        const cookies = response.headers.getSetCookie();
+        if (cookies.length > 0) out.setHeader("set-cookie", cookies);
+        if (method === "HEAD" || !response.body) {
+          out.end();
+        } else {
+          await pipeline(Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream), out);
+        }
+      })().catch(() => {
+        if (!out.headersSent) out.statusCode = 500;
+        if (!out.writableEnded) out.end("Internal Server Error");
+      });
+    },
+  );
+
+  await new Promise<void>((resolveListen, rejectListen) => {
+    httpsServer.once("error", rejectListen);
+    httpsServer.listen(port, hostname, () => {
+      httpsServer.off("error", rejectListen);
+      resolveListen();
+    });
+  });
+
+  const addr = httpsServer.address() as AddressInfo;
+  const boundPort = addr.port;
+  const boundHost = addr.address.includes(":") ? `[${addr.address}]` : hostname;
+  const url = new URL(`https://${boundHost}:${boundPort}/`);
+
+  return {
+    port: boundPort,
+    hostname,
+    url,
+    requestIP: () => null,
+    upgrade: () => false,
+    publish: () => {},
+    stop: async (force = false) => {
+      if (force) httpsServer.closeAllConnections?.();
+      await new Promise<void>((resolveClose) => {
+        httpsServer.close(() => resolveClose());
+      });
+    },
+  };
+}
+
 export async function startMockServices(opts: MockServicesOptions = {}): Promise<MockServicesServer> {
   const runtime = createMockHandler(opts);
   const hostname = opts.hostname ?? "127.0.0.1";
   const port = opts.port ?? 0;
+
+  if (opts.tls) {
+    const ownedBundle = opts.tls === true ? createMockLoopbackTlsBundle() : undefined;
+    const tlsConfig: MockServicesTlsOptions = ownedBundle
+      ? { cert: ownedBundle.certPem, key: ownedBundle.keyPem, ca: ownedBundle.caCertPem }
+      : (opts.tls as MockServicesTlsOptions);
+    const server = await serveMockHttps(hostname, port, tlsConfig, (req) => runtime.fetch(req));
+    const url = server.url.toString().replace(/\/$/, "");
+    runtime.setBaseUrl(url);
+    return {
+      ...runtime,
+      server,
+      port: server.port,
+      url,
+      https: true,
+      ...(ownedBundle ? { tls: ownedBundle } : {}),
+      stop: async (force = false) => {
+        runtime.cancelPendingTimers?.();
+        await server.stop(force);
+        ownedBundle?.cleanup();
+      },
+    };
+  }
+
   const server = await serveHttp({
     hostname,
     port,
@@ -1866,6 +2627,7 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
     server,
     port: server.port,
     url,
+    https: false,
     stop: async (force = false) => {
       runtime.cancelPendingTimers?.();
       await server.stop(force);

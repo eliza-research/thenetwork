@@ -1226,11 +1226,11 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const ana = await joined("Ana");
     for (const body of ["DELETE PHOTOS", "Please delete my photos, thanks", "pls delete my pictures", "erase my photos please", "remove all photos, thank you", "delete my pics pls", "delete all my pics thx"]) {
       if (body !== "DELETE PHOTOS") expect((await upload()).ok).toBe(true);
-      expect(await text(s, clock, ana.phone, body)).toBe("handled");
+      expect(await text(s, clock, ana.phone, body)).toBe("photo_delete");
       expect([body, directs.filter(d => d.to === ana.phone).at(-1)?.body]).toEqual([body, "I deleted your photo and the private rating made from it."]);
       expect([await photosOf(ana.id), await ratingsOf(ana.id)]).toEqual([0, 0]);
     }
-    expect(await text(s, clock, ana.phone, "delete my photos")).toBe("handled");
+    expect(await text(s, clock, ana.phone, "delete my photos")).toBe("photo_delete");
     expect(directs.filter(d => d.to === ana.phone).at(-1)?.body).toBe("You have no photos with me.");
     expect(PHOTO_CONSENT.text).toContain("DELETE PHOTOS");
     const di = await joined("Di");
@@ -1239,7 +1239,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     await text(s, clock, di.phone, "friends");
     const routed = async (body: string) => ((await (s as any).route({ kind: "message", from: di.phone, text: body })) as { app: string }).app;
     expect(await routed("DELETE PHOTOS")).toBe("friends");
-    expect(await text(s, clock, di.phone, "DELETE PHOTOS")).toBe("handled");
+    expect(await text(s, clock, di.phone, "DELETE PHOTOS")).toBe("photo_delete");
     expect(directs.filter(d => d.to === di.phone).at(-1)?.body).toBe("I deleted your photo and the private rating made from it.");
     expect([await photosOf(di.id), await ratingsOf(di.id)]).toEqual([0, 0]);
     const bo = await joined("Bo");

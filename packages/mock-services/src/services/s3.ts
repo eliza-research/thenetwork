@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { escapeXml, md5Hex, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { escapeXml, md5Hex, sha256Hex, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, S3StoredObject } from "../state.ts";
 import { decodeAwsChunkedIfNeeded, verifySigV4, type SigV4Credentials } from "./sigv4.ts";
 
@@ -176,16 +177,20 @@ export async function handleS3Request(
       };
       const verified = verifySigV4(req, rawBodyBytes, creds, { service: "s3", nowMs });
       if (!verified.ok) {
-        const status = verified.reason === "unknown_access_key" || verified.reason === "signature_mismatch" ? 403 : 400;
+        const expired = verified.reason === "expired_presign";
+        const status = expired || verified.reason === "unknown_access_key" || verified.reason === "signature_mismatch" ? 403 : 400;
+        const message = expired ? "Request has expired" : `SigV4 verification failed: ${verified.reason}`;
         const code =
           verified.reason === "signature_mismatch"
             ? "SignatureDoesNotMatch"
             : verified.reason === "unknown_access_key"
               ? "InvalidAccessKeyId"
-              : "AccessDenied";
+              : verified.reason === "payload_hash_mismatch"
+                ? "XAmzContentSHA256Mismatch"
+                : "AccessDenied";
         return {
           service: "s3",
-          response: s3XmlError(code, `SigV4 verification failed: ${verified.reason}`, url.pathname, status),
+          response: s3XmlError(code, message, url.pathname, status),
           requestSummary: { bucket, key, authFailed: verified.reason },
           responseSummary: { status, code },
         };
@@ -193,6 +198,25 @@ export async function handleS3Request(
     }
   } else {
     const authed = hasS3Auth(req, url);
+    if (authed) {
+      const payloadSha = req.headers.get("x-amz-content-sha256")?.trim() ?? "";
+      if (/^[0-9a-f]{64}$/i.test(payloadSha)) {
+        const actualSha = sha256Hex(rawBodyBytes);
+        if (payloadSha.toLowerCase() !== actualSha) {
+          return {
+            service: "s3",
+            response: s3XmlError(
+              "XAmzContentSHA256Mismatch",
+              "The provided 'x-amz-content-sha256' header does not match what was computed.",
+              url.pathname,
+              400,
+            ),
+            requestSummary: { bucket, key, authFailed: "payload_hash_mismatch" },
+            responseSummary: { status: 400, code: "XAmzContentSHA256Mismatch" },
+          };
+        }
+      }
+    }
     if (authed && (req.method === "PUT" || req.method === "POST")) {
       privateBucketsOf(ctx.state).add(bucket);
     }
@@ -217,16 +241,51 @@ export async function handleS3Request(
   if (req.method === "GET" && (!key || url.searchParams.get("list-type") === "2")) {
     const store = getBucket(ctx, bucket);
     const prefix = url.searchParams.get("prefix") ?? "";
-    const startAfter = url.searchParams.get("start-after") ?? url.searchParams.get("continuation-token") ?? "";
+    const delimiter = url.searchParams.get("delimiter") ?? "";
+    const continuationToken = url.searchParams.get("continuation-token") ?? "";
+    const startAfterParam = url.searchParams.get("start-after") ?? "";
+    const cursor = continuationToken || startAfterParam;
     const maxKeys = Math.max(1, Math.min(1000, Number(url.searchParams.get("max-keys") ?? 1000) || 1000));
 
     const matchedKeys = [...store.keys()]
-      .filter((k) => k.startsWith(prefix) && (!startAfter || k > startAfter))
+      .filter((k) => k.startsWith(prefix) && (!cursor || k > cursor))
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-    const isTruncated = matchedKeys.length > maxKeys;
-    const pageKeys = matchedKeys.slice(0, maxKeys);
-    const nextToken = isTruncated ? pageKeys[pageKeys.length - 1] ?? "" : "";
+    type ListEntry = { kind: "object"; key: string } | { kind: "prefix"; prefix: string; lastKey: string };
+    const entries: ListEntry[] = [];
+    const prefixEntries = new Map<string, Extract<ListEntry, { kind: "prefix" }>>();
+    for (const k of matchedKeys) {
+      if (delimiter) {
+        const afterPrefix = k.slice(prefix.length);
+        const delimIdx = afterPrefix.indexOf(delimiter);
+        if (delimIdx >= 0) {
+          const commonPrefix = prefix + afterPrefix.slice(0, delimIdx + delimiter.length);
+          const seen = prefixEntries.get(commonPrefix);
+          if (seen) {
+            seen.lastKey = k;
+          } else {
+            const entry: Extract<ListEntry, { kind: "prefix" }> = { kind: "prefix", prefix: commonPrefix, lastKey: k };
+            prefixEntries.set(commonPrefix, entry);
+            entries.push(entry);
+          }
+          continue;
+        }
+      }
+      entries.push({ kind: "object", key: k });
+    }
+
+    const isTruncated = entries.length > maxKeys;
+    const pageEntries = entries.slice(0, maxKeys);
+    const pageKeys = pageEntries
+      .filter((e): e is { kind: "object"; key: string } => e.kind === "object")
+      .map((e) => e.key);
+    const pageCommonPrefixes = pageEntries
+      .filter((e): e is Extract<ListEntry, { kind: "prefix" }> => e.kind === "prefix")
+      .map((e) => e.prefix);
+    const lastEntry = pageEntries[pageEntries.length - 1];
+    const nextToken = isTruncated && lastEntry
+      ? (lastEntry.kind === "object" ? lastEntry.key : lastEntry.lastKey)
+      : "";
 
     const contentsXml = pageKeys
       .map((k) => {
@@ -234,16 +293,30 @@ export async function handleS3Request(
         return `<Contents><Key>${escapeXml(obj.key)}</Key><LastModified>${escapeXml(obj.lastModifiedIso)}</LastModified><ETag>${escapeXml(obj.etag)}</ETag><Size>${obj.body.byteLength}</Size><StorageClass>STANDARD</StorageClass></Contents>`;
       })
       .join("");
+    const commonPrefixesXml = pageCommonPrefixes
+      .map((cp) => `<CommonPrefixes><Prefix>${escapeXml(cp)}</Prefix></CommonPrefixes>`)
+      .join("");
 
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${escapeXml(bucket)}</Name><Prefix>${escapeXml(prefix)}</Prefix><KeyCount>${pageKeys.length}</KeyCount><MaxKeys>${maxKeys}</MaxKeys><IsTruncated>${isTruncated ? "true" : "false"}</IsTruncated>${nextToken ? `<NextContinuationToken>${escapeXml(nextToken)}</NextContinuationToken>` : ""}${contentsXml}</ListBucketResult>`;
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
+      `<Name>${escapeXml(bucket)}</Name>` +
+      `<Prefix>${escapeXml(prefix)}</Prefix>` +
+      `${delimiter ? `<Delimiter>${escapeXml(delimiter)}</Delimiter>` : ""}` +
+      `${startAfterParam ? `<StartAfter>${escapeXml(startAfterParam)}</StartAfter>` : ""}` +
+      `${continuationToken ? `<ContinuationToken>${escapeXml(continuationToken)}</ContinuationToken>` : ""}` +
+      `<KeyCount>${pageEntries.length}</KeyCount>` +
+      `<MaxKeys>${maxKeys}</MaxKeys>` +
+      `<IsTruncated>${isTruncated ? "true" : "false"}</IsTruncated>` +
+      `${nextToken ? `<NextContinuationToken>${escapeXml(nextToken)}</NextContinuationToken>` : ""}` +
+      `${contentsXml}${commonPrefixesXml}</ListBucketResult>`;
     return {
       service: "s3",
       response: new Response(xml, {
         status: 200,
         headers: { "content-type": "application/xml; charset=utf-8" },
       }),
-      requestSummary: { bucket, prefix, startAfter, maxKeys },
-      responseSummary: { keyCount: pageKeys.length, isTruncated },
+      requestSummary: { bucket, prefix, delimiter, startAfter: startAfterParam, maxKeys },
+      responseSummary: { keyCount: pageEntries.length, commonPrefixCount: pageCommonPrefixes.length, isTruncated },
     };
   }
 
@@ -291,15 +364,36 @@ export async function handleS3Request(
     if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
       return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
     }
-    const orderedParts = [...mpu.parts.entries()].sort((a, b) => a[0] - b[0]);
+    const xmlBody = new TextDecoder().decode(decodedBodyBytes);
+    const requestedPartMatches = [...xmlBody.matchAll(/<PartNumber>\s*(\d+)\s*<\/PartNumber>/g)];
+    let orderedParts: Array<[number, { etag: string; body: Uint8Array }]>;
+    if (requestedPartMatches.length > 0) {
+      orderedParts = [];
+      for (const m of requestedPartMatches) {
+        const partNum = Number.parseInt(m[1]!, 10);
+        const found = mpu.parts.get(partNum);
+        if (!found) {
+          return {
+            service: "s3",
+            response: s3XmlError("InvalidPart", `Part ${partNum} not found in multipart upload.`, url.pathname, 400),
+          };
+        }
+        orderedParts.push([partNum, found]);
+      }
+    } else {
+      orderedParts = [...mpu.parts.entries()].sort((a, b) => a[0] - b[0]);
+    }
     const totalLen = orderedParts.reduce((acc, [, part]) => acc + part.body.byteLength, 0);
     const merged = new Uint8Array(totalLen);
+    const rawPartMd5Digests: Buffer[] = [];
     let offset = 0;
     for (const [, part] of orderedParts) {
       merged.set(part.body, offset);
       offset += part.body.byteLength;
+      rawPartMd5Digests.push(createHash("md5").update(part.body).digest());
     }
-    const etag = `"${md5Hex(merged)}-${orderedParts.length}"`;
+    const multipartMd5 = createHash("md5").update(Buffer.concat(rawPartMd5Digests)).digest("hex");
+    const etag = `"${multipartMd5}-${orderedParts.length}"`;
     const stored: S3StoredObject = {
       key,
       body: merged,

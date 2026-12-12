@@ -737,7 +737,17 @@ export class MemoryPeopleStore implements PeopleStore {
   async forgetMembership(personId: string, app: AppId, at: number, expectedMemberId?: string) {
     const m = this.members.get(`${app}:${personId}`);
     if (expectedMemberId !== undefined && m?.memberId !== expectedMemberId) return;
-    if (m) Object.assign(m, { state: "removed", review: null, firstName: null, profile: {}, leftAt: at });
+    if (m) {
+      // lanesPreferences are Network-account settings hosted on one membership;
+      // hand them to a remaining live membership before wiping this profile.
+      const prefs = m.profile?.lanesPreferences;
+      if (prefs && typeof prefs === "object") {
+        const next = [...this.members.values()].find(x => x.personId === personId && x !== m
+          && x.state !== "removed" && x.state !== "invited" && !x.profile?.lanesPreferences);
+        if (next) next.profile = { ...next.profile, lanesPreferences: prefs };
+      }
+      Object.assign(m, { state: "removed", review: null, firstName: null, profile: {}, leftAt: at });
+    }
     for (const g of this.grants.values()) if (g.personId === personId && (g.fromApp === app || g.toApp === app) && g.revokedAt === null) g.revokedAt = at;
   }
 

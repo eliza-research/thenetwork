@@ -52,7 +52,7 @@ describe("observatory server", () => {
     expect(html).toContain('<div id="root"');
     expect(html).toContain("Network Observatory");
     expect(html).toContain("script-src 'self'");
-    expect(html).toContain('<meta name="referrer" content="no-referrer"');
+    expect(html).toContain('<meta name="referrer" content="strict-origin-when-cross-origin"');
     expect(html).toContain('src="/assets/main.js"');
     expect(html).toContain('href="/assets/main.css"');
     expect(html).toContain('href="/assets/styles.css"');
@@ -89,7 +89,7 @@ describe("observatory server", () => {
     // The page sets its own policy: no script from elsewhere, no Referer.
     const html = await fetch(base + "/").then(r => r.text());
     expect(html).toContain("script-src 'self'");
-    expect(html).toContain('<meta name="referrer" content="no-referrer"');
+    expect(html).toContain('<meta name="referrer" content="strict-origin-when-cross-origin"');
   });
 
   test("Host and Origin checks: DNS rebinding and cross-site requests are refused", async () => {

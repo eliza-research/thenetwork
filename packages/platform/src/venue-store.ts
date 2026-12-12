@@ -260,7 +260,11 @@ export function hasFirstPartyVenueMetadata(venue: VenueRecord): boolean {
 
 export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: readonly VenueRecord[], nowMs: number): readonly VenueRecord[] {
   const active = stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || venue.geoExpiresAt > nowMs));
-  if (active.length > 0) return active;
+  return active.length > 0 ? active : remainingVenueSeeds(stored, seeds);
+}
+
+export function remainingVenueSeeds(stored: readonly VenueRecord[], seeds: readonly VenueRecord[]): readonly VenueRecord[] {
+  if (!seeds.length) return seeds;
   const storedIds = new Set(stored.map(venue => venue.id));
   return seeds.filter(venue => !storedIds.has(venue.id));
 }

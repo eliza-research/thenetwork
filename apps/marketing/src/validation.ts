@@ -1,13 +1,13 @@
 import { isIP } from "node:net";
 import { normalizePhone } from "../../../packages/platform/src/phone.ts";
 import type { AdPlatform } from "./adapters/ads.ts";
+import type { MeteredAgentAuthMode } from "./agent-lifecycle.ts";
 import type { TripleFtcCheckInput } from "./antifraud.ts";
 import type { BdContractKind } from "./bd-engine.ts";
 import type { HiringRole } from "./crowdsourcing.ts";
 import type { VipOfferMode } from "./vip-engine.ts";
 import {
   CANONICAL_OUTREACH_PLATFORMS,
-  type AgentAuthMode,
   type AgentStatus,
   type AntiFraudClaimStatus,
   type AppId,
@@ -59,7 +59,7 @@ const CAMPAIGN_STATUSES = new Set<Campaign["status"]>([
   "archived",
 ]);
 const PROVIDERS = new Set<SubscriptionProvider>(["chatgpt", "claude", "gemini", "surplus"]);
-const AUTH_MODES = new Set<AgentAuthMode>(["cli", "mcp", "oauth", "browser", "api"]);
+const AUTH_MODES = new Set<MeteredAgentAuthMode>(["mcp", "api"]);
 const PERSONA_IDS = new Set<PersonaId>(["chadwick", "sloane", "peon", "venn", "operator"]);
 const AGENT_STATUSES = new Set<AgentStatus>([
   "idle",
@@ -151,6 +151,7 @@ const TASK_STATUSES = new Set<TaskStatus>([
   "proof_submitted",
   "proof_verified",
   "payout_queued",
+  "pending_settlement",
   "paid",
   "disputed",
   "cancelled",
@@ -758,7 +759,7 @@ export interface ParsedCreateAgent {
   appId: BrandAppId;
   provider: SubscriptionProvider;
   failoverProvider?: SubscriptionProvider | null;
-  authMode?: AgentAuthMode;
+  authMode?: MeteredAgentAuthMode;
   sessionRef?: string;
   sessionHealthy?: boolean;
   dailyTurnCap?: number;

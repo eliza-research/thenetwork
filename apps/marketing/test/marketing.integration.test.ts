@@ -25,9 +25,8 @@ import {
   AgentLifecycleManager,
   DEFAULT_DAILY_COST_CAP_MICROS,
   DEFAULT_DAILY_TOKEN_CAP,
-  sanitizeCliEnv,
   type AgentTurnResult,
-  type CliProcessRunner,
+  type ApiProviderRunner,
 } from "../src/agent-lifecycle.ts";
 import { classifyTwilioLookupLineType } from "../src/antifraud.ts";
 import type { BanditRebalanceResult } from "../src/bandit.ts";
@@ -187,23 +186,28 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let restoreCacheFetch: (() => void) | undefined;
   let stopCacheProvider: (() => Promise<void>) | undefined;
 
-  let cliCalls: Array<{ cmd: readonly string[]; env: Record<string, string | undefined> }> = [];
+  let apiCalls: Array<{ provider: string; authMode: string; sessionRef: string }> = [];
   let failPrimaryCodex = false;
 
-  const mockCliRunner: CliProcessRunner = (cmd, opts) => {
-    cliCalls.push({ cmd, env: opts?.env ?? {} });
-    const bin = cmd[0] ?? "";
-    if (failPrimaryCodex && bin === "codex") {
+  const mockApiRunner: ApiProviderRunner = (req) => {
+    apiCalls.push({ provider: req.provider, authMode: req.authMode, sessionRef: req.sessionRef });
+    if (failPrimaryCodex && req.provider === "chatgpt") {
       return Promise.resolve({
-        exitCode: 1,
-        stdout: "",
-        stderr: "429 rate limit exceeded: retry after 60s",
+        ok: false,
+        text: "",
+        model: "gpt-4o-mini",
+        rateLimited: true,
+        error: "429 rate limit exceeded: retry after 60s",
       });
     }
     return Promise.resolve({
-      exitCode: 0,
-      stdout: `Executed safe NYC growth turn via ${bin}`,
-      stderr: "",
+      ok: true,
+      text: `Executed safe NYC growth turn via ${req.provider}`,
+      model: req.provider === "claude" ? "claude-3-5-haiku" : "gpt-4o-mini",
+      inputTokens: 120,
+      outputTokens: 48,
+      costMicros: 50,
+      usageKnown: true,
     });
   };
 
@@ -295,7 +299,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       hostname: "127.0.0.1",
       token: "test-marketing-bearer-token-2026",
       deviceBridge,
-      cliRunner: model ? undefined : mockCliRunner,
+      apiRunner: model ? undefined : mockApiRunner,
       env: {
         NODE_ENV: "test",
         PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
@@ -997,26 +1001,29 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
   test(
-    "3. Agent Subscription Lifecycle, Sanitized CLI Env, Rate-Limit Failover, Provider Switch, Pause & STOP Fence",
+    "3. Agent Metered API Lifecycle, Legacy Consumer Auth Block, Rate-Limit Failover, Provider Switch, Pause & STOP Fence",
     async () => {
-      cliCalls = [];
+      apiCalls = [];
       failPrimaryCodex = false;
 
-      // Verify sanitizeCliEnv strips DB, Stripe, Resend, and bearer tokens
-      const sanitized = sanitizeCliEnv("chatgpt", {
-        PATH: "/usr/bin",
-        HOME: "/tmp/home",
-        OPENAI_API_KEY: "ok-openai",
-        DATABASE_URL: "postgres://secret",
-        STRIPE_SECRET_KEY: "sk_live_secret",
-        RESEND_API_KEY: "re_secret",
-        MARKETING_TOKEN: "tok_secret",
-      });
-      expect(sanitized.PATH).toBe("/usr/bin");
-      expect(sanitized.DATABASE_URL).toBeUndefined();
-      expect(sanitized.STRIPE_SECRET_KEY).toBeUndefined();
-      expect(sanitized.RESEND_API_KEY).toBeUndefined();
-      expect(sanitized.MARKETING_TOKEN).toBeUndefined();
+      // Consumer CLI subscription mode is unconditionally RED-blocked (compliance gate)
+      await store.updateAgent(chadwickId, { authMode: "cli", turnsUsedToday: 0 });
+      const blockedCliTick = await api<{ ok: boolean; blockedReason?: string }>(
+        "POST",
+        `/api/agents/${chadwickId}/tick`,
+        {
+          campaignId: seededCampaignId,
+          prompt: "Draft NYC street-team shift brief for West Village",
+          allowFailover: false,
+        },
+      );
+      expect(blockedCliTick.status).toBe(403);
+      expect(blockedCliTick.data.ok).toBe(false);
+      expect(blockedCliTick.data.blockedReason).toContain("red_mode_blocked_consumer_cli_subscription");
+      expect(apiCalls.length).toBe(0);
+
+      // Switch seeded agent to official API key authMode to exercise full provider lifecycle
+      await store.updateAgent(chadwickId, { authMode: "api", turnsUsedToday: 0 });
 
       const firstTick = await api<{
         ok: boolean;
@@ -1032,13 +1039,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(firstTick.data.providerUsed).toBe("chatgpt");
       expect(firstTick.data.failedOverFrom).toBeNull();
       expect(firstTick.data.agent.turnsUsedToday).toBe(1);
-      expect(cliCalls.length).toBe(1);
-      // Confirm runtime cliRunner did NOT receive leaked server secrets
-      const firstEnv = cliCalls[0]?.env ?? {};
-      expect(firstEnv.DATABASE_URL).toBeUndefined();
-      expect(firstEnv.STRIPE_SECRET_KEY).toBeUndefined();
-      expect(firstEnv.RESEND_API_KEY).toBeUndefined();
-      expect(firstEnv.MARKETING_TOKEN).toBeUndefined();
+      expect(apiCalls.length).toBe(1);
 
       // Trigger rate limit on primary chatgpt (codex) -> automatic failover to claude
       failPrimaryCodex = true;
@@ -1991,7 +1992,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const blockedPayout: unknown =
         mode === "w9-required"
           ? expect.stringMatching(/^(?:FIAT_PAYOUT_W9_REQUIRED|ANTIFRAUD_BLOCKED \(w9_required_over_50000c\))/)
-          : expect.stringMatching(/^FIAT_PAYOUT_/);
+          : mode === "low-tier"
+            ? expect.stringMatching(/^(?:FIAT_PAYOUT_|ANTIFRAUD_BLOCKED \(vesting\): tier2_vesting_hold_active)/)
+            : expect.stringMatching(/^FIAT_PAYOUT_/);
       for (const submission of submissions) {
         expect(submission).toMatchObject({
           status: paid || pending ? 201 : 403,
@@ -2905,11 +2908,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         select 'mkt-closure-cursor-' || n, 'nyc', 'East Village', 'Synthetic venue ' || n, 40.73, -73.98, 'cafe', 2
         from generate_series(1, 100) n`;
       const createDeal = async (venueName: string, notes: string) => {
-        const created = await api<{ deal: BdDeal }>("POST", "/api/bd", {
+        return store.createBdDeal({
           campaignId: campaign.id, city: "nyc", venueName, vertical: "ntwrk", stage: "live", notes,
         });
-        expect(created.status).toBe(201);
-        return created.data.deal;
       };
       const ambiguous = await createDeal("Twó Branch Tea", "East Village fixture");
       const unique = await createDeal("One Branch Tea", "Exact catalog identity");
@@ -3681,7 +3682,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     try {
       instance = await createMarketingServer({
         store, clock, port: 0, hostname: "127.0.0.1", token, deviceBridge,
-        cliRunner: mockCliRunner,
+        apiRunner: mockApiRunner,
         env: {
           NODE_ENV: "test",
           MARKETING_MOCK_BASE_URL: meetupMock.url,
@@ -5979,7 +5980,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     });
     const agent = await store.upsertAgent({
       personaId: "operator", displayName: "Contact fence fixture", appId: "ntwrk", provider: "chatgpt",
-      authMode: "cli", sessionRef: "sub:chatgpt:contact-fence-fixture", sessionHealthy: true,
+      authMode: "api", sessionRef: "api:chatgpt:contact-fence-fixture", sessionHealthy: true,
       failoverProvider: null, dailyTurnCap: 20, turnsUsedToday: 0, cooldownUntil: null, status: "idle",
     });
     const transitions = [
@@ -6039,7 +6040,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           });
           break;
       }
-      const caseStart = cliCalls.length;
+      const caseStart = apiCalls.length;
       const tick = await api<AgentTurnResult>("POST", `/api/agents/${agent.id}/tick`, {
         prompt: `Write a short welcome for the fictional ${transition} fixture.`,
         campaignId: campaign.id, targetHumanId: human.id, allowFailover: false,
@@ -6053,7 +6054,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const expectedStatus = permitted ? "queued" : stop ? "blocked_stop" : "blocked_policy";
       expect.soft(tick.status, `${transition} agent tick`).toBe(permitted ? 200 : 403);
       expect.soft(tick.data.ok, `${transition} agent result`).toBe(permitted);
-      expect.soft(cliCalls.length - caseStart, `${transition} provider calls`).toBe(permitted ? 1 : 0);
+      expect.soft(apiCalls.length - caseStart, `${transition} provider calls`).toBe(permitted ? 1 : 0);
       expect.soft(outreach.status, `${transition} outreach`).toBe(permitted ? 201 : 403);
       expect.soft(outreach.data.message.status, `${transition} outreach receipt`).toBe(expectedStatus);
       expect.soft(await sql`select status, sent_at from marketing.outreach_messages where id = ${outreach.data.message.id}`)
@@ -6654,13 +6655,13 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         skipped: boolean; skipReason?: string; heartbeats: unknown[]; dispatched: unknown[];
       }>("POST", "/api/autopilot/tick", { campaignId });
       const expectManualHeld = async () => {
-        const callsBefore = cliCalls.length;
+        const callsBefore = apiCalls.length;
         const result = await manualTick();
         expect(result.status).toBe(200);
         expect(result.data).toMatchObject({
           skipped: true, skipReason: "platform_queue_pressure_paused", heartbeats: [], dispatched: [],
         });
-        expect(cliCalls).toHaveLength(callsBefore);
+        expect(apiCalls).toHaveLength(callsBefore);
       };
 
       await sql`insert into platform.networks (id, app_id, city) values ('ntwrk:nyc', 'ntwrk', 'nyc')

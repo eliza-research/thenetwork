@@ -171,22 +171,71 @@ export const OTP_LIMITS: OtpLimits = {
   verifyPerIpPerHour: otpChecksPerIpHour,
 };
 
+function parseStrictIpv4(host: string): [number, number, number, number] | null {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) return null;
+    const n = Number(part);
+    if (n > 255) return null;
+    octets.push(n);
+  }
+  return [octets[0]!, octets[1]!, octets[2]!, octets[3]!];
+}
+
+function parseIpv6Hextets(raw: string): number[] | null {
+  let host = raw;
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  const zoneIdx = host.indexOf("%");
+  if (zoneIdx >= 0) host = host.slice(0, zoneIdx);
+  if (!host.includes(":")) return null;
+
+  // RFC 4291 §2.2: embedded IPv4 tail occupies the final two 16-bit groups.
+  const lastColon = host.lastIndexOf(":");
+  const tail = host.slice(lastColon + 1);
+  if (tail.includes(".")) {
+    const v4 = parseStrictIpv4(tail);
+    if (!v4) return null;
+    const hi = ((v4[0] << 8) | v4[1]).toString(16);
+    const lo = ((v4[2] << 8) | v4[3]).toString(16);
+    host = `${host.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const parts = host.split("::");
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(":") : [];
+  const right = parts.length === 2 && parts[1] ? parts[1].split(":") : [];
+  if (parts.length === 1 && left.length !== 8) return null;
+  const fill = 8 - left.length - right.length;
+  if (fill < 0 || (parts.length === 2 && fill === 0)) return null;
+  const tokens = parts.length === 2 ? [...left, ...Array<string>(fill).fill("0"), ...right] : left;
+  if (tokens.length !== 8) return null;
+  const hextets: number[] = [];
+  for (const tok of tokens) {
+    if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+    hextets.push(Number.parseInt(tok, 16));
+  }
+  return hextets;
+}
+
 /**
  * The rate-limit bucket of a client address: an IPv4 address as it is, an IPv6 address by its /64
  * (any VPS has a whole /64, so a per-address bucket would be unlimited; audit: IPv6 buckets).
- * "::ffff:1.2.3.4" is IPv4. Anything else (for example "unknown") is its own bucket.
+ * IPv4-mapped IPv6 addresses ("::ffff:0:0/96" in dotted or hex form) map to their IPv4 bucket.
+ * Anything else (for example "unknown") is its own bucket.
  */
 export function ipBucket(ip: string): string {
-  const a = ip.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
-  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
-  if (v4) return v4[1]!;
-  if (!a.includes(":") || !/^[0-9a-f:.]+$/.test(a)) return a;
-  const [head, tail = ""] = a.split("::");
-  const h = head ? head.split(":") : [], t = a.includes("::") && tail ? tail.split(":") : [];
-  if (h.length + t.length > 8) return a;
-  const groups = a.includes("::") ? [...h, ...Array(8 - h.length - t.length).fill("0"), ...t] : h;
-  if (groups.length !== 8) return a;
-  return `${groups.slice(0, 4).map(g => (parseInt(g, 16) || 0).toString(16)).join(":")}::/64`;
+  const a = ip.trim().toLowerCase();
+  const v4 = parseStrictIpv4(a);
+  if (v4) return v4.join(".");
+  const v6 = parseIpv6Hextets(a);
+  if (!v6) return a;
+  if (v6[0] === 0 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0 && v6[4] === 0 && v6[5] === 0xffff) {
+    const hi = v6[6]!, lo = v6[7]!;
+    return `${(hi >>> 8) & 0xff}.${hi & 0xff}.${(lo >>> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return `${v6.slice(0, 4).map(g => g.toString(16)).join(":")}::/64`;
 }
 
 export type OtpStart = { ok: true } | { ok: false; error: "rate_limited"; retryAfterMs: number };

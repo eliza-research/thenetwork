@@ -1,3 +1,4 @@
+import { createHash, createHmac } from "node:crypto";
 import { BlooioClient } from "../../../../packages/blooio/src/blooio/client.ts";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { resolveDevLoopbackUrl } from "../../../../packages/core/src/dev-loopback.ts";
@@ -252,12 +253,18 @@ export interface PrintFliersInput {
   qrBatchCode: string;
   destinationAddress: string;
   recipient?: StructuredPostalAddress;
+  recipients?: StructuredPostalAddress[];
   fromAddress?: StructuredPostalAddress;
   variantId?: number;
   size?: "4x6" | "6x9" | "6x11";
   artworkUrl: string;
   backArtworkUrl?: string;
   rush?: boolean;
+  productUuid?: string;
+  runsizeUuid?: string;
+  turnaroundtimeUuid?: string;
+  colorspecUuid?: string;
+  optionUuids?: string[];
 }
 
 export interface QrLinksInput {
@@ -268,6 +275,7 @@ export interface QrLinksInput {
   externalId?: string;
   qrBatchCode: string;
   tags?: string[];
+  tagIds?: string[];
 }
 
 export interface EventsInput {
@@ -286,6 +294,9 @@ export interface MediaVideoInput {
   promptOrScript: string;
   durationSec: number;
   voiceId?: string;
+  avatarId?: string;
+  promptImage?: string;
+  startKeyframeId?: string;
   aspectRatio?: "9:16" | "16:9" | "1:1";
   audioId?: string;
   modelName?: string;
@@ -420,6 +431,8 @@ function hasEnv(
 
 const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   resend: "/email/resend/emails",
+  sendgrid: "/email/sendgrid/v3/mail/send",
+  postmark: "/email/postmark/email",
   agentmail: "/email/agentmail/v0/inboxes",
   smtp: "/email/smtp/send",
   twilio: "/twilio/2010-04-01",
@@ -433,6 +446,8 @@ const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   elevenlabs: "/ops/elevenlabs/v1/text-to-speech",
   hedra: "/ops/hedra/web-app/public/generations",
   kling: "/ops/kling/v1/videos/text2video",
+  runway: "/ops/runway/v1/image_to_video",
+  heygen: "/ops/heygen/v2/video/generate",
   stripe_connect: "/ops/stripe/v1/transfers",
   tremendous: "/ops/tremendous/api/v2/orders",
   apollo: "/ops/apollo/v1/people/match",
@@ -487,9 +502,20 @@ function evaluateProviders(
       };
     }
     const resolved = resolveProviderEndpoint(spec, env, endpointOverrides);
-    const missingEnv = resolved.mockActive
-      ? []
-      : spec.requiredEnv.filter((k) => !hasEnv(env, k));
+    let missingEnv: string[];
+    if (resolved.mockActive) {
+      missingEnv = [];
+    } else if (spec.id === "kling") {
+      const hasJwtPair = hasEnv(env, "KLING_ACCESS_KEY") && hasEnv(env, "KLING_SECRET_KEY");
+      const hasLegacyKey = hasEnv(env, "KLING_API_KEY");
+      missingEnv = hasJwtPair || hasLegacyKey ? [] : ["KLING_ACCESS_KEY", "KLING_SECRET_KEY"];
+    } else if (spec.id === "fourover") {
+      const hasHmacPair = hasEnv(env, "FOUROVER_PUBLIC_KEY") && hasEnv(env, "FOUROVER_PRIVATE_KEY");
+      const hasLegacyKey = hasEnv(env, "FOUROVER_API_KEY");
+      missingEnv = hasHmacPair || hasLegacyKey ? [] : ["FOUROVER_PUBLIC_KEY", "FOUROVER_PRIVATE_KEY"];
+    } else {
+      missingEnv = spec.requiredEnv.filter((k) => !hasEnv(env, k));
+    }
     return {
       id: spec.id,
       label: spec.label,
@@ -579,6 +605,25 @@ function describeSpendBlock(input: SpendAuthInput): string {
 async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
   const text = await res.text();
   if (!text) return {};
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (contentType.includes("text/event-stream")) {
+    const dataLines = text
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .filter(Boolean);
+    for (let i = dataLines.length - 1; i >= 0; i -= 1) {
+      try {
+        const parsed: unknown = JSON.parse(dataLines[i]);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        // continue scanning SSE frames
+      }
+    }
+    return { raw: text.slice(0, 512) };
+  }
   try {
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -597,7 +642,7 @@ async function requestJson(
   headers: Record<string, string>,
   body: unknown,
   opts?: { readonly redirect?: RequestRedirect },
-): Promise<{ status: number; ok: boolean; json: Record<string, unknown> }> {
+): Promise<{ status: number; ok: boolean; json: Record<string, unknown>; headers: Headers }> {
   const res = await fetchFn(url, {
     method,
     headers: {
@@ -609,7 +654,36 @@ async function requestJson(
     signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
   });
   const json = await parseJsonSafe(res);
-  return { status: res.status, ok: res.ok, json };
+  return { status: res.status, ok: res.ok, json, headers: res.headers };
+}
+
+function mockOrEnvKey(
+  env: Record<string, string | undefined>,
+  envKey: string,
+  endpoint: string,
+  fallbackMockKey: string,
+): string {
+  const configured = env[envKey]?.trim();
+  if (configured) return configured;
+  return isLoopbackHttpUrl(endpoint) ? fallbackMockKey : "";
+}
+
+function signKlingJwt(accessKey: string, secretKey: string, nowMs: number): string {
+  const headerB64 = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const nowSec = Math.floor(nowMs / 1000);
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ iss: accessKey, exp: nowSec + 1800, nbf: nowSec - 5 }),
+  ).toString("base64url");
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const sigB64 = createHmac("sha256", secretKey).update(signingInput, "utf8").digest("base64url");
+  return `${signingInput}.${sigB64}`;
+}
+
+function normalizePrintfulExternalId(idempotencyKey: string): string {
+  const clean = idempotencyKey.trim();
+  if (clean.length <= 32) return clean;
+  const hash = createHash("sha256").update(clean, "utf8").digest("hex").slice(0, 12);
+  return `${clean.slice(0, 19)}-${hash}`;
 }
 
 class UnsettledPaidDispatchError extends Error {
@@ -642,6 +716,9 @@ function isDefinitivePreSettlementFailure(err: unknown): boolean {
 
 interface LiveDispatchRuntime {
   readonly blooioOutbound?: BlooioOutboundBridge;
+  readonly clock?: Clock;
+  readonly campaignId?: string;
+  readonly taskId?: string | null;
 }
 
 interface LiveDispatchFn<TInput> {
@@ -778,6 +855,7 @@ function buildAdapter<TInput>(
     context: AdapterExecuteContext,
     slopCashEnvEnabled: boolean,
     fromReserve = false,
+    allowUnarmedMockTwin = false,
   ): Promise<void> => {
     if (!receipt.ok) return;
     if (opts.store && context.campaignId) {
@@ -793,6 +871,7 @@ function buildAdapter<TInput>(
         externalRef: receipt.externalRef,
         useSlopCash: context.spend.useSlopCash,
         slopCashEnvEnabled,
+        ...(allowUnarmedMockTwin ? { allowUnarmedMockTwin: true } : {}),
       });
     }
     if (opts.onSpendAuthorized) {
@@ -1016,6 +1095,12 @@ function buildAdapter<TInput>(
       };
     }
 
+    const executionMode = resolvePaidExecutionMode(active, opts.env, context.forceDryRun);
+    const mockActive = executionMode === "mock_twin";
+    const allowUnarmedMock =
+      mockActive && opts.env["MARKETING_LIVE_BILLING"] !== "1" && !isDeployedEnvironment(opts.env);
+    const effectiveBillingArmed = spendInput.billingArmed || allowUnarmedMock;
+
     const authorized = canAuthorizeSpend(
       spendInput.tier,
       spendInput.amountCents,
@@ -1024,7 +1109,7 @@ function buildAdapter<TInput>(
       spendInput.dailyCapCents,
       spendInput.monthlySpentCents,
       spendInput.monthlyCapCents,
-      spendInput.billingArmed,
+      effectiveBillingArmed,
       spendInput.lockdown,
       spendInput.useSlopCash,
       spendInput.slopCashEnabled,
@@ -1039,14 +1124,34 @@ function buildAdapter<TInput>(
         amountCents,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: describeSpendBlock(spendInput),
+        reason: describeSpendBlock({ ...spendInput, billingArmed: effectiveBillingArmed }),
         data: null,
         executedAt,
       };
     }
 
-    const executionMode = resolvePaidExecutionMode(active, opts.env, context.forceDryRun);
-    const mockActive = executionMode === "mock_twin";
+    if (def.id === "email" && opts.compliance) {
+      const recipientEmail = (input as { to?: string }).to;
+      if (
+        recipientEmail &&
+        opts.compliance.isContactSuppressedValue({ kind: "email", value: recipientEmail }).suppressed
+      ) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: providerId,
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: "Blocked by inv_stop_fence_respected: recipient email is suppressed.",
+          data: null,
+          executedAt,
+        };
+      }
+    }
+
     if (!active || executionMode === "dry_run") {
       const receipt = await dryRun(
         input,
@@ -1055,7 +1160,7 @@ function buildAdapter<TInput>(
         desiredProvider,
       );
       const boundedReceipt = { ...receipt, amountCents, executionMode: "dry_run" as const };
-      await recordLedger(boundedReceipt, context, slopCashEnvEnabled);
+      await recordLedger(boundedReceipt, context, slopCashEnvEnabled, false, allowUnarmedMock);
       return boundedReceipt;
     }
 
@@ -1167,7 +1272,7 @@ function buildAdapter<TInput>(
         spendInput.dailyCapCents,
         spendInput.monthlySpentCents + currentInFlight,
         spendInput.monthlyCapCents,
-        spendInput.billingArmed,
+        effectiveBillingArmed,
         spendInput.lockdown,
         spendInput.useSlopCash,
         spendInput.slopCashEnabled,
@@ -1208,6 +1313,7 @@ function buildAdapter<TInput>(
             idempotencyKey: `${context.idempotencyKey}:reserve`,
             useSlopCash: spendInput.useSlopCash,
             slopCashEnvEnabled,
+            ...(allowUnarmedMock ? { allowUnarmedMockTwin: true } : {}),
           })) as { entry?: { id?: string }; replayed?: boolean } | undefined;
           if (reserveOut?.replayed === true) {
             return {
@@ -1270,7 +1376,12 @@ function buildAdapter<TInput>(
         context.idempotencyKey,
         opts.env,
         wrappedFetch,
-        { blooioOutbound: opts.blooioOutbound },
+        {
+          blooioOutbound: opts.blooioOutbound,
+          clock: opts.clock,
+          campaignId: context.campaignId,
+          taskId: context.taskId ?? null,
+        },
       );
     } catch (err) {
       if (reserved && opts.store && context.campaignId && isDefinitivePreSettlementFailure(err)) {
@@ -1327,7 +1438,7 @@ function buildAdapter<TInput>(
       executedAt,
     };
     try {
-      await recordLedger(receipt, context, slopCashEnvEnabled, reserved);
+      await recordLedger(receipt, context, slopCashEnvEnabled, reserved, allowUnarmedMock);
       return receipt;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1374,9 +1485,21 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       endpoint: "https://api.resend.com/emails",
     },
     {
+      id: "sendgrid",
+      label: "SendGrid (Transactional / Outreach)",
+      requiredEnv: ["SENDGRID_API_KEY"],
+      endpoint: "https://api.sendgrid.com/v3/mail/send",
+    },
+    {
+      id: "postmark",
+      label: "Postmark (Transactional / Outreach)",
+      requiredEnv: ["POSTMARK_SERVER_TOKEN"],
+      endpoint: "https://api.postmarkapp.com/email",
+    },
+    {
       id: "agentmail",
       label: "AgentMail (Legacy Fallback)",
-      requiredEnv: ["AGENTMAIL_API_KEY"],
+      requiredEnv: ["AGENTMAIL_API_KEY", "AGENTMAIL_INBOX_ID"],
       endpoint: "https://api.agentmail.to/v0/inboxes",
     },
     {
@@ -1427,7 +1550,8 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
         "POST",
         provider.endpoint,
         {
-          authorization: `Bearer ${env["RESEND_API_KEY"] ?? ""}`,
+          authorization: `Bearer ${mockOrEnvKey(env, "RESEND_API_KEY", provider.endpoint, "mock-resend-key")}`,
+          "user-agent": "thenetwork/1.0",
           "idempotency-key": idempotencyKey,
         },
         {
@@ -1444,16 +1568,97 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       return { externalRef: id, data: res.json };
     }
 
-    if (provider.id === "agentmail") {
-      const inbox = encodeURIComponent(
-        input.inboxId ?? env["AGENTMAIL_INBOX_ID"] ?? "default",
+    if (provider.id === "sendgrid") {
+      const fromEmail = input.from ?? env["MARKETING_FROM_EMAIL"] ?? "ops@ntwrk.party";
+      const content: Array<{ type: string; value: string }> = [
+        { type: "text/plain", value: input.text },
+      ];
+      if (input.html) {
+        content.push({ type: "text/html", value: input.html });
+      }
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          authorization: `Bearer ${mockOrEnvKey(env, "SENDGRID_API_KEY", provider.endpoint, "mock-sendgrid-key")}`,
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          personalizations: [{ to: [{ email: input.to }], subject: input.subject }],
+          from: { email: fromEmail },
+          subject: input.subject,
+          content,
+          ...(input.headers ? { headers: input.headers } : {}),
+        },
       );
+      if (!res.ok) throwProviderHttpError("SendGrid", res.status);
+      const headerMsgId = res.headers.get("x-message-id")?.trim();
+      const id =
+        headerMsgId ||
+        (typeof res.json["message_id"] === "string" && res.json["message_id"].trim()
+          ? res.json["message_id"].trim()
+          : typeof res.json["id"] === "string" && res.json["id"].trim()
+            ? res.json["id"].trim()
+            : `sg:${idempotencyKey}`);
+      return { externalRef: id, data: headerMsgId ? { ...res.json, message_id: headerMsgId } : res.json };
+    }
+
+    if (provider.id === "postmark") {
+      const fromEmail = input.from ?? env["MARKETING_FROM_EMAIL"] ?? "ops@ntwrk.party";
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          accept: "application/json",
+          "x-postmark-server-token": mockOrEnvKey(env, "POSTMARK_SERVER_TOKEN", provider.endpoint, "mock-postmark-token"),
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          From: fromEmail,
+          To: input.to,
+          Subject: input.subject,
+          TextBody: input.text,
+          ...(input.html ? { HtmlBody: input.html } : {}),
+          ...(input.headers
+            ? {
+                Headers: Object.entries(input.headers).map(([Name, Value]) => ({ Name, Value })),
+              }
+            : {}),
+        },
+      );
+      if (!res.ok) throwProviderHttpError("Postmark", res.status);
+      if (typeof res.json["ErrorCode"] === "number" && res.json["ErrorCode"] !== 0) {
+        const msg = typeof res.json["Message"] === "string" ? res.json["Message"] : "Postmark API error";
+        throw new PreSettlementPaidDispatchError(`Postmark ErrorCode ${res.json["ErrorCode"]}: ${msg}`);
+      }
+      const id =
+        typeof res.json["MessageID"] === "string"
+          ? res.json["MessageID"]
+          : typeof res.json["id"] === "string"
+            ? res.json["id"]
+            : `pm:${idempotencyKey}`;
+      return { externalRef: id, data: res.json };
+    }
+
+    if (provider.id === "agentmail") {
+      const rawInbox =
+        input.inboxId?.trim() ||
+        env["AGENTMAIL_INBOX_ID"]?.trim() ||
+        (isLoopbackHttpUrl(provider.endpoint) ? "ops@agentmail.to" : "");
+      if (!rawInbox) {
+        throw new PreSettlementPaidDispatchError(
+          "AgentMail live dispatch requires AGENTMAIL_INBOX_ID (or input.inboxId).",
+        );
+      }
+      const inbox = encodeURIComponent(rawInbox);
       const res = await requestJson(
         fetchFn,
         "POST",
         `${provider.endpoint}/${inbox}/messages/send`,
         {
-          authorization: `Bearer ${env["AGENTMAIL_API_KEY"] ?? ""}`,
+          authorization: `Bearer ${mockOrEnvKey(env, "AGENTMAIL_API_KEY", provider.endpoint, "mock-agentmail-key")}`,
           "idempotency-key": idempotencyKey,
         },
         {
@@ -1530,7 +1735,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
       id: "blooio",
       label: "Blooio",
       requiredEnv: ["BLOOIO_API_KEY"],
-      endpoint: "https://backend.blooio.com/v1/api/send-message",
+      endpoint: "https://api.blooio.com/v4",
     },
   ],
   estimateCostCents: (input) =>
@@ -1820,15 +2025,75 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
     estimatedCents: amountCents,
   }),
   async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn) {
-    const payoutCents = Math.floor(authorizedAmountCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
+    let payoutCents = Math.round(authorizedAmountCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
+    if (payoutCents + Math.round(payoutCents * RENTAHUMAN_BUYER_FEE_RATE) > authorizedAmountCents) {
+      payoutCents -= 1;
+    }
     const buyerFeeCents = authorizedAmountCents - payoutCents;
+    const cityPack = getCityPack(input.city);
+    const proofTypes =
+      input.requiredProofs && input.requiredProofs.length > 0
+        ? Array.from(
+            new Set(
+              input.requiredProofs.map((p) => {
+                const lower = p.toLowerCase();
+                if (lower.includes("video")) return "video";
+                if (lower.includes("link") || lower.includes("url")) return "link";
+                return "photo";
+              }),
+            ),
+          )
+        : ["photo"];
+    const proofCriteria =
+      input.requiredProofs && input.requiredProofs.length > 0
+        ? input.requiredProofs.join("; ")
+        : "Submit timestamped photo proof on completion.";
+    const isMock = isLoopbackHttpUrl(provider.endpoint);
+    const bountyArguments: Record<string, unknown> = {
+      title: input.title,
+      description: input.brief,
+      category: "field_activation",
+      location: {
+        city: cityPack?.label ?? input.city,
+        state: cityPack?.stateCode ?? "NY",
+        country: cityPack?.country ?? "US",
+        isRemoteAllowed: false,
+        neighborhood: input.neighborhood,
+      },
+      pay: {
+        type: "fixed",
+        amount: payoutCents,
+        estimatedHours: input.shiftHours,
+      },
+      proof: {
+        criteria: proofCriteria,
+        types: proofTypes,
+      },
+      dryRun: false,
+      idempotencyKey,
+      ...(input.qrBatchCode ? { qrBatchCode: input.qrBatchCode } : {}),
+      ...(isMock
+        ? {
+            city: input.city,
+            neighborhood: input.neighborhood,
+            shift_hours: input.shiftHours,
+            payout_usd: Number((payoutCents / 100).toFixed(2)),
+            buyer_fee_usd: Number((buyerFeeCents / 100).toFixed(2)),
+            total_escrow_usd: Number((authorizedAmountCents / 100).toFixed(2)),
+            qr_batch_code: input.qrBatchCode,
+            required_proofs: input.requiredProofs ?? [],
+          }
+        : {}),
+    };
+    const rahKey = mockOrEnvKey(env, "RENTAHUMAN_API_KEY", provider.endpoint, "mock-rentahuman-key");
     const res = await requestJson(
       fetchFn,
       "POST",
       provider.endpoint,
       {
-        authorization: `Bearer ${env["RENTAHUMAN_API_KEY"] ?? ""}`,
-        "x-api-key": env["RENTAHUMAN_API_KEY"] ?? "",
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${rahKey}`,
+        "x-api-key": rahKey,
         "idempotency-key": idempotencyKey,
       },
       {
@@ -1837,18 +2102,7 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
         method: "tools/call",
         params: {
           name: "create_bounty",
-          arguments: {
-            city: input.city,
-            neighborhood: input.neighborhood,
-            title: input.title,
-            description: input.brief,
-            shift_hours: input.shiftHours,
-            payout_usd: Number((payoutCents / 100).toFixed(2)),
-            buyer_fee_usd: Number((buyerFeeCents / 100).toFixed(2)),
-            total_escrow_usd: Number((authorizedAmountCents / 100).toFixed(2)),
-            qr_batch_code: input.qrBatchCode,
-            required_proofs: input.requiredProofs ?? [],
-          },
+          arguments: bountyArguments,
         },
       },
     );
@@ -1911,7 +2165,7 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
     rush: Boolean(input.rush),
     estimatedCents: amountCents,
   }),
-  async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn) {
+  async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn, runtime) {
     const recipient: StructuredPostalAddress = input.recipient ?? {
       name: "The Network NYC Field Ops",
       addressLine1: input.destinationAddress,
@@ -1926,16 +2180,21 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
       if (!Number.isInteger(variantId) || variantId <= 0) {
         throw new PreSettlementPaidDispatchError("Printful requires a positive integer variantId.");
       }
+      const storeId = env["PRINTFUL_STORE_ID"]?.trim();
+      const confirmUrl = provider.endpoint.includes("?")
+        ? `${provider.endpoint}&confirm=1`
+        : `${provider.endpoint}?confirm=1`;
       const res = await requestJson(
         fetchFn,
         "POST",
-        provider.endpoint,
+        confirmUrl,
         {
-          authorization: `Bearer ${env["PRINTFUL_API_KEY"] ?? ""}`,
+          authorization: `Bearer ${mockOrEnvKey(env, "PRINTFUL_API_KEY", provider.endpoint, "mock-printful-key")}`,
+          ...(storeId ? { "x-pf-store-id": storeId } : {}),
           "idempotency-key": idempotencyKey,
         },
         {
-          external_id: idempotencyKey,
+          external_id: normalizePrintfulExternalId(idempotencyKey),
           recipient: {
             name: recipient.name,
             address1: recipient.addressLine1,
@@ -1972,24 +2231,84 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
 
     if (provider.id === "fourover") {
       const endpoint = resolveDevLoopbackUrl(env["FOUROVER_ENDPOINT"], provider.endpoint, env);
+      const publicKey = env["FOUROVER_PUBLIC_KEY"]?.trim() ?? "";
+      const privateKey = env["FOUROVER_PRIVATE_KEY"]?.trim() ?? "";
+      const fromAddr: StructuredPostalAddress = input.fromAddress ?? {
+        name: "The Network Marketing Ops",
+        addressLine1: env["LOB_FROM_ADDRESS1"] ?? "142 Bleecker St",
+        city: env["LOB_FROM_CITY"] ?? "New York",
+        stateCode: env["LOB_FROM_STATE"] ?? "NY",
+        zip: env["LOB_FROM_ZIP"] ?? "10012",
+        countryCode: "US",
+      };
+      const payload = {
+        external_id: idempotencyKey,
+        order_id: idempotencyKey,
+        product_type: input.productType,
+        quantity: input.quantity,
+        qr_batch_code: input.qrBatchCode,
+        artwork_url: input.artworkUrl,
+        authorized_amount_cents: authorizedAmountCents,
+        shipping_recipient: recipient,
+        rush: Boolean(input.rush),
+        jobs: [
+          {
+            job_name: `${input.productType}-${input.qrBatchCode}`,
+            product_uuid: input.productUuid ?? env["FOUROVER_PRODUCT_UUID"] ?? "default-product-uuid",
+            runsize_uuid: input.runsizeUuid ?? env["FOUROVER_RUNSIZE_UUID"] ?? `qty-${input.quantity}`,
+            turnaroundtime_uuid:
+              input.turnaroundtimeUuid ??
+              env["FOUROVER_TURNAROUND_UUID"] ??
+              (input.rush ? "rush-2day" : "standard-4day"),
+            colorspec_uuid: input.colorspecUuid ?? env["FOUROVER_COLORSPEC_UUID"] ?? "4-4-cmyk",
+            option_uuids: input.optionUuids ?? [],
+            quantity: input.quantity,
+            files: {
+              fr: input.artworkUrl,
+              bk: input.backArtworkUrl ?? input.artworkUrl,
+            },
+            shipTo: {
+              company: recipient.name,
+              address: recipient.addressLine1,
+              city: recipient.city,
+              state: recipient.stateCode,
+              zipcode: recipient.zip,
+              country: recipient.countryCode ?? "US",
+            },
+            shipFrom: {
+              company: fromAddr.name,
+              address: fromAddr.addressLine1,
+              city: fromAddr.city,
+              state: fromAddr.stateCode,
+              zipcode: fromAddr.zip,
+              country: fromAddr.countryCode ?? "US",
+            },
+          },
+        ],
+      };
+      const headers: Record<string, string> = {
+        "idempotency-key": idempotencyKey,
+      };
+      if (publicKey && privateKey) {
+        const nowSec = String(Math.floor((runtime?.clock?.now() ?? 0) / 1000));
+        const bodySha = createHash("sha256").update(JSON.stringify(payload), "utf8").digest("hex");
+        const parsedPath = URL.parse(endpoint)?.pathname ?? "/orders";
+        const signature = createHmac("sha256", privateKey)
+          .update(`POST\n${parsedPath}\n${nowSec}\n${bodySha}`, "utf8")
+          .digest("hex");
+        headers["x-4over-public-key"] = publicKey;
+        headers["x-4over-timestamp"] = nowSec;
+        headers["x-4over-signature"] = signature;
+        headers["authorization"] = `HMAC-SHA256 Credential=${publicKey}, Signature=${signature}`;
+      } else {
+        headers["authorization"] = `Bearer ${env["FOUROVER_API_KEY"] ?? ""}`;
+      }
       const res = await requestJson(
         fetchFn,
         "POST",
         endpoint,
-        {
-          authorization: `Bearer ${env["FOUROVER_API_KEY"] ?? ""}`,
-          "idempotency-key": idempotencyKey,
-        },
-        {
-          external_id: idempotencyKey,
-          product_type: input.productType,
-          quantity: input.quantity,
-          qr_batch_code: input.qrBatchCode,
-          artwork_url: input.artworkUrl,
-          authorized_amount_cents: authorizedAmountCents,
-          shipping_recipient: recipient,
-          rush: Boolean(input.rush),
-        },
+        headers,
+        payload,
         { redirect: "error" },
       );
       if (!res.ok) throwProviderHttpError("4over", res.status);
@@ -2002,6 +2321,19 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
       return { externalRef: ref, data: res.json };
     }
 
+    const isMockLob = isLoopbackHttpUrl(provider.endpoint);
+    if (!isMockLob && !input.recipient && (!input.recipients || input.recipients.length === 0)) {
+      throw new PreSettlementPaidDispatchError(
+        "Lob live postcard dispatch requires a structured USPS recipient (or recipients array).",
+      );
+    }
+    const lobRecipients: StructuredPostalAddress[] =
+      input.recipients && input.recipients.length > 0 ? input.recipients : [recipient];
+    if (!isMockLob && input.quantity > 1 && lobRecipients.length !== input.quantity) {
+      throw new PreSettlementPaidDispatchError(
+        `Lob mails one postcard per API call: quantity (${input.quantity}) must equal recipients.length (${lobRecipients.length}).`,
+      );
+    }
     const fromAddr: StructuredPostalAddress = input.fromAddress ?? {
       name: "The Network Marketing Ops",
       addressLine1: env["LOB_FROM_ADDRESS1"] ?? "142 Bleecker St",
@@ -2010,43 +2342,57 @@ const PRINT_FLIERS_DEF: AdapterDefinition<PrintFliersInput> = {
       zip: env["LOB_FROM_ZIP"] ?? "10012",
       countryCode: "US",
     };
-    const lobKey = env["LOB_API_KEY"] ?? "";
+    const lobKey = mockOrEnvKey(env, "LOB_API_KEY", provider.endpoint, "mock-lob-key");
     const lobAuth = `Basic ${Buffer.from(`${lobKey}:`).toString("base64")}`;
-    const res = await requestJson(
-      fetchFn,
-      "POST",
-      provider.endpoint,
-      {
-        authorization: lobAuth,
-        "idempotency-key": idempotencyKey,
-      },
-      {
-        description: `${input.productType} batch ${input.qrBatchCode}`,
-        size: input.size ?? "4x6",
-        use_type: "marketing",
-        to: {
-          name: recipient.name,
-          address_line1: recipient.addressLine1,
-          address_city: recipient.city,
-          address_state: recipient.stateCode,
-          address_zip: recipient.zip,
-          address_country: recipient.countryCode ?? "US",
+    const dispatchedIds: string[] = [];
+    let lastJson: Record<string, unknown> = {};
+    for (let idx = 0; idx < lobRecipients.length; idx += 1) {
+      const target = lobRecipients[idx];
+      const itemIdem = lobRecipients.length === 1 ? idempotencyKey : `${idempotencyKey}:${idx}`;
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          authorization: lobAuth,
+          "idempotency-key": itemIdem,
         },
-        from: {
-          name: fromAddr.name,
-          address_line1: fromAddr.addressLine1,
-          address_city: fromAddr.city,
-          address_state: fromAddr.stateCode,
-          address_zip: fromAddr.zip,
-          address_country: fromAddr.countryCode ?? "US",
+        {
+          description: `${input.productType} batch ${input.qrBatchCode}`,
+          size: input.size ?? "4x6",
+          use_type: "marketing",
+          to: {
+            name: target.name,
+            address_line1: target.addressLine1,
+            address_city: target.city,
+            address_state: target.stateCode,
+            address_zip: target.zip,
+            address_country: target.countryCode ?? "US",
+          },
+          from: {
+            name: fromAddr.name,
+            address_line1: fromAddr.addressLine1,
+            address_city: fromAddr.city,
+            address_state: fromAddr.stateCode,
+            address_zip: fromAddr.zip,
+            address_country: fromAddr.countryCode ?? "US",
+          },
+          front: input.artworkUrl,
+          back: input.backArtworkUrl ?? input.artworkUrl,
         },
-        front: input.artworkUrl,
-        back: input.backArtworkUrl ?? input.artworkUrl,
-      },
-    );
-    if (!res.ok) throwProviderHttpError("Lob", res.status);
-    const ref = typeof res.json["id"] === "string" ? res.json["id"] : `lob:${idempotencyKey}`;
-    return { externalRef: ref, data: res.json };
+      );
+      if (!res.ok) throwProviderHttpError("Lob", res.status);
+      lastJson = res.json;
+      dispatchedIds.push(typeof res.json["id"] === "string" ? res.json["id"] : `lob:${itemIdem}`);
+    }
+    const ref = dispatchedIds[0] ?? `lob:${idempotencyKey}`;
+    return {
+      externalRef: ref,
+      data:
+        dispatchedIds.length > 1
+          ? { ...lastJson, postcardIds: dispatchedIds, dispatchedCount: dispatchedIds.length }
+          : lastJson,
+    };
   },
 };
 
@@ -2092,7 +2438,7 @@ const QR_LINKS_DEF: AdapterDefinition<QrLinksInput> = {
       method,
       url,
       {
-        authorization: `Bearer ${env["DUB_API_KEY"] ?? ""}`,
+        authorization: `Bearer ${mockOrEnvKey(env, "DUB_API_KEY", provider.endpoint, "mock-dub-key")}`,
         "idempotency-key": idempotencyKey,
       },
       {
@@ -2101,7 +2447,8 @@ const QR_LINKS_DEF: AdapterDefinition<QrLinksInput> = {
         ...(input.linkId
           ? {}
           : { key: input.slug ?? input.qrBatchCode, externalId: input.externalId ?? idempotencyKey }),
-        ...(input.tags ? { tags: input.tags } : {}),
+        ...(input.tagIds && input.tagIds.length > 0 ? { tagIds: input.tagIds } : {}),
+        ...(input.tags && input.tags.length > 0 ? { tagNames: input.tags } : {}),
       },
     );
     if (!res.ok) throwProviderHttpError("Dub.co", res.status);
@@ -2153,7 +2500,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
       "POST",
       provider.endpoint,
       {
-        "x-luma-api-key": env["LUMA_API_KEY"] ?? "",
+        "x-luma-api-key": mockOrEnvKey(env, "LUMA_API_KEY", provider.endpoint, "mock-luma-key"),
         "idempotency-key": idempotencyKey,
       },
       buildLumaEventPayload({
@@ -2176,7 +2523,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
 
 const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
   id: "media_video",
-  label: "Voice & Short-Form Video (ElevenLabs / Hedra / Kling)",
+  label: "Voice & Short-Form Video (ElevenLabs / Hedra / Kling / Runway / HeyGen)",
   tier: 3,
   providers: [
     {
@@ -2196,6 +2543,18 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
       label: "Kling",
       requiredEnv: ["KLING_API_KEY"],
       endpoint: "https://api.klingai.com/v1/videos/text2video",
+    },
+    {
+      id: "runway",
+      label: "Runway",
+      requiredEnv: ["RUNWAY_API_KEY"],
+      endpoint: "https://api.dev.runwayml.com/v1/image_to_video",
+    },
+    {
+      id: "heygen",
+      label: "HeyGen",
+      requiredEnv: ["HEYGEN_API_KEY"],
+      endpoint: "https://api.heygen.com/v2/video/generate",
     },
   ],
   estimateCostCents: (input) => {
@@ -2218,7 +2577,7 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
     aspectRatio: input.aspectRatio ?? "9:16",
     estimatedCents: amountCents,
   }),
-  async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn) {
+  async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn, runtime) {
     if (provider.id === "elevenlabs") {
       const voiceId = encodeURIComponent(
         input.voiceId ?? env["ELEVENLABS_VOICE_ID"] ?? "21m00Tcm4TlvDq8ikWAM",
@@ -2251,6 +2610,8 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
     }
 
     if (provider.id === "hedra") {
+      const startKeyframeId = input.startKeyframeId?.trim() || env["HEDRA_DEFAULT_KEYFRAME_ID"]?.trim();
+      const audioId = input.audioId?.trim() || env["HEDRA_DEFAULT_AUDIO_ID"]?.trim();
       const res = await requestJson(
         fetchFn,
         "POST",
@@ -2261,13 +2622,14 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
         },
         {
           type: "video",
-          ai_model_id: input.modelName ?? "hedra-character-3",
+          ai_model_id: input.modelName ?? env["HEDRA_MODEL_ID"] ?? "d1dd37a3-e39a-4854-a298-6510289f9cf2",
+          ...(startKeyframeId ? { start_keyframe_id: startKeyframeId } : {}),
+          ...(audioId ? { audio_id: audioId } : {}),
           generated_video_inputs: {
             text_prompt: input.promptOrScript,
             aspect_ratio: input.aspectRatio ?? "9:16",
             duration_ms: Math.round(input.durationSec * 1000),
           },
-          ...(input.audioId ? { audio_id: input.audioId } : {}),
         },
       );
       if (!res.ok) throwProviderHttpError("Hedra", res.status);
@@ -2278,16 +2640,101 @@ const MEDIA_VIDEO_DEF: AdapterDefinition<MediaVideoInput> = {
       return { externalRef: ref, data: res.json };
     }
 
+    if (provider.id === "runway") {
+      const promptImage =
+        input.promptImage?.trim() ||
+        env["RUNWAY_DEFAULT_PROMPT_IMAGE"]?.trim() ||
+        (isLoopbackHttpUrl(provider.endpoint) ? "https://ntwrk.party/assets/video-keyframe.png" : "");
+      if (!promptImage) {
+        throw new PreSettlementPaidDispatchError(
+          "Runway image_to_video requires promptImage (or RUNWAY_DEFAULT_PROMPT_IMAGE).",
+        );
+      }
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          authorization: `Bearer ${env["RUNWAY_API_KEY"] ?? env["RUNWAYML_API_SECRET"] ?? ""}`,
+          "x-runway-version": "2024-11-06",
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          model: input.modelName ?? "gen4_turbo",
+          promptImage,
+          promptText: input.promptOrScript,
+          duration: input.durationSec > 5 ? 10 : 5,
+          ratio: input.aspectRatio === "16:9" ? "1280:720" : "720:1280",
+        },
+      );
+      if (!res.ok) throwProviderHttpError("Runway", res.status);
+      const ref =
+        typeof res.json["id"] === "string" ? res.json["id"] : `runway:${idempotencyKey}`;
+      return { externalRef: ref, data: res.json };
+    }
+
+    if (provider.id === "heygen") {
+      const avatarId = input.avatarId?.trim() || env["HEYGEN_AVATAR_ID"]?.trim() || "Angela-inblackskirt-20220820";
+      const voiceId = input.voiceId?.trim() || env["HEYGEN_VOICE_ID"]?.trim() || "1bd001e7e50f421d891986aad5158bc8";
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          "x-api-key": env["HEYGEN_API_KEY"] ?? "",
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          video_inputs: [
+            {
+              character: {
+                type: "avatar",
+                avatar_id: avatarId,
+                avatar_style: "normal",
+              },
+              voice: {
+                type: "text",
+                input_text: input.promptOrScript,
+                voice_id: voiceId,
+              },
+            },
+          ],
+          dimension:
+            input.aspectRatio === "16:9"
+              ? { width: 1280, height: 720 }
+              : { width: 720, height: 1280 },
+        },
+      );
+      if (!res.ok) throwProviderHttpError("HeyGen", res.status);
+      const dataObj =
+        res.json["data"] && typeof res.json["data"] === "object"
+          ? (res.json["data"] as Record<string, unknown>)
+          : res.json;
+      const ref =
+        typeof dataObj["video_id"] === "string"
+          ? dataObj["video_id"]
+          : typeof res.json["video_id"] === "string"
+            ? res.json["video_id"]
+            : `heygen:${idempotencyKey}`;
+      return { externalRef: ref, data: res.json };
+    }
+
+    const klingAccessKey = env["KLING_ACCESS_KEY"]?.trim() ?? "";
+    const klingSecretKey = env["KLING_SECRET_KEY"]?.trim() ?? "";
+    const klingToken =
+      klingAccessKey && klingSecretKey
+        ? signKlingJwt(klingAccessKey, klingSecretKey, runtime?.clock?.now() ?? 0)
+        : env["KLING_API_KEY"]?.trim() ?? "";
     const res = await requestJson(
       fetchFn,
       "POST",
       provider.endpoint,
       {
-        authorization: `Bearer ${env["KLING_API_KEY"] ?? ""}`,
+        authorization: `Bearer ${klingToken}`,
         "idempotency-key": idempotencyKey,
       },
       {
-        model_name: input.modelName ?? "kling-v1-6",
+        model_name: input.modelName ?? env["KLING_MODEL_NAME"] ?? "kling-v2-6",
         prompt: input.promptOrScript,
         duration: input.durationSec > 5 ? "10" : "5",
         aspect_ratio: input.aspectRatio ?? "9:16",
@@ -2350,18 +2797,25 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
     memo: input.memo,
     currency: "usd",
   }),
-  async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn) {
+  async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn, runtime) {
     if (provider.id === "stripe_connect") {
       const form = new URLSearchParams({
         amount: String(authorizedAmountCents),
         currency: "usd",
         destination: input.recipientId,
         description: input.memo,
+        "metadata[idempotencyKey]": idempotencyKey,
       });
+      if (runtime?.campaignId) {
+        form.set("metadata[campaignId]", runtime.campaignId);
+      }
+      if (runtime?.taskId) {
+        form.set("metadata[taskId]", runtime.taskId);
+      }
       const res = await fetchFn(provider.endpoint, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${env["STRIPE_SECRET_KEY"] ?? ""}`,
+          authorization: `Bearer ${mockOrEnvKey(env, "STRIPE_SECRET_KEY", provider.endpoint, "sk_test_mock")}`,
           "idempotency-key": idempotencyKey,
           "content-type": "application/x-www-form-urlencoded",
         },
@@ -2380,16 +2834,25 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
       input.fundingSourceId?.trim() ||
       env["TREMENDOUS_FUNDING_SOURCE_ID"]?.trim() ||
       "BALANCE";
+    const campaignId = env["TREMENDOUS_CAMPAIGN_ID"]?.trim();
     const products =
       input.products && input.products.length > 0
         ? input.products
         : DEFAULT_TREMENDOUS_PRODUCTS;
+    const tremendousKey = mockOrEnvKey(env, "TREMENDOUS_API_KEY", provider.endpoint, "mock-tremendous-key");
+    const isSandbox =
+      !isLoopbackHttpUrl(provider.endpoint) &&
+      (env["TREMENDOUS_ENV"]?.trim().toLowerCase() === "sandbox" ||
+        tremendousKey.trim().startsWith("TEST_"));
+    const tremendousEndpoint = isSandbox
+      ? provider.endpoint.replace("https://api.tremendous.com", "https://testflight.tremendous.com")
+      : provider.endpoint;
     const res = await requestJson(
       fetchFn,
       "POST",
-      provider.endpoint,
+      tremendousEndpoint,
       {
-        authorization: `Bearer ${env["TREMENDOUS_API_KEY"] ?? ""}`,
+        authorization: `Bearer ${tremendousKey}`,
         "idempotency-key": idempotencyKey,
       },
       {
@@ -2402,7 +2865,9 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
             denomination: Number((authorizedAmountCents / 100).toFixed(2)),
             currency_code: "USD",
           },
-          products,
+          ...(campaignId && (!input.products || input.products.length === 0)
+            ? { campaign_id: campaignId }
+            : { products }),
           recipient: {
             name: input.recipientName,
             email: input.recipientEmail,
@@ -2486,6 +2951,8 @@ const ENRICHMENT_DEF: AdapterDefinition<ApolloEnrichmentInput> = {
         email: input.email,
         reveal_personal_emails: false,
         reveal_phone_number: false,
+        run_waterfall_email: false,
+        run_waterfall_phone: false,
       },
     );
     if (!res.ok) throwProviderHttpError("Apollo", res.status);

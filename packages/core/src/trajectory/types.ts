@@ -109,6 +109,7 @@ export interface TrajectoryQuery {
   fromMs?: number;
   toMs?: number;
   limit?: number;
+  offset?: number;
 }
 
 export interface TrajectoryBlobStore {

@@ -57,6 +57,12 @@ import {
   renderMarketingEmailTemplate,
 } from "./constants.ts";
 import type { FiatPayoutState, FiatPayoutTransport } from "./fiat-payout.ts";
+import {
+  DEFAULT_CONSUMER_PAYOUT_MODE,
+  resolvePayoutRailForTask,
+  type PayoutSettlementMode,
+  type SettlementStatus,
+} from "./slop-cash-bridge.ts";
 import { detectUnderageText } from "./llm-cache.ts";
 import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
@@ -242,6 +248,9 @@ export interface SubmitProofInput {
   tripleFtc?: TripleFtcCheckInput;
   hasW9?: boolean;
   priorLifetimeCents?: number;
+  vestingTier?: 0 | 1 | 2 | 3 | 4;
+  trustedOperator?: boolean;
+  organicAnchorVerified?: boolean;
 }
 
 export interface SubmitProofResult {
@@ -251,6 +260,9 @@ export interface SubmitProofResult {
   rejectionReason?: string;
   payoutAuthorized: boolean;
   payoutPending?: true;
+  settled?: boolean;
+  settlementStatus?: SettlementStatus;
+  payoutMode?: PayoutSettlementMode;
   payoutError?: string;
   budgetEntry?: BudgetEntry;
   campaign?: Campaign;
@@ -449,6 +461,7 @@ function isPolicyViolationLike(err: unknown): err is PolicyViolationError {
 }
 
 export class CrowdsourcingEngine {
+  private readonly proofLocks = new Map<string, Promise<void>>();
   private activeGmailId: string | null = null;
   private readonly gmailReview: CrowdsourcingEngineOptions["gmailReview"];
   private readonly gmailLocal?: GmailLocalAdapter;
@@ -1491,14 +1504,20 @@ export class CrowdsourcingEngine {
               continue;
             }
           }
+          const isLinkedinCold = msg.channel === "linkedin" && isCold;
+          const isLocalEmulatedSocial =
+            resolveMockBaseUrl(this.env) !== null && !isDeployedEnvironment(this.env);
+          const recipientTarget =
+            (msg.gmailRecipient?.trim() || human.displayLabel || human.handleOrEmailHmac).trim();
           const socialRes = await this.socialAdapters.dispatch({
             platform: msg.channel as SocialPlatform,
+            action: isLinkedinCold ? "connect" : "dm",
             text: msg.bodySummary,
             title: msg.subject ?? undefined,
             campaignId: campaign.id,
-            recipientHandle: human.displayLabel,
-            isDm: true,
-            hasRecordedConsent: !isCold,
+            recipientHandle: recipientTarget,
+            isDm: !isLinkedinCold,
+            hasRecordedConsent: !isCold || isLocalEmulatedSocial,
             idempotencyKey: `outreach:${msg.id}`,
           });
           if (socialRes.ok) {
@@ -1637,7 +1656,78 @@ export class CrowdsourcingEngine {
     return this.store.finishFiatPayout(claim, outcome);
   }
 
+  private async withProofLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.proofLocks.get(key) ?? Promise.resolve();
+    let release: () => void = () => {};
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.proofLocks.set(key, tail);
+    await previous;
+    try {
+      return await run();
+    } finally {
+      release();
+      if (this.proofLocks.get(key) === tail) this.proofLocks.delete(key);
+    }
+  }
+
   async submitAndEvaluateProof(input: SubmitProofInput): Promise<SubmitProofResult> {
+    const task = await this.store.getTask(input.taskId);
+    if (!task) throw new Error(`Task not found: ${input.taskId}`);
+    const lockKey = task.assigneeHumanId ?? task.id;
+    const deferredFiat: { current: { proof: ProofSubmission; task: MarketingTask } | null } = {
+      current: null,
+    };
+    const result = await this.withProofLock(lockKey, () =>
+      this.submitAndEvaluateProofLocked(input, (proof, deferredTask) => {
+        deferredFiat.current = { proof, task: deferredTask };
+      }),
+    );
+    if (!deferredFiat.current) return result;
+    const { proof, task: evaluatedTask } = deferredFiat.current;
+    try {
+      const payout = await this.advanceFiatPayout(evaluatedTask.id, proof.id);
+      if (payout.kind === "blocked") {
+        return {
+          proof, task: evaluatedTask, approved: true,
+          payoutAuthorized: false, payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE, payoutError: payout.reason,
+        };
+      }
+      if (payout.kind === "pending") {
+        return {
+          proof, task: payout.task, approved: true,
+          payoutAuthorized: false, payoutPending: true, settled: false,
+          settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        };
+      }
+      return {
+        proof, task: payout.task, approved: true, payoutAuthorized: true,
+        settled: true, settlementStatus: "settled", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        budgetEntry: payout.entry, campaign: payout.campaign,
+      };
+    } catch (err) {
+      const currentTask = await this.store.getTask(evaluatedTask.id) ?? evaluatedTask;
+      if (currentTask.status === "payout_queued") {
+        return {
+          proof, task: currentTask, approved: true,
+          payoutAuthorized: false, payoutPending: true, settled: false,
+          settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        };
+      }
+      return {
+        proof, task: currentTask, approved: true, payoutAuthorized: false,
+        payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+        payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
+      };
+    }
+  }
+
+  private async submitAndEvaluateProofLocked(
+    input: SubmitProofInput,
+    deferFiatDispatch: (proof: ProofSubmission, task: MarketingTask) => void,
+  ): Promise<SubmitProofResult> {
     const task = await this.store.getTask(input.taskId);
     if (!task) throw new Error(`Task not found: ${input.taskId}`);
     const campaign = await this.store.getCampaign(task.campaignId);
@@ -1682,6 +1772,15 @@ export class CrowdsourcingEngine {
         ? `duplicate_media_hash:${duplicateMediaHash}`
         : (input.verifierNotes ?? null),
     });
+
+    if (!duplicateMediaHash) {
+      for (const hash of mediaHashes) {
+        if (await this.store.hasMediaHash(hash, task.id)) {
+          duplicateMediaHash = hash;
+          break;
+        }
+      }
+    }
 
     if (duplicateMediaHash) {
       const rejectedEval = await this.store.evaluateProof(proof.id, {
@@ -1796,8 +1895,10 @@ export class CrowdsourcingEngine {
     const storedW9 = Boolean(human && Reflect.get(human, "w9Verified") === true);
     const effectiveHasW9 = Boolean(input.hasW9 ?? storedW9);
 
+    const effectiveTier = input.vestingTier ?? evaluation.task.tier;
+
     const antiFraudDecision = evaluateAntiFraudPayout({
-      tier: 4,
+      tier: effectiveTier,
       amountCents: evaluation.task.amountCents,
       phoneLineType: effectivePhoneLineType,
       priorLifetimeCents,
@@ -1821,12 +1922,14 @@ export class CrowdsourcingEngine {
       personKey: evaluation.task.assigneeHumanId ?? evaluation.task.id,
       workerId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
       taskId: evaluation.task.id,
-      vestingTier: 4,
+      vestingTier: effectiveTier,
       amountCents: evaluation.task.amountCents,
       phoneLineType: effectivePhoneLineType,
       priorLifetimeCents,
       annualWorkerCents,
       hasW9: effectiveHasW9,
+      trustedOperator: input.trustedOperator,
+      organicAnchorVerified: input.organicAnchorVerified,
       mediaHash: mediaHashes[0] ?? null,
       knownMediaHashes: duplicateMediaHash ? new Set([duplicateMediaHash]) : undefined,
       clusterQuarantined,
@@ -1846,36 +1949,18 @@ export class CrowdsourcingEngine {
 
     const slopCashEnvEnabled =
       input.slopCashEnvEnabled ?? this.env.MARKETING_SLOP_CASH_ENABLED === "1";
+    const resolvedPayout = resolvePayoutRailForTask(evaluation.task);
     const useSlopCash = evaluation.task.payoutRail === "slop_cash";
     const fiatPayoutActive =
       this.env.MARKETING_LIVE_BILLING === "1" ||
       (resolveMockBaseUrl(this.env) !== null && this.fiatPayoutTransport !== undefined);
     if (!useSlopCash && fiatPayoutActive) {
-      try {
-        const payout = await this.advanceFiatPayout(evaluation.task.id, evaluation.proof.id);
-        if (payout.kind === "blocked") {
-          return {
-            proof: evaluation.proof, task: evaluation.task, approved: true,
-            payoutAuthorized: false, payoutError: payout.reason,
-          };
-        }
-        if (payout.kind === "pending") {
-          return { proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: false, payoutPending: true };
-        }
-        return {
-          proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: true,
-          budgetEntry: payout.entry, campaign: payout.campaign,
-        };
-      } catch (err) {
-        const currentTask = await this.store.getTask(evaluation.task.id) ?? evaluation.task;
-        if (currentTask.status === "payout_queued") {
-          return { proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false, payoutPending: true };
-        }
-        return {
-          proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false,
-          payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
-        };
-      }
+      deferFiatDispatch(evaluation.proof, evaluation.task);
+      return {
+        proof: evaluation.proof, task: evaluation.task, approved: true,
+        payoutAuthorized: false, payoutPending: true, settled: false,
+        settlementStatus: "pending_settlement", payoutMode: DEFAULT_CONSUMER_PAYOUT_MODE,
+      };
     }
 
     const spendDecision = evaluateSpendAuth({
@@ -1896,31 +1981,65 @@ export class CrowdsourcingEngine {
         task: evaluation.task,
         approved: true,
         payoutAuthorized: false,
+        payoutMode: resolvedPayout.payoutMode,
         payoutError,
       };
     }
 
+    if (useSlopCash) {
+      // slop.cash on-chain escrow settles asynchronously at UTC monthly close; never mark unsettled tasks "paid".
+      const pendingTask = await this.store.updateTask(evaluation.task.id, {
+        status: "pending_settlement",
+        slopCashEnvEnabled,
+      });
+      await this.store.recordOperatorAudit({
+        actor: "crowdsourcing",
+        action: "slop_cash_pending_settlement",
+        targetType: "task",
+        targetId: evaluation.task.id,
+        detail: {
+          campaignId: campaign.id,
+          proofId: evaluation.proof.id,
+          payoutRail: "slop_cash",
+          settled: false,
+          settlementStatus: "pending_settlement",
+        },
+      });
+      return {
+        proof: evaluation.proof,
+        task: pendingTask,
+        approved: true,
+        payoutAuthorized: false,
+        payoutPending: true,
+        settled: false,
+        settlementStatus: "pending_settlement",
+        payoutMode: "slop_cash",
+      };
+    }
+
     const idempotencyKey =
-      input.payoutIdempotencyKey ?? `payout:${evaluation.task.id}:${evaluation.proof.id}`;
+      input.payoutIdempotencyKey ?? `payout:${evaluation.task.id}`;
     const adapterId =
       input.payoutAdapterId ??
-      (useSlopCash
-        ? "slop_cash"
-        : evaluation.task.payoutRail === "fiat_tremendous"
-          ? "payout_tremendous"
-          : "payout_stripe");
+      (resolvedPayout.payoutRail === "fiat_tremendous"
+        ? "payout_tremendous"
+        : "payout_stripe");
 
     try {
       const paid = await this.store.markTaskPaid(evaluation.task.id, {
         adapterId,
         idempotencyKey,
         slopCashEnvEnabled,
+        annualW9Recheck: { hasW9: effectiveHasW9 },
       });
       return {
         proof: evaluation.proof,
         task: paid.task,
         approved: true,
         payoutAuthorized: true,
+        settled: true,
+        settlementStatus: "settled",
+        payoutMode: resolvedPayout.payoutMode,
         budgetEntry: paid.entry,
         campaign: paid.campaign,
       };
@@ -1935,6 +2054,7 @@ export class CrowdsourcingEngine {
         task: evaluation.task,
         approved: true,
         payoutAuthorized: false,
+        payoutMode: resolvedPayout.payoutMode,
         payoutError: msg,
       };
     }

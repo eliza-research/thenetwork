@@ -269,6 +269,18 @@ describe("strict explanation-before-verdict enforcement", () => {
     };
     expect(parseDeepVerdict(inOrder, ["P1", "P2"]).reasoningFirst).toBe(true);
   });
+
+      test("parseVerdict rejects non-number scores and an empty match_probability", () => {
+        const base = {
+          reasoning: "Both climb.",
+          fit: 4, mutual_value: 4, capacity_realism: 4, timing: 4, social_comfort: 4, red_flags: 1, certainty: 4,
+          dealbreaker: false, verdict: "yes", match_probability: 0.8, why: { P1: "Climb together.", P2: "Climb together." },
+        };
+        expect(() => parseVerdict({ ...base, fit: true }, refs)).toThrow(/fit must be a number 1-5/);
+        expect(() => parseVerdict({ ...base, fit: [4] }, refs)).toThrow(/fit must be a number 1-5/);
+        expect(() => parseVerdict({ ...base, match_probability: "" }, refs)).toThrow(/match_probability must be a probability 0-1/);
+        expect(parseVerdict({ ...base, fit: "4", match_probability: "0.8" }, refs).matchProbability).toBe(0.8);
+      });
 });
 
 describe("slop extract steady-state selfAge gating and peon criteria copy", () => {
@@ -370,5 +382,13 @@ describe("packetSuspect folds obfuscated instruction text", () => {
         { ref: "P2", role: "participant", firstName: "Grace", age: 31, minor: false, told: "You both like climbing." },
       ],
     }), names)).toBe(false);
+  });
+});
+
+describe("stableStringify non-finite numbers", () => {
+  test("Infinity, -Infinity, NaN and null hash differently", () => {
+    const forms = [Infinity, -Infinity, NaN, null].map(v => stableStringify({ lambda: { paused: v } }));
+    expect(new Set(forms).size).toBe(forms.length);
+    expect(stableStringify({ a: [Infinity] })).not.toBe(stableStringify({ a: ["Infinity"] }));
   });
 });

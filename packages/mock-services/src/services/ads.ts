@@ -129,10 +129,22 @@ export async function handleAdsRequest(
   const body = req.method === "GET" || req.method === "HEAD" ? {} : await parseJsonBody(req);
 
   if (shortPlatform === "meta") {
-    const campMatch = /^\/v21\.0\/act_([^/]+)\/(campaigns|adsets)$/.exec(subPath);
+    const campMatch = /^\/v\d+\.\d+\/act_([^/]+)\/(campaigns|adsets)$/.exec(subPath);
     if (req.method === "POST" && campMatch) {
       const accountId = campMatch[1]!;
-      const id = ctx.registry.nextId(ctx.state, "meta_c");
+      const kind = campMatch[2]!;
+      if (kind === "campaigns" && body.special_ad_categories !== undefined && !Array.isArray(body.special_ad_categories)) {
+        return {
+          service,
+          response: jsonResponse(
+            { error: { code: 100, type: "OAuthException", message: "(#100) special_ad_categories must be an array" } },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      const id = ctx.registry.nextId(ctx.state, kind === "adsets" ? "meta_as" : "meta_c");
       const campaign: AdCampaignState = {
         id,
         platform: "meta_ads",
@@ -152,10 +164,18 @@ export async function handleAdsRequest(
         createdAtMs: nowMs,
       };
       ctx.state.adCampaigns.set(id, campaign);
-      return { service, response: jsonResponse({ id, success: true }, 200, headers), responseSummary: { id }, rateLimit: rateMeta };
+      const specialAdCategories = Array.isArray(body.special_ad_categories)
+        ? body.special_ad_categories.map(String)
+        : [];
+      return {
+        service,
+        response: jsonResponse({ id, success: true, special_ad_categories: specialAdCategories }, 200, headers),
+        responseSummary: { id, special_ad_categories: specialAdCategories },
+        rateLimit: rateMeta,
+      };
     }
 
-    const insightMatch = /^\/v21\.0\/act_([^/]+)\/insights$/.exec(subPath);
+    const insightMatch = /^\/v\d+\.\d+\/act_([^/]+)\/insights$/.exec(subPath);
     if (req.method === "GET" && insightMatch) {
       const accountId = insightMatch[1]!;
       const rows = [...ctx.state.adCampaigns.values()]
@@ -174,12 +194,26 @@ export async function handleAdsRequest(
       return { service, response: jsonResponse({ data: rows }, 200, headers), rateLimit: rateMeta };
     }
 
-    const capiMatch = /^\/v21\.0\/([^/]+)\/events$/.exec(subPath);
+    const capiMatch = /^\/v\d+\.\d+\/([^/]+)\/events$/.exec(subPath);
     if (req.method === "POST" && capiMatch) {
       const pixelId = capiMatch[1]!;
       const events = Array.isArray(body.data) ? body.data : [];
       const attributed: string[] = [];
       for (const ev of events) {
+        if (ev && typeof ev === "object" && !Array.isArray(ev)) {
+          const evObj = ev as Record<string, unknown>;
+          if (evObj.action_source !== undefined && (typeof evObj.action_source !== "string" || !evObj.action_source.trim())) {
+            return {
+              service,
+              response: jsonResponse(
+                { error: { code: 100, type: "OAuthException", message: "(#100) Invalid parameter: action_source must be a non-empty string" } },
+                400,
+                headers,
+              ),
+              rateLimit: rateMeta,
+            };
+          }
+        }
         const cid = incrementPlatformConversions(ctx, "meta_ads", 1, ev);
         if (cid) attributed.push(cid);
         ctx.state.adConversions.push({ platform: "meta_ads", pixelId, campaignId: cid, atMs: nowMs, event: ev });
@@ -198,7 +232,7 @@ export async function handleAdsRequest(
       };
     }
 
-    const updateMatch = /^\/v21\.0\/([^/]+)$/.exec(subPath);
+    const updateMatch = /^\/v\d+\.\d+\/([^/]+)$/.exec(subPath);
     if (req.method === "POST" && updateMatch) {
       const campaignId = decodeURIComponent(updateMatch[1]!);
       const campaign = ctx.state.adCampaigns.get(campaignId);
@@ -222,10 +256,27 @@ export async function handleAdsRequest(
   }
 
   if (shortPlatform === "google") {
-    const mutateMatch = /^\/v18\/customers\/([^/]+)\/campaigns:mutate$/.exec(subPath);
+    const budgetMutateMatch = /^\/v\d+\/customers\/([^/]+)\/campaignBudgets:mutate$/.exec(subPath);
+    if (req.method === "POST" && budgetMutateMatch) {
+      const customerId = budgetMutateMatch[1]!;
+      const ops = Array.isArray(body.operations) ? (body.operations as Array<Record<string, unknown>>) : [];
+      const results = (ops.length > 0 ? ops : [body]).map(() => {
+        const budgetId = ctx.registry.nextId(ctx.state, "gads_b");
+        return { resourceName: `customers/${customerId}/campaignBudgets/${budgetId}` };
+      });
+      return {
+        service,
+        response: jsonResponse({ results }, 200, headers),
+        responseSummary: { budgetsCreated: results.length },
+        rateLimit: rateMeta,
+      };
+    }
+
+    const mutateMatch = /^\/v\d+\/customers\/([^/]+)\/(?:campaigns|googleAds):mutate$/.exec(subPath);
     if (req.method === "POST" && mutateMatch) {
       const customerId = mutateMatch[1]!;
       const ops = Array.isArray(body.operations) ? (body.operations as Array<Record<string, unknown>>) : [];
+      const mutateOps = Array.isArray(body.mutateOperations) ? (body.mutateOperations as Array<Record<string, unknown>>) : [];
       const firstUpdate = ops[0]?.update as Record<string, unknown> | undefined;
       if (firstUpdate && typeof firstUpdate.resourceName === "string") {
         const resourceMatch = /^customers\/([^/]+)\/campaigns\/([^/]+)$/.exec(firstUpdate.resourceName);
@@ -244,8 +295,19 @@ export async function handleAdsRequest(
         };
       }
       const id = ctx.registry.nextId(ctx.state, "gads_c");
-      const firstCreate = (ops[0]?.create as Record<string, unknown> | undefined) ?? body;
-      const budgetMicros = numField(firstCreate, "budgetMicros", 0) || numField(firstCreate, "budget_micros", 0);
+      const atomicBudgetOp = mutateOps.find((op) => op.campaignBudgetOperation && typeof op.campaignBudgetOperation === "object");
+      const atomicCampaignOp = mutateOps.find((op) => op.campaignOperation && typeof op.campaignOperation === "object");
+      const atomicBudgetCreate = (atomicBudgetOp?.campaignBudgetOperation as Record<string, unknown> | undefined)?.create as Record<string, unknown> | undefined;
+      const atomicCampaignCreate = (atomicCampaignOp?.campaignOperation as Record<string, unknown> | undefined)?.create as Record<string, unknown> | undefined;
+      const firstCreate =
+        atomicCampaignCreate ??
+        (ops[0]?.create as Record<string, unknown> | undefined) ??
+        body;
+      const budgetMicros =
+        numField(atomicBudgetCreate ?? {}, "amountMicros", 0) ||
+        Number(atomicBudgetCreate?.amountMicros ?? 0) ||
+        numField(firstCreate, "budgetMicros", 0) ||
+        numField(firstCreate, "budget_micros", 0);
       const dailyBudgetCents = budgetMicros > 0
         ? Math.max(100, Math.round(budgetMicros / 10_000))
         : Math.max(100, numField(firstCreate, "daily_budget_cents", 6000));
@@ -269,22 +331,35 @@ export async function handleAdsRequest(
       };
       ctx.state.adCampaigns.set(id, campaign);
       const resourceName = `customers/${customerId}/campaigns/${id}`;
+      const respPayload = mutateOps.length > 0
+        ? {
+            mutateOperationResponses: [
+              ...(atomicBudgetCreate ? [{ campaignBudgetResult: { resourceName: `customers/${customerId}/campaignBudgets/${ctx.registry.nextId(ctx.state, "gads_b")}` } }] : []),
+              { campaignResult: { resourceName } },
+            ],
+            results: [{ resourceName }],
+          }
+        : { results: [{ resourceName }] };
       return {
         service,
-        response: jsonResponse({ results: [{ resourceName }] }, 200, headers),
+        response: jsonResponse(respPayload, 200, headers),
         responseSummary: { id, resourceName, dailyBudgetCents },
         rateLimit: rateMeta,
       };
     }
 
-    const searchStreamMatch = /^\/v18\/customers\/([^/]+)\/googleAds:(searchStream|search)$/.exec(subPath);
+    const searchStreamMatch = /^\/v\d+\/customers\/([^/]+)\/googleAds:(searchStream|search)$/.exec(subPath);
     if (req.method === "POST" && searchStreamMatch) {
       const customerId = searchStreamMatch[1]!;
       const mode = searchStreamMatch[2]!;
       const results = [...ctx.state.adCampaigns.values()]
         .filter((c) => c.platform === "google_ads" && c.accountId === customerId)
         .map((c) => ({
-          campaign: { id: c.id, name: c.name, status: c.status },
+          campaign: {
+            id: c.id,
+            name: c.name,
+            status: c.status === "ACTIVE" ? "ENABLED" : c.status,
+          },
           campaignBudget: { amountMicros: String(c.dailyBudgetCents * 10_000) },
           metrics: {
             impressions: String(c.impressions),
@@ -297,7 +372,7 @@ export async function handleAdsRequest(
       return { service, response: jsonResponse(payload, 200, headers), rateLimit: rateMeta };
     }
 
-    const convMatch = /^\/v18\/customers\/([^/:]+):uploadClickConversions$/.exec(subPath);
+    const convMatch = /^\/v\d+\/customers\/([^/:]+):uploadClickConversions$/.exec(subPath);
     if (req.method === "POST" && convMatch) {
       const customerId = convMatch[1]!;
       const conversions = Array.isArray(body.conversions)
@@ -319,7 +394,23 @@ export async function handleAdsRequest(
       });
       return {
         service,
-        response: jsonResponse({ results: conversions.map((_, i) => ({ index: i, status: "UPLOADED" })), attributed_campaigns: attributed }, 200, headers),
+        response: jsonResponse(
+          {
+            results: conversions.map((conv, i) => {
+              const cObj = conv && typeof conv === "object" && !Array.isArray(conv) ? (conv as Record<string, unknown>) : {};
+              return {
+                index: i,
+                status: "UPLOADED",
+                ...(typeof cObj.gclid === "string" ? { gclid: cObj.gclid } : {}),
+                ...(typeof cObj.conversionAction === "string" ? { conversionAction: cObj.conversionAction } : {}),
+                ...(typeof cObj.conversionDateTime === "string" ? { conversionDateTime: cObj.conversionDateTime } : {}),
+              };
+            }),
+            attributed_campaigns: attributed,
+          },
+          200,
+          headers,
+        ),
         responseSummary: { uploaded: conversions.length },
         rateLimit: rateMeta,
         ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
@@ -331,7 +422,7 @@ export async function handleAdsRequest(
     const normSub = subPath.replace(/^\/v1\.3(?=\/open_api\/v1\.3\/)/, "").replace(/^\/v1\.3\//, "/open_api/v1.3/");
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/create" || normSub === "/campaign/create")) {
       const id = ctx.registry.nextId(ctx.state, "ttads_c");
-      const advId = strField(body, "advertiser_id", "adv_default");
+      const advId = strField(body, "advertiser_id", "").trim() || "adv_default";
       const campaign: AdCampaignState = {
         id,
         platform: "tiktok_ads",
@@ -355,8 +446,9 @@ export async function handleAdsRequest(
     }
 
     if ((req.method === "GET" || req.method === "POST") && normSub === "/open_api/v1.3/report/integrated/get") {
+      const advId = url.searchParams.get("advertiser_id")?.trim() || strField(body, "advertiser_id", "").trim();
       const list = [...ctx.state.adCampaigns.values()]
-        .filter((c) => c.platform === "tiktok_ads")
+        .filter((c) => c.platform === "tiktok_ads" && (!advId || c.accountId === advId))
         .map((c) => ({
           dimensions: { campaign_id: c.id },
           metrics: {
@@ -387,17 +479,22 @@ export async function handleAdsRequest(
 
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
       const ids = Array.isArray(body.campaign_ids) ? body.campaign_ids.map(String) : [];
+      const advId = strField(body, "advertiser_id", "").trim();
       const operationStatus = strField(body, "operation_status", "");
       const nextStatus =
         operationStatus === "DISABLE" ? "PAUSED" : operationStatus === "ENABLE" ? "ACTIVE" : null;
       if (nextStatus === null) {
         return { service, response: jsonResponse({ code: 40001, message: "Invalid operation_status" }, 400, headers), rateLimit: rateMeta };
       }
+      const camps: AdCampaignState[] = [];
       for (const cid of ids) {
         const camp = ctx.state.adCampaigns.get(cid);
-        if (!camp || camp.platform !== "tiktok_ads") {
+        if (!camp || camp.platform !== "tiktok_ads" || (advId && camp.accountId !== advId)) {
           return { service, response: jsonResponse({ code: 40001, message: `Campaign ${cid} not found` }, 404, headers), rateLimit: rateMeta };
         }
+        camps.push(camp);
+      }
+      for (const camp of camps) {
         camp.status = nextStatus;
       }
       return { service, response: jsonResponse({ code: 0, message: "OK", data: {} }, 200, headers), rateLimit: rateMeta };

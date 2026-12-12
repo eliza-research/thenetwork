@@ -376,8 +376,17 @@ export class PgOAuthStore implements OAuthStore {
   async forgetPhone(phoneKey: string, e164: string, app?: McpAppId) {
     return this.sql.begin(async tx => {
       // Wait for a locked approval before scanning grants, including any grant it just committed.
-      if (app) await tx`delete from oauth.auth_requests where e164 = ${e164} and app_id = ${app}`;
-      else await tx`delete from oauth.auth_requests where e164 = ${e164}`;
+      if (app) {
+        await tx`delete from oauth.auth_requests where e164 = ${e164} and app_id = ${app}`;
+        await tx`delete from oauth.auth_requests r
+          where r.app_id = ${app} and r.e164 is null and r.redirect_uri = ${FINISH_SIGNUP_REDIRECT_URI}
+            and exists (select 1 from oauth.grants g where g.id = r.code_challenge and g.app_id = r.app_id and g.client_id = r.client_id and g.phone_key = ${phoneKey})`;
+      } else {
+        await tx`delete from oauth.auth_requests where e164 = ${e164}`;
+        await tx`delete from oauth.auth_requests r
+          where r.e164 is null and r.redirect_uri = ${FINISH_SIGNUP_REDIRECT_URI}
+            and exists (select 1 from oauth.grants g where g.id = r.code_challenge and g.app_id = r.app_id and g.client_id = r.client_id and g.phone_key = ${phoneKey})`;
+      }
       const rows = app
         ? await tx`delete from oauth.grants where phone_key = ${phoneKey} and app_id = ${app} returning id`
         : await tx`delete from oauth.grants where phone_key = ${phoneKey} returning id`;
@@ -388,10 +397,10 @@ export class PgOAuthStore implements OAuthStore {
   async forgetPerson(personId: string, app?: McpAppId) {
     return this.sql.begin(async tx => {
       // Wait for any locked approval of this person before deleting the grants it might issue.
+      // Drafts created under this person's grants cascade with oauth.grants (grant_id references oauth.grants on delete cascade),
+      // so recycled/moved numbers whose new owners prepared drafts under their own grants stay untouched.
       if (app) await tx`delete from oauth.auth_requests where person_id = ${personId} and app_id = ${app}`;
       else await tx`delete from oauth.auth_requests where person_id = ${personId}`;
-      await tx`delete from oauth.signup_drafts d using oauth.grants g where g.person_id = ${personId} and d.phone_key = g.phone_key
-        and (${app ?? null}::text is null or d.app_id = ${app ?? null})`;
       const rows = app
         ? await tx`delete from oauth.grants where person_id = ${personId} and app_id = ${app} returning *`
         : await tx`delete from oauth.grants where person_id = ${personId} returning *`;

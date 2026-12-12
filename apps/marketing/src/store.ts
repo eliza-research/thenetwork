@@ -488,6 +488,7 @@ export interface AuthorizeSpendInput {
   slopCashEnvEnabled?: boolean;
   taskKind?: TaskKind;
   fromReserve?: boolean;
+  allowUnarmedMockTwin?: boolean;
 }
 
 export interface AuthorizeSpendResult {
@@ -502,6 +503,7 @@ export interface MarkTaskPaidOptions {
   externalRef?: string | null;
   slopCashEnvEnabled?: boolean;
   fromReserve?: boolean;
+  annualW9Recheck?: { hasW9: boolean };
 }
 
 export interface UpsertSlopCashHookInput {
@@ -867,6 +869,7 @@ interface ApolloCreditHoldInput {
   costCents: number;
   dailyCreditCap: number;
   monthlyCreditCap: number;
+  allowUnarmedMockTwin?: boolean;
 }
 
 type ApolloCreditAdmission =
@@ -1164,7 +1167,21 @@ export interface MarketingStore {
     contactHashes?: readonly string[];
     contactEmail?: string | null;
     reason?: string;
+    markStopped?: boolean;
   }, db?: SQL): Promise<number>;
+  resolveCrossChannelContact?(opts: {
+    humanIds?: readonly string[];
+    contactHashes?: readonly string[];
+    contactEmail?: string | null;
+    handleHint?: string | null;
+  }): Promise<{
+    humanIds: string[];
+    contactHashes: string[];
+    emails: string[];
+    platformPhoneHashes: string[];
+    vipIds: string[];
+    bdDealIds: string[];
+  }>;
   incrementQrBatchStats(
     batchCode: string,
     delta: { scans?: number; verifiedSignups?: number },
@@ -1403,6 +1420,7 @@ const HIRED_OR_LATER_STATUSES: ReadonlySet<TaskStatus> = new Set([
   "proof_submitted",
   "proof_verified",
   "payout_queued",
+  "pending_settlement",
   "paid",
 ]);
 
@@ -2756,21 +2774,9 @@ export class MemoryMarketingStore implements MarketingStore {
       .sort(sortProofsVerifiedFirst);
     if (task.tier === 4) assertNoMinorWorkerDecision(this.hasMinorWorkerDecision(human));
     assertProofAndAdultForPayoutPolicy(task, proofs[0] ?? null, human);
-
-    const { entry, campaign: updatedCampaign } = await this.authorizeSpend({
-      campaignId: task.campaignId,
-      taskId: task.id,
-      adapterId: opts.adapterId,
-      tier: task.tier,
-      amountCents: task.amountCents,
-      entryType: "commit",
-      idempotencyKey: opts.idempotencyKey,
-      externalRef: opts.externalRef ?? null,
-      useSlopCash: task.payoutRail === "slop_cash",
-      slopCashEnvEnabled: Boolean(opts.slopCashEnvEnabled),
-      taskKind: task.taskKind,
-      fromReserve: opts.fromReserve,
-    });
+    if (opts.annualW9Recheck) {
+      this.assertAnnualW9CapNow(task, human, opts.annualW9Recheck.hasW9);
+    }
 
     const paidTask: MarketingTask = {
       ...task,
@@ -2778,7 +2784,26 @@ export class MemoryMarketingStore implements MarketingStore {
       paidAt: isoNow(this.clock),
     };
     this.tasks.set(taskId, paidTask);
-    return { task: { ...paidTask }, entry, campaign: updatedCampaign };
+    try {
+      const { entry, campaign: updatedCampaign } = await this.authorizeSpend({
+        campaignId: task.campaignId,
+        taskId: task.id,
+        adapterId: opts.adapterId,
+        tier: task.tier,
+        amountCents: task.amountCents,
+        entryType: "commit",
+        idempotencyKey: opts.idempotencyKey,
+        externalRef: opts.externalRef ?? null,
+        useSlopCash: task.payoutRail === "slop_cash",
+        slopCashEnvEnabled: Boolean(opts.slopCashEnvEnabled),
+        taskKind: task.taskKind,
+        fromReserve: opts.fromReserve,
+      });
+      return { task: { ...paidTask }, entry, campaign: updatedCampaign };
+    } catch (err) {
+      this.tasks.set(taskId, task);
+      throw err;
+    }
   }
 
   createProof(input: CreateProofInput): Promise<ProofSubmission> {
@@ -3316,7 +3341,10 @@ export class MemoryMarketingStore implements MarketingStore {
     try {
       if (input.entryType === "reserve" || input.entryType === "commit") {
         assertSpendAuth({
-          campaign: effectiveCampaign,
+          campaign: {
+            ...effectiveCampaign,
+            billingArmed: effectiveCampaign.billingArmed || Boolean(input.allowUnarmedMockTwin),
+          },
           tier: input.tier,
           amountCents: input.amountCents,
           useSlopCash,
@@ -3888,7 +3916,7 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...next });
   }
 
-  getAnnualWorkerPaidCents(workerId: string, year: number): Promise<number> {
+  private annualPaidCentsNow(workerId: string, year: number): number {
     const startMs = Date.UTC(year, 0, 1);
     const endMs = Date.UTC(year + 1, 0, 1);
     let total = 0;
@@ -3904,7 +3932,41 @@ export class MemoryMarketingStore implements MarketingStore {
         if (ms >= startMs && ms < endMs) total += c.amountCents;
       }
     }
-    return Promise.resolve(total);
+    return total;
+  }
+
+  private annualApprovedClaimsCentsNow(workerId: string, year: number): number {
+    const startMs = Date.UTC(year, 0, 1);
+    const endMs = Date.UTC(year + 1, 0, 1);
+    let total = 0;
+    for (const c of this.antifraudClaims.values()) {
+      if (c.workerId === workerId && c.status === "approved") {
+        const ms = Date.parse(c.createdAt);
+        if (ms >= startMs && ms < endMs) total += Math.max(0, c.amountCents);
+      }
+    }
+    return total;
+  }
+
+  private assertAnnualW9CapNow(task: MarketingTask, human: HumanPartnerRecord | null, hasW9: boolean): void {
+    if (!human) return;
+    if (hasW9 || human.w9Verified) return;
+    const year = new Date(this.clock.now()).getUTCFullYear();
+    const annual = Math.max(
+      this.annualPaidCentsNow(human.id, year),
+      this.annualApprovedClaimsCentsNow(human.id, year),
+    );
+    if (annual + task.amountCents > w9AnnualThresholdCents) {
+      throw new PolicyViolationError(
+        "W9_REQUIRED",
+        "inv_antifraud_caps_respected",
+        `Worker ${human.id} annual paid ${annual}c plus ${task.amountCents}c exceeds the W-9 threshold ${w9AnnualThresholdCents}c without a verified W-9.`,
+      );
+    }
+  }
+
+  getAnnualWorkerPaidCents(workerId: string, year: number): Promise<number> {
+    return Promise.resolve(this.annualPaidCentsNow(workerId, year));
   }
 
   getLifetimePersonBonusCents(personKey: string): Promise<number> {
@@ -4424,6 +4486,7 @@ export class MemoryMarketingStore implements MarketingStore {
     contactHashes?: readonly string[];
     contactEmail?: string | null;
     reason?: string;
+    markStopped?: boolean;
   }): Promise<number> {
     const targetIds = new Set<string>(opts.humanIds ?? []);
     const hashes = new Set<string>();
@@ -4446,6 +4509,14 @@ export class MemoryMarketingStore implements MarketingStore {
         }
       }
     }
+    if (opts.markStopped !== false && targetIds.size > 0) {
+      for (const hid of targetIds) {
+        const existing = this.humans.get(hid);
+        if (existing && !existing.stopped) {
+          this.humans.set(hid, { ...existing, stopped: true });
+        }
+      }
+    }
     let cancelled = 0;
     for (const [id, record] of this.outreach.entries()) {
       const msg = record.message;
@@ -4465,6 +4536,99 @@ export class MemoryMarketingStore implements MarketingStore {
       }
     }
     return Promise.resolve(cancelled);
+  }
+
+  resolveCrossChannelContact(opts: {
+    humanIds?: readonly string[];
+    contactHashes?: readonly string[];
+    contactEmail?: string | null;
+    handleHint?: string | null;
+  }): Promise<{
+    humanIds: string[];
+    contactHashes: string[];
+    emails: string[];
+    platformPhoneHashes: string[];
+    vipIds: string[];
+    bdDealIds: string[];
+  }> {
+    const humanIds = new Set<string>(opts.humanIds ?? []);
+    const contactHashes = new Set<string>((opts.contactHashes ?? []).filter(Boolean));
+    const emails = new Set<string>();
+    const platformPhoneHashes = new Set<string>();
+    const vipIds = new Set<string>();
+    const bdDealIds = new Set<string>();
+    const normEmail = opts.contactEmail?.trim().toLowerCase() || null;
+    const normHint = opts.handleHint?.trim().toLowerCase().replace(/^@+/, "") || null;
+    if (normEmail) emails.add(normEmail);
+
+    const expandHumans = (): boolean => {
+      let grew = false;
+      for (const h of this.humans.values()) {
+        const phoneHash = this.humanPhoneHashes.get(h.id);
+        const platformHash = this.humanPlatformPhoneHashes.get(h.id);
+        const hEmail = h.contactEmail?.trim().toLowerCase() || null;
+        const matched =
+          humanIds.has(h.id) ||
+          contactHashes.has(h.handleOrEmailHmac) ||
+          (phoneHash ? contactHashes.has(phoneHash) : false) ||
+          (platformHash ? contactHashes.has(platformHash) : false) ||
+          (hEmail ? emails.has(hEmail) : false);
+        if (!matched) continue;
+        if (!humanIds.has(h.id)) {
+          humanIds.add(h.id);
+          grew = true;
+        }
+        if (h.handleOrEmailHmac && !contactHashes.has(h.handleOrEmailHmac)) {
+          contactHashes.add(h.handleOrEmailHmac);
+          grew = true;
+        }
+        if (phoneHash && !contactHashes.has(phoneHash)) {
+          contactHashes.add(phoneHash);
+          grew = true;
+        }
+        if (platformHash) {
+          if (!contactHashes.has(platformHash)) {
+            contactHashes.add(platformHash);
+            grew = true;
+          }
+          platformPhoneHashes.add(platformHash);
+        }
+        if (hEmail && !emails.has(hEmail)) {
+          emails.add(hEmail);
+          grew = true;
+        }
+      }
+      return grew;
+    };
+
+    expandHumans();
+    for (const v of this.vipProspects.values()) {
+      const vEmail = v.contactEmail?.trim().toLowerCase() || null;
+      const vSrc = v.publicSource?.trim().toLowerCase() || "";
+      const matched =
+        (vEmail ? emails.has(vEmail) : false) ||
+        (normHint && normHint.length >= 3 && vSrc.includes(normHint));
+      if (matched) {
+        vipIds.add(v.id);
+        if (vEmail) emails.add(vEmail);
+      }
+    }
+    expandHumans();
+    for (const d of this.bdDeals.values()) {
+      const dEmail = d.contactEmail?.trim().toLowerCase() || null;
+      if (dEmail && emails.has(dEmail)) {
+        bdDealIds.add(d.id);
+      }
+    }
+
+    return Promise.resolve({
+      humanIds: [...humanIds],
+      contactHashes: [...contactHashes],
+      emails: [...emails],
+      platformPhoneHashes: [...platformPhoneHashes],
+      vipIds: [...vipIds],
+      bdDealIds: [...bdDealIds],
+    });
   }
 
   incrementQrBatchStats(
@@ -4737,7 +4901,7 @@ export class MemoryMarketingStore implements MarketingStore {
     const denied = apolloHoldDenied(
       input,
       this.apolloCreditUsage(now),
-      !input.campaignId || campaign?.billingArmed === true,
+      !input.campaignId || campaign?.billingArmed === true || Boolean(input.allowUnarmedMockTwin),
       lockdown,
     );
     if (denied) return Promise.resolve({ kind: "blocked", reason: denied });
@@ -5631,7 +5795,11 @@ export class PgMarketingStore implements MarketingStore {
       dubShortUrl: asOptStr(r.short_url),
       payoutRail: payoutRailFromDb(asStr(r.payout_rail, "none"), meta),
       proofVerified: asBool(r.proof_verified),
-      status: asStr(r.status, "drafted") as TaskStatus,
+      status:
+        asStr(r.status, "drafted") === "payout_queued" &&
+        meta["logicalStatus"] === "pending_settlement"
+          ? "pending_settlement"
+          : (asStr(r.status, "drafted") as TaskStatus),
       createdAt: toIso(r.created_at),
       paidAt: toIsoOrNull(r.paid_at),
     };
@@ -6842,6 +7010,8 @@ export class PgMarketingStore implements MarketingStore {
 
       const now = new Date(this.clock.now());
       const id = input.id ?? this.idGen();
+      const dbStatus = status === "pending_settlement" ? "payout_queued" : status;
+      const metaJson = status === "pending_settlement" ? JSON.stringify({ logicalStatus: "pending_settlement" }) : "{}";
       const rows = await tx`
         insert into marketing.tasks (
           id, campaign_id, human_id, tier, task_kind, app_id, city, desire_lane, title, brief_text,
@@ -6854,7 +7024,7 @@ export class PgMarketingStore implements MarketingStore {
           ${input.title}, ${input.briefText}, ${input.vendorChannel},
           ${effectiveAge}, ${input.amountCents ?? 0}, ${input.qrBatchCode ?? null},
           ${input.dubShortUrl ?? null}, ${payoutRail}, false,
-          ${status}, '{}'::jsonb, ${now}, ${now}
+          ${dbStatus}, ${metaJson}::jsonb, ${now}, ${now}
         ) returning *
       `;
       return this.mapTask(firstRow(rows)!);
@@ -6948,6 +7118,7 @@ export class PgMarketingStore implements MarketingStore {
       }
 
       const now = new Date(this.clock.now());
+      const dbStatus = nextStatus === "pending_settlement" ? "payout_queued" : nextStatus;
       const rows = await tx`
         update marketing.tasks set
           title = ${patch.title ?? existing.title},
@@ -6959,7 +7130,11 @@ export class PgMarketingStore implements MarketingStore {
           short_url = ${patch.dubShortUrl !== undefined ? patch.dubShortUrl : existing.dubShortUrl},
           payout_rail = ${nextRail},
           proof_verified = ${patch.proofVerified ?? existing.proofVerified},
-          status = ${nextStatus},
+          status = ${dbStatus},
+          metadata = case
+            when ${nextStatus === "pending_settlement"} then coalesce(metadata, '{}'::jsonb) || '{"logicalStatus":"pending_settlement"}'::jsonb
+            else coalesce(metadata, '{}'::jsonb) - 'logicalStatus'
+          end,
           paid_at = ${patch.paidAt !== undefined ? (patch.paidAt ? new Date(patch.paidAt) : null) : (existing.paidAt ? new Date(existing.paidAt) : null)},
           updated_at = ${now}
         where id = ${id}
@@ -7047,7 +7222,11 @@ export class PgMarketingStore implements MarketingStore {
 
     if (input.entryType === "reserve" || input.entryType === "commit") {
       assertSpendAuth({
-        campaign: { ...campaign, dailySpentCents: fromReserve ? Math.max(daily, held + input.amountCents) : daily },
+        campaign: {
+          ...campaign,
+          billingArmed: campaign.billingArmed || Boolean(input.allowUnarmedMockTwin),
+          dailySpentCents: fromReserve ? Math.max(daily, held + input.amountCents) : daily,
+        },
         tier: input.tier,
         amountCents: input.amountCents,
         useSlopCash,
@@ -7192,6 +7371,9 @@ export class PgMarketingStore implements MarketingStore {
       `);
       const bestProof = proofRow ? this.mapProof(proofRow) : null;
       assertProofAndAdultForPayoutPolicy(task, bestProof, human);
+      if (opts.annualW9Recheck && task.assigneeHumanId) {
+        await this.assertAnnualW9CapInTx(tx, task, opts.annualW9Recheck.hasW9);
+      }
 
       const { entry, campaign } = await this.authorizeSpendInTx(tx, {
         campaignId: task.campaignId,
@@ -7221,6 +7403,51 @@ export class PgMarketingStore implements MarketingStore {
       `;
       return { task: this.mapTask(firstRow(paidTaskRows)!), entry, campaign };
     });
+  }
+
+  private async assertAnnualW9CapInTx(tx: SQL, task: MarketingTask, hasW9: boolean): Promise<void> {
+    const workerId = task.assigneeHumanId;
+    if (!workerId) return;
+    const workerRow = firstRow(await tx`select w9_verified from marketing.humans where id = ${workerId} for update`);
+    if (hasW9 || asBool(workerRow?.w9_verified)) return;
+    const nowYear = new Date(this.clock.now()).getUTCFullYear();
+    const yearStart = new Date(Date.UTC(nowYear, 0, 1));
+    const nextYearStart = new Date(Date.UTC(nowYear + 1, 0, 1));
+    const annualRow = firstRow(await tx`
+      select
+        (
+          coalesce((
+            select sum(amount_cents)::bigint from marketing.tasks
+            where human_id = ${workerId}
+              and status = 'paid'
+              and paid_at >= ${yearStart}
+              and paid_at < ${nextYearStart}
+          ), 0) +
+          coalesce((
+            select sum(amount_cents)::bigint from marketing.antifraud_claims
+            where worker_id = ${workerId}
+              and status = 'approved'
+              and task_id is null
+              and created_at >= ${yearStart}
+              and created_at < ${nextYearStart}
+          ), 0)
+        )::int as paid_total,
+        coalesce((
+          select sum(amount_cents)::bigint from marketing.antifraud_claims
+          where worker_id = ${workerId}
+            and status = 'approved'
+            and created_at >= ${yearStart}
+            and created_at < ${nextYearStart}
+        ), 0)::int as claims_total
+    `);
+    const annual = Math.max(asNum(annualRow?.paid_total), asNum(annualRow?.claims_total));
+    if (annual + task.amountCents > w9AnnualThresholdCents) {
+      throw new PolicyViolationError(
+        "W9_REQUIRED",
+        "inv_antifraud_caps_respected",
+        `Worker ${workerId} annual paid ${annual}c plus ${task.amountCents}c exceeds the W-9 threshold ${w9AnnualThresholdCents}c without a verified W-9.`,
+      );
+    }
   }
 
   private async findFiatPayout(tx: SQL, taskIdOrCorrelation: string): Promise<Row | undefined> {
@@ -9484,6 +9711,7 @@ export class PgMarketingStore implements MarketingStore {
     contactHashes?: readonly string[];
     contactEmail?: string | null;
     reason?: string;
+    markStopped?: boolean;
   }, db = this.sql): Promise<number> {
     const ids = new Set<string>(opts.humanIds ?? []);
     const hashes = new Set<string>();
@@ -9504,6 +9732,13 @@ export class PgMarketingStore implements MarketingStore {
         if (id) ids.add(id);
       }
     }
+    if (opts.markStopped !== false && ids.size > 0) {
+      await db`
+        update marketing.humans
+        set stopped = true, updated_at = ${new Date(this.clock.now())}
+        where id = any(${[...ids]}::text[]) and stopped = false
+      `;
+    }
     if (ids.size === 0 && !normEmail) return 0;
     const rows = await db`
       update marketing.outreach_messages
@@ -9513,6 +9748,101 @@ export class PgMarketingStore implements MarketingStore {
       returning id
     `;
     return allRows(rows).length;
+  }
+
+  async resolveCrossChannelContact(opts: {
+    humanIds?: readonly string[];
+    contactHashes?: readonly string[];
+    contactEmail?: string | null;
+    handleHint?: string | null;
+  }): Promise<{
+    humanIds: string[];
+    contactHashes: string[];
+    emails: string[];
+    platformPhoneHashes: string[];
+    vipIds: string[];
+    bdDealIds: string[];
+  }> {
+    const humanIds = new Set<string>(opts.humanIds ?? []);
+    const contactHashes = new Set<string>((opts.contactHashes ?? []).filter(Boolean));
+    const emails = new Set<string>();
+    const platformPhoneHashes = new Set<string>();
+    const vipIds = new Set<string>();
+    const bdDealIds = new Set<string>();
+    const normEmail = opts.contactEmail?.trim().toLowerCase() || null;
+    const normHint = opts.handleHint?.trim().toLowerCase().replace(/^@+/, "") || null;
+    if (normEmail) emails.add(normEmail);
+
+    const expandHumansPg = async (): Promise<void> => {
+      const idList = [...humanIds];
+      const hashList = [...contactHashes];
+      const emailList = [...emails];
+      if (idList.length === 0 && hashList.length === 0 && emailList.length === 0) return;
+      const hr = await this.sql`
+        select id, contact_key, phone_hash, platform_phone_hash, contact_email
+        from marketing.humans
+        where (cardinality(${idList}::text[]) > 0 and id = any(${idList}))
+           or (cardinality(${hashList}::text[]) > 0 and (contact_key = any(${hashList}) or phone_hash = any(${hashList}) or platform_phone_hash = any(${hashList})))
+           or (cardinality(${emailList}::text[]) > 0 and lower(btrim(contact_email)) = any(${emailList}))
+      `;
+      for (const row of allRows(hr)) {
+        const id = asStr(row.id);
+        const ck = asStr(row.contact_key);
+        const ph = asOptStr(row.phone_hash);
+        const pph = asOptStr(row.platform_phone_hash);
+        const em = asOptStr(row.contact_email)?.trim().toLowerCase() || null;
+        if (id) humanIds.add(id);
+        if (ck) contactHashes.add(ck);
+        if (ph) contactHashes.add(ph);
+        if (pph) {
+          contactHashes.add(pph);
+          platformPhoneHashes.add(pph);
+        }
+        if (em) emails.add(em);
+      }
+    };
+
+    await expandHumansPg();
+
+    const emailList1 = [...emails];
+    const hintPattern = normHint && normHint.length >= 3 ? `%${normHint}%` : null;
+    if (emailList1.length > 0 || hintPattern) {
+      const vr = await this.sql`
+        select id, contact_email
+        from marketing.vip_prospects
+        where (cardinality(${emailList1}::text[]) > 0 and lower(btrim(contact_email)) = any(${emailList1}))
+           or (${hintPattern}::text is not null and lower(public_source) like ${hintPattern})
+      `;
+      for (const row of allRows(vr)) {
+        const id = asStr(row.id);
+        const em = asOptStr(row.contact_email)?.trim().toLowerCase() || null;
+        if (id) vipIds.add(id);
+        if (em) emails.add(em);
+      }
+    }
+
+    await expandHumansPg();
+
+    const emailList2 = [...emails];
+    if (emailList2.length > 0) {
+      const dr = await this.sql`
+        select id from marketing.bd_deals
+        where lower(btrim(contact_email)) = any(${emailList2})
+      `;
+      for (const row of allRows(dr)) {
+        const id = asStr(row.id);
+        if (id) bdDealIds.add(id);
+      }
+    }
+
+    return {
+      humanIds: [...humanIds],
+      contactHashes: [...contactHashes],
+      emails: [...emails],
+      platformPhoneHashes: [...platformPhoneHashes],
+      vipIds: [...vipIds],
+      bdDealIds: [...bdDealIds],
+    };
   }
 
   private parseJsonRecord(v: unknown): Record<string, unknown> {
@@ -9923,7 +10253,7 @@ export class PgMarketingStore implements MarketingStore {
       const denied = apolloHoldDenied(
         input,
         await this.getApolloCreditUsage(now, tx),
-        !input.campaignId || campaign?.billing_armed === true,
+        !input.campaignId || campaign?.billing_armed === true || Boolean(input.allowUnarmedMockTwin),
         lockdown,
       );
       if (denied) return { kind: "blocked", reason: denied };

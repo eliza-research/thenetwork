@@ -3,12 +3,14 @@ import {
   dateActivityAllowed,
   devLoopbackUrl,
   extractTagsDeterministic,
+  fromLocal,
   getCity,
   HOUR,
   localParts,
   LUMA_API_BASE,
   MEETUP_GRAPHQL_ENDPOINT,
   resolveDevLoopbackUrl,
+  timeZoneOf,
   type City,
   type ExternalRecKind,
   type ExternalRecProviderId,
@@ -60,8 +62,9 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
             }
           }
         }
-        const t = typeof obj["@type"] === "string" ? obj["@type"] : "";
-        if (/Event$/i.test(t) && typeof obj.name === "string") {
+        const rawType = obj["@type"];
+        const types = typeof rawType === "string" ? [rawType] : Array.isArray(rawType) ? rawType : [];
+        if (types.some(t => typeof t === "string" && /Event$/i.test(t)) && typeof obj.name === "string") {
           out.push(obj);
         }
       }
@@ -72,10 +75,46 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
   return out;
 }
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isDateOnlyString(raw: unknown): raw is string {
+  return typeof raw === "string" && DATE_ONLY_RE.test(raw.trim());
+}
+
 function parseIsoMs(raw: unknown): number | undefined {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
   const ms = Date.parse(raw.trim());
   return Number.isFinite(ms) ? ms : undefined;
+}
+
+function parseEventDateTime(raw: unknown, nowMs: number | undefined): { startsAt: number | undefined; isPast: boolean } {
+  if (typeof raw !== "string" || !raw.trim()) return { startsAt: undefined, isPast: false };
+  const trimmed = raw.trim();
+  if (DATE_ONLY_RE.test(trimmed)) {
+    const dayStartUtc = Date.parse(`${trimmed}T00:00:00Z`);
+    // Date-only values (e.g. Eventbrite JSON-LD "2026-12-11") carry no start hour.
+    // Do not set startsAt to UTC midnight (which becomes 19:00 EST and falsely triggers isAfterDark).
+    const isPast = nowMs !== undefined && Number.isFinite(dayStartUtc) && dayStartUtc + 36 * HOUR <= nowMs;
+    return { startsAt: undefined, isPast };
+  }
+  const startsAt = parseIsoMs(trimmed);
+  return { startsAt, isPast: isEventPast(startsAt, nowMs) };
+}
+
+function localEventStartBound(startDate: unknown, location: unknown, city: City): number | undefined {
+  if (!isDateOnlyString(startDate) || !location || typeof location !== "object") return;
+  const place = location as Record<string, unknown>;
+  if (place["@type"] !== "Place" || !place.address || typeof place.address !== "object") return;
+  const address = place.address as Record<string, unknown>;
+  const locality = typeof address.addressLocality === "string" ? address.addressLocality.trim().toLowerCase() : "";
+  const region = typeof address.addressRegion === "string" ? address.addressRegion.trim().toLowerCase() : "";
+  const spec = getCity(city);
+  if (address.addressCountry !== "US" || !region || !spec?.externalSlugs?.eventbrite?.startsWith(`${region}--`)) return;
+  const nycBorough = city === "nyc" && (locality === "the bronx" || locality === "staten island");
+  if (!nycBorough && ![spec.name, spec.shortName, ...spec.aliases].some(name => name.toLowerCase() === locality)) return;
+  const date = new Date(startDate.trim());
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== startDate.trim()) return;
+  return fromLocal(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate() + 1, 0, timeZoneOf(city));
 }
 
 function isEventPast(startsAt: number | undefined, nowMs: number | undefined): boolean {
@@ -127,8 +166,21 @@ function cityMatchesAddress(addressText: string, city: City): boolean {
   return terms.some(term => term.length >= 2 && new RegExp(`\\b${term}\\b`).test(lower));
 }
 
-const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $first: Int!) {
-  keywordSearch(filter: { query: $query, source: EVENTS }, input: { first: $first }) {
+// A structured venue city is a whole locality name, not address text: match it
+// exactly so "West New York" does not pass an NYC search via the "new york"
+// substring, while zone localities such as Staten Island still count as NYC.
+function cityMatchesLocality(locality: string, city: City): boolean {
+  const lower = locality.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!lower) return true;
+  const spec = getCity(city);
+  if (!spec) return true;
+  const terms = new Set([spec.id, spec.name.toLowerCase(), spec.shortName.toLowerCase(),
+    ...spec.aliases.map(a => a.toLowerCase()), ...spec.zones.map(z => z.name.toLowerCase())]);
+  return terms.has(lower);
+}
+
+const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Float!, $lon: Float!, $first: Int!) {
+  keywordSearch(filter: { query: $query, lat: $lat, lon: $lon, source: EVENTS }, input: { first: $first }) {
     edges {
       node {
         result {
@@ -206,7 +258,12 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         },
         body: JSON.stringify({
           query: MEETUP_SEARCH_QUERY,
-          variables: { query: searchStr, first: Math.min(20, query.limit * 2) },
+          variables: {
+            query: searchStr,
+            lat: spec?.center.lat ?? 40.7128,
+            lon: spec?.center.lng ?? -74.006,
+            first: Math.min(20, query.limit * 2),
+          },
         }),
         signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
       });
@@ -242,6 +299,8 @@ export class MeetupEventsProvider implements ExternalRecProvider {
         const startsAt = parseIsoMs(ev.dateTime);
         if (isEventPast(startsAt, nowMs)) continue;
         const venueObj = ev.venue && typeof ev.venue === "object" ? (ev.venue as Record<string, unknown>) : undefined;
+        const venueCity = typeof venueObj?.city === "string" ? venueObj.city : undefined;
+        if (venueCity && !cityMatchesLocality(venueCity, query.city)) continue;
         const venue = stripInlineContacts(cleanExternalSnippet(venueObj?.name, 100));
         const neighborhood = typeof venueObj?.neighborhood === "string" ? venueObj.neighborhood : undefined;
         const category = typeof ev.category === "string" ? ev.category : undefined;
@@ -289,9 +348,9 @@ export function parseLumaPublicCityHtml(
         ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
         : "";
     if (!title || !canonical) continue;
-    const startsAt = parseIsoMs(ev.startDate);
-    if (isEventPast(startsAt, nowMs)) continue;
-    const endsAt = parseIsoMs(ev.endDate);
+    const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
+    if (isPast) continue;
+    const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
     const category = typeof ev.category === "string" ? ev.category : undefined;
     const summary =
@@ -321,7 +380,7 @@ export function parseLumaPublicCityHtml(
 
 /**
  * Luma events provider with two cleanly separated modes:
- * 1. Official Luma Public API (`GET /v1/calendar/list-events` — strictly scoped to owned/partner
+ * 1. Official Luma Public API (`GET /v1/calendars/events/list` — strictly scoped to owned/partner
  *    calendars via `LUMA_API_KEY` + optional `LUMA_CALENDAR_IDS`, NEVER passing `?city=`).
  * 2. Public city JSON-LD discovery (`GET https://lu.ma/{citySlug}`) for broader metro events.
  */
@@ -367,84 +426,94 @@ export class LumaEventsProvider implements ExternalRecProvider {
     const targets = calendarIds.length > 0 ? calendarIds.slice(0, 4) : [undefined];
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
-    let lastStatus = 200;
+    let lastSuccessStatus: number | undefined;
+    let firstFailure: ExternalRecProviderResult | undefined;
 
     for (const calId of targets) {
       if (candidates.length >= query.limit) break;
-      const params = new URLSearchParams({ pagination_limit: String(Math.min(20, query.limit * 2)) });
-      if (calId) params.set("calendar_api_id", calId);
-      const url = `${apiBase}/v1/calendar/list-events?${params.toString()}`;
-      const res = await fetchFn(url, {
-        method: "GET",
-        redirect: "error",
-        headers: {
-          "x-luma-api-key": apiKey,
-          accept: "application/json",
-          "user-agent": ctx.userAgent,
-        },
-        signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
-      });
-      lastStatus = res.status;
-      const bytes = await readCapped(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
-      if (bytes === "too_large") {
-        void res.body?.cancel().catch(() => {});
-        return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
-      }
-      const text = new TextDecoder("utf-8").decode(bytes);
-      if (!res.ok || looksLikeCaptchaOrBlock(res.status, text)) {
-        return {
-          ok: false,
-          provider: this.id,
-          candidates: [],
-          status: res.status,
-          retryAfterHeader: res.headers.get("retry-after"),
-          captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, text),
-          errorReason: `luma_http_${res.status}`,
-        };
-      }
-      const parsed = JSON.parse(text) as { entries?: Array<Record<string, unknown>>; events?: Array<Record<string, unknown>> };
-      const rows = parsed.entries ?? parsed.events ?? [];
-      const nowMs = ctx.clock.now();
-      for (const row of rows) {
-        const ev = (row.event && typeof row.event === "object" ? row.event : row) as Record<string, unknown>;
-        const title = stripInlineContacts(cleanExternalSnippet(ev.name ?? ev.title, 140));
-        const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
-        const canonical = rawUrl.startsWith("https://") ? rawUrl : rawUrl ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}` : "";
-        if (!title || !canonical) continue;
-        const startsAt = parseIsoMs(ev.start_at);
-        if (isEventPast(startsAt, nowMs)) continue;
-        const endsAt = parseIsoMs(ev.end_at);
-        const geo = ev.geo_address_info && typeof ev.geo_address_info === "object"
-          ? (ev.geo_address_info as Record<string, unknown>)
-          : undefined;
-        const cityField = [geo?.city, geo?.city_state, geo?.full_address].filter((v): v is string => typeof v === "string").join(" ");
-        if (cityField && !cityMatchesAddress(cityField, query.city)) continue;
-        const venue = stripInlineContacts(cleanExternalSnippet(geo?.full_address ?? geo?.city_state ?? ev.location, 100));
-        const neighborhood = typeof geo?.neighborhood === "string" ? geo.neighborhood : undefined;
-        const category = typeof ev.category === "string" ? ev.category : undefined;
-        const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Luma calendar event in ${spec?.name ?? query.city}`;
-        const idPart = typeof ev.api_id === "string" ? ev.api_id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
-        const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
-        candidates.push({
-          id: `luma_${query.city}_${idPart}`,
-          provider: this.id,
-          kind,
-          domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
-          title,
-          summary,
-          url: canonical,
-          ...(venue ? { venue } : {}),
-          ...(startsAt !== undefined ? { startsAt } : {}),
-          ...(endsAt !== undefined ? { endsAt } : {}),
-          tags: extractEventTags([title, summary, category, venue, neighborhood], kind, "luma"),
-          vettedAllAges: false,
-          ttlMs: this.pacing.cacheTtlMs,
+      try {
+        const params = new URLSearchParams({ pagination_limit: String(Math.min(20, query.limit * 2)) });
+        if (calId) params.set("calendar_api_id", calId);
+        const url = `${apiBase}/v1/calendars/events/list?${params.toString()}`;
+        const res = await fetchFn(url, {
+          method: "GET",
+          redirect: "error",
+          headers: {
+            "x-luma-api-key": apiKey,
+            accept: "application/json",
+            "user-agent": ctx.userAgent,
+          },
+          signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
         });
-        if (candidates.length >= query.limit) break;
+        const bytes = await readCapped(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+        if (bytes === "too_large") {
+          void res.body?.cancel().catch(() => {});
+          firstFailure ??= { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
+          continue;
+        }
+        const text = new TextDecoder("utf-8").decode(bytes);
+        if (!res.ok || looksLikeCaptchaOrBlock(res.status, text)) {
+          const failure: ExternalRecProviderResult = {
+            ok: false,
+            provider: this.id,
+            candidates: [],
+            status: res.status,
+            retryAfterHeader: res.headers.get("retry-after"),
+            captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, text),
+            errorReason: `luma_http_${res.status}`,
+          };
+          if (failure.captchaOrBlockDetected) return { ...failure, candidates };
+          firstFailure ??= failure;
+          continue;
+        }
+        const parsed = JSON.parse(text) as { entries?: Array<Record<string, unknown>>; events?: Array<Record<string, unknown>> };
+        lastSuccessStatus = res.status;
+        const rows = parsed.entries ?? parsed.events ?? [];
+        const nowMs = ctx.clock.now();
+        for (const row of rows) {
+          const ev = (row.event && typeof row.event === "object" ? row.event : row) as Record<string, unknown>;
+          const title = stripInlineContacts(cleanExternalSnippet(ev.name ?? ev.title, 140));
+          const rawUrl = typeof ev.url === "string" ? ev.url.trim() : "";
+          const canonical = rawUrl.startsWith("https://") ? rawUrl : rawUrl ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}` : "";
+          if (!title || !canonical) continue;
+          const startsAt = parseIsoMs(ev.start_at);
+          if (isEventPast(startsAt, nowMs)) continue;
+          const endsAt = parseIsoMs(ev.end_at);
+          const geo = ev.geo_address_info && typeof ev.geo_address_info === "object"
+            ? (ev.geo_address_info as Record<string, unknown>)
+            : undefined;
+          const cityField = [geo?.city, geo?.city_state, geo?.full_address].filter((v): v is string => typeof v === "string").join(" ");
+          if (cityField && !cityMatchesAddress(cityField, query.city)) continue;
+          const venue = stripInlineContacts(cleanExternalSnippet(geo?.full_address ?? geo?.city_state ?? ev.location, 100));
+          const neighborhood = typeof geo?.neighborhood === "string" ? geo.neighborhood : undefined;
+          const category = typeof ev.category === "string" ? ev.category : undefined;
+          const summary = stripInlineContacts(cleanExternalSnippet(ev.description, 220)) || `Luma calendar event in ${spec?.name ?? query.city}`;
+          const idPart = typeof ev.api_id === "string" ? ev.api_id : title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+          const kind: ExternalRecKind = query.kind === "ExtDatingSingles" ? "ExtDatingSingles" : "ExtPublicEvent";
+          candidates.push({
+            id: `luma_${query.city}_${idPart}`,
+            provider: this.id,
+            kind,
+            domain: kind === "ExtDatingSingles" ? "dating" : "friendship",
+            title,
+            summary,
+            url: canonical,
+            ...(venue ? { venue } : {}),
+            ...(startsAt !== undefined ? { startsAt } : {}),
+            ...(endsAt !== undefined ? { endsAt } : {}),
+            tags: extractEventTags([title, summary, category, venue, neighborhood], kind, "luma"),
+            vettedAllAges: false,
+            ttlMs: this.pacing.cacheTtlMs,
+          });
+          if (candidates.length >= query.limit) break;
+        }
+      } catch (err) {
+        firstFailure ??= { ok: false, provider: this.id, candidates: [], status: 0, errorReason: err instanceof Error ? err.message : String(err) };
+        continue;
       }
     }
-
-    return { ok: true, provider: this.id, candidates, status: lastStatus };
+    if (lastSuccessStatus === undefined && firstFailure) return firstFailure;
+    return { ok: true, provider: this.id, candidates, status: lastSuccessStatus ?? 200 };
   }
 
   private async fetchPublicCityJsonLd(
@@ -546,9 +615,10 @@ export function parseEventbriteCityJsonLd(
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const evUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     if (!title || !evUrl) continue;
-    const startsAt = parseIsoMs(ev.startDate);
-    if (isEventPast(startsAt, nowMs)) continue;
-    const endsAt = parseIsoMs(ev.endDate);
+    const startsBefore = localEventStartBound(ev.startDate, ev.location, city);
+    const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
+    if (startsBefore !== undefined ? isEventPast(startsBefore, nowMs) : isPast) continue;
+    const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
     const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ev.location), 100));
     const category = typeof ev.category === "string" ? ev.category : undefined;
     const summary =
@@ -566,6 +636,7 @@ export function parseEventbriteCityJsonLd(
       url: evUrl,
       ...(venue ? { venue } : {}),
       ...(startsAt !== undefined ? { startsAt } : {}),
+      ...(startsBefore !== undefined ? { startsBefore } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
       tags: extractEventTags([title, summary, category, venue], kind, "eventbrite"),
       vettedAllAges: false,
@@ -831,6 +902,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
     const partifulBase = resolveDevLoopbackUrl(ctx.env.PARTIFUL_WEB_BASE_URL, defaultPartifulBase, ctx.env);
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
+    let firstFailure: ExternalRecProviderResult | undefined;
     for (const url of verified) {
       const slugForFetch = url.split("/e/")[1] ?? "";
       const fetchUrl = partifulBase === "https://partiful.com"
@@ -850,15 +922,20 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
         }
         const html = new TextDecoder("utf-8").decode(bytes);
         if (!res.ok || looksLikeCaptchaOrBlock(res.status, html)) {
-          return {
+          const failure: ExternalRecProviderResult = {
             ok: false,
             provider: this.id,
-            candidates,
+            candidates: [],
             status: res.status,
             retryAfterHeader: res.headers.get("retry-after"),
             captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, html),
             errorReason: `partiful_http_${res.status}`,
           };
+          // A captcha/block stops the whole provider; one dead submitted
+          // event (e.g. deleted, 404) must not lose the live ones after it.
+          if (failure.captchaOrBlockDetected) return { ...failure, candidates };
+          firstFailure ??= failure;
+          continue;
         }
         const ld = extractJsonLdEvents(html)[0];
         const title = stripInlineContacts(
@@ -870,8 +947,8 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           ),
         );
         if (!title) continue;
-        const startsAt = parseIsoMs(ld?.startDate);
-        if (isEventPast(startsAt, ctx.clock.now())) continue;
+        const { startsAt, isPast } = parseEventDateTime(ld?.startDate, ctx.clock.now());
+        if (isPast) continue;
         const venue = stripInlineContacts(cleanExternalSnippet(extractLocationName(ld?.location), 100));
         const summary = stripInlineContacts(
           cleanExternalSnippet(
@@ -897,9 +974,11 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           ttlMs: this.pacing.cacheTtlMs,
         });
       } catch (err) {
-        return { ok: false, provider: this.id, candidates, status: 0, errorReason: err instanceof Error ? err.message : String(err) };
+        firstFailure ??= { ok: false, provider: this.id, candidates: [], status: 0, errorReason: err instanceof Error ? err.message : String(err) };
+        continue;
       }
     }
+    if (candidates.length === 0 && firstFailure) return firstFailure;
     return { ok: true, provider: this.id, candidates, status: 200 };
   }
 }
@@ -920,6 +999,8 @@ export function inferSinglesActivityKind(text: string): string {
   if (/\b(?:cocktail|mixology|speakeasy)\b/.test(lower)) return "cocktail";
   if (/\b(?:brewery|craft\s+beer|taproom|beer\s+garden)\b/.test(lower)) return "brewery";
   if (/\b(?:bar\s+crawl|pub\s+crawl|happy\s+hour|drinks\s+mixer|open\s+bar|dive\s+bar)\b/.test(lower)) return "drinks";
+  if (/\b(?:(?<!(?:juice|coffee|espresso|mocktail|sober)[\s-]+)bars?|pub|tavern)\b/.test(lower)) return "bar";
+  if (/\b(?<!(?:soft|non[\s-]?alcoholic)[\s-]+)(?:drinks|beer|wine)\b/.test(lower)) return "drinks";
   if (/\b(?:comedy|stand[\s-]?up)\b/.test(lower)) return "comedy";
   if (/\b(?:live\s+music|dj\s+night|club\s+night|nightclub|concert|rave)\b/.test(lower)) return "live_music";
   if (/\b(?:hike|hiking|trail|walking\s+tour|run\s+club|running\s+club|5k|10k|marathon|climbing|bouldering)\b/.test(lower)) return "hike";

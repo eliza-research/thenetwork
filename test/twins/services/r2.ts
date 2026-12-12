@@ -233,17 +233,23 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         accessKeyId: bucketCfg.accessKeyId,
         secretAccessKey: bucketCfg.secretAccessKey,
       };
-      const verified = verifySigV4(req, bodyBytes, bucketCred, { region, service: "s3", nowMs: clock.now() });
+      const acceptedRegions = region === "auto" ? (["auto", "us-east-1", ""] as const) : region;
+      const verified = verifySigV4(req, bodyBytes, bucketCred, {
+        region: acceptedRegions,
+        service: "s3",
+        nowMs: clock.now(),
+      });
       if (!verified.ok) {
         if (verified.reason === "expired_presign") {
           return s3ErrorXml("AccessDenied", "Request has expired", 403);
         }
+        if (verified.reason === "payload_hash_mismatch") {
+          return s3ErrorXml("XAmzContentSHA256Mismatch", `SigV4 verification failed: ${verified.reason}`, 400);
+        }
         const code =
           verified.reason === "unknown_access_key"
             ? "InvalidAccessKeyId"
-            : verified.reason === "payload_hash_mismatch"
-              ? "XAmzContentSHA256Mismatch"
-              : "SignatureDoesNotMatch";
+            : "SignatureDoesNotMatch";
         return s3ErrorXml(code, `SigV4 verification failed: ${verified.reason}`, 403);
       }
 
@@ -251,17 +257,50 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
 
       if (req.method === "GET" && !key && url.searchParams.get("list-type") === "2") {
         const prefix = url.searchParams.get("prefix") ?? "";
-        const startAfter = url.searchParams.get("start-after") ?? url.searchParams.get("continuation-token") ?? "";
+        const delimiter = url.searchParams.get("delimiter") ?? "";
+        const startAfterParam = url.searchParams.get("start-after") ?? "";
+        const continuationTokenParam = url.searchParams.get("continuation-token") ?? "";
+        const cursor = continuationTokenParam || startAfterParam;
         const maxKeysRaw = Number(url.searchParams.get("max-keys") ?? "1000");
         const maxKeys = Number.isFinite(maxKeysRaw) && maxKeysRaw > 0 ? Math.min(1000, Math.floor(maxKeysRaw)) : 1000;
 
         const matching = [...bucketObjects.values()]
-          .filter((o) => o.key.startsWith(prefix) && (!startAfter || o.key > startAfter))
+          .filter((o) => o.key.startsWith(prefix) && (!cursor || o.key > cursor))
           .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
-        const isTruncated = matching.length > maxKeys;
-        const page = isTruncated ? matching.slice(0, maxKeys) : matching;
-        const nextToken = isTruncated ? page[page.length - 1]!.key : undefined;
+        type ListEntry =
+          | { kind: "object"; sortKey: string; obj: R2StoredObject }
+          | { kind: "prefix"; sortKey: string; prefix: string; lastKey: string };
+
+        const entries: ListEntry[] = [];
+        const prefixEntries = new Map<string, Extract<ListEntry, { kind: "prefix" }>>();
+        for (const obj of matching) {
+          if (delimiter) {
+            const rest = obj.key.slice(prefix.length);
+            const delimIdx = rest.indexOf(delimiter);
+            if (delimIdx >= 0) {
+              const cp = prefix + rest.slice(0, delimIdx + delimiter.length);
+              const seen = prefixEntries.get(cp);
+              if (seen) {
+                seen.lastKey = obj.key;
+              } else {
+                const entry: Extract<ListEntry, { kind: "prefix" }> = { kind: "prefix", sortKey: cp, prefix: cp, lastKey: obj.key };
+                prefixEntries.set(cp, entry);
+                entries.push(entry);
+              }
+              continue;
+            }
+          }
+          entries.push({ kind: "object", sortKey: obj.key, obj });
+        }
+        entries.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+
+        const isTruncated = entries.length > maxKeys;
+        const pageEntries = isTruncated ? entries.slice(0, maxKeys) : entries;
+        const page = pageEntries.filter((e): e is Extract<ListEntry, { kind: "object" }> => e.kind === "object").map((e) => e.obj);
+        const commonPrefixes = pageEntries.filter((e): e is Extract<ListEntry, { kind: "prefix" }> => e.kind === "prefix").map((e) => e.prefix);
+        const lastEntry = pageEntries[pageEntries.length - 1]!;
+        const nextToken = isTruncated ? (lastEntry.kind === "object" ? lastEntry.sortKey : lastEntry.lastKey) : undefined;
 
         const contentsXml = page
           .map(
@@ -269,18 +308,24 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
               `<Contents><Key>${xmlEscape(o.key)}</Key><LastModified>${new Date(o.lastModifiedMs).toISOString()}</LastModified><ETag>${xmlEscape(o.etag)}</ETag><Size>${o.body.byteLength}</Size><StorageClass>STANDARD</StorageClass></Contents>`,
           )
           .join("");
+        const commonPrefixesXml = commonPrefixes
+          .map((cp) => `<CommonPrefixes><Prefix>${xmlEscape(cp)}</Prefix></CommonPrefixes>`)
+          .join("");
 
         return xmlResponse(
           `<?xml version="1.0" encoding="UTF-8"?>` +
             `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
             `<Name>${xmlEscape(bucketName)}</Name>` +
             `<Prefix>${xmlEscape(prefix)}</Prefix>` +
-            `<KeyCount>${page.length}</KeyCount>` +
+            (delimiter ? `<Delimiter>${xmlEscape(delimiter)}</Delimiter>` : "") +
+            `<KeyCount>${page.length + commonPrefixes.length}</KeyCount>` +
             `<MaxKeys>${maxKeys}</MaxKeys>` +
             `<IsTruncated>${isTruncated ? "true" : "false"}</IsTruncated>` +
-            (startAfter ? `<StartAfter>${xmlEscape(startAfter)}</StartAfter>` : "") +
+            (continuationTokenParam ? `<ContinuationToken>${xmlEscape(continuationTokenParam)}</ContinuationToken>` : "") +
+            (startAfterParam ? `<StartAfter>${xmlEscape(startAfterParam)}</StartAfter>` : "") +
             (nextToken ? `<NextContinuationToken>${xmlEscape(nextToken)}</NextContinuationToken>` : "") +
             contentsXml +
+            commonPrefixesXml +
             `</ListBucketResult>`,
           200,
         );
@@ -337,11 +382,13 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
           partMatches.length > 0 ? partMatches : [...state.parts.keys()].sort((a, b) => a - b);
 
         const chunks: Uint8Array[] = [];
+        const partMd5Bytes: Buffer[] = [];
         let total = 0;
         for (const num of orderedNumbers) {
           const part = state.parts.get(num);
           if (!part) return s3ErrorXml("InvalidPart", `Missing part ${num}`, 400);
           chunks.push(part.body);
+          partMd5Bytes.push(createHash("md5").update(part.body).digest());
           total += part.body.byteLength;
         }
         const combined = new Uint8Array(total);
@@ -350,7 +397,7 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
           combined.set(chunk, offset);
           offset += chunk.byteLength;
         }
-        const etag = `"${createHash("md5").update(combined).digest("hex")}-${orderedNumbers.length}"`;
+        const etag = `"${createHash("md5").update(Buffer.concat(partMd5Bytes)).digest("hex")}-${orderedNumbers.length}"`;
         bucketObjects.set(key, {
           key,
           body: combined,

@@ -29,17 +29,55 @@ function sanitizeBeaconEvent(
 }
 
 function parseDubTags(body: Record<string, unknown>): string[] | undefined {
-  if (Array.isArray(body.tagNames)) return body.tagNames.map(String);
-  if (Array.isArray(body.tags)) return body.tags.map(String);
-  return undefined;
+  const collected: string[] = [];
+  let sawAny = false;
+  for (const field of [body.tagIds, body.tagNames, body.tags]) {
+    if (Array.isArray(field)) {
+      sawAny = true;
+      for (const item of field) {
+        const s = typeof item === "string" ? item.trim() : item && typeof item === "object" && "name" in (item as Record<string, unknown>) ? String((item as Record<string, unknown>).name).trim() : String(item).trim();
+        if (s && !collected.includes(s)) collected.push(s);
+      }
+    } else if (typeof field === "string" && field.trim()) {
+      sawAny = true;
+      const s = field.trim();
+      if (!collected.includes(s)) collected.push(s);
+    }
+  }
+  return sawAny ? collected : undefined;
+}
+
+function serializeDubTag(name: string): { id: string; name: string; color: string } {
+  return {
+    id: `tag_${sha256Hex(name).slice(0, 12)}`,
+    name,
+    color: "blue",
+  };
 }
 
 function serializeDubLink(link: DubLinkRecord): Record<string, unknown> {
+  const tagObjects = link.tags.map(serializeDubTag);
   return {
     ...link,
     url: link.destinationUrl,
+    tags: tagObjects,
+    tagIds: tagObjects.map((t) => t.id),
     tagNames: link.tags,
+    createdAt: new Date(link.createdAtMs).toISOString(),
+    updatedAt: new Date(link.updatedAtMs).toISOString(),
   };
+}
+
+function resolveDubLink(ctx: ServiceContext, rawId: string): DubLinkRecord | undefined {
+  const direct = ctx.state.dubLinks.get(rawId);
+  if (direct) return direct;
+  if (rawId.startsWith("ext_")) {
+    const extId = rawId.slice(4);
+    for (const link of ctx.state.dubLinks.values()) {
+      if (link.externalId === extId) return link;
+    }
+  }
+  return undefined;
 }
 
 export async function handleBeaconAndDubRequest(
@@ -127,6 +165,9 @@ export async function handleBeaconAndDubRequest(
     }
     const domain = strField(body, "domain", "go.ntwrk.party");
     const slug = strField(body, "key") || ctx.registry.nextId(ctx.state, "slug");
+    if (ctx.state.dubBySlug.has(slug)) {
+      return { service: "dub", response: jsonResponse({ error: `link key '${slug}' is already in use` }, 409) };
+    }
     const id = ctx.registry.nextId(ctx.state, "dub");
     const shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(slug)}`;
     const link: DubLinkRecord = {
@@ -143,6 +184,27 @@ export async function handleBeaconAndDubRequest(
     };
     ctx.state.dubLinks.set(id, link);
     ctx.state.dubBySlug.set(slug, id);
+    if (ctx.state.livingWorld.isEnabled()) {
+      const qrBatchCode =
+        strField(body, "qrBatchCode") ||
+        link.tags.find((t) => t.startsWith("qr:"))?.slice(3) ||
+        "";
+      if (qrBatchCode) {
+        const rawCity = strField(body, "city", "nyc").toLowerCase();
+        const city =
+          rawCity === "sf" || rawCity === "la" || rawCity === "chicago" || rawCity === "miami"
+            ? rawCity
+            : "nyc";
+        ctx.state.livingWorld.onBdQrKitLive({
+          venueIdOrOwner: strField(body, "venueId") || strField(body, "owner") || qrBatchCode,
+          qrBatchCode,
+          dubSlug: slug,
+          city,
+          campaignSlug: strField(body, "campaignSlug") || undefined,
+          nowMs,
+        });
+      }
+    }
     return {
       service: "dub",
       response: jsonResponse(serializeDubLink(link), 200),
@@ -153,49 +215,65 @@ export async function handleBeaconAndDubRequest(
 
   const dubLinkMatch = /^\/ops\/dub\/links\/([^/]+)$/.exec(path);
   if (dubLinkMatch && req.method === "GET") {
-    const id = decodeURIComponent(dubLinkMatch[1]!);
-    const link = ctx.state.dubLinks.get(id);
+    const rawId = decodeURIComponent(dubLinkMatch[1]!);
+    const link = resolveDubLink(ctx, rawId);
     if (!link) {
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
     }
     return {
       service: "dub",
       response: jsonResponse(serializeDubLink(link), 200),
-      responseSummary: { id, clicks: link.clicks },
+      responseSummary: { id: link.id, clicks: link.clicks },
     };
   }
 
   if (dubLinkMatch && req.method === "PATCH") {
-    const id = decodeURIComponent(dubLinkMatch[1]!);
-    const link = ctx.state.dubLinks.get(id);
+    const rawId = decodeURIComponent(dubLinkMatch[1]!);
+    const link = resolveDubLink(ctx, rawId);
     if (!link) {
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
     }
     const body = await parseJsonBody(req);
+    const nextKey = strField(body, "key");
+    if (nextKey && nextKey !== link.key && ctx.state.dubBySlug.has(nextKey)) {
+      return { service: "dub", response: jsonResponse({ error: `link key '${nextKey}' is already in use` }, 409) };
+    }
     const nextUrl = strField(body, "url");
     if (nextUrl) link.destinationUrl = nextUrl;
+    const nextDomain = strField(body, "domain");
+    if (nextDomain) link.domain = nextDomain;
+    if (nextKey && nextKey !== link.key) {
+      ctx.state.dubBySlug.delete(link.key);
+      link.key = nextKey;
+      link.shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(nextKey)}`;
+      ctx.state.dubBySlug.set(nextKey, link.id);
+    }
+    const nextExternalId = strField(body, "externalId");
+    if (nextExternalId) link.externalId = nextExternalId;
     const nextTags = parseDubTags(body);
     if (nextTags !== undefined) link.tags = nextTags;
     link.updatedAtMs = nowMs;
     return {
       service: "dub",
       response: jsonResponse(serializeDubLink(link), 200),
-      responseSummary: { id, destinationUrl: link.destinationUrl },
+      responseSummary: { id: link.id, destinationUrl: link.destinationUrl },
     };
   }
 
   if (dubLinkMatch && req.method === "DELETE") {
-    const id = decodeURIComponent(dubLinkMatch[1]!);
-    const link = ctx.state.dubLinks.get(id);
+    const rawId = decodeURIComponent(dubLinkMatch[1]!);
+    const link = resolveDubLink(ctx, rawId);
     if (!link) {
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
     }
-    ctx.state.dubLinks.delete(id);
-    ctx.state.dubBySlug.delete(link.key);
+    ctx.state.dubLinks.delete(link.id);
+    if (ctx.state.dubBySlug.get(link.key) === link.id) {
+      ctx.state.dubBySlug.delete(link.key);
+    }
     return {
       service: "dub",
-      response: jsonResponse({ id, key: link.key, deleted: true }, 200),
-      responseSummary: { id, deleted: true },
+      response: jsonResponse({ id: link.id, key: link.key, deleted: true }, 200),
+      responseSummary: { id: link.id, deleted: true },
     };
   }
 

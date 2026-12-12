@@ -1,3 +1,4 @@
+import { ADULT_AGE } from "@thenetwork/core";
 import {
   jsonResponse,
   parseJsonBody,
@@ -173,7 +174,7 @@ export async function processDatingChatTurn(
   let reply: SeedDatingMatch["messages"][number] | null = null;
   const webhookIds: string[] = [];
 
-  if (autoReply && profile && profile.age >= 18) {
+  if (autoReply && profile && profile.age >= ADULT_AGE) {
     const agentTurns = match.messages.filter((m) => m.sender === "agent").length;
     const decision = deterministicProspectReply(profile, citizen, app, text, agentTurns);
     if (decision.shouldUnmatch) {
@@ -236,18 +237,45 @@ export async function handleDatingRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  const rl = ctx.chaos.checkRateLimit(
+    ctx.state.sessionId,
+    "dating",
+    `${app}:${method}:${subPath.split("/")[0] ?? ""}`,
+    path,
+    nowMs,
+    { limit: 120, windowMs: 60_000 },
+  );
+  if (!rl.result.allowed) {
+    return {
+      service: "dating",
+      response: jsonResponse(
+        { error: "rate_limit_exceeded", retryAfterSec: rl.result.retryAfterSec },
+        429,
+        { "retry-after": String(rl.result.retryAfterSec) },
+      ),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   // ── GET /dating/:app/v1/feed | recs ─────────────────────────────────────
   if ((subPath === "feed" || subPath === "recs" || subPath === "profiles") && method === "GET") {
     const city = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const excludeAdversarial = url.searchParams.get("excludeAdversarial") === "true";
-    const profiles = [...l2.datingProfiles.values()]
+    const limitParam = Number(url.searchParams.get("limit") ?? "0") || 0;
+    const allProfiles = [...l2.datingProfiles.values()]
       .filter((p) => p.app === app)
       .filter((p) => (!city || p.city === city))
       .filter((p) => (!excludeAdversarial || !p.isAdversarial))
       .map((p) => {
         const cit = resolveProfileCitizen(ctx, p);
-        return cit ? { ...p, citizenId: cit.citizenId, archetype: cit.archetype } : p;
+        return {
+          ...p,
+          displayName: p.firstName,
+          ...(cit ? { citizenId: cit.citizenId, archetype: cit.archetype } : {}),
+        };
       });
+    const profiles = limitParam > 0 ? allProfiles.slice(0, Math.min(100, Math.floor(limitParam))) : allProfiles;
     return {
       service: "dating",
       response: jsonResponse({
@@ -256,7 +284,7 @@ export async function handleDatingRequest(
         total: profiles.length,
         standalonePlatonic: app === "bumble-bff",
       }),
-      requestSummary: { app, op: subPath, city },
+      requestSummary: { app, op: subPath, city, ...(limitParam > 0 ? { limit: limitParam } : {}) },
       responseSummary: { count: profiles.length },
     };
   }
@@ -301,11 +329,19 @@ export async function handleDatingRequest(
     let createdMatch: SeedDatingMatch | undefined;
     if (profile.mutualLike) {
       const existing = [...l2.datingMatches.values()].find(
-        (m) => m.app === app && m.profileId === profileId && !m.unmatched,
+        (m) => m.app === app && m.profileId === profileId && !m.unmatched && !isBumbleMatchExpired(m, nowMs),
       );
       if (existing) {
         createdMatch = existing;
       } else {
+        // The fresh match replaces any expired one for this profile: mark the
+        // expired match unmatched so the match list does not return it live
+        // ahead of the fresh match.
+        for (const m of l2.datingMatches.values()) {
+          if (m.app === app && m.profileId === profileId && !m.unmatched && isBumbleMatchExpired(m, nowMs)) {
+            l2.datingMatches.set(m.id, { ...m, unmatched: true });
+          }
+        }
         createdMatch = {
           id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
           app,
@@ -331,6 +367,18 @@ export async function handleDatingRequest(
 
     let webhookTriggered: string[] | undefined;
     if (createdMatch) {
+      if (ctx.state.livingWorld.isEnabled()) {
+        ctx.state.livingWorld.onDatingInteraction({
+          app,
+          profileId,
+          matchId: createdMatch.id,
+          kind: "like",
+          text: comment || undefined,
+          matchedAtMs: createdMatch.matchedAtMs,
+          expiresAtMs: createdMatch.expiresAtMs,
+          nowMs,
+        });
+      }
       const deliveries = await ctx.webhooks.dispatch(ctx.state, "dating", "match.created", {
         type: "match.created",
         app,
@@ -465,7 +513,21 @@ export async function handleDatingRequest(
         };
       }
 
-      const autoReply = body.autoReply !== false;
+      let livingWorldHandled = false;
+      if (ctx.state.livingWorld.isEnabled()) {
+        const stim = ctx.state.livingWorld.onDatingInteraction({
+          app,
+          profileId: match.profileId,
+          matchId,
+          kind: "message",
+          text,
+          matchedAtMs: match.matchedAtMs,
+          expiresAtMs: match.expiresAtMs,
+          nowMs,
+        });
+        livingWorldHandled = stim.matched;
+      }
+      const autoReply = !livingWorldHandled && body.autoReply !== false;
       const { outbound, reply, webhookIds } = await processDatingChatTurn(
         ctx,
         match,

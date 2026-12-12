@@ -36,7 +36,12 @@ function toLumaEventEntry(ev: SeedEvent) {
       url: ev.url,
       start_at: new Date(ev.startsAtMs).toISOString(),
       end_at: new Date(ev.endsAtMs).toISOString(),
-      timezone: ev.city === "nyc" ? "America/New_York" : "America/Los_Angeles",
+      timezone:
+        ev.city === "nyc" || ev.city === "miami"
+          ? "America/New_York"
+          : ev.city === "chicago"
+            ? "America/Chicago"
+            : "America/Los_Angeles",
       geo_address_info: {
         city: cityDisplayName(ev.city),
         full_address: `${ev.venueName}, ${ev.venueAddress}`,
@@ -107,6 +112,28 @@ export async function handleEventsRequest(
 
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
+
+  const rlService = path.startsWith("/events/luma") ? "luma" : "events";
+  const rl = ctx.chaos.checkRateLimit(
+    ctx.state.sessionId,
+    rlService,
+    `${method}:${path}`,
+    path,
+    nowMs,
+    { limit: 120, windowMs: 60_000 },
+  );
+  if (!rl.result.allowed) {
+    return {
+      service: rlService,
+      response: jsonResponse(
+        { error: "rate_limit_exceeded", retryAfterSec: rl.result.retryAfterSec },
+        429,
+        { "retry-after": String(rl.result.retryAfterSec) },
+      ),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
 
   // ── 1. Meetup GraphQL (/events/meetup/gql-ext or /events/meetup/gql) ────
   if ((path === "/events/meetup/gql-ext" || path === "/events/meetup/gql") && method === "POST") {
@@ -182,6 +209,15 @@ export async function handleEventsRequest(
         guests: [],
       };
       l2.events.set(id, created);
+      if (ctx.state.livingWorld.isEnabled()) {
+        ctx.state.livingWorld.onEventPublished({
+          site: "meetup",
+          eventId: id,
+          city,
+          title: created.title,
+          nowMs,
+        });
+      }
       return {
         service: "events",
         response: jsonResponse({
@@ -203,18 +239,81 @@ export async function handleEventsRequest(
       };
     }
 
+    if (query.toLowerCase().includes("cancelevent")) {
+      const input = (variables.input && typeof variables.input === "object"
+        ? (variables.input as Record<string, unknown>)
+        : variables) as Record<string, unknown>;
+      const eventId = strField(input, "eventId", "") || strField(input, "id", "") || strField(variables, "eventId", "");
+      const ev = eventId ? l2.events.get(eventId) : undefined;
+      if (!ev || ev.site !== "meetup") {
+        return {
+          service: "events",
+          response: jsonResponse({
+            data: {
+              cancelEvent: {
+                event: null,
+                errors: [{ code: "EVENT_NOT_FOUND", message: `Event ${eventId} not found` }],
+              },
+            },
+          }),
+          requestSummary: { site: "meetup", op: "cancelEvent", eventId },
+        };
+      }
+      l2.events.delete(ev.id);
+      return {
+        service: "events",
+        response: jsonResponse({
+          data: {
+            cancelEvent: {
+              event: {
+                id: ev.id,
+                title: ev.title,
+                status: "CANCELLED",
+              },
+              errors: [],
+            },
+          },
+        }),
+        requestSummary: { site: "meetup", op: "cancelEvent", eventId: ev.id },
+      };
+    }
+
+    const filterObj = (variables.filter && typeof variables.filter === "object" && !Array.isArray(variables.filter)
+      ? (variables.filter as Record<string, unknown>)
+      : {}) as Record<string, unknown>;
     const qText = (
+      strField(filterObj, "query", "") ||
       strField(variables, "query", "") ||
       strField(variables, "keywords", "") ||
       strField(variables, "filterQuery", "")
     )
       .trim()
       .toLowerCase();
-    const cityFilter = normalizeCity(strField(variables, "city", ""));
-    const lat = numField(variables, "lat", 0);
+    const cityFilter = normalizeCity(strField(filterObj, "city", "") || strField(variables, "city", ""));
+    const lat = numField(filterObj, "lat", 0) || numField(variables, "lat", 0);
+    const lon = numField(filterObj, "lon", 0) || numField(variables, "lon", 0);
     const inferredCity: SeedCity | "" =
       cityFilter ||
-      (lat > 40 ? "nyc" : lat > 37 ? "sf" : lat > 33 ? "la" : "");
+      (lat > 41 && lon < -85
+        ? "chicago"
+        : lat > 40
+          ? "nyc"
+          : lat > 37
+            ? "sf"
+            : lat > 33
+              ? "la"
+              : lat > 24 && lat < 28
+                ? "miami"
+                : "");
+    const firstLimit = Math.max(
+      1,
+      Math.min(
+        50,
+        numField(variables, "first", 0) ||
+          numField((variables.input && typeof variables.input === "object" ? (variables.input as Record<string, unknown>) : {}), "first", 0) ||
+          25,
+      ),
+    );
 
     const matched = [...l2.events.values()]
       .filter((e) => e.site === "meetup")
@@ -223,7 +322,38 @@ export async function handleEventsRequest(
         if (!qText) return true;
         const hay = `${e.title} ${e.description} ${e.neighborhood} ${e.tags.join(" ")}`.toLowerCase();
         return qText.split(/\s+/).every((tok) => hay.includes(tok));
-      });
+      })
+      .slice(0, firstLimit);
+
+    if (query.includes("eventSearch")) {
+      const eventSearchEdges = matched.map((e, i) => ({
+        node: {
+          id: e.id,
+          title: e.title,
+          eventUrl: e.url,
+          dateTime: new Date(e.startsAtMs).toISOString(),
+          description: e.description,
+          rsvps: { totalCount: Math.max(e.guests.length, 18 + i * 4) },
+          group: {
+            name: `${cityDisplayName(e.city)} Builders Club`,
+            urlname: `${e.city}-builders`,
+            city: cityDisplayName(e.city),
+          },
+          venue: {
+            name: e.venueName,
+            city: cityDisplayName(e.city),
+            address: e.venueAddress,
+          },
+          isFree: e.priceCents === 0,
+        },
+      }));
+      return {
+        service: "events",
+        response: jsonResponse({ data: { eventSearch: { count: eventSearchEdges.length, edges: eventSearchEdges } } }),
+        requestSummary: { site: "meetup", op: "eventSearch", city: inferredCity, qText, lat, lon },
+        responseSummary: { count: eventSearchEdges.length },
+      };
+    }
 
     const edges = matched.map((e) => ({
       node: {
@@ -247,7 +377,7 @@ export async function handleEventsRequest(
     return {
       service: "events",
       response: jsonResponse({ data: { keywordSearch: { count: edges.length, edges } } }),
-      requestSummary: { site: "meetup", op: "keywordSearch", city: inferredCity, qText },
+      requestSummary: { site: "meetup", op: "keywordSearch", city: inferredCity, qText, lat, lon },
       responseSummary: { count: edges.length },
     };
   }
@@ -289,19 +419,74 @@ export async function handleEventsRequest(
   }
 
   // ── 2. Luma API (/events/luma/v1/*) ─────────────────────────────────────
-  if ((path === "/events/luma/v1/calendar/list-events" || path === "/events/luma/v1/events/list") && method === "GET") {
+  if (
+    (path === "/events/luma/v1/calendars/events/list" ||
+      path === "/events/luma/v1/organizations/events/list" ||
+      path === "/events/luma/v1/calendar/list-events" ||
+      path === "/events/luma/v1/events/list") &&
+    method === "GET"
+  ) {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const calendarId = url.searchParams.get("calendar_api_id") ?? "";
+    const limitParam = Number(url.searchParams.get("pagination_limit") ?? "50") || 50;
     const entries = [...l2.events.values()]
       .filter((e) => e.site === "luma")
       .filter((e) => (!city || e.city === city))
       .filter((e) => (!calendarId || e.calendarId === calendarId))
+      .slice(0, Math.max(1, Math.min(100, limitParam)))
       .map(toLumaEventEntry);
     return {
       service: "luma",
       response: jsonResponse({ entries, has_more: false }),
       requestSummary: { site: "luma", op: "list-events", city },
       responseSummary: { count: entries.length },
+    };
+  }
+
+  if (path === "/events/luma/v1/events/cancel/request" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const eventId = strField(body, "event_id", "") || strField(body, "event_api_id", "");
+    if (!eventId) {
+      return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
+    }
+    const token = ctx.registry.nextId(ctx.state, "luma_ctok");
+    const expiresAt = new Date(nowMs + 15 * 60_000).toISOString();
+    ctx.state.opsRecords.set(token, {
+      id: token,
+      provider: "luma",
+      kind: "cancel_token",
+      payload: { event_id: eventId, cancellation_token: token, expires_at: expiresAt },
+      createdAtMs: nowMs,
+    });
+    return {
+      service: "luma",
+      response: jsonResponse({ event_id: eventId, cancellation_token: token, expires_at: expiresAt }, 200),
+      requestSummary: { site: "luma", op: "cancel.request", eventId },
+      responseSummary: { cancellation_token: token },
+    };
+  }
+
+  if (path === "/events/luma/v1/events/cancel" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const eventId = strField(body, "event_id", "") || strField(body, "event_api_id", "");
+    const token = strField(body, "cancellation_token", "");
+    const shouldRefund = body.should_refund === true;
+    if (!eventId) {
+      return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
+    }
+    if (token) {
+      const tokenRec = ctx.state.opsRecords.get(token);
+      if (!tokenRec || tokenRec.provider !== "luma" || tokenRec.kind !== "cancel_token" || tokenRec.payload.event_id !== eventId) {
+        return { service: "luma", response: jsonResponse({ error: "invalid_cancellation_token", event_id: eventId }, 400) };
+      }
+      ctx.state.opsRecords.delete(token);
+    }
+    l2.events.delete(eventId);
+    return {
+      service: "luma",
+      response: jsonResponse({ ok: true, event_id: eventId, status: "cancelled", should_refund: shouldRefund }, 200),
+      requestSummary: { site: "luma", op: "cancel", eventId, hasToken: Boolean(token) },
+      responseSummary: { event_id: eventId, status: "cancelled" },
     };
   }
 
@@ -331,6 +516,15 @@ export async function handleEventsRequest(
       guests: [],
     };
     l2.events.set(id, ev);
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onEventPublished({
+        site: "luma",
+        eventId: id,
+        city,
+        title: ev.title,
+        nowMs,
+      });
+    }
     return {
       service: "luma",
       response: jsonResponse({ api_id: id, event: toLumaEventEntry(ev).event }, 201),
@@ -379,7 +573,9 @@ export async function handleEventsRequest(
           user_first_name: found.firstName,
           email: found.email,
           phone_number: found.phone ?? null,
+          status: found.status,
           approval_status: found.status,
+          custom_answers: answers,
           registration_answers: answers,
         },
       }),

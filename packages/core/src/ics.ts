@@ -4,7 +4,7 @@ export const CALENDAR_ICS_PATH_PREFIX = "/cal/";
 export const CALENDAR_DEFAULT_DURATION_MS = 90 * 60_000;
 
 const TEXT_ENCODER = new TextEncoder();
-const INTERNAL_ID_RE = /\b(?:(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt)_[a-z0-9_-]{3,}|nw-\d+-\d+)\b/i;
+const INTERNAL_ID_RE = /\b(?:(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex)_[a-z0-9_-]{3,}|nw-\d+-\d+)\b/i;
 
 export interface MeetupIcsInput {
   uid: string;
@@ -132,7 +132,7 @@ export function isOwnCalendarIcsUrl(url: string, domain: string): boolean {
     return false;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
-  if (parsed.username || parsed.password) return false;
+  if (parsed.username || parsed.password || parsed.port !== "") return false;
   const host = parsed.hostname.toLowerCase();
   const expected = domain.trim().replace(/^\.+|\.+$/g, "").toLowerCase();
   if (!expected) return false;

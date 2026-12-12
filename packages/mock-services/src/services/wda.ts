@@ -16,23 +16,31 @@ function primaryIosDevice(ctx: ServiceContext): TwinDeviceRecord | undefined {
   return undefined;
 }
 
+function wdaOfflineGate(
+  ios: TwinDeviceRecord | undefined,
+  headers: Record<string, string>,
+  rateMeta: { limit: number; remaining: number; resetAtSec: number },
+): ServiceResult | null {
+  if (!ios || ios.online) return null;
+  return {
+    service: "wda",
+    response: jsonResponse(
+      { ok: false, error: "device_offline", value: { error: "device_offline", message: `iOS device ${ios.serial} is offline` } },
+      503,
+      headers,
+    ),
+    rateLimit: rateMeta,
+  };
+}
+
 function wdaDeviceGate(
   ios: TwinDeviceRecord | undefined,
   headers: Record<string, string>,
   rateMeta: { limit: number; remaining: number; resetAtSec: number },
 ): ServiceResult | null {
+  const offline = wdaOfflineGate(ios, headers, rateMeta);
+  if (offline) return offline;
   if (!ios) return null;
-  if (!ios.online) {
-    return {
-      service: "wda",
-      response: jsonResponse(
-        { ok: false, error: "device_offline", value: { error: "device_offline", message: `iOS device ${ios.serial} is offline` } },
-        503,
-        headers,
-      ),
-      rateLimit: rateMeta,
-    };
-  }
   if (ios.captchaActive) {
     return {
       service: "wda",
@@ -125,6 +133,7 @@ export async function handleWdaRequest(
     const payload = {
       sessionId: activeSessionId,
       value: {
+        message: online ? "WebDriverAgent is ready to accept commands" : "Device offline",
         state: online ? "success" : "offline",
         ready: online,
         online,
@@ -151,28 +160,56 @@ export async function handleWdaRequest(
   }
 
   if (req.method === "POST" && subPath === "/session") {
+    const blocked = wdaOfflineGate(ios, headers, rateMeta);
+    if (blocked) return blocked;
     const body = await parseJsonBody(req);
     const sessionId = ctx.registry.nextId(ctx.state, "wda_sess");
-    const capabilities =
+    const rawCaps =
       body.capabilities && typeof body.capabilities === "object" && !Array.isArray(body.capabilities)
         ? (body.capabilities as Record<string, unknown>)
+        : body.desiredCapabilities && typeof body.desiredCapabilities === "object" && !Array.isArray(body.desiredCapabilities)
+          ? (body.desiredCapabilities as Record<string, unknown>)
+          : {};
+    const alwaysMatch =
+      rawCaps.alwaysMatch && typeof rawCaps.alwaysMatch === "object" && !Array.isArray(rawCaps.alwaysMatch)
+        ? (rawCaps.alwaysMatch as Record<string, unknown>)
         : {};
+    const firstMatchArr = Array.isArray(rawCaps.firstMatch) ? rawCaps.firstMatch : [];
+    const firstMatch =
+      firstMatchArr[0] && typeof firstMatchArr[0] === "object" && !Array.isArray(firstMatchArr[0])
+        ? (firstMatchArr[0] as Record<string, unknown>)
+        : {};
+    const mergedCaps: Record<string, unknown> = {
+      ...rawCaps,
+      ...alwaysMatch,
+      ...firstMatch,
+    };
+    const activeBundle =
+      typeof mergedCaps.bundleId === "string" && mergedCaps.bundleId.trim()
+        ? mergedCaps.bundleId.trim()
+        : typeof mergedCaps["appium:bundleId"] === "string" && (mergedCaps["appium:bundleId"] as string).trim()
+          ? (mergedCaps["appium:bundleId"] as string).trim()
+          : undefined;
     ctx.state.wda.sessions.set(sessionId, {
       sessionId,
-      capabilities,
+      capabilities: mergedCaps,
+      ...(activeBundle ? { activeBundleId: activeBundle } : {}),
       createdAtMs: nowMs,
     });
-    recordAction(ctx, sessionId, "create_session", { capabilities });
+    if (activeBundle && ios) {
+      ios.lastBundleOrPackage = activeBundle;
+    }
+    recordAction(ctx, sessionId, "create_session", { capabilities: mergedCaps });
     const payload = {
-      sessionId,
       value: {
         sessionId,
         capabilities: {
           device: "iphone",
           sdkVersion: ctx.state.wda.osVersion,
-          ...capabilities,
+          ...mergedCaps,
         },
       },
+      sessionId,
     };
     return {
       service: "wda",
@@ -244,6 +281,54 @@ export async function handleWdaRequest(
           headers,
         ),
         responseSummary: { sessionId, level, ...(ios ? { tempC: ios.tempC, online: ios.online } : {}) },
+        rateLimit: rateMeta,
+      };
+    }
+
+    if (req.method === "POST" && actionPath === "/actions") {
+      const blocked = wdaDeviceGate(ios, headers, rateMeta);
+      if (blocked) return blocked;
+      const body = await parseJsonBody(req);
+      const actions = Array.isArray(body.actions) ? (body.actions as Array<Record<string, unknown>>) : null;
+      if (!actions || actions.length === 0) {
+        return {
+          service: "wda",
+          response: jsonResponse(
+            { value: { error: "invalid argument", message: "W3C actions must be a non-empty array" } },
+            400,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      const moves: Array<{ x: number; y: number }> = [];
+      for (const seq of actions) {
+        const steps = Array.isArray(seq?.actions) ? (seq.actions as Array<Record<string, unknown>>) : [];
+        for (const step of steps) {
+          if (step?.type === "pointerMove") {
+            moves.push({
+              x: Math.round(numField(step, "x", 0)),
+              y: Math.round(numField(step, "y", 0)),
+            });
+          }
+        }
+      }
+      const first = moves[0] ?? { x: 0, y: 0 };
+      const last = moves.length > 1 ? moves[moves.length - 1]! : undefined;
+      const detail = last
+        ? { x: first.x, y: first.y, endX: last.x, endY: last.y, w3cActions: true }
+        : { x: first.x, y: first.y, w3cActions: true };
+      recordAction(ctx, sessionId, "tap", detail);
+      ios?.actionLog.push({
+        atMs: nowMs,
+        kind: last ? "swipe" : "tap",
+        detail: { sessionId, ...detail },
+      });
+      return {
+        service: "wda",
+        response: jsonResponse({ value: null, sessionId }, 200, headers),
+        requestSummary: { sessionId, ...detail },
+        responseSummary: { ok: true, kind: last ? "swipe" : "tap", w3cActions: true },
         rateLimit: rateMeta,
       };
     }

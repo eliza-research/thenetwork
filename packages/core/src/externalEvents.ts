@@ -25,6 +25,8 @@ export const LUMA_CREATE_EVENT_URL = `${LUMA_API_BASE}${LUMA_CREATE_EVENT_PATH}`
 export const LUMA_CREATE_OUTCOME_UNKNOWN = "luma_create_outcome_unknown";
 export const LUMA_UPDATE_GUEST_STATUS_PATH = "/v1/events/guests/update-status";
 export const LUMA_UPDATE_GUEST_STATUS_URL = `${LUMA_API_BASE}${LUMA_UPDATE_GUEST_STATUS_PATH}`;
+export const LUMA_CANCEL_EVENT_REQUEST_PATH = "/v1/events/cancel/request";
+export const LUMA_CANCEL_EVENT_REQUEST_URL = `${LUMA_API_BASE}${LUMA_CANCEL_EVENT_REQUEST_PATH}`;
 export const LUMA_CANCEL_EVENT_PATH = "/v1/events/cancel";
 export const LUMA_CANCEL_EVENT_URL = `${LUMA_API_BASE}${LUMA_CANCEL_EVENT_PATH}`;
 export const MEETUP_GRAPHQL_ENDPOINT = "https://api.meetup.com/gql-ext";
@@ -831,10 +833,13 @@ export function buildMeetupCreateEventRequest(
   const fullDescription = [
     draft.description.trim(),
     "",
-    `Venue: ${draft.venueName} (${draft.venueAddress}).`,
-    `How to find us: ${draft.arrivalLandmark}. Order your own food/drink at the counter.`,
     `Hosted by ${draft.anchorFirstName} via Friends / The Network (18+ adults only).`,
+    "Everyone orders and pays their own tab.",
   ].join("\n");
+  const publicCopy = `${draft.title}\n${fullDescription}`;
+  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+    return { ok: false, reason: "private_location_in_public_copy" };
+  }
 
   const input: Record<string, unknown> = {
     groupUrlname,
@@ -846,7 +851,7 @@ export function buildMeetupCreateEventRequest(
     question: combinedQuestion,
     howToFindUs: draft.arrivalLandmark,
     rsvpSettings: {
-      rsvpLimit: gate.plannedTotal,
+      rsvpLimit: gate.approvedExternalCap,
       guestLimit: 0,
     },
   };
@@ -1426,6 +1431,7 @@ const MEETUP_CANCEL_EVENT_MUTATION = `mutation CancelEvent($input: CancelEventIn
 export interface DispatchLumaCancelEventOptions {
   apiKey: string;
   eventId: string;
+  shouldRefund?: boolean;
   baseUrl?: string;
   env?: Record<string, string | undefined>;
   fetchFn?: typeof fetch;
@@ -1454,22 +1460,63 @@ export async function dispatchLumaCancelEvent(
     return { ok: false, error: "missing_luma_credentials" };
   }
   const base = opts.baseUrl?.trim() ? opts.baseUrl.trim().replace(/\/+$/, "") : resolveLumaApiBase(opts.env);
-  const request: HttpRequestSpec = {
-    url: `${base}${LUMA_CANCEL_EVENT_PATH}`,
-    method: "POST",
-    headers: {
-      "x-luma-api-key": opts.apiKey,
-      "content-type": "application/json",
-    },
-    body: {
-      event_api_id: opts.eventId,
-    },
+  const headers = {
+    "x-luma-api-key": opts.apiKey,
+    "content-type": "application/json",
   };
-  const executed = await executeExternalEventRequest(request, {
+  const execOpts = {
     fetchImpl: opts.fetchFn,
     allowLiveNetwork: opts.allowLiveNetwork,
     env: opts.env,
-  });
+  };
+
+  // Official Luma Public API uses a 2-step cancel:
+  // 1) POST /v1/events/cancel/request -> { cancellation_token }
+  // 2) POST /v1/events/cancel with { event_id, cancellation_token, should_refund }
+  // Fall back to direct POST /v1/events/cancel when /cancel/request is unsupported (404/405/501)
+  // or returns no cancellation_token (legacy single-step endpoints).
+  const reqStep = await executeExternalEventRequest(
+    {
+      url: `${base}${LUMA_CANCEL_EVENT_REQUEST_PATH}`,
+      method: "POST",
+      headers,
+      body: { event_id: opts.eventId },
+    },
+    execOpts,
+  );
+  if (!reqStep.ok && reqStep.status !== 404 && reqStep.status !== 405 && reqStep.status !== 501) {
+    return {
+      ok: false,
+      ...(reqStep.status ? { status: reqStep.status } : {}),
+      error: reqStep.reason,
+    };
+  }
+  const cancellationToken = reqStep.ok
+    ? (typeof reqStep.data.cancellation_token === "string" && reqStep.data.cancellation_token.trim())
+      || (typeof reqStep.data.token === "string" && reqStep.data.token.trim())
+      || ""
+    : "";
+
+  const cancelBody: Record<string, unknown> = cancellationToken
+    ? {
+        event_id: opts.eventId,
+        cancellation_token: cancellationToken,
+        should_refund: opts.shouldRefund ?? false,
+      }
+    : {
+        event_id: opts.eventId,
+        event_api_id: opts.eventId,
+      };
+
+  const executed = await executeExternalEventRequest(
+    {
+      url: `${base}${LUMA_CANCEL_EVENT_PATH}`,
+      method: "POST",
+      headers,
+      body: cancelBody,
+    },
+    execOpts,
+  );
   if (!executed.ok) {
     return {
       ok: false,

@@ -515,7 +515,7 @@ export interface AuditEntry {
   roles: StaffRole[];
   /** read_member, read_timeline, read_member_app, read_photos, read_opportunity, reveal, reveal_revoke, review, safety_*, config, control, search, lab_run, read_audit, mode, read_person, open_person_app. */
   action: string;
-  targetType?: "member" | "opportunity" | "case" | "config" | "run" | "search" | "mode" | "person" | "report" | "analytics" | "trajectory" | "mock";
+  targetType?: "member" | "opportunity" | "case" | "config" | "run" | "search" | "mode" | "person" | "report" | "analytics" | "trajectory" | "mock" | "corporation";
   /** The app the request was about (network.staff_audit.app_id). Absent: no app (a mode switch). */
   app?: string;
   targetId?: string;
@@ -620,7 +620,15 @@ export interface ConfigChange {
 export interface ConfigInfo {
   matchingEnabled: boolean;
   teenIntrosStopped?: boolean;
-  reviewJudge: { awaiting: number; exceptions: number; exceptionsOverdue: number } | null;
+  reviewJudge: {
+    awaiting: number;
+    exceptions: number;
+    exceptionsOverdue: number;
+    safetyHolds?: number;
+    capacityHolds?: number;
+    safetyEscalationRateBps?: number;
+    safetyKillTripped?: boolean;
+  } | null;
   /** Network options in force (read-only display). */
   network: Record<string, number | boolean | string | null>;
   /** The outreach numbers (packages/network/src/outreach.ts), read-only. */

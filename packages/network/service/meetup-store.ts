@@ -1334,6 +1334,15 @@ export async function handleExternalEventAnchorDrop(
           platform: ev.platform,
           externalEventId: ev.external_event_id,
         });
+      } else if (failover === "proceed") {
+        await tx`
+          update platform.external_events
+          set anchor_member_id = null,
+              confirmed_network_anchors = greatest(0, confirmed_network_anchors - 1),
+              confirmed_network_total = ${remainingNetwork},
+              updated_at = ${nowDate}
+          where app_id = ${appId} and id = ${ev.id}
+        `;
       } else {
         await tx`
           update platform.external_events
@@ -2329,46 +2338,109 @@ export async function getSourcingTicket(
   });
 }
 
+export const SOURCING_DEMAND_K_ANONYMITY_FLOOR = 5;
+
 export async function getAnonymizedSourcingDemand(
   sql: SQL,
   city?: string,
+  options?: { minK?: number },
 ): Promise<AnonymizedSourcingDemandEntry[]> {
   const normalizedCity = city?.trim().toLowerCase() || null;
-  return withAppScope(sql, "slop", async tx => {
-    const rows = await tx<{ city: string; app_id: AppId; open_cnt: number }[]>`
-      select city, app_id, count(*)::int as open_cnt
+  const kFloor = Math.max(
+    SOURCING_DEMAND_K_ANONYMITY_FLOOR,
+    Math.floor(options?.minK ?? SOURCING_DEMAND_K_ANONYMITY_FLOOR),
+  );
+
+  // Read open ticket buckets under the slop-firewalled scope (peon is strictly excluded),
+  // then evaluate member age/hold eligibility and facets inside each ticket's own app RLS scope
+  // so friends and ntwrk demand is never hidden by a hardcoded "slop" network RLS context.
+  const ticketRows = await withAppScope(sql, "slop", async tx => {
+    return tx<{ city: string; app_id: AppId; member_id: string }[]>`
+      select distinct city, app_id, member_id
       from platform.external_sourcing_tickets
       where state <> 'closed'
+        and app_id in ('slop', 'friends', 'ntwrk')
         and (${normalizedCity}::text is null or city = ${normalizedCity})
-      group by city, app_id
-      order by open_cnt desc, city asc, app_id asc
     `;
-    const out: AnonymizedSourcingDemandEntry[] = [];
-    for (const r of rows) {
-      const desireLane = r.app_id === "slop" ? "soulmate_dating" : r.app_id === "friends" ? "ideal_friends" : "elite_serendipity";
-      const tagRows = await tx<{ tag: string }[]>`
-        select t.tag, count(*)::int as cnt
-        from platform.external_sourcing_tickets st
-        join network.facets f on f.app_id = st.app_id and f.member_id = st.member_id
-          and f.status = 'confirmed' and f.privacy_scope in ('matchable', 'shareable')
-        cross join lateral unnest(f.tags) as t(tag)
-        where st.state <> 'closed'
-          and st.city = ${r.city}
-          and st.app_id = ${r.app_id}
-        group by t.tag
-        order by cnt desc, t.tag asc
-        limit 8
-      `.catch(() => [] as Array<{ tag: string }>);
-      out.push({
-        city: r.city,
-        appId: r.app_id,
-        desireLane,
-        openTicketCount: Number(r.open_cnt) || 0,
-        topTags: tagRows.map(t => t.tag).filter(t => t.length > 0 && t.length <= 40),
-      });
-    }
-    return out;
   });
+  if (ticketRows.length === 0) return [];
+
+  const bucketsByApp = new Map<AppId, Map<string, Set<string>>>();
+  for (const row of ticketRows) {
+    if (isBusinessDomain(row.app_id)) continue;
+    let byCity = bucketsByApp.get(row.app_id);
+    if (!byCity) {
+      byCity = new Map();
+      bucketsByApp.set(row.app_id, byCity);
+    }
+    let members = byCity.get(row.city);
+    if (!members) {
+      members = new Set();
+      byCity.set(row.city, members);
+    }
+    members.add(row.member_id);
+  }
+
+  const out: AnonymizedSourcingDemandEntry[] = [];
+  for (const [appId, byCity] of bucketsByApp) {
+    const candidateCities = [...byCity.entries()].filter(([, members]) => members.size >= kFloor);
+    if (candidateCities.length === 0) continue;
+    const allCandidateIds = [...new Set(candidateCities.flatMap(([, members]) => [...members]))];
+
+    await withAppScope(sql, appId, async tx => {
+      const eligibleRows = await tx<{ member_id: string }[]>`
+        select m.id as member_id
+        from network.members m
+        left join platform.matching_ages a on a.app_id = m.app_id and a.member_id = m.id
+        where m.app_id = ${appId}
+          and m.id = any(${tx.array(allCandidateIds, "TEXT")})
+          and m.account_status = 'active'
+          and not m.opted_out
+          and coalesce(a.age, m.age, 0) >= 18
+          and a.minor_signal_at is null
+          and not coalesce(a.banned, false)
+          and not coalesce(a.staff_held, false)
+          and not coalesce(a.report_held, false)
+          and not (
+            greatest(a.birth_lower, a.floor_birth_lower) is not null
+            and least(a.birth_upper, a.floor_birth_upper) is not null
+            and greatest(a.birth_lower, a.floor_birth_lower) >= least(a.birth_upper, a.floor_birth_upper)
+          )
+      `;
+      const eligibleSet = new Set(eligibleRows.map(r => r.member_id));
+
+      for (const [bucketCity, rawMembers] of candidateCities) {
+        const eligibleMembers = [...rawMembers].filter(id => eligibleSet.has(id));
+        if (eligibleMembers.length < kFloor) continue;
+
+        const desireLane = appId === "slop" ? "soulmate_dating" : appId === "friends" ? "ideal_friends" : "elite_serendipity";
+        const tagRows = await tx<{ tag: string }[]>`
+          select t.tag, count(distinct f.member_id)::int as cnt
+          from network.facets f
+          cross join lateral unnest(f.tags) as t(tag)
+          where f.app_id = ${appId}
+            and f.member_id = any(${tx.array(eligibleMembers, "TEXT")})
+            and f.status = 'confirmed'
+            and f.privacy_scope in ('matchable', 'shareable')
+          group by t.tag
+          having count(distinct f.member_id) >= ${kFloor}
+          order by cnt desc, t.tag asc
+          limit 8
+        `.catch(() => [] as Array<{ tag: string }>);
+
+        out.push({
+          city: bucketCity,
+          appId,
+          desireLane,
+          openTicketCount: eligibleMembers.length,
+          topTags: tagRows.map(t => t.tag).filter(t => t.length > 0 && t.length <= 40),
+        });
+      }
+    });
+  }
+
+  out.sort((a, b) => (b.openTicketCount - a.openTicketCount) || a.city.localeCompare(b.city) || a.appId.localeCompare(b.appId));
+  return out;
 }
 
 export async function listCompletedExternalEventPostInviteCandidates(
@@ -2638,8 +2710,8 @@ export class PgMeetupStore {
   getSourcingTicket(appId: AppId, ticketId: string) {
     return getSourcingTicket(this.sql, appId, ticketId);
   }
-  getAnonymizedSourcingDemand(city?: string) {
-    return getAnonymizedSourcingDemand(this.sql, city);
+  getAnonymizedSourcingDemand(city?: string, options?: { minK?: number }) {
+    return getAnonymizedSourcingDemand(this.sql, city, options);
   }
   listCompletedExternalEventPostInviteCandidates(appId: AppId, nowMs = this.clock.now(), limit = 25) {
     return listCompletedExternalEventPostInviteCandidates(this.sql, appId, nowMs, limit);

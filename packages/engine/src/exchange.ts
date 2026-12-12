@@ -13,6 +13,7 @@ import {
   exchangePriceAllowed,
   exchangeSidesCompatible,
   exchangeSubCategoryRefused,
+  listCities,
   toSpecExchangeCategory,
   toSpecExchangeMode,
   toSpecExchangeSide,
@@ -183,11 +184,29 @@ function specificExchangeTags(item: ExchangeItem): string[] {
   return out;
 }
 
+let exchangePlaceTokens: ReadonlySet<string> | null = null;
+
+function placeTitleTokens(): ReadonlySet<string> {
+  if (exchangePlaceTokens) return exchangePlaceTokens;
+  const out = new Set<string>();
+  for (const city of listCities()) {
+    const names = [city.name, city.shortName, ...city.aliases, ...city.neighborhoods.flatMap(n => [n.name, ...n.aliases])];
+    for (const name of names) {
+      for (const tok of name.toLowerCase().split(/[^a-z0-9]+/)) {
+        if (tok.length >= 3) out.add(tok);
+      }
+    }
+  }
+  exchangePlaceTokens = out;
+  return out;
+}
+
 function meaningfulTitleTokens(item: ExchangeItem): string[] {
+  const place = placeTitleTokens();
   const tokens = item.title
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter(tok => tok.length >= 3 && !EXCHANGE_TITLE_STOPWORDS.has(tok));
+    .filter(tok => tok.length >= 3 && !EXCHANGE_TITLE_STOPWORDS.has(tok) && !place.has(tok) && !/^\d+$/.test(tok));
   return [...new Set(tokens)];
 }
 
@@ -257,11 +276,11 @@ export function exchangeStanding(w: World, entity: MatchEntity): EntityStanding 
   return { standing, uncertainty: 0 };
 }
 
-function priceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
+export function exchangePriceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
   if (offer.mode === "free" || seek.mode === "free") return (offer.priceCents ?? 0) === 0;
   if (offer.mode === "swap" && seek.mode === "swap") return true;
   if (offer.priceCents === null || seek.priceCents === null) return true;
-  if (offer.priceCents === 0 || seek.priceCents === 0) return true;
+  if (offer.priceCents === 0) return true;
   return offer.priceCents <= Math.round(seek.priceCents * 1.25);
 }
 
@@ -297,7 +316,7 @@ export function exchangePairReason(w: World, a: MatchProfile, b: MatchProfile): 
 
   const offer = a.side === "Offering" ? itemA : itemB;
   const seek = a.side === "Offering" ? itemB : itemA;
-  if (!priceCompatible(offer, seek)) return "exchange_price_mismatch";
+  if (!exchangePriceCompatible(offer, seek)) return "exchange_price_mismatch";
 
   if (itemA.sharedRoommateGenderPref && itemB.sharedRoommateGenderPref
     && itemA.sharedRoommateGenderPref !== itemB.sharedRoommateGenderPref) {
@@ -385,7 +404,7 @@ export function exchangeGenerator(ctx: GenCtx): Candidate[] {
           ? { [profile.memberId]: "peer", [partner.memberId]: "peer" }
           : { [profile.memberId]: "provider", [partner.memberId]: "seeker" };
         const objective = isSwap
-          ? `Local swap: ${itemA.title} <-> ${itemB.title}`
+          ? `Local swap: ${itemA.title} ↔ ${itemB.title}`
           : `Local exchange: ${itemA.title}`;
         out.push(pairCandidate(w, profile, partner, value, {
           kind: "help",

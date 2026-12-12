@@ -134,6 +134,24 @@ export function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Ar
   return merged;
 }
 
+function parseOriginalUrl(req: Request): URL | null {
+  const raw = req.headers.get("x-twin-original-url")?.trim();
+  if (!raw) return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+function regionMatches(actual: string, expected: string | undefined): boolean {
+  if (!expected) return true;
+  if (actual === expected) return true;
+  // Cloudflare R2 treats "us-east-1" and "" as aliases for "auto".
+  if (expected === "auto" && (actual === "us-east-1" || actual === "")) return true;
+  return false;
+}
+
 export function verifySigV4(
   req: Request,
   body: Uint8Array,
@@ -142,14 +160,27 @@ export function verifySigV4(
 ): SigV4VerifyResult {
   const credList = Array.isArray(credentials) ? credentials : [credentials];
   const expectedService = opts.service ?? "s3";
-  const url = new URL(req.url);
+  const reqUrl = new URL(req.url);
+  const origUrl = parseOriginalUrl(req);
   const authHeader = req.headers.get("authorization");
 
   if (authHeader) {
-    return verifyHeaderSigV4(req, url, body, authHeader, credList, expectedService, opts.region);
+    if (origUrl) {
+      const origRes = verifyHeaderSigV4(req, origUrl, body, authHeader, credList, expectedService, opts.region, true);
+      if (origRes.ok || origRes.reason !== "signature_mismatch") return origRes;
+    }
+    return verifyHeaderSigV4(req, reqUrl, body, authHeader, credList, expectedService, opts.region, false);
   }
-  if (url.searchParams.has("X-Amz-Algorithm") || url.searchParams.has("X-Amz-Signature")) {
-    return verifyQuerySigV4(req, url, credList, expectedService, opts.region, opts.nowMs);
+  const hasQuerySig =
+    reqUrl.searchParams.has("X-Amz-Algorithm") ||
+    reqUrl.searchParams.has("X-Amz-Signature") ||
+    Boolean(origUrl && (origUrl.searchParams.has("X-Amz-Algorithm") || origUrl.searchParams.has("X-Amz-Signature")));
+  if (hasQuerySig) {
+    if (origUrl) {
+      const origRes = verifyQuerySigV4(req, origUrl, credList, expectedService, opts.region, opts.nowMs, true);
+      if (origRes.ok || origRes.reason !== "signature_mismatch") return origRes;
+    }
+    return verifyQuerySigV4(req, reqUrl, credList, expectedService, opts.region, opts.nowMs, false);
   }
   return { ok: false, reason: "missing_auth" };
 }
@@ -162,6 +193,7 @@ function verifyHeaderSigV4(
   credList: readonly SigV4Credentials[],
   expectedService: string,
   expectedRegion: string | undefined,
+  useUrlHost: boolean,
 ): SigV4VerifyResult {
   const m =
     /^AWS4-HMAC-SHA256\s+Credential=([^/\s,]+)\/(\d{8})\/([^/\s,]+)\/([^/\s,]+)\/aws4_request,\s*SignedHeaders=([a-z0-9;-]+),\s*Signature=([0-9a-fA-F]{64})$/.exec(
@@ -180,7 +212,7 @@ function verifyHeaderSigV4(
   ];
   const cred = credList.find((c) => c.accessKeyId === accessKeyId);
   if (!cred) return { ok: false, reason: "unknown_access_key" };
-  if (expectedRegion && region !== expectedRegion) return { ok: false, reason: "region_mismatch" };
+  if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
 
   const amzDate = req.headers.get("x-amz-date");
@@ -198,7 +230,12 @@ function verifyHeaderSigV4(
   const signedHeaders = signedHeadersRaw.split(";").filter(Boolean);
   const canonicalHeaders = signedHeaders
     .map((name) => {
-      const value = name === "host" ? req.headers.get("host") ?? url.host : req.headers.get(name) ?? "";
+      const value =
+        name === "host"
+          ? useUrlHost
+            ? url.host
+            : (req.headers.get("host") ?? url.host)
+          : (req.headers.get(name) ?? "");
       return `${name}:${normalizeHeaderValue(value)}\n`;
     })
     .join("");
@@ -231,6 +268,7 @@ function verifyQuerySigV4(
   expectedService: string,
   expectedRegion: string | undefined,
   nowMs: number | undefined,
+  useUrlHost: boolean,
 ): SigV4VerifyResult {
   const alg = url.searchParams.get("X-Amz-Algorithm");
   const credential = url.searchParams.get("X-Amz-Credential");
@@ -248,7 +286,7 @@ function verifyQuerySigV4(
   const [, accessKeyId, date, region, service] = credMatch as unknown as [string, string, string, string, string];
   const cred = credList.find((c) => c.accessKeyId === accessKeyId);
   if (!cred) return { ok: false, reason: "unknown_access_key" };
-  if (expectedRegion && region !== expectedRegion) return { ok: false, reason: "region_mismatch" };
+  if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
 
   if (expiresRaw !== null && nowMs !== undefined) {
@@ -262,7 +300,12 @@ function verifyQuerySigV4(
   const signedHeaders = signedHeadersRaw.split(";").filter(Boolean);
   const canonicalHeaders = signedHeaders
     .map((name) => {
-      const value = name === "host" ? req.headers.get("host") ?? url.host : req.headers.get(name) ?? "";
+      const value =
+        name === "host"
+          ? useUrlHost
+            ? url.host
+            : (req.headers.get("host") ?? url.host)
+          : (req.headers.get(name) ?? "");
       return `${name}:${normalizeHeaderValue(value)}\n`;
     })
     .join("");

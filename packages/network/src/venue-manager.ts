@@ -135,6 +135,9 @@ function venuesEqual(a: VenueRecord, b: VenueRecord): boolean {
     a.googlePlaceId === b.googlePlaceId &&
     a.yelpId === b.yelpId &&
     a.externalPlaceId === b.externalPlaceId &&
+    a.fsqPlaceId === b.fsqPlaceId &&
+    a.resySlug === b.resySlug &&
+    a.openTableSlug === b.openTableSlug &&
     a.source === b.source &&
     a.lastVerifiedAt === b.lastVerifiedAt &&
     a.geoExpiresAt === b.geoExpiresAt &&
@@ -456,15 +459,15 @@ export class VenueManager {
     neighborhood: string,
   ): VenueRecord {
     const cleanName = name.trim();
-    const lower = cleanName.toLowerCase();
+    const slug = slugify(cleanName);
     for (const v of this.catalog.values()) {
-      if (v.city === city && v.name.toLowerCase() === lower) {
+      if (v.city === city && slugify(v.name) === slug) {
         return cloneVenue(v);
       }
     }
     const spec = getCity(city);
     const hood = findNeighborhood(city, neighborhood) ?? spec?.neighborhoods[0];
-    const id = `org-${city}-${slugify(cleanName)}`;
+    const id = `org-${city}-${slug}`;
     const record: VenueRecord = {
       id,
       name: cleanName,

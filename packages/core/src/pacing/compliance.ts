@@ -407,7 +407,7 @@ export function normalizeContactValue(
     return null;
   }
   if (kind === "email") {
-    const lower = trimmed.toLowerCase();
+    const lower = trimmed.toLowerCase().replace(/\.$/, "");
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
   }
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();

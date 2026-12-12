@@ -6,7 +6,6 @@ import {
   buildFencedAgentPrompt,
   DEFAULT_LLM_DEADLINE_MS,
   resolveSystemPrompt,
-  type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
 import {
   CANONICAL_MARKETING_AGENTS,
@@ -298,22 +297,23 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
 
     let activeConcurrent = 0;
     let maxConcurrent = 0;
-    let cliCalls = 0;
-    const cliRunner: CliProcessRunner = async () => {
-      cliCalls += 1;
-      activeConcurrent += 1;
-      maxConcurrent = Math.max(maxConcurrent, activeConcurrent);
-      await new Promise((r) => setTimeout(r, 15));
-      activeConcurrent -= 1;
-      return { exitCode: 0, stdout: "Safe draft via go.ntwrk.party #Ad", stderr: "" };
-    };
+    let modelCalls = 0;
 
     const manager = new AgentLifecycleManager({
       store,
       clock,
-      env: { NODE_ENV: "test" },
+      env: { NODE_ENV: "test", SURPLUS_API_KEY: "test-surplus-pass3-key" },
       dryRun: false,
-      cliRunner,
+      surplusClientFactory: () => ({
+        async chat() {
+          modelCalls += 1;
+          activeConcurrent += 1;
+          maxConcurrent = Math.max(maxConcurrent, activeConcurrent);
+          await new Promise((r) => setTimeout(r, 15));
+          activeConcurrent -= 1;
+          return "Safe draft via go.ntwrk.party #Ad";
+        },
+      }),
       autopilotConcurrency: 3,
     });
     const roster = await manager.ensureCanonicalRoster();
@@ -326,7 +326,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     expect(autoOptOut.ok).toBe(true);
     expect(autoOptOut.deterministicRule).toBe("opt_out_check");
     expect(autoOptOut.inputTokens).toBe(0);
-    expect(cliCalls).toBe(0);
+    expect(modelCalls).toBe(0);
 
     const autoScreen = await manager.dispatchTurn(
       operator.id,
@@ -337,7 +337,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     expect(autoScreen.deterministicRule).toBe("applicant_screen");
     const parsedScreen = JSON.parse(autoScreen.outputText ?? "{}") as { decision?: string };
     expect(parsedScreen.decision).toBe("rejected_underage");
-    expect(cliCalls).toBe(0);
+    expect(modelCalls).toBe(0);
 
     // Explicitly passing deterministicTaskHint: null opts out of auto-routing
     const bypassed = await manager.dispatchTurn(operator.id, "CHECK_STOP: STOP", {
@@ -346,7 +346,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     });
     expect(bypassed.ok).toBe(true);
     expect(bypassed.deterministicRule).toBeNull();
-    expect(cliCalls).toBe(1);
+    expect(modelCalls).toBe(1);
 
     // Parallel autopilot runs up to concurrency cap (3) for 4 healthy agents
     const tick = await manager.runAutopilotTick(campaign.id);
@@ -564,7 +564,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
       status: "active",
     });
 
-    // A. Default roster uses surplus/api when SURPLUS_API_KEY is present (and no custom cliRunner)
+    // A. Default roster uses surplus/api when SURPLUS_API_KEY is present
     let capturedChatOpts: ChatOptions | undefined;
     const managerWithKey = new AgentLifecycleManager({
       store,

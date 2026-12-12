@@ -1,6 +1,7 @@
 import {
   jsonResponse,
   parseJsonBody,
+  sha256Hex,
   type ServiceContext,
   type ServiceResult,
 } from "../http-helpers.ts";
@@ -11,6 +12,24 @@ import type {
   WorkCommsMeetingRecord,
 } from "../state.ts";
 import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
+
+const DAILY_ROOM_NAME_RE = /^[A-Za-z0-9_-]{1,41}$/;
+
+function b64urlEncode(raw: string): string {
+  return Buffer.from(raw, "utf8").toString("base64url");
+}
+
+function buildResendBounceData(isSoft: boolean, reason: string): {
+  type: "Transient" | "Permanent";
+  subType: string;
+  message: string;
+} {
+  return {
+    type: isSoft ? "Transient" : "Permanent",
+    subType: isSoft ? "MailboxFull" : "General",
+    message: reason,
+  };
+}
 
 function normalizeEmailList(value: unknown): string[] {
   if (typeof value === "string") {
@@ -70,6 +89,32 @@ export async function handleWorkCommsRequest(
   const sub = pathname.slice("/work-comms".length) || "/";
   const wc = ctx.state.workComms;
   const nowMs = ctx.registry.clock.now();
+
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "work_comms", `${req.method}:${sub}`, pathname, nowMs, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.result.allowed) {
+    return {
+      service: "work_comms",
+      response: jsonResponse({ ok: false, error: "rate_limit_exceeded" }, 429, {
+        "retry-after": String(rl.result.retryAfterSec),
+      }),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
+  const authHeader = req.headers.get("authorization");
+  if (authHeader !== null) {
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token || token === "invalid" || token === "bad_key" || token.startsWith("invalid_")) {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ error: "authentication-error", info: "Invalid bearer token" }, 401),
+      };
+    }
+  }
 
   // ---- Work Email Routes ----
   if (sub === "/work-email/send" || sub === "/work-email/emails" || sub === "/emails") {
@@ -156,7 +201,11 @@ export async function handleWorkCommsRequest(
       body.simulateBounce === true ||
       dedupedTo.some((addr) => wc.bouncedRecipients.has(addr.toLowerCase())) ||
       citizenBounceType === "hard";
-    const softBounced = !hardBounced && citizenBounceType === "soft";
+    const softBounced =
+      !hardBounced &&
+      (body.simulateSoftBounce === true ||
+        body.bounceType === "soft" ||
+        citizenBounceType === "soft");
     const bounced = hardBounced || softBounced;
     const record: WorkCommsEmailRecord = {
       id,
@@ -194,15 +243,42 @@ export async function handleWorkCommsRequest(
 
     const webhookIds: string[] = [];
     if (bounced) {
-      const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", "email.bounced", {
-        type: "email.bounced",
+      const eventType = softBounced ? "email.delivery_delayed" : "email.bounced";
+      const reason = record.bounceReason ?? (softBounced ? "soft_bounce_mailbox_busy" : "hard_bounce");
+      const bounceEvent = {
+        type: eventType,
+        created_at: new Date(nowMs).toISOString(),
+        data: {
+          email_id: id,
+          opportunityId: record.oppId ?? "",
+          from: record.from,
+          to: dedupedTo,
+          subject: record.subject,
+          bounce: buildResendBounceData(softBounced, reason),
+          bounceType: hardBounced ? "hard" : "soft",
+          tags: record.oppId ? [{ name: "opportunity_id", value: record.oppId }] : [],
+        },
         id,
         to: dedupedTo,
-        bounceType: hardBounced ? "hard" : "soft",
-        reason: record.bounceReason,
+        email: dedupedTo[0] ?? "",
+        reason,
         timestampMs: nowMs,
-      });
+      };
+      const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", eventType, bounceEvent);
       for (const d of deliveries) webhookIds.push(d.deliveryId);
+    } else if (ctx.state.livingWorld.isEnabled()) {
+      for (const recipient of record.to) {
+        ctx.state.livingWorld.onEmailSent({
+          provider: "work_comms",
+          to: recipient,
+          from: record.from,
+          subject: record.subject,
+          text: record.text ?? record.html ?? record.subject,
+          emailId: id,
+          opportunityId: record.oppId,
+          nowMs,
+        });
+      }
     }
 
     return {
@@ -310,6 +386,9 @@ export async function handleWorkCommsRequest(
           : undefined;
     const reason =
       typeof body.reason === "string" && body.reason.trim() ? body.reason.trim() : "hard_bounce";
+    const isSoft =
+      (typeof body.bounceType === "string" && body.bounceType.trim().toLowerCase() === "soft") ||
+      (typeof body.type === "string" && body.type.trim().toLowerCase() === "email.delivery_delayed");
     let bouncedCount = 0;
     if (id) {
       const rec = wc.emailsById.get(id);
@@ -319,17 +398,19 @@ export async function handleWorkCommsRequest(
           response: jsonResponse({ ok: false, error: "not_found" }, 404),
         };
       }
-      rec.status = "bounced";
+      rec.status = isSoft ? "soft_bounced" : "bounced";
+      rec.bounceType = isSoft ? "soft" : "hard";
       rec.bouncedAtMs = nowMs;
       rec.bounceReason = reason;
       bouncedCount = 1;
     }
     if (email) {
-      wc.bouncedRecipients.add(email);
+      if (!isSoft) wc.bouncedRecipients.add(email);
       if (!id) {
         for (const rec of wc.emails) {
           if (rec.to.some((addr) => addr.toLowerCase() === email)) {
-            rec.status = "bounced";
+            rec.status = isSoft ? "soft_bounced" : "bounced";
+            rec.bounceType = isSoft ? "soft" : "hard";
             rec.bouncedAtMs = nowMs;
             rec.bounceReason = reason;
             bouncedCount += 1;
@@ -343,14 +424,39 @@ export async function handleWorkCommsRequest(
         response: jsonResponse({ ok: false, error: "missing_id_or_email" }, 400),
       };
     }
+    const matchedRec =
+      (id ? wc.emailsById.get(id) : undefined) ??
+      (email ? wc.emails.find((r) => r.to.some((addr) => addr.toLowerCase() === email)) : undefined);
+    const resolvedOppId =
+      (typeof body.oppId === "string" && body.oppId.trim()) ||
+      (typeof body.opportunityId === "string" && body.opportunityId.trim()) ||
+      matchedRec?.oppId ||
+      "";
+    const resolvedEmailId = id ?? matchedRec?.id ?? ctx.registry.nextId(ctx.state, "wem");
+    const eventType = isSoft ? "email.delivery_delayed" : "email.bounced";
+    const resolvedFrom =
+      typeof body.from === "string" && body.from.trim()
+        ? body.from.trim()
+        : (matchedRec?.from ?? "intros@peon.biz");
+    const resolvedTo = email ? [email] : (matchedRec?.to ?? []);
     const bounceEvent = {
-      type: "email.bounced",
+      type: eventType,
+      created_at: new Date(nowMs).toISOString(),
+      data: {
+        email_id: resolvedEmailId,
+        opportunityId: resolvedOppId,
+        from: resolvedFrom,
+        to: resolvedTo,
+        subject: matchedRec?.subject ?? "Work Introduction",
+        bounce: buildResendBounceData(isSoft, reason),
+        tags: resolvedOppId ? [{ name: "opportunity_id", value: resolvedOppId }] : [],
+      },
       ...(id ? { id } : {}),
       ...(email ? { email } : {}),
       reason,
       timestampMs: nowMs,
     };
-    const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", "email.bounced", bounceEvent);
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "work_comms", eventType, bounceEvent);
     return {
       service: "work_comms",
       response: jsonResponse({
@@ -381,6 +487,56 @@ export async function handleWorkCommsRequest(
     };
   }
 
+  // ---- Daily.co Meeting Tokens API (/v1/meeting-tokens, /video/v1/meeting-tokens, /meeting-tokens) ----
+  const isDailyMeetingTokens =
+    sub === "/v1/meeting-tokens" || sub === "/video/v1/meeting-tokens" || sub === "/meeting-tokens";
+  if (isDailyMeetingTokens) {
+    if (req.method !== "POST") {
+      return {
+        service: "work_comms",
+        response: jsonResponse({ error: "invalid-request-error", info: "POST required for /v1/meeting-tokens" }, 405),
+      };
+    }
+    const body = (await parseJsonBody(req)) ?? {};
+    const props =
+      body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)
+        ? (body.properties as Record<string, unknown>)
+        : {};
+    const roomName = typeof props.room_name === "string" ? props.room_name.trim() : undefined;
+    if (roomName !== undefined && !DAILY_ROOM_NAME_RE.test(roomName)) {
+      return {
+        service: "work_comms",
+        response: jsonResponse(
+          { error: "invalid-request-error", info: "properties.room_name must be 1-41 characters matching ^[A-Za-z0-9_-]+$" },
+          400,
+        ),
+      };
+    }
+    const iatSec = Math.floor(nowMs / 1000);
+    const nbfSec = typeof props.nbf === "number" && Number.isFinite(props.nbf) ? Math.floor(props.nbf) : undefined;
+    const expSec = typeof props.exp === "number" && Number.isFinite(props.exp) ? Math.floor(props.exp) : iatSec + 3600;
+    const headerPart = b64urlEncode(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const claims: Record<string, unknown> = {
+      d: "ntwrk",
+      ...(roomName ? { r: roomName } : {}),
+      ...(typeof props.user_name === "string" && props.user_name.trim() ? { u: props.user_name.trim() } : {}),
+      o: props.is_owner === true,
+      iat: iatSec,
+      ...(nbfSec !== undefined ? { nbf: nbfSec } : {}),
+      exp: expSec,
+      jti: ctx.registry.nextId(ctx.state, "dmt"),
+    };
+    const payloadPart = b64urlEncode(JSON.stringify(claims));
+    const sigPart = Buffer.from(sha256Hex(`daily-token:${ctx.state.seed}:${headerPart}.${payloadPart}`), "hex").toString("base64url");
+    const token = `${headerPart}.${payloadPart}.${sigPart}`;
+    return {
+      service: "work_comms",
+      response: jsonResponse({ token }, 200),
+      requestSummary: { roomName: roomName ?? null, isOwner: props.is_owner === true },
+      responseSummary: { minted: true, roomName: roomName ?? null },
+    };
+  }
+
   // ---- Daily.co REST Rooms API (/v1/rooms, /video/v1/rooms, /rooms) ----
   const isDailyRoomsRoot = sub === "/v1/rooms" || sub === "/video/v1/rooms" || sub === "/rooms";
   if (isDailyRoomsRoot) {
@@ -394,10 +550,22 @@ export async function handleWorkCommsRequest(
     }
     if (req.method === "POST") {
       const body = (await parseJsonBody(req)) ?? {};
-      const requestedName =
-        typeof body.name === "string" && body.name.trim()
-          ? body.name.trim().replace(/[^a-zA-Z0-9_-]/g, "-")
-          : ctx.registry.nextId(ctx.state, "room");
+      const hasExplicitName = typeof body.name === "string" && body.name.trim().length > 0;
+      const requestedName = hasExplicitName
+        ? (body.name as string).trim()
+        : ctx.registry.nextId(ctx.state, "room");
+      if (hasExplicitName && !DAILY_ROOM_NAME_RE.test(requestedName)) {
+        return {
+          service: "work_comms",
+          response: jsonResponse(
+            {
+              error: "invalid-request-error",
+              info: `Invalid Daily room name '${requestedName}': must be 1-41 characters matching ^[A-Za-z0-9_-]+$`,
+            },
+            400,
+          ),
+        };
+      }
       const existing = wc.dailyRooms.get(requestedName);
       if (existing) {
         return {

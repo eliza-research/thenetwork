@@ -594,7 +594,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         try {
           const e164 = normalizePhone(b.phone);
           if (!e164) return json(400, { ok: false, error: "invalid_phone" });
-          if (turnstile && !(await turnstile.verify(typeof b.turnstileToken === "string" ? b.turnstileToken : undefined, ip, dev ? undefined : siteHosts(appId, env)))) {
+          if (turnstile && !(await turnstile.verify(typeof b.turnstileToken === "string" ? b.turnstileToken : undefined, ip, dev ? undefined : siteHosts(appId, env), dev ? undefined : "otp_start"))) {
             return json(400, { ok: false, error: "turnstile" });
           }
           const r = await otp.start(app, e164, ip, await accounts.banned(e164));
@@ -806,7 +806,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           if (!person) return json(403, { ok: false, error: "not_member" });
           if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
           if (resolveConsent(await o.store.lastConsent(who.e164, appId)) === "opted_out") {
-            return json(403, { ok: false, error: "stopped", enabledDomains: [], availableDomains: [] });
+            const stored = await accounts.memberDomains(person.id, who.e164);
+            return json(403, { ok: false, error: "stopped", enabledDomains: stored.enabledDomains, availableDomains: stored.availableDomains });
           }
           const memberships = await o.store.memberships(person.id);
           const activeMemberships = memberships.filter(m => m.state !== "removed" && m.state !== "invited");

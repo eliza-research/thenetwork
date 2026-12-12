@@ -102,4 +102,30 @@ describe("or-else threat detection across inbound classification and relay block
     expect(disclosure.disclosure).toContain("harassment");
     expect(disclosure.risk).toBe(0);
   });
+
+  test("keeps a single-quoted or-else line a quote, like the double-quoted form", () => {
+    const quoted = [
+      "He wrote 'reply or else you'll regret it' in the play.",
+      "He wrote ‘reply or else you’ll regret it’ in the play.",
+      "She quoted 'call me back or else I'm going to show up at your apartment' to staff.",
+      "She quoted ‘call me back or else I’m going to show up at your apartment’ to staff.",
+      "My brother's favorite line is 'reply or else you'll regret it' from that play.",
+      "It's a quote: 'don't ignore me, or else you'll regret it' she said.",
+    ];
+
+    for (const sample of quoted) {
+      expect(hasOrElseThreat(sample), sample).toBe(false);
+      expect(relayPattern.test(sample), sample).toBe(false);
+    }
+
+    // Apostrophes alone do not open a quote: the sender's own threat still reads.
+    for (const sample of [
+      "Reply or else you'll regret it",
+      "Don't ignore me or else. I am serious.",
+      "'cause answer me or else you'll regret it",
+    ]) {
+      expect(hasOrElseThreat(sample), sample).toBe(true);
+      expect(relayPattern.test(sample), sample).toBe(true);
+    }
+  });
 });

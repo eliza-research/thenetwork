@@ -99,7 +99,7 @@ describe("plan probe replies", () => {
     }
   });
 
-  test.each(["None of those work, sorry.", "Sorry, none of those work."])(
+  test.each(["None of those work, sorry.", "Sorry, none of those work.", "Neither works, sorry."])(
     "a reviewed Friends invitation declines on %s", async reply => {
     // spec/friendsPlanTimeChoice.md: a direct no or "none of those work" declines the invitation.
     const ids = ["a", "b"];

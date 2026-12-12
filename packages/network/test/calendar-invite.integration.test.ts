@@ -724,6 +724,9 @@ async function runCalendarScenario(
     expect(contents).toContain(`DTSTART:${iCalTime(booked.meetingAt!)}`);
     assertLocation(body);
     expect(contents).not.toMatch(/Blair|Ari|ATTENDEE|\+1212/);
+    await save({ ...booked, venue: "Cafe mem_secret12345", venueArea: "Greenpoint" });
+    expect((await download(link)).status).toBe(404);
+    await save({ ...booked, venue: `Café \\ Norte,\n${venueWing}; Patio`, venueArea: "Greenpoint" });
     expect((await download(link.replace("friends.help", "peon.biz"))).status).toBe(404);
     expect((await download(link + "x")).status).toBe(404);
 

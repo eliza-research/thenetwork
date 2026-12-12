@@ -434,6 +434,30 @@ describe("invite vouch confirm and cancel accept a final mark", () => {
     expect(requests).toHaveLength(0);
   });
 
+  test("a cancel after the link is issued does not claim the request was cleared", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    await w.say("rae", "Invite my friend Ana");
+    await w.say("rae", "2 years, well");
+    await w.say("rae", "CONFIRM INVITE");
+    expect(requests).toHaveLength(1);
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(false);
+    expect(w.to("rae", from).some(message => message.body === "There's no pending invitation request to clear.")).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("a cancel with no pending draft does not claim the request was cleared", async () => {
+    const { w, requests } = inviteWorld();
+    await w.onboard("rae");
+    const from = w.mark();
+    await w.say("rae", "CANCEL INVITE");
+    expect(w.to("rae", from).some(message => message.body === "I cleared your invitation request.")).toBe(false);
+    expect(w.to("rae", from).some(message => message.body === "There's no pending invitation request to clear.")).toBe(true);
+    expect(requests).toHaveLength(0);
+  });
+
   test("two final marks and a question stay unconfirmed", async () => {
     const { w, requests } = inviteWorld();
     await w.onboard("rae");
@@ -488,4 +512,26 @@ test("directInviteVouch reads coworker and roommate synonyms as the same relatio
   expect(directInviteVouch("Don't invite my colleague Alex.")).toBeUndefined();
   expect(directInviteVouch("My colleague Alex would love this.")).toBeUndefined();
   expect(directInviteVouch("Should I invite my colleague Alex?")).toBeUndefined();
+});
+
+test("directInviteVouch reads a qualified friend as a friend", () => {
+  expect(directInviteVouch("Invite my close friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my old friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my childhood friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my good friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my longtime friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Invite my long-time friend Anna")).toEqual({ firstName: "Anna", relationship: "friend" });
+  expect(directInviteVouch("Don't invite my close friend Anna.")).toBeUndefined();
+  expect(directInviteVouch("My close friend Anna would love this.")).toBeUndefined();
+});
+
+test("directInviteVouch reads a partner and an in-law as family", () => {
+  expect(directInviteVouch("Invite my partner Sam")).toEqual({ firstName: "Sam", relationship: "family" });
+  expect(directInviteVouch("Invite my girlfriend Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my boyfriend Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my fiancée Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my sister-in-law Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my brother-in-law Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Don't invite my partner Sam.")).toBeUndefined();
+  expect(directInviteVouch("My partner Sam would love this.")).toBeUndefined();
 });

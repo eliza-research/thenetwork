@@ -22,7 +22,8 @@ import {
   calendarSource,
 } from "../../../core/src/generated/calendarFreeBusy.ts";
 import { DELIVER_PATH, type DeliverRequest } from "../../../core/src/svc/contract.ts";
-import { NETWORK_LOGIN_PATH, parseNetworkTarget, type NetworkDelegation } from "../../../core/src/svc/network-delegation.ts";
+import { NETWORK_LOGIN_PATH, networkTarget, parseNetworkDelegation, parseNetworkTarget, type NetworkDelegation } from "../../../core/src/svc/network-delegation.ts";
+import { isAppId } from "../../../core/src/types.ts";
 import {
   PROFILE_REVIEW_DISCONNECT_PROOF_PATH,
   parseProfileReviewDisconnectProofRequest,
@@ -40,10 +41,10 @@ import {
   parseProfileReviewWithdrawalProofRequest,
 } from "../../../core/src/svc/profile-review-withdrawal.ts";
 import { svcSign, svcVerify } from "../../../core/src/svc/svc-auth.ts";
-import { jsonResponse, parseFormBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState } from "../state.ts";
 
-const DELIVER_RECEIPT_PATH = `${DELIVER_PATH}/receipt`;
+export const DELIVER_RECEIPT_PATH = `${DELIVER_PATH}/receipt`;
 const DEFAULT_USER_ID = "11111111-1111-4111-8111-111111111111";
 const DEFAULT_ORG_ID = "22222222-2222-4222-8222-222222222222";
 const DEFAULT_AGENT_UUID = "33333333-3333-4333-8333-333333333333";
@@ -58,6 +59,7 @@ export interface CloudAuthCodeRecord {
   challenge: string;
   state: string;
   networkSite: string;
+  signed: boolean;
   userId: string;
   organizationId: string;
   stewardUserId: string;
@@ -180,11 +182,17 @@ function sha256Hex(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
 
-function makeHexCode(seed: number, seq: number): string {
+function deterministicUuid(tag: string): string {
+  const h = sha256Hex(tag);
+  const variantByte = ((Number.parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, "0");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variantByte}${h.slice(18, 20)}-${h.slice(20, 32)}`;
+}
+
+function makeHexCode(seed: string, seq: number): string {
   return `enso_${sha256Hex(`cloud-code:${seed}:${seq}`)}`;
 }
 
-function makeDelegationProof(seed: number, seq: number): string {
+function makeDelegationProof(seed: string, seq: number): string {
   return `ensd_${sha256Hex(`cloud-proof:${seed}:${seq}`)}`;
 }
 
@@ -257,6 +265,7 @@ export async function handleCloudAuthRequest(
         response: jsonResponse({
           ok: true,
           replayed: true,
+          history: true,
           providerMessageIds: existing.providerMessageIds,
           acceptedAt: existing.acceptedAt,
         }),
@@ -268,6 +277,7 @@ export async function handleCloudAuthRequest(
         response: jsonResponse({
           ok: true,
           replayed: true,
+          history: true,
           providerMessageIds: existing.providerMessageIds,
           acceptedAt: existing.acceptedAt,
         }),
@@ -283,7 +293,7 @@ export async function handleCloudAuthRequest(
     st.deliveries.set(payload.id, { id: payload.id, request: payload, providerMessageIds, acceptedAt });
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ok: true, replayed: false, providerMessageIds, acceptedAt }),
+      response: jsonResponse({ ok: true, replayed: false, history: true, providerMessageIds, acceptedAt }),
       responseSummary: { deliveryId: payload.id, providerMessageIds },
     };
   }
@@ -314,7 +324,9 @@ export async function handleCloudAuthRequest(
     }
     const calState = st.calendarBusyByMember.get(memberId);
     const connectionId = calState?.connectionId ?? identityFor(memberId).connectionId ?? DEFAULT_CONN_ID;
-    const busy = (calState?.busy ?? []).filter((b) => b.start >= coverage.start && b.end <= coverage.end);
+    const busy = (calState?.busy ?? [])
+      .map((b) => ({ start: Math.max(b.start, coverage.start), end: Math.min(b.end, coverage.end) }))
+      .filter((b) => b.start < b.end);
     const replyObj = {
       app,
       personId,
@@ -466,34 +478,71 @@ export async function handleCloudAuthRequest(
     };
   }
 
-  // ---- Interactive HTML Authorize / Sign-In ----
-  if ((p === "/authorize" || p === "/network/sign-in") && req.method === "GET") {
-    const challenge = url.searchParams.get("challenge") ?? url.searchParams.get("code_challenge") ?? "";
-    const stateParam = url.searchParams.get("state") ?? "";
-    const networkSite = url.searchParams.get("networkSite") ?? url.searchParams.get("redirect_uri") ?? "http://127.0.0.1:5103";
-    const defaultPhone = url.searchParams.get("phone") ?? "+12125550170";
+  const seed = JSON.stringify([ctx.state.seed, ctx.state.sessionId]);
+  const login = await handleCloudLogin(req, url, { state: st, path: p, nowMs, seed });
+  if (login) return login;
 
-    if (url.searchParams.get("auto") === "1" && challenge && stateParam) {
-      const callback = parseSafeCallbackUrl(networkSite, "/api/auth/cloud/callback");
-      if (!callback) {
-        return { service: "cloud_auth", response: jsonResponse({ error: "invalid_redirect_uri" }, 400) };
+  return {
+    service: "cloud_auth",
+    response: jsonResponse({ error: `Unhandled Cloud Auth route ${req.method} ${rawPath}` }, 404),
+  };
+}
+
+export type CloudLoginState = Pick<CloudAuthTwinState, "serviceSecret" | "stagingServerToken" | "codes" | "proofs">;
+
+export async function handleCloudLogin(
+  req: Request,
+  url: URL,
+  input: { state: CloudLoginState; path: string; seed: string; nowMs: number; bodyText?: string },
+): Promise<ServiceResult | null> {
+  const { state: st, path: p, seed, nowMs } = input;
+  const nowS = Math.floor(nowMs / 1000);
+  if ((p === "/authorize" || p === "/network/sign-in") && (req.method === "GET" || req.method === "POST")) {
+    const fields = req.method === "POST" ? new URLSearchParams(input.bodyText ?? await req.text()) : url.searchParams;
+    const app = fields.get("app");
+    const realm = fields.get("realm");
+    const target = isAppId(app) && (realm === "canonical" || realm === "fresh-person-20261015")
+      ? networkTarget(app, realm) : undefined;
+    if ((fields.has("app") || fields.has("realm")) && !target) {
+      return { service: "cloud_auth", response: jsonResponse({ error: "invalid_target" }, 400) };
+    }
+    const challenge = fields.get("challenge") ?? fields.get("code_challenge") ?? "";
+    const stateParam = fields.get("state") ?? "";
+    const networkSite = target?.origin ?? fields.get("networkSite") ?? fields.get("redirect_uri") ?? "http://127.0.0.1:5103";
+    const phone = fields.get("phone") ?? "+12125550170";
+    if (req.method === "POST" || fields.get("auto") === "1") {
+      const callback = parseSafeCallbackUrl(networkSite, !target && fields.has("redirect_uri") ? undefined : "/api/auth/cloud/callback");
+      if (!callback) return { service: "cloud_auth", response: jsonResponse({ error: "invalid_redirect_uri" }, 400) };
+      if (fields.get("decision")?.toLowerCase() === "deny") {
+        callback.searchParams.set("error", "access_denied");
+        if (stateParam) callback.searchParams.set("state", stateParam);
+        return {
+          service: "cloud_auth",
+          response: new Response(null, { status: 302, headers: { location: callback.href, "cache-control": "no-store" } }),
+          responseSummary: { denied: true, callback: callback.pathname },
+        };
       }
-      ctx.state.seq += 1;
-      const code = makeHexCode(ctx.state.seed, ctx.state.seq);
+      if (!challenge || !stateParam || (target && ![challenge, stateParam].every(s => /^[a-f0-9]{64}$/.test(s)))) {
+        return { service: "cloud_auth", response: jsonResponse({ error: "invalid_challenge_or_state" }, 400) };
+      }
+      const code = makeHexCode(seed, st.codes.size + 1);
+      const owner = `${seed}:${phone}`;
       st.codes.set(code, {
         code,
         challenge,
         state: stateParam,
         networkSite,
-        userId: `cloud_user_${ctx.state.seed}_${ctx.state.seq}`,
-        organizationId: "org_eliza_twin",
-        stewardUserId: `steward_${ctx.state.seed}`,
-        e164: defaultPhone,
+        signed: Boolean(target),
+        userId: deterministicUuid(`cloud-user:${owner}`),
+        organizationId: deterministicUuid(`cloud-organization:${owner}`),
+        stewardUserId: deterministicUuid(`cloud-steward:${owner}`),
+        e164: phone,
         createdAtMs: nowMs,
-        expiresAtMs: nowMs + 300_000,
+        expiresAtMs: nowMs + (target ? 60_000 : 300_000),
         consumed: false,
       });
-      callback.search = new URLSearchParams({ code, state: stateParam }).toString();
+      callback.searchParams.set("code", code);
+      callback.searchParams.set("state", stateParam);
       return {
         service: "cloud_auth",
         response: new Response(null, { status: 303, headers: { location: callback.href, "cache-control": "no-store" } }),
@@ -501,7 +550,7 @@ export async function handleCloudAuthRequest(
       };
     }
 
-    const formAction = opts.rootMounted ? "/authorize" : "/cloud/authorize";
+    const formAction = url.pathname.startsWith("/cloud/") ? "/cloud/authorize" : "/authorize";
     const html = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Eliza Cloud Sign-In (Twin)</title></head>
@@ -513,8 +562,9 @@ export async function handleCloudAuthRequest(
       <input type="hidden" name="challenge" value="${escapeHtml(challenge)}" />
       <input type="hidden" name="state" value="${escapeHtml(stateParam)}" />
       <input type="hidden" name="networkSite" value="${escapeHtml(networkSite)}" />
+      ${target ? `<input type="hidden" name="app" value="${target.app}" /><input type="hidden" name="realm" value="${target.realm}" />` : ""}
       <label for="cloud-phone">Verified phone</label>
-      <input id="cloud-phone" name="phone" type="tel" value="${escapeHtml(defaultPhone)}" required />
+      <input id="cloud-phone" name="phone" type="tel" value="${escapeHtml(phone)}" required />
       <button type="submit">Approve Cloud Sign-In</button>
     </form>
   </main>
@@ -526,193 +576,93 @@ export async function handleCloudAuthRequest(
     };
   }
 
-  if ((p === "/authorize" || p === "/network/sign-in") && req.method === "POST") {
-    const form = await parseFormBody(req);
-    const challenge = form.challenge || form.code_challenge || "";
-    const stateParam = form.state ?? "";
-    const rawTarget = form.networkSite || form.redirect_uri || "http://127.0.0.1:5103";
-    const phone = form.phone || "+12125550170";
-    const decision = (form.decision || "approve").toLowerCase();
-    const buildCallback = (): URL | null => {
-      if (form.redirect_uri) return parseSafeCallbackUrl(form.redirect_uri);
-      return parseSafeCallbackUrl(rawTarget, "/api/auth/cloud/callback");
-    };
-    if (decision === "deny") {
-      const callback = buildCallback();
-      if (!callback) return { service: "cloud_auth", response: jsonResponse({ error: "invalid_redirect_uri" }, 400) };
-      callback.searchParams.set("error", "access_denied");
-      if (stateParam) callback.searchParams.set("state", stateParam);
-      return {
-        service: "cloud_auth",
-        response: new Response(null, { status: 302, headers: { location: callback.href, "cache-control": "no-store" } }),
-        responseSummary: { denied: true, callback: callback.pathname },
-      };
-    }
-    if (!challenge || !stateParam) {
-      return { service: "cloud_auth", response: jsonResponse({ error: "challenge and state are required" }, 400) };
-    }
-    const callback = buildCallback();
-    if (!callback) return { service: "cloud_auth", response: jsonResponse({ error: "invalid_redirect_uri" }, 400) };
-    ctx.state.seq += 1;
-    const code = makeHexCode(ctx.state.seed, ctx.state.seq);
-    st.codes.set(code, {
-      code,
-      challenge,
-      state: stateParam,
-      networkSite: rawTarget,
-      userId: `cloud_user_${ctx.state.seed}_${ctx.state.seq}`,
-      organizationId: "org_eliza_twin",
-      stewardUserId: `steward_${ctx.state.seed}`,
-      e164: phone,
-      createdAtMs: nowMs,
-      expiresAtMs: nowMs + 300_000,
-      consumed: false,
-    });
-    callback.searchParams.set("code", code);
-    callback.searchParams.set("state", stateParam);
-    return {
-      service: "cloud_auth",
-      response: new Response(null, { status: 303, headers: { location: callback.href, "cache-control": "no-store" } }),
-      responseSummary: { issuedCode: true, callback: callback.pathname },
-    };
-  }
-
-  // ---- PKCE Code Exchange (Production Delegation + Staging Bridge) ----
-  const isProdDelegationExchange = p === `${NETWORK_LOGIN_PATH}/exchange`;
-  const isLegacyExchange =
+  const signed = p === `${NETWORK_LOGIN_PATH}/exchange` || p === `${NETWORK_LOGIN_PATH}/validate`;
+  const exchange = p === `${NETWORK_LOGIN_PATH}/exchange` ||
     p === "/api/auth/sso-bridge/network-exchange" ||
     p === "/api/auth/sso-bridge/network-delegation/exchange";
-  if ((isProdDelegationExchange || isLegacyExchange) && req.method === "POST") {
-    const bodyText = await req.text();
-    let body: Record<string, unknown> = {};
-    try {
-      const parsed = bodyText ? JSON.parse(bodyText) : {};
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
-    } catch {
-      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
-    }
-    if (isProdDelegationExchange && req.headers.has("x-ntwrk-sig")) {
-      const auth = await svcVerify(st.serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
-      if (!auth.ok) {
-        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "unauthorized" }, 401) };
-      }
-    }
-    const code = strField(body, "code");
-    const codeVerifier = strField(body, "codeVerifier");
-    const rec = st.codes.get(code);
-    if (!rec || rec.consumed || nowMs > rec.expiresAtMs || !pkceMatches(codeVerifier, rec.challenge)) {
-      return {
-        service: "cloud_auth",
-        response: jsonResponse({ ok: false, error: "invalid_or_expired_code" }, isProdDelegationExchange ? 403 : 401),
-        responseSummary: { ok: false },
-      };
-    }
-    rec.consumed = true;
-    ctx.state.seq += 1;
-    const proof = makeDelegationProof(ctx.state.seed, ctx.state.seq);
-    const parsedTarget = parseNetworkTarget(body.target);
-    const identity: Record<string, unknown> = parsedTarget
-      ? ({
-          ...parsedTarget,
-          version: 1,
-          userId: rec.userId,
-          organizationId: rec.organizationId,
-          stewardUserId: rec.stewardUserId,
-          e164: rec.e164,
-          agentId: `personal:${DEFAULT_AGENT_UUID}`,
-          issuedAt: nowS,
-          expiresAt: nowMs + 300_000,
-        } satisfies NetworkDelegation)
-      : {
-          userId: rec.userId,
-          organizationId: rec.organizationId,
-          stewardUserId: rec.stewardUserId,
-          e164: rec.e164,
-          issuedAt: nowS,
-          expiresAt: nowMs + 300_000,
-          ...(body.target && typeof body.target === "object" ? { target: body.target } : {}),
-        };
-    st.proofs.set(proof, {
-      proof,
-      identity,
-      revoked: false,
-      createdAtMs: nowMs,
-      expiresAtMs: nowMs + 7 * 86_400_000,
-    });
-    return {
-      service: "cloud_auth",
-      response: jsonResponse({ ...identity, identity, proof }, 200),
-      responseSummary: { userId: rec.userId, issuedProof: true },
-    };
-  }
-
-  const isProdDelegationValidate = p === `${NETWORK_LOGIN_PATH}/validate`;
-  const isLegacyValidate =
+  const validate = p === `${NETWORK_LOGIN_PATH}/validate` ||
     p === "/api/auth/sso-bridge/network-validate" ||
     p === "/api/auth/sso-bridge/network-delegation/validate";
-  if ((isProdDelegationValidate || isLegacyValidate) && req.method === "POST") {
-    const bodyText = await req.text();
-    let body: Record<string, unknown> = {};
+  if ((exchange || validate) && req.method === "POST") {
+    const bodyText = input.bodyText ?? await req.text();
+    if (signed) {
+      const auth = await svcVerify(st.serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
+      if (url.search || !auth.ok || !/^[0-9a-f-]{36}$/i.test(auth.id)) {
+        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "unauthorized" }, 401) };
+      }
+    } else if (req.headers.get("authorization") !== `Bearer ${st.stagingServerToken}`) {
+      return { service: "cloud_auth", response: jsonResponse({ ok: false, code: "unauthorized" }, 401) };
+    }
+
+    let body: Record<string, unknown>;
     try {
-      const parsed = bodyText ? JSON.parse(bodyText) : {};
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(bodyText);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_request" }, 400) };
+      }
+      body = { ...parsed };
     } catch {
       return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_json" }, 400) };
     }
-    if (isProdDelegationValidate && req.headers.has("x-ntwrk-sig")) {
-      const auth = await svcVerify(st.serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
-      if (!auth.ok) {
-        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "unauthorized" }, 401) };
-      }
+    const target = signed ? parseNetworkTarget(body.target) : undefined;
+    if (signed && !target) {
+      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_target" }, 400) };
     }
-    const proof = strField(body, "proof");
-    if (proof) {
-      const rec = st.proofs.get(proof);
-      if (!rec || rec.revoked || nowMs > rec.expiresAtMs) {
-        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
+
+    if (exchange) {
+      const rec = st.codes.get(strField(body, "code"));
+      const codeVerifier = strField(body, "codeVerifier");
+      if (!rec || rec.consumed || nowMs >= rec.expiresAtMs || rec.signed !== signed) {
+        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_or_expired_code" }, signed ? 403 : 401) };
       }
+      rec.consumed = true;
+      if ((target && (rec.networkSite !== target.origin || !/^[a-f0-9]{64}$/.test(codeVerifier))) ||
+          !pkceMatches(codeVerifier, rec.challenge)) {
+        return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_grant" }, signed ? 403 : 401) };
+      }
+      const proof = makeDelegationProof(seed, st.proofs.size + 1);
+      const owner = {
+        userId: rec.userId,
+        organizationId: rec.organizationId,
+        stewardUserId: rec.stewardUserId,
+        e164: rec.e164,
+        issuedAt: Math.floor(rec.createdAtMs / 1000),
+        expiresAt: rec.createdAtMs + 300_000,
+      };
+      const identity: Record<string, unknown> = target
+        ? ({
+            ...target,
+            ...owner,
+            version: 1,
+            agentId: `personal:${deterministicUuid(`cloud-agent:${owner.userId}`)}`,
+          } satisfies NetworkDelegation)
+        : owner;
+      st.proofs.set(proof, {
+        proof,
+        identity,
+        revoked: false,
+        createdAtMs: nowMs,
+        expiresAtMs: owner.expiresAt,
+      });
       return {
         service: "cloud_auth",
-        response: jsonResponse({ ok: true, identity: rec.identity }, 200),
-        responseSummary: { ok: true },
+        response: jsonResponse(signed ? { ok: true, identity, proof } : { ok: true, ...identity, identity, proof }),
+        responseSummary: { userId: rec.userId, issuedProof: true },
       };
     }
 
-    const userId = strField(body, "userId");
-    const organizationId = strField(body, "organizationId");
-    const e164 = strField(body, "e164");
-    const expiresAt = typeof body.expiresAt === "number" ? body.expiresAt : 0;
-    const stewardUserId = strField(body, "stewardUserId");
-    const issuedAt = typeof body.issuedAt === "number" ? body.issuedAt : 0;
-    if (!userId || !organizationId || !e164 || expiresAt <= nowMs) {
-      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_session" }, 403) };
-    }
-    const matching = [...st.proofs.values()].find((p) => p.identity.userId === userId);
-    if (matching && matching.revoked) {
-      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "revoked" }, 403) };
+    const proof = strField(body, "proof");
+    const rec = proof ? st.proofs.get(proof) : undefined;
+    if (!rec || rec.revoked || nowMs >= rec.expiresAtMs ||
+        (target ? !parseNetworkDelegation(rec.identity, target, nowMs) : rec.identity.app !== undefined)) {
+      return { service: "cloud_auth", response: jsonResponse({ ok: false, error: "invalid_proof" }, 403) };
     }
     return {
       service: "cloud_auth",
-      response: jsonResponse(
-        {
-          ok: true,
-          identity: {
-            userId,
-            organizationId,
-            e164,
-            expiresAt,
-            ...(stewardUserId ? { stewardUserId } : {}),
-            ...(issuedAt ? { issuedAt } : {}),
-          },
-        },
-        200,
-      ),
+      response: jsonResponse({ ok: true, identity: rec.identity }),
       responseSummary: { ok: true },
     };
   }
 
-  return {
-    service: "cloud_auth",
-    response: jsonResponse({ error: `Unhandled Cloud Auth route ${req.method} ${rawPath}` }, 404),
-  };
+  return null;
 }

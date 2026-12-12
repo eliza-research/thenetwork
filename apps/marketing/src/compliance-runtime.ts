@@ -309,6 +309,7 @@ export class MarketingComplianceRuntime {
   private readonly aimdByProvider = new Map<string, AimdController>();
   private readonly breakers = new Map<string, MultiSignalCircuitBreaker>();
   private readonly entropyHistory = new Map<string, PersistedEntropyEntry[]>();
+  private readonly softBouncesByContact = new Map<string, number[]>();
 
   constructor(opts: MarketingComplianceRuntimeOptions = {}) {
     this.env = opts.env ?? process.env;
@@ -565,6 +566,59 @@ export class MarketingComplianceRuntime {
       stopped: outcome.stopped,
     });
     return { aimd, breaker };
+  }
+
+  /**
+   * Tracks transient soft bounces / deferrals per contact hash within a rolling window.
+   * Returns `shouldSuppress: true` only once the contact hits the threshold (default: 3 in 7d),
+   * while returning exponential retry backoff (`retryAfterMs`) before suppression.
+   */
+  recordSoftBounce(
+    contactHash: string,
+    opts?: { threshold?: number; windowMs?: number },
+  ): { count: number; shouldSuppress: boolean; retryAfterMs: number } {
+    const key = contactHash.trim();
+    const threshold = Math.max(1, opts?.threshold ?? 3);
+    const windowMs = Math.max(60_000, opts?.windowMs ?? 7 * 86_400_000);
+    const nowMs = this.clock.now();
+    const cutoff = nowMs - windowMs;
+    const history = (this.softBouncesByContact.get(key) ?? []).filter((ts) => ts >= cutoff);
+    history.push(nowMs);
+    this.softBouncesByContact.set(key, history);
+    const count = history.length;
+    const retryAfterMs = Math.min(86_400_000, 15 * 60_000 * Math.pow(2, Math.max(0, count - 1)));
+    return {
+      count,
+      shouldSuppress: count >= threshold,
+      retryAfterMs,
+    };
+  }
+
+  /**
+   * Records a social platform spam report on the platform circuit breaker (`social:<platform>`).
+   * Trips the breaker when spam complaint rate exceeds ceiling or when severe spam report occurs.
+   */
+  recordSocialSpamReport(
+    platform: string,
+    opts?: { tripThreshold?: number },
+  ): BreakerSnapshot {
+    const scopeKey = `social:${platform.trim().toLowerCase()}`;
+    const breaker = this.getBreaker(scopeKey);
+    const snap = breaker.recordDelivery({
+      ok: false,
+      status: 403,
+      spamComplaint: true,
+      stopped: true,
+    });
+    const threshold = opts?.tripThreshold ?? 1;
+    if (snap.state !== "open" && snap.window.spamComplaints >= threshold) {
+      return breaker.recordSafetySignal({
+        kind: "manual_kill",
+        active: true,
+        reason: `social_spam_report:${platform.trim().toLowerCase()}`,
+      });
+    }
+    return snap;
   }
 
   lintCopy(input: CopyLintInput): CopyLintResult {

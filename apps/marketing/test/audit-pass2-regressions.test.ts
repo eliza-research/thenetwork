@@ -8,7 +8,7 @@ import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
 import { MarketingAnalyticsRuntime } from "../src/analytics-bridge.ts";
 import { AntiFraudEngine } from "../src/antifraud.ts";
-import { dispatchBdEmail, gateBdOutreach, prepareBdKitShipment } from "../src/bd-engine.ts";
+import { dispatchBdEmail, dispatchDueBdAudits, gateBdOutreach, prepareBdKitShipment, syncVenueClosuresFromBridge } from "../src/bd-engine.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { MarketingAutopilotDaemon } from "../src/daemon.ts";
@@ -1173,6 +1173,13 @@ describe("audit pass2 marketing regressions", () => {
     expect(emailStatus.providers.find((p) => p.id === "gmail_local")?.configured).toBe(false);
   });
 
+  test("email contact hash treats a domain root dot as the same contact", () => {
+    const env = { NODE_ENV: "test", PLATFORM_HASH_KEY };
+    expect(keyedContactHash("email", " Person@Example.COM. ", env)).toBe(
+      keyedContactHash("email", "person@example.com", env),
+    );
+  });
+
   test("Pass-7 #2: social STOP bare vs @handle parity, SocialAdapterRegistry LeakGuard/suppression/Reddit DM & json.errors", async () => {
     const clock = new SimClock(START_MS);
     const env = {
@@ -1841,5 +1848,253 @@ describe("audit pass2 marketing regressions", () => {
     } finally {
       await server.stop();
     }
+  });
+
+  test("venue closure sync is idempotent and replaces the stale closure tag", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "closure-sync-nyc",
+      name: "Closure Sync NYC",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 50_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const deal = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Closing Cafe",
+      vertical: "ntwrk",
+      stage: "live",
+      notes: "Owner prefers mornings",
+    });
+    let signal = { venueId: "v1", city: "nyc", name: "Closing Cafe", status: "suspect_closed", closureReports: 2 };
+    const bridge: NetworkCoreBridge = {
+      ...makeStoppedBridge("unused"),
+      getVenueClosureSignals: () => Promise.resolve([signal]),
+    };
+
+    const first = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(first.flaggedDealIds).toEqual([deal.id]);
+    const afterFirst = await store.getBdDeal(deal.id);
+    expect(afterFirst?.notes).toBe("Owner prefers mornings [platform_venue_closure:suspect_closed:2]");
+
+    clock.advance(15 * 60_000);
+    const second = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(second.flaggedDealIds).toEqual([]);
+    const afterSecond = await store.getBdDeal(deal.id);
+    expect(afterSecond?.notes).toBe(afterFirst?.notes);
+    expect(afterSecond?.updatedAt).toBe(afterFirst?.updatedAt);
+
+    signal = { ...signal, status: "closed_temporary", closureReports: 3 };
+    const third = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(third.flaggedDealIds).toEqual([deal.id]);
+    const afterThird = await store.getBdDeal(deal.id);
+    expect(afterThird?.notes).toBe("Owner prefers mornings [platform_venue_closure:closed_temporary:3]");
+
+    // Migration: notes accumulated under the old append-only behaviour carry
+    // several tags; a repeat of the current signal must still normalise them
+    // to the single current tag instead of skipping forever.
+    await store.updateBdDeal(deal.id, {
+      notes: "Owner prefers mornings [platform_venue_closure:suspect_closed:2] [platform_venue_closure:closed_temporary:3]",
+    });
+    signal = { ...signal, status: "suspect_closed", closureReports: 2 };
+    const migration = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(migration.flaggedDealIds).toEqual([deal.id]);
+    const afterMigration = await store.getBdDeal(deal.id);
+    expect(afterMigration?.notes).toBe("Owner prefers mornings [platform_venue_closure:suspect_closed:2]");
+    const migrationRepeat = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(migrationRepeat.flaggedDealIds).toEqual([]);
+    expect((await store.getBdDeal(deal.id))?.notes).toBe(afterMigration?.notes);
+
+    signal = { ...signal, status: "closed_permanent", closureReports: 4 };
+    const fourth = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+    expect(fourth.flaggedDealIds).toEqual([deal.id]);
+    const afterFourth = await store.getBdDeal(deal.id);
+    expect(afterFourth?.stage).toBe("closed_lost");
+    expect(afterFourth?.notes).toBe("Owner prefers mornings [platform_venue_closure:closed_permanent:4]");
+  });
+
+  test("BD email transport throw marks the outreach failed instead of leaving it queued", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const campaign = await store.createCampaign({
+      slug: "bd-throw-nyc",
+      name: "BD Throw NYC",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 50_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const deal = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Throwing Cafe",
+      vertical: "ntwrk",
+      contactEmail: "owner@throwing-cafe.example",
+      stage: "prospect",
+    });
+
+    const result = await dispatchBdEmail({
+      store,
+      deal,
+      agentId: "agent-bd-throw",
+      subject: "Throwing Cafe x The Network NYC",
+      body: "Quick partnership note for Throwing Cafe.",
+      clock,
+      env: { MARKETING_HASH_KEY },
+      gmailLocal: {
+        dispatch: () => Promise.reject(new Error("gmail driver exploded")),
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("gmail driver exploded");
+    expect(result.outreachMessageId).toBeTruthy();
+    const outreach = await store.getOutreachMessage(result.outreachMessageId!);
+    expect(outreach?.status).toBe("failed");
+    const after = await store.getBdDeal(deal.id);
+    expect(after?.stage).toBe("prospect");
+  });
+
+  test("BD deal creation enforces the same offer bounds as PATCH", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock, hashKey: MARKETING_HASH_KEY });
+    const camp = await store.createCampaign({
+      slug: "bd-create-bounds",
+      name: "BD Create Bounds",
+      city: "nyc",
+      appId: "ntwrk",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 10_000,
+      status: "active",
+    });
+    const server = await createMarketingServer({ store, clock, port: 0, hostname: "127.0.0.1", token: TEST_TOKEN });
+    const headers = { authorization: `Bearer ${TEST_TOKEN}`, "content-type": "application/json" };
+    try {
+      const overCap = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "Over Cap Venue",
+          vertical: "ntwrk",
+          offeredCents: 100_000,
+        }),
+      });
+      expect(overCap.status).toBe(403);
+      expect(await overCap.json()).toMatchObject({ code: "BD_OFFER_CAP_EXCEEDED" });
+
+      // Fabricated provenance: claiming live + verified + contract + QR
+      // batch at create must not persist those facts; they are earned
+      // through the callback / contract / stage endpoints.
+      const fabricatedLive = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "Fabricated Live Venue",
+          vertical: "ntwrk",
+          stage: "live",
+          phoneCallbackVerified: true,
+          contractHash: "a".repeat(64),
+          qrBatchId: "qr_fabricated",
+          offeredCents: 5_000,
+        }),
+      });
+      expect(fabricatedLive.status).toBe(201);
+      const fabricatedDeal = ((await fabricatedLive.json()) as { deal: Record<string, unknown> }).deal;
+      expect(fabricatedDeal.stage).toBe("prospect");
+      expect(fabricatedDeal.phoneCallbackVerified).toBe(false);
+      expect(fabricatedDeal.contractHash ?? null).toBeNull();
+      expect(fabricatedDeal.qrBatchId ?? null).toBeNull();
+
+      const persisted = await store.listBdDeals({ campaignId: camp.id });
+      expect(persisted).toHaveLength(1);
+      expect(persisted[0]?.venueName).toBe("Fabricated Live Venue");
+
+      const inBounds = await fetch(`${server.url}/api/bd`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          campaignId: camp.id,
+          city: "nyc",
+          venueName: "In Bounds Venue",
+          vertical: "ntwrk",
+          offeredCents: 12_000,
+        }),
+      });
+      expect(inBounds.status).toBe(201);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("one throwing BD audit dispatch does not block the other due audits in the batch", async () => {
+    const clock = new SimClock(START_MS);
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "audit-poison-nyc",
+      name: "Audit Poison NYC",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 50_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const dueIso = new Date(START_MS - 86_400_000).toISOString();
+    const poison = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Poison Audit Bar",
+      vertical: "ntwrk",
+      stage: "kit_shipped",
+      notes: `kit shipped [audit_due:${dueIso}]`,
+    });
+    const good = await store.createBdDeal({
+      campaignId: campaign.id,
+      city: "nyc",
+      venueName: "Good Audit Cafe",
+      vertical: "ntwrk",
+      stage: "kit_shipped",
+      notes: `kit shipped [audit_due:${dueIso}]`,
+    });
+    const adapter = {
+      execute: (_tool: "rentahuman", payload: Record<string, unknown>) => {
+        const title = typeof payload.title === "string" ? payload.title : "";
+        if (title.includes("Poison Audit Bar")) {
+          return Promise.reject(new Error("rentahuman exploded"));
+        }
+        return Promise.resolve({ ok: true, data: { id: "b-good" } });
+      },
+    };
+
+    const batch = await dispatchDueBdAudits({
+      store,
+      paidAdapters: adapter,
+      clock,
+      campaignId: campaign.id,
+      dryRun: true,
+    });
+    expect(batch.checked).toBe(2);
+    expect(batch.dispatchedDealIds).toEqual([good.id]);
+    expect(batch.failedDealIds).toEqual([poison.id]);
+    expect((await store.getBdDeal(good.id))?.notes).toContain("[audit_dispatched:");
+    expect((await store.getBdDeal(poison.id))?.notes).not.toContain("[audit_dispatched:");
   });
 });

@@ -7,6 +7,12 @@ import {
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorAge } from "../../../packages/core/src/policy.ts";
+import {
+  spendAuthFromCampaign,
+  type AdapterExecuteContext,
+  type PaidAdapterRegistry,
+  type SpendAuthInput,
+} from "./adapters/paid.ts";
 import { applyAttributionToBandit, resolveBanditArmForChannel } from "./bandit.ts";
 import { requireCityPack } from "./city-registry.ts";
 import {
@@ -59,6 +65,21 @@ export interface PersonaVideoBible {
   readonly safetyRules: readonly string[];
 }
 
+export interface VideoLikenessRelease {
+  readonly releaseId: string;
+  readonly subjectAge: number;
+  readonly soberVerified: boolean;
+  readonly signedAtIso: string;
+  readonly mobileAttachmentRef: string;
+}
+
+export interface VideoStreetJurisdiction {
+  readonly city: string;
+  readonly sidewalkOnly?: boolean;
+  readonly w2AgencyRouted?: boolean;
+  readonly ukEpa1990PermitId?: string | null;
+}
+
 export interface VideoScriptManifest {
   readonly id: string;
   readonly personaId: PersonaId;
@@ -78,6 +99,12 @@ export interface VideoScriptManifest {
   readonly spokenFtcDisclosure?: string | null;
   readonly visualFtcOverlay?: string | null;
   readonly nativePaidToggle?: boolean;
+  readonly isConsumerTestimonial?: boolean;
+  readonly isSyntheticAvatar?: boolean;
+  readonly featuresRealHuman?: boolean;
+  readonly likenessRelease?: VideoLikenessRelease | null;
+  readonly isStreetProduction?: boolean;
+  readonly streetJurisdiction?: VideoStreetJurisdiction | null;
   readonly estimatedRenderCents: number;
 }
 
@@ -186,7 +213,36 @@ const GLOBAL_FORBIDDEN_SCRIPT_PATTERNS: ReadonlyArray<{
     pattern: /\b(wearable\s*billboard|led\s*backpack|led\s*vest|qr\s*backpack|portable\s*receipt\s*printer|thermal\s*printer\s*citation|smart\s*glasses)\b/i,
     message: "Hardware gimmicks are disallowed; keep formats to real humans, QR fliers, and clean screen UI.",
   },
+  {
+    code: "synthetic_ai_testimonial_violation",
+    pattern:
+      /\b(as\s+a\s+real\s+(?:customer|member|user)|real\s+customer\s+testimonial|verified\s+buyer\s+review|my\s+honest\s+5[- ]?star\s+review|i\s+personally\s+tried\s+(?:slop\.date|peon\.biz|friends\.help|ntwrk\.party)\s+and\s+(?:loved|met|found)|consumer\s+review\s+by\s+(?:chadwick|sloane|peon|venn|operator))\b/i,
+    message: "FTC 16 CFR Part 465 prohibits synthetic AI consumer testimonials and fake user reviews.",
+  },
+  {
+    code: "sentiment_conditioned_reward_violation",
+    pattern:
+      /\b(must\s+be\s+positive|only\s+5[- ]?star|positive\s+review\s+required|leave\s+a\s+5[- ]?star\s+review\s+(?:for|to\s+get)|favorable\s+sentiment\s+required|no\s+negative\s+reviews)\b/i,
+    message: "FTC 16 CFR Part 465 prohibits conditioning rewards on positive consumer sentiment or 5-star ratings.",
+  },
 ];
+
+const STREET_CA_CITIES = new Set([
+  "sf",
+  "san francisco",
+  "la",
+  "los angeles",
+  "sd",
+  "san diego",
+  "sj",
+  "san jose",
+  "oakland",
+  "sacramento",
+  "ca",
+  "california",
+]);
+const STREET_NYC_CITIES = new Set(["nyc", "new york", "new york city", "manhattan", "brooklyn"]);
+const STREET_LONDON_CITIES = new Set(["london", "uk", "greater london"]);
 
 const VENN_ROMANCE_FRAMING_PATTERN =
   /\b(hot\s*singles|hookup|blind\s*date|romantic\s*match|situationship|dating\s*app|swipe\s*right|find\s*a\s*girlfriend|find\s*a\s*boyfriend)\b/i;
@@ -202,7 +258,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Stylized matte acid-chartreuse 3D felt heart-creature puppet in Remotion PIP corner + handheld 9:16 selfie-cam clips.",
     voiceProfile: "Crisp, fast-talking blunt wingman with dry warmth and zero cringe.",
-    defaultVoiceId: "voice-chadwick-v1",
+    defaultVoiceId: "pNInz6obpgDQGcFmaJgB",
     audioSting: "imessage-swoosh-06s",
     comedicAngle:
       "Roasting swipe-app burnout, three-week pen-pal chats, and late-night texting habits.",
@@ -225,7 +281,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Expressive stylized 2D/3D illustrated bestie avatar on stark B&W with clean iMessage and dossier stamp UI renders.",
     voiceProfile: "Dry, observant, sharp-witted friend with calm deadpan timing.",
-    defaultVoiceId: "voice-sloane-v1",
+    defaultVoiceId: "21m00Tcm4TlvDq8ikWAM",
     audioSting: "imessage-swoosh-06s",
     comedicAngle:
       "Forensic dating-app case files, unsent late-night drafts, and rescuing adults from endless pen-pal matches.",
@@ -248,7 +304,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Animated talking safety-orange necktie cubicle puppet paired with Remotion screen parodies of corporate job posts.",
     voiceProfile: "Weary deadpan baritone anti-LinkedIn fixer.",
-    defaultVoiceId: "voice-peon-fixer-v1",
+    defaultVoiceId: "pNInz6obpgDQGcFmaJgB",
     audioSting: "slack-ping-06s",
     comedicAngle:
       "Translating corporate jargon into plain English, mocking ghost jobs, and skipping 8-round hiring theater.",
@@ -273,7 +329,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Animated forest-and-bright-green overlapping Venn-circle puppet with carabiner + dead group-chat UI interventions.",
     voiceProfile: "Warm, grounded social director who actually gets plans onto calendars.",
-    defaultVoiceId: "voice-venn-social-v1",
+    defaultVoiceId: "EXAVITQu4vr4xnSDxMaL",
     audioSting: "bicycle-bell-06s",
     comedicAngle:
       "Exposing the 'we should hang soon!' lie, reviving stale plans, and seating 3-to-6-person groups that actually click.",
@@ -298,7 +354,7 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     visualIdentity:
       "Pure monochrome Host Grotesk kinetic typography, minimalist 3-bubble iMessage cinema, and B&W city architectural B-roll.",
     voiceProfile: "Calm, understated concierge with quiet authority.",
-    defaultVoiceId: "voice-operator-mono-v1",
+    defaultVoiceId: "21m00Tcm4TlvDq8ikWAM",
     audioSting: "cello-pluck-06s",
     comedicAngle:
       "Quiet absurdity of $5,000 networking clubs vs. one high-trust, double-opt-in text introduction.",
@@ -689,7 +745,7 @@ function getCtaKeywordRegex(keyword: string): RegExp {
 }
 
 const POSITIVE_FTC_TAG_RE =
-  /(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
+  /(?<!\b(?:not|no|never|isn['’]t|isnt|aren['’]t|wasn['’]t|weren['’]t|non[-\s]?|un)(?:\s+(?:an?|longer))?\s*)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
 
 export function lintVideoScript(
   script: VideoScriptManifest,
@@ -813,6 +869,72 @@ export function lintVideoScript(
       warnings.push(
         `missing_ai_or_brand_disclosure: Persona video should disclose AI/brand affiliation (${bible.domain} or AI agent disclosure).`,
       );
+    }
+  }
+
+  // FTC 16 CFR Part 465: synthetic AI personas must never present consumer testimonials.
+  if (script.isConsumerTestimonial === true && script.isSyntheticAvatar !== false) {
+    errors.push(
+      "synthetic_ai_testimonial_violation: FTC 16 CFR Part 465 prohibits AI persona or synthetic avatar consumer testimonials.",
+    );
+  }
+
+  // NY Civil Rights §§ 50-51: real-human or street filming requires a verified sober 18+ likeness release.
+  if (
+    script.featuresRealHuman === true ||
+    script.isStreetProduction === true ||
+    script.likenessRelease !== undefined
+  ) {
+    const rel = script.likenessRelease;
+    if (!rel) {
+      errors.push(
+        "missing_likeness_release: Real-human or street video requires a verified sober 18+ mobile likeness release (NY Civil Rights §§ 50-51).",
+      );
+    } else {
+      if (!rel.releaseId.trim() || !rel.mobileAttachmentRef.trim() || !rel.signedAtIso.trim()) {
+        errors.push(
+          "missing_likeness_release: Likeness release must include releaseId, mobileAttachmentRef, and signedAtIso.",
+        );
+      }
+      if (!Number.isFinite(rel.subjectAge) || Math.floor(rel.subjectAge) < 18) {
+        errors.push(
+          `minor_likeness_release_violation: Featured subject age (${rel.subjectAge}) must be verified 18+ adult.`,
+        );
+      }
+      if (rel.soberVerified !== true) {
+        errors.push(
+          "unverified_sober_likeness_release: NY Civil Rights §§ 50-51 likeness release requires soberVerified === true.",
+        );
+      }
+    }
+  }
+
+  // Street & field production jurisdiction rules (NYC sidewalk-only, CA AB5 W-2, London EPA 1990 permit).
+  if (script.isStreetProduction === true || script.streetJurisdiction != null) {
+    const jur = script.streetJurisdiction;
+    const rawCity = (jur?.city ?? script.city ?? "").trim().toLowerCase();
+    if (!rawCity) {
+      errors.push(
+        "missing_street_jurisdiction_city: Street production requires an explicit city jurisdiction.",
+      );
+    } else if (STREET_NYC_CITIES.has(rawCity)) {
+      if (jur?.sidewalkOnly !== true) {
+        errors.push(
+          "nyc_sidewalk_only_violation: NYC street filming/distribution requires sidewalkOnly === true (no unauthorized private property).",
+        );
+      }
+    } else if (STREET_CA_CITIES.has(rawCity) || /,\s*ca\b|\bcalifornia\b/.test(rawCity)) {
+      if (jur?.w2AgencyRouted !== true) {
+        errors.push(
+          "ca_ab5_w2_agency_violation: California street/creator production requires CA AB5 vetted W-2 agency routing (w2AgencyRouted === true).",
+        );
+      }
+    } else if (STREET_LONDON_CITIES.has(rawCity)) {
+      if (!jur?.ukEpa1990PermitId || !jur.ukEpa1990PermitId.trim()) {
+        errors.push(
+          "london_epa1990_permit_violation: London street distribution requires a valid UK EPA 1990 Schedule 3A permit ID.",
+        );
+      }
     }
   }
 
@@ -1247,19 +1369,36 @@ export function computeStoredWeeklyVideoPacing(
   return computeWeeklyVideoPacing(adapted, opts);
 }
 
+export function resolvePersonaVoiceId(
+  personaId: PersonaId,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const perPersonaKey = `ELEVENLABS_VOICE_ID_${personaId.toUpperCase()}`;
+  const perPersona = env[perPersonaKey]?.trim();
+  if (perPersona) return perPersona;
+  const globalDefault = env["ELEVENLABS_VOICE_ID"]?.trim();
+  if (globalDefault) return globalDefault;
+  return PERSONA_VIDEO_BIBLES[personaId].defaultVoiceId;
+}
+
+export interface LegacyVideoPaidAdapter {
+  execute(
+    tool: "media_video" | "elevenlabs",
+    payload: Record<string, unknown>,
+    opts?: { dryRun?: boolean; preferredProvider?: string },
+  ): Promise<{ ok: boolean; externalRef?: string | null; data?: Record<string, unknown>; error?: string; reason?: string }>;
+}
+
 export interface RenderVideoVoiceoverInput {
   readonly asset: StoredVideoAsset;
   readonly store: MarketingStore;
   readonly personaId?: PersonaId;
   readonly voiceId?: string;
   readonly leakGuard?: LeakGuard;
-  readonly paidAdapters?: {
-    execute(
-      tool: "elevenlabs",
-      payload: Record<string, unknown>,
-      opts?: { dryRun?: boolean },
-    ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>;
-  };
+  readonly paidAdapters?: PaidAdapterRegistry | LegacyVideoPaidAdapter;
+  readonly spend?: SpendAuthInput;
+  readonly idempotencyKey?: string;
+  readonly env?: Record<string, string | undefined>;
   readonly dryRun?: boolean;
 }
 
@@ -1267,6 +1406,9 @@ export interface RenderVideoVoiceoverResult {
   readonly ok: boolean;
   readonly asset: StoredVideoAsset;
   readonly renderRef: string | null;
+  readonly audioBase64?: string;
+  readonly audioBytes?: number;
+  readonly mimeType?: string;
   readonly lint: VideoScriptLintResult;
   readonly reason?: string;
 }
@@ -1275,7 +1417,7 @@ export async function renderVideoVoiceover(
   input: RenderVideoVoiceoverInput,
 ): Promise<RenderVideoVoiceoverResult> {
   const personaId = input.personaId ?? inferPersonaFromStoredVideo(input.asset);
-  const bible = PERSONA_VIDEO_BIBLES[personaId];
+  const resolvedVoiceId = input.voiceId?.trim() || resolvePersonaVoiceId(personaId, input.env);
   const manifest = storedVideoToScriptManifest(input.asset, { personaId });
   const lint = lintVideoScript(manifest, input.leakGuard);
   if (!lint.pass) {
@@ -1302,27 +1444,106 @@ export async function renderVideoVoiceover(
   }
 
   let renderRef: string | null;
+  let audioBase64: string | undefined;
+  let audioBytes: number | undefined;
+  let mimeType: string | undefined;
   if (input.paidAdapters) {
-    const res = await input.paidAdapters.execute(
-      "elevenlabs",
-      {
-        voiceId: input.voiceId ?? bible.defaultVoiceId,
-        text: `${input.asset.hook}\n${input.asset.script}`.trim(),
-        title: input.asset.title,
-        assetId: input.asset.id,
-      },
-      { dryRun: input.dryRun },
-    );
+    const promptOrScript = `${input.asset.hook}\n${input.asset.script}`.trim();
+    const isRegistry = "listStatus" in input.paidAdapters;
+    let res: { ok: boolean; externalRef?: string | null; data?: Record<string, unknown> | null; error?: string; reason?: string };
+    if (isRegistry) {
+      const registry = input.paidAdapters;
+      const estimatedCents = registry.estimateCostCents("media_video", {
+        kind: "voiceover",
+        promptOrScript,
+        durationSec: manifest.durationSec,
+        aspectRatio: "9:16",
+        voiceId: resolvedVoiceId,
+      });
+      const campaign = input.spend
+        ? null
+        : await input.store.getCampaign(input.asset.campaignId).catch(() => null);
+      const spend: SpendAuthInput =
+        input.spend ??
+        (campaign
+          ? spendAuthFromCampaign(campaign, estimatedCents, {
+              tier: 3,
+              useSlopCash: false,
+              env: input.env,
+            })
+          : {
+              tier: 3,
+              amountCents: estimatedCents,
+              perTaskCapCents: Math.max(estimatedCents, 500),
+              dailySpentCents: 0,
+              dailyCapCents: Math.max(estimatedCents, 5000),
+              monthlySpentCents: 0,
+              monthlyCapCents: Math.max(estimatedCents, 25_000),
+              billingArmed: !input.dryRun,
+              lockdown: false,
+              useSlopCash: false,
+              slopCashEnabled: false,
+            });
+      const ctx: AdapterExecuteContext = {
+        spend,
+        idempotencyKey: input.idempotencyKey ?? `voice:${input.asset.id}`,
+        campaignId: input.asset.campaignId,
+        preferredProvider: "elevenlabs",
+        ...(input.dryRun ? { forceDryRun: true } : {}),
+      };
+      res = await registry.execute(
+        "media_video",
+        {
+          kind: "voiceover",
+          promptOrScript,
+          durationSec: manifest.durationSec,
+          aspectRatio: "9:16",
+          voiceId: resolvedVoiceId,
+        },
+        ctx,
+      );
+    } else {
+      res = await (input.paidAdapters).execute(
+        "media_video",
+        {
+          kind: "voiceover",
+          promptOrScript,
+          durationSec: manifest.durationSec,
+          aspectRatio: "9:16",
+          voiceId: resolvedVoiceId,
+          text: promptOrScript,
+          title: input.asset.title,
+          assetId: input.asset.id,
+        },
+        { dryRun: input.dryRun, preferredProvider: "elevenlabs" },
+      );
+    }
     if (!res.ok) {
       return {
         ok: false,
         asset: input.asset,
         renderRef: null,
         lint,
-        reason: res.error ?? "elevenlabs_render_failed",
+        reason: res.error ?? res.reason ?? "elevenlabs_render_failed",
       };
     }
-    const maybeRef = res.data?.audioUrl ?? res.data?.renderRef ?? res.data?.id;
+    const dataObj = res.data ?? undefined;
+    if (typeof dataObj?.audioBase64 === "string" && dataObj.audioBase64.trim()) {
+      audioBase64 = dataObj.audioBase64.trim();
+    }
+    if (typeof dataObj?.audioBytes === "number" && Number.isFinite(dataObj.audioBytes)) {
+      audioBytes = dataObj.audioBytes;
+    }
+    if (typeof dataObj?.mimeType === "string" && dataObj.mimeType.trim()) {
+      mimeType = dataObj.mimeType.trim();
+    }
+    const maybeRef =
+      dataObj?.audioUrl ??
+      dataObj?.videoUrl ??
+      dataObj?.renderRef ??
+      dataObj?.id ??
+      (audioBase64 ? `data:${mimeType ?? "audio/mpeg"};base64,${audioBase64}` : undefined) ??
+      res.externalRef;
     renderRef = typeof maybeRef === "string" && maybeRef.trim() ? maybeRef.trim() : `voice:${input.asset.id}`;
   } else {
     renderRef = `voice:dryrun:${input.asset.id}`;
@@ -1336,6 +1557,9 @@ export async function renderVideoVoiceover(
     ok: true,
     asset: updated,
     renderRef,
+    ...(audioBase64 ? { audioBase64 } : {}),
+    ...(audioBytes !== undefined ? { audioBytes } : {}),
+    ...(mimeType ? { mimeType } : {}),
     lint,
   };
 }

@@ -58,8 +58,9 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       const spot = meetingSpot([], "social", ["food", "outdoors", "social"], true, city, {
         venues: cityVenues,
       });
-      const picked = cityVenues.find(v => v.id === spot.venue.id);
-      expect(picked).toBeDefined();
+      expect(spot).toBeDefined();
+      const picked = cityVenues.find(v => v.id === spot!.venue.id);
+    expect(picked).toBeDefined();
       expect(picked!.allAges).toBe(true);
       expect(picked!.isAlcoholCentric).toBe(false);
       expect(picked!.isBarOnly).toBe(false);
@@ -290,6 +291,12 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("be there in 100 minutes")).toEqual({ state: "en_route", etaMinutes: 90 });
     expect(parseArrivalText("I’ll be 99 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’ll be 10 minutes late")).toEqual({ state: "late", etaMinutes: 10 });
+    expect(parseArrivalText("I'm running an hour late")).toEqual({ state: "late", etaMinutes: 60 });
+    expect(parseArrivalText("half an hour late")).toEqual({ state: "late", etaMinutes: 30 });
+    expect(parseArrivalText("I'll be 2 hours late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("be there in an hour")).toEqual({ state: "en_route", etaMinutes: 60 });
+    expect(parseArrivalText("on my way, an hour out")).toEqual({ state: "en_route", etaMinutes: 60 });
+    expect(parseArrivalText("On my way, I worked for an hour.")).toEqual({ state: "en_route" });
   });
 
   test("parseArrivalText binds the duration to the recognized arrival cue", () => {
@@ -298,6 +305,28 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("I worked for 25 minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
     expect(parseArrivalText("On my way. About 999 minutes.")).toEqual({ state: "en_route", etaMinutes: 90 });
     expect(parseArrivalText("I'm running 10-120 minutes late.")).toEqual({ state: "late", etaMinutes: 10 });
+  });
+
+  test("parseArrivalText reads spelled-out arrival ETAs", () => {
+    expect(parseArrivalText("I'll be there in ten minutes")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("be there in ten minutes")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("I'll be there in twenty-five minutes")).toEqual({ state: "en_route", etaMinutes: 25 });
+    expect(parseArrivalText("I'll be there in twenty five minutes")).toEqual({ state: "en_route", etaMinutes: 25 });
+    expect(parseArrivalText("I'll be there in five minutes")).toEqual({ state: "en_route", etaMinutes: 5 });
+    expect(parseArrivalText("I'm on my way, ten minutes out")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("I worked for ten minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("I'll be ten minutes late")).toEqual({ state: "late", etaMinutes: 10 });
+    expect(parseArrivalText("I'm running ten minutes late")).toEqual({ state: "late", etaMinutes: 10 });
+    expect(parseArrivalText("I'll be there in twenty-one minutes")).toEqual({ state: "en_route", etaMinutes: 21 });
+    expect(parseArrivalText("I'll be there in twenty two minutes")).toEqual({ state: "en_route", etaMinutes: 22 });
+    expect(parseArrivalText("I'll be there in thirty-six minutes")).toEqual({ state: "en_route", etaMinutes: 36 });
+    expect(parseArrivalText("I'll be there in thirteen minutes")).toEqual({ state: "en_route", etaMinutes: 13 });
+    expect(parseArrivalText("I'll be there in sixty minutes")).toEqual({ state: "en_route", etaMinutes: 60 });
+    expect(parseArrivalText("I'll be there in ninety-five minutes")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I'll be there in one hundred and five minutes")).toBeUndefined();
+    expect(parseArrivalText("I'll be there in ten meetings")).toBeUndefined();
+    expect(parseArrivalText("One meeting is late")).toBeUndefined();
+    expect(parseArrivalText("I worked for ten minutes.")).toBeUndefined();
   });
 
   test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
@@ -905,6 +934,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
 
     coord.removeMember("a1", "m-group-remove");
     expect(rec.closed).toBe(false);
+    expect(rec.participants).toEqual(["b1", "c1"]);
     expect(rec.confirmed).toEqual(["b1", "c1"]);
     expect(rec.arrivedIds).toEqual(["b1"]);
     expect(rec.checkedInIds).toEqual(["b1", "c1"]);

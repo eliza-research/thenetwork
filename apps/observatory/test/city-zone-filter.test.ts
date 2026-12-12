@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { ObsMember } from "../src/types.ts";
+import { shapeDelta } from "../src/shape.ts";
 import { store, zonesForCity } from "../web/store.ts";
 
 const NYC = "Downtown & Villages";
@@ -39,4 +40,18 @@ test("returning to All cities drops only a Zone that is no longer offered", () =
   } finally {
     Object.assign(store, restore);
   }
+});
+
+test("counts feed scrubbing removes first names with non-ASCII letters", () => {
+  const jose = { ...member("jose", "nyc", "West Village"), name: "José García" };
+  const lukasz = { ...member("lukasz", "nyc", "West Village"), name: "Łukasz Nowak" };
+  const delta = shapeDelta({
+    version: 1,
+    clock: { now: 0, start: 0, day: 0, playing: false, speed: 1, waitingForPlayer: false },
+    feed: [
+      { seq: 1, t: 0, kind: "join", text: "José joined" },
+      { seq: 2, t: 0, kind: "join", text: "Łukasz joined" },
+    ],
+  }, "counts", false, () => [jose, lukasz]);
+  expect(delta.feed?.map(item => item.text)).toEqual(["a member joined", "a member joined"]);
 });

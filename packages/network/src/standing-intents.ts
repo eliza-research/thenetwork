@@ -7,8 +7,11 @@ function encodeReference(hex: string): string {
 }
 
 export function canonicalStandingReference(supplied: string): string {
-  const upper = supplied.toUpperCase();
-  return upper.startsWith("I-") ? encodeReference(upper.slice(2)) : upper;
+  const upper = supplied.trim().toUpperCase();
+  // Only an exact legacy reference (I- plus 12 hex digits) is re-encoded;
+  // anything else is left unchanged so it resolves as unknown_ref rather
+  // than being mangled into a genuine reference.
+  return /^I-[0-9A-F]{12}$/.test(upper) ? encodeReference(upper.slice(2)) : upper;
 }
 
 type StandingTarget = { kind: "reference"; reference: string } | { kind: "position"; position: number } | { kind: "pending" };
@@ -56,7 +59,7 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     const named = change[2]!;
     return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
   }
-  if (/^close[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
+  if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
   if (/^undo[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }

@@ -6,7 +6,11 @@ import {
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
 import { marketingLeakAllowlist } from "../constants.ts";
-import { createMarketingLeakGuard } from "../policy.ts";
+import {
+  canonicalHandleValues,
+  createMarketingLeakGuard,
+  normalizeLinkedinSlug,
+} from "../policy.ts";
 import type { FetchFn } from "../types.ts";
 
 export type SocialPlatform =
@@ -22,8 +26,11 @@ export type SocialPlatform =
   | "tinder"
   | "bumble_bff";
 
+export type SocialActionKind = "post" | "dm" | "connect" | "comment";
+
 export interface SocialPostInput {
   readonly platform: SocialPlatform;
+  readonly action?: SocialActionKind;
   readonly text: string;
   readonly title?: string;
   readonly accountId?: string;
@@ -44,13 +51,37 @@ export interface SocialPostInput {
 export interface SocialDispatchReceipt {
   readonly ok: boolean;
   readonly platform: SocialPlatform;
-  readonly mode: "live" | "mock_http" | "dry_run" | "blocked_policy" | "rate_limited";
+  readonly mode:
+    | "live"
+    | "mock_http"
+    | "dry_run"
+    | "blocked_policy"
+    | "rate_limited"
+    | "needs_takeover";
   readonly status: number;
   readonly externalRef: string | null;
   readonly reason: string;
   readonly retryAfterMs?: number;
+  readonly needsTakeover?: boolean;
+  readonly shadowbanned?: boolean;
   readonly data: Record<string, unknown> | null;
   readonly executedAt: string;
+}
+
+export interface LinkedinInvitationRecord {
+  readonly id: string;
+  readonly handle: string;
+  readonly invitee: string;
+  readonly status: "pending" | "accepted" | "ignored" | "declined";
+  readonly updatedAt?: string;
+}
+
+export interface LinkedinMessageRecord {
+  readonly id: string;
+  readonly sender?: string;
+  readonly recipient?: string;
+  readonly body?: string;
+  readonly createdAt?: string;
 }
 
 export interface SocialAdapterRegistryOptions {
@@ -63,23 +94,63 @@ export interface SocialAdapterRegistryOptions {
 }
 
 const DEFAULT_HTTP_TIMEOUT_MS = 12_000;
+const DEFAULT_INSTAGRAM_API_VERSION = "v22.0";
+const DEFAULT_LINKEDIN_API_VERSION = "202611";
+const DISCORD_USER_AGENT = "DiscordBot (https://ntwrk.party, 1.0)";
+const DEFAULT_REDDIT_USER_AGENT = "node:com.thenetwork.marketing:v1.0.0 (by /u/ntwrk_bot)";
 
-const OFFICIAL_ENDPOINTS: Record<SocialPlatform, { envKey: string; url: string }> = {
-  x: { envKey: "X_API_BEARER_TOKEN", url: "https://api.x.com/2/tweets" },
-  instagram: { envKey: "INSTAGRAM_ACCESS_TOKEN", url: "https://graph.instagram.com/v21.0/me/media" },
+const OFFICIAL_ENDPOINTS: Record<SocialPlatform, { envKey: string; url: string; simulationOnly?: boolean }> = {
+  x: { envKey: "X_API_USER_ACCESS_TOKEN", url: "https://api.x.com/2/tweets" },
+  instagram: { envKey: "INSTAGRAM_ACCESS_TOKEN", url: `https://graph.instagram.com/${DEFAULT_INSTAGRAM_API_VERSION}/me/media` },
   tiktok: { envKey: "TIKTOK_ACCESS_TOKEN", url: "https://open.tiktokapis.com/v2/post/publish/video/init/" },
   reddit: { envKey: "REDDIT_ACCESS_TOKEN", url: "https://oauth.reddit.com/api/submit" },
   linkedin: { envKey: "LINKEDIN_ACCESS_TOKEN", url: "https://api.linkedin.com/rest/posts" },
   discord: { envKey: "DISCORD_BOT_TOKEN", url: "https://discord.com/api/v10/users/@me/channels" },
   youtube_shorts: {
     envKey: "YOUTUBE_ACCESS_TOKEN",
-    url: "https://www.googleapis.com/youtube/v3/videos?part=snippet,status",
+    url: "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status",
   },
-  hinge: { envKey: "HINGE_ACCESS_TOKEN", url: "https://api.hinge.co/v1/like" },
-  bumble: { envKey: "BUMBLE_ACCESS_TOKEN", url: "https://api.bumble.com/v1/like" },
-  tinder: { envKey: "TINDER_ACCESS_TOKEN", url: "https://api.gotinder.com/v1/like" },
-  bumble_bff: { envKey: "BUMBLE_ACCESS_TOKEN", url: "https://api.bumble.com/bff/v1/like" },
+  hinge: { envKey: "HINGE_ACCESS_TOKEN", url: "https://hinge.co", simulationOnly: true },
+  bumble: { envKey: "BUMBLE_ACCESS_TOKEN", url: "https://bumble.com", simulationOnly: true },
+  tinder: { envKey: "TINDER_ACCESS_TOKEN", url: "https://tinder.com", simulationOnly: true },
+  bumble_bff: { envKey: "BUMBLE_ACCESS_TOKEN", url: "https://bumble.com/bff", simulationOnly: true },
 };
+
+function isTikTokApiError(json: Record<string, unknown>): string | null {
+  const errObj =
+    json.error && typeof json.error === "object" && !Array.isArray(json.error)
+      ? (json.error as Record<string, unknown>)
+      : null;
+  if (errObj && typeof errObj.code === "string" && errObj.code.trim() && errObj.code.trim().toLowerCase() !== "ok") {
+    const msg = typeof errObj.message === "string" && errObj.message.trim() ? `: ${errObj.message.trim()}` : "";
+    return `tiktok_api_error:${errObj.code.trim()}${msg}`;
+  }
+  const dataObj =
+    json.data && typeof json.data === "object" && !Array.isArray(json.data)
+      ? (json.data as Record<string, unknown>)
+      : null;
+  if (dataObj && typeof dataObj.status === "string" && dataObj.status.trim().toUpperCase() === "FAILED") {
+    const failReason =
+      typeof dataObj.fail_reason === "string" && dataObj.fail_reason.trim()
+        ? `:${dataObj.fail_reason.trim()}`
+        : "";
+    return `tiktok_publish_failed${failReason}`;
+  }
+  return null;
+}
+
+function buildYoutubeMultipartBody(
+  metadata: Record<string, unknown>,
+  mediaBytes: Buffer,
+  boundary: string,
+): Buffer {
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: video/mp4\r\n\r\n`,
+    "utf8",
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, "utf8");
+  return Buffer.concat([head, mediaBytes, tail]);
+}
 
 function datingMockSlug(platform: SocialPlatform): string {
   return platform === "bumble_bff" ? "bumble-bff" : platform;
@@ -142,6 +213,7 @@ export class SocialAdapterRegistry {
     const mockBase = resolveMockBaseUrl(this.env);
     const account = encodeURIComponent(input.accountId ?? "acct-default");
     const recipient = encodeURIComponent(input.recipientId ?? input.recipientHandle ?? "member");
+    const igVersion = this.env.INSTAGRAM_API_VERSION?.trim() || DEFAULT_INSTAGRAM_API_VERSION;
     if (mockBase) {
       switch (input.platform) {
         case "x":
@@ -155,8 +227,8 @@ export class SocialAdapterRegistry {
         case "instagram":
           return {
             url: input.isDm
-              ? `${mockBase}/social/instagram/v21.0/${account}/messages`
-              : `${mockBase}/social/instagram/v21.0/${account}/media`,
+              ? `${mockBase}/social/instagram/${igVersion}/${account}/messages`
+              : `${mockBase}/social/instagram/${igVersion}/${account}/media`,
             mockMode: true,
             configured: true,
           };
@@ -176,11 +248,12 @@ export class SocialAdapterRegistry {
           };
         case "linkedin":
           return {
-            url: input.isConnectionRequest
-              ? `${mockBase}/social/linkedin/v2/invitations`
-              : input.isDm
-                ? `${mockBase}/social/linkedin/v2/messages`
-                : `${mockBase}/social/linkedin/v2/rest/posts`,
+            url:
+              input.action === "connect" || input.isConnectionRequest
+                ? `${mockBase}/social/linkedin/v2/invitations`
+                : input.isDm || input.action === "dm"
+                  ? `${mockBase}/social/linkedin/v2/messages`
+                  : `${mockBase}/social/linkedin/v2/rest/posts`,
             mockMode: true,
             configured: true,
           };
@@ -222,7 +295,19 @@ export class SocialAdapterRegistry {
       }
     }
     const official = OFFICIAL_ENDPOINTS[input.platform];
-    const token = this.env[official.envKey]?.trim();
+    if (official.simulationOnly) {
+      return {
+        url: official.url,
+        mockMode: false,
+        configured: false,
+      };
+    }
+    const token =
+      input.platform === "x"
+        ? this.env.X_API_USER_ACCESS_TOKEN?.trim() ||
+          this.env.X_OAUTH2_ACCESS_TOKEN?.trim() ||
+          this.env.X_API_BEARER_TOKEN?.trim()
+        : this.env[official.envKey]?.trim();
     const configured = Boolean(token && this.env.MARKETING_LIVE_SEND === "1");
     if (input.platform === "x" && input.isDm) {
       return {
@@ -235,8 +320,8 @@ export class SocialAdapterRegistry {
       const liveAcct = input.accountId ? encodeURIComponent(input.accountId) : "me";
       return {
         url: input.isDm
-          ? `https://graph.instagram.com/v21.0/${liveAcct}/messages`
-          : `https://graph.instagram.com/v21.0/${liveAcct}/media`,
+          ? `https://graph.instagram.com/${igVersion}/${liveAcct}/messages`
+          : `https://graph.instagram.com/${igVersion}/${liveAcct}/media`,
         mockMode: false,
         configured,
       };
@@ -260,14 +345,14 @@ export class SocialAdapterRegistry {
         configured,
       };
     }
-    if (input.platform === "linkedin" && input.isConnectionRequest) {
+    if (input.platform === "linkedin" && (input.action === "connect" || input.isConnectionRequest)) {
       return {
         url: "https://api.linkedin.com/v2/invitations",
         mockMode: false,
         configured,
       };
     }
-    if (input.platform === "linkedin" && input.isDm) {
+    if (input.platform === "linkedin" && (input.isDm || input.action === "dm")) {
       return {
         url: "https://api.linkedin.com/v2/messages",
         mockMode: false,
@@ -296,28 +381,63 @@ export class SocialAdapterRegistry {
         };
       case "reddit":
         return input.isDm
-          ? { to: input.recipientHandle ?? "member", subject: input.title ?? "The Network", text: input.text }
-          : { sr: input.subreddit ?? "nyc", title: input.title ?? input.text.slice(0, 100), text: input.text, kind: "self" };
+          ? {
+              api_type: "json",
+              to: (input.recipientHandle ?? "member").replace(/^u\//i, ""),
+              subject: input.title ?? "The Network",
+              text: input.text,
+            }
+          : {
+              api_type: "json",
+              sr: input.subreddit ?? "nyc",
+              title: input.title ?? input.text.slice(0, 100),
+              text: input.text,
+              kind: "self",
+            };
       case "linkedin": {
-        const target = input.recipientId ?? input.recipientHandle ?? "urn:li:person:1";
-        if (input.isConnectionRequest) {
+        const rawTarget = (input.recipientId ?? input.recipientHandle ?? "urn:li:person:1").trim();
+        const slug = normalizeLinkedinSlug(input.recipientHandle ?? input.recipientId ?? rawTarget);
+        const target =
+          rawTarget.startsWith("urn:li:person:")
+            ? rawTarget
+            : slug
+              ? `urn:li:person:${slug}`
+              : rawTarget;
+        if (input.action === "connect" || input.isConnectionRequest) {
+          const msg = input.text.trim().slice(0, 300);
           return {
-            toHandle: input.recipientHandle ?? target,
+            toHandle: slug || input.recipientHandle || target,
             invitee: target,
-            handle: input.recipientHandle ?? target,
+            handle: slug || input.recipientHandle || target,
             recipient: target,
-            message: input.text,
-            note: input.text,
+            ...(msg ? { message: msg, note: msg } : {}),
+            ...(input.campaignId ? { campaignId: input.campaignId } : {}),
           };
         }
-        return input.isDm
+        const authorUrn =
+          input.accountId?.trim().startsWith("urn:li:")
+            ? input.accountId.trim()
+            : this.env.LINKEDIN_AUTHOR_URN?.trim() ||
+              `urn:li:person:${input.accountId?.trim() || "me"}`;
+        return input.isDm || input.action === "dm"
           ? {
               recipient: target,
               recipients: [target],
               body: input.text,
+              ...(slug ? { handle: slug } : {}),
               ...(input.inmail ? { inmail: true } : {}),
             }
-          : { commentary: input.text, visibility: "PUBLIC" };
+          : {
+              author: authorUrn,
+              commentary: input.text,
+              visibility: "PUBLIC",
+              distribution: {
+                feedDistribution: "MAIN_FEED",
+                targetEntities: [],
+                thirdPartyDistributionChannels: [],
+              },
+              lifecycleState: "PUBLISHED",
+            };
       }
       case "discord":
         return { recipient_id: input.recipientId ?? input.recipientHandle ?? "1001", content: input.text };
@@ -382,8 +502,9 @@ export class SocialAdapterRegistry {
 
   async dispatch(input: SocialPostInput): Promise<SocialDispatchReceipt> {
     const executedAt = new Date(this.clock.now()).toISOString();
+    const isDmRequest = Boolean(input.isDm || input.action === "dm") && input.action !== "connect";
     const gate = this.compliance.evaluateGate("official_api_opt_in", {
-      hasRecordedConsent: input.isDm ? input.hasRecordedConsent !== false : true,
+      hasRecordedConsent: isDmRequest ? input.hasRecordedConsent !== false : true,
       officialApiApproved: input.officialApiApproved !== false,
     });
     if (!gate.allowed) {
@@ -415,16 +536,7 @@ export class SocialAdapterRegistry {
 
     const recipientKey = (input.recipientHandle ?? input.recipientId ?? "").trim();
     if (recipientKey) {
-      const bareRecipient = recipientKey
-        .toLowerCase()
-        .replace(new RegExp(`^${input.platform}:`), "")
-        .replace(/^@+/, "");
-      const candidateValues = new Set<string>([recipientKey]);
-      if (bareRecipient.length > 0) {
-        candidateValues.add(bareRecipient);
-        candidateValues.add(`${input.platform}:${bareRecipient}`);
-        candidateValues.add(`${input.platform}:@${bareRecipient}`);
-      }
+      const candidateValues = new Set<string>(canonicalHandleValues(recipientKey, input.platform));
       let suppressed = false;
       for (const candidate of candidateValues) {
         if (
@@ -548,8 +660,40 @@ export class SocialAdapterRegistry {
       }
     }
 
-    const token = this.env[OFFICIAL_ENDPOINTS[input.platform].envKey]?.trim() || "mock-token";
+    if (input.platform === "tiktok" && (input.isDm || input.action === "dm")) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "blocked_policy",
+        status: 400,
+        externalRef: null,
+        reason: "tiktok_dm_not_supported_on_open_api: TikTok Open API v2 does not support DMs (never route DMs to video/init).",
+        data: null,
+        executedAt,
+      };
+    }
+
+    const token =
+      input.platform === "x"
+        ? this.env.X_API_USER_ACCESS_TOKEN?.trim() ||
+          this.env.X_OAUTH2_ACCESS_TOKEN?.trim() ||
+          this.env.X_API_BEARER_TOKEN?.trim() ||
+          "mock-token"
+        : this.env[OFFICIAL_ENDPOINTS[input.platform].envKey]?.trim() || "mock-token";
     const authHeader = input.platform === "discord" ? `Bot ${token}` : `Bearer ${token}`;
+    const linkedinVersion = this.env.LINKEDIN_API_VERSION?.trim() || DEFAULT_LINKEDIN_API_VERSION;
+    const redditUserAgent = this.env.REDDIT_USER_AGENT?.trim() || DEFAULT_REDDIT_USER_AGENT;
+    const platformExtraHeaders: Record<string, string> =
+      input.platform === "discord"
+        ? { "user-agent": DISCORD_USER_AGENT }
+        : input.platform === "linkedin"
+          ? {
+              "linkedin-version": linkedinVersion,
+              "x-restli-protocol-version": "2.0.0",
+            }
+          : input.platform === "reddit"
+            ? { "user-agent": redditUserAgent }
+            : {};
     const startMs = this.clock.now();
     try {
       const isDiscordTwoStepDm =
@@ -570,15 +714,29 @@ export class SocialAdapterRegistry {
       let res: Response;
       let json: Record<string, unknown>;
       if (isDiscordTwoStepDm) {
+        const discordRecipientId = (input.recipientId ?? input.recipientHandle ?? "1001").trim();
+        if (!resolved.mockMode && !/^\d+$/.test(discordRecipientId)) {
+          return {
+            ok: false,
+            platform: input.platform,
+            mode: "blocked_policy",
+            status: 400,
+            externalRef: null,
+            reason: "discord_dm_requires_numeric_snowflake_recipient_id",
+            data: null,
+            executedAt,
+          };
+        }
         const openRes = await this.fetchFn(resolved.url, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             authorization: authHeader,
+            "user-agent": DISCORD_USER_AGENT,
             "idempotency-key": `${input.idempotencyKey}:open`,
           },
           body: JSON.stringify({
-            recipient_id: input.recipientId ?? input.recipientHandle ?? "1001",
+            recipient_id: discordRecipientId,
           }),
           redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
@@ -613,6 +771,7 @@ export class SocialAdapterRegistry {
               headers: {
                 "content-type": "application/json",
                 authorization: authHeader,
+                "user-agent": DISCORD_USER_AGENT,
                 "idempotency-key": input.idempotencyKey,
               },
               body: JSON.stringify({ content: input.text }),
@@ -658,6 +817,58 @@ export class SocialAdapterRegistry {
               executedAt,
             };
           }
+          const versionBase = resolved.url.replace(/\/[^/]+\/media$/, "");
+          const statusUrl = `${versionBase}/${encodeURIComponent(creationId)}?fields=status_code`;
+          let containerReady = false;
+          let containerError: string | null = null;
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            const stRes = await this.fetchFn(statusUrl, {
+              method: "GET",
+              headers: { authorization: authHeader },
+              redirect: "error",
+              signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+            });
+            if (stRes.status === 404 && resolved.mockMode) {
+              containerReady = true;
+              break;
+            }
+            if (!stRes.ok) {
+              if (!resolved.mockMode) {
+                containerError = `instagram container status HTTP ${stRes.status}`;
+                break;
+              }
+              containerReady = true;
+              break;
+            }
+            const stJson = await parseJsonBody(stRes);
+            const statusCode =
+              typeof stJson.status_code === "string" ? stJson.status_code.trim().toUpperCase() : "";
+            if (statusCode === "FINISHED" || statusCode === "PUBLISHED" || (!statusCode && resolved.mockMode)) {
+              containerReady = true;
+              break;
+            }
+            if (statusCode === "ERROR" || statusCode === "EXPIRED") {
+              containerError = `instagram media container status ${statusCode}`;
+              break;
+            }
+          }
+          if (!containerReady) {
+            this.compliance.recordHttpOutcome(scopeKey, {
+              ok: false,
+              status: 502,
+              latencyMs: Math.max(0, this.clock.now() - startMs),
+            });
+            return {
+              ok: false,
+              platform: input.platform,
+              mode: resolved.mockMode ? "mock_http" : "live",
+              status: 502,
+              externalRef: null,
+              reason: containerError ?? "instagram media container not FINISHED before publish",
+              data: containerJson,
+              executedAt,
+            };
+          }
           const publishUrl = `${resolved.url.slice(0, -"/media".length)}/media_publish`;
           res = await this.fetchFn(publishUrl, {
             method: "POST",
@@ -677,7 +888,7 @@ export class SocialAdapterRegistry {
         const initRes = await this.fetchFn(resolved.url, {
           method: "POST",
           headers: {
-            "content-type": "application/json",
+            "content-type": "application/json; charset=UTF-8",
             authorization: authHeader,
             "idempotency-key": input.idempotencyKey,
           },
@@ -686,7 +897,8 @@ export class SocialAdapterRegistry {
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         const initJson = await parseJsonBody(initRes);
-        if (!initRes.ok) {
+        const initTikTokErr = initRes.ok ? isTikTokApiError(initJson) : null;
+        if (!initRes.ok || initTikTokErr) {
           res = initRes;
           json = initJson;
         } else {
@@ -711,7 +923,7 @@ export class SocialAdapterRegistry {
             const statusRes = await this.fetchFn(statusUrl, {
               method: "POST",
               headers: {
-                "content-type": "application/json",
+                "content-type": "application/json; charset=UTF-8",
                 authorization: authHeader,
                 "idempotency-key": `${input.idempotencyKey}:status`,
               },
@@ -726,6 +938,103 @@ export class SocialAdapterRegistry {
               : statusJson;
           }
         }
+      } else if (input.platform === "x" && input.isDm && !resolved.mockMode && !resolved.hasOverride) {
+        const rawTarget = (input.recipientId ?? input.recipientHandle ?? "").trim().replace(/^@/, "");
+        let participantId = rawTarget;
+        if (!/^\d+$/.test(participantId)) {
+          const lookupToken =
+            this.env.X_API_BEARER_TOKEN?.trim() || token;
+          const lookupRes = await this.fetchFn(
+            `https://api.x.com/2/users/by/username/${encodeURIComponent(rawTarget)}`,
+            {
+              method: "GET",
+              headers: { authorization: `Bearer ${lookupToken}` },
+              redirect: "error",
+              signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+            },
+          );
+          const lookupJson = await parseJsonBody(lookupRes);
+          const lookupData =
+            lookupJson.data && typeof lookupJson.data === "object"
+              ? (lookupJson.data as Record<string, unknown>)
+              : null;
+          const resolvedId = typeof lookupData?.id === "string" ? lookupData.id.trim() : "";
+          if (!lookupRes.ok || !/^\d+$/.test(resolvedId)) {
+            return {
+              ok: false,
+              platform: input.platform,
+              mode: "live",
+              status: lookupRes.ok ? 400 : lookupRes.status,
+              externalRef: null,
+              reason: `x_dm_participant_resolution_failed:${rawTarget}`,
+              data: lookupJson,
+              executedAt,
+            };
+          }
+          participantId = resolvedId;
+        }
+        res = await this.fetchFn(
+          `https://api.x.com/2/dm_conversations/with/${encodeURIComponent(participantId)}/messages`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: authHeader,
+              "idempotency-key": input.idempotencyKey,
+            },
+            body: JSON.stringify(this.buildRequestBody(input)),
+            redirect: "error",
+            signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+          },
+        );
+        json = await parseJsonBody(res);
+      } else if (input.platform === "reddit" && !resolved.hasOverride) {
+        const reqBody = this.buildRequestBody(input);
+        const form = new URLSearchParams();
+        for (const [k, v] of Object.entries(reqBody)) {
+          if (v !== undefined && v !== null) {
+            form.set(k, typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
+          }
+        }
+        res = await this.fetchFn(resolved.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: authHeader,
+            ...platformExtraHeaders,
+            "idempotency-key": input.idempotencyKey,
+          },
+          body: form.toString(),
+          redirect: "error",
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        json = await parseJsonBody(res);
+      } else if (input.platform === "youtube_shorts" && !resolved.mockMode && !resolved.hasOverride) {
+        const metadata = {
+          snippet: {
+            title: input.title ?? input.text.slice(0, 100),
+            description: input.text,
+            tags: ["shorts"],
+            categoryId: "22",
+          },
+          status: {
+            privacyStatus: "public",
+            selfDeclaredMadeForKids: false,
+          },
+        };
+        const boundary = `ntwrk_yt_${input.idempotencyKey.replace(/[^A-Za-z0-9]/g, "").slice(0, 24) || "upload"}`;
+        const multipartBody = buildYoutubeMultipartBody(metadata, Buffer.alloc(0), boundary);
+        res = await this.fetchFn(resolved.url, {
+          method: "POST",
+          headers: {
+            "content-type": `multipart/related; boundary=${boundary}`,
+            authorization: authHeader,
+          },
+          body: new Uint8Array(multipartBody),
+          redirect: "error",
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        json = await parseJsonBody(res);
       } else {
         const reqBody =
           input.platform === "discord" && resolved.url.includes("/channels/")
@@ -736,6 +1045,7 @@ export class SocialAdapterRegistry {
           headers: {
             "content-type": "application/json",
             authorization: authHeader,
+            ...platformExtraHeaders,
             "idempotency-key": input.idempotencyKey,
           },
           body: JSON.stringify(reqBody),
@@ -747,11 +1057,24 @@ export class SocialAdapterRegistry {
 
       const latencyMs = Math.max(0, this.clock.now() - startMs);
       const retryAfterHeader = res.headers.get("retry-after");
-      const rateLimitRemaining = parseIntHeader(res, "x-rate-limit-remaining");
-      const rateLimitLimit = parseIntHeader(res, "x-rate-limit-limit");
+      const rateLimitRemaining =
+        parseIntHeader(res, "x-rate-limit-remaining") ??
+        parseIntHeader(res, "x-ratelimit-remaining") ??
+        parseIntHeader(res, "x-li-ratelimit-remaining");
+      const rateLimitLimit =
+        parseIntHeader(res, "x-rate-limit-limit") ??
+        parseIntHeader(res, "x-ratelimit-limit");
+
+      const tiktokEnvelopeError =
+        input.platform === "tiktok"
+          ? isTikTokApiError(json) ??
+            (json.status_fetch && typeof json.status_fetch === "object"
+              ? isTikTokApiError(json.status_fetch as Record<string, unknown>)
+              : null)
+          : null;
 
       this.compliance.recordHttpOutcome(scopeKey, {
-        ok: res.ok,
+        ok: res.ok && !tiktokEnvelopeError,
         status: res.status,
         latencyMs,
         retryAfterHeader,
@@ -760,6 +1083,36 @@ export class SocialAdapterRegistry {
       });
 
       if (!res.ok) {
+        const challengeDetected =
+          (res.status === 403 || res.status === 400 || res.status === 423) &&
+          (json.challenge_required === true ||
+            json.checkpoint_required === true ||
+            json.account_locked === true ||
+            json.status === "needs_takeover" ||
+            json.error === "challenge_required" ||
+            json.error === "account_locked" ||
+            (typeof json.error === "object" &&
+              json.error !== null &&
+              ((json.error as Record<string, unknown>).code === "challenge_required" ||
+                (json.error as Record<string, unknown>).code === "account_locked")));
+        if (challengeDetected) {
+          this.compliance.getBreaker(scopeKey).recordSafetySignal({
+            kind: "manual_kill",
+            active: true,
+            reason: `${input.platform}:challenge_required`,
+          });
+          return {
+            ok: false,
+            platform: input.platform,
+            mode: "needs_takeover",
+            needsTakeover: true,
+            status: res.status,
+            externalRef: null,
+            reason: `${input.platform} challenge_required (needs human takeover; never bypassed)`,
+            data: json,
+            executedAt,
+          };
+        }
         return {
           ok: false,
           platform: input.platform,
@@ -769,6 +1122,19 @@ export class SocialAdapterRegistry {
           reason: `${input.platform} HTTP ${res.status}`,
           retryAfterMs:
             res.status === 429 ? this.compliance.getAimd(scopeKey).canDispatch().waitMs : undefined,
+          data: json,
+          executedAt,
+        };
+      }
+
+      if (tiktokEnvelopeError) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: tiktokEnvelopeError,
           data: json,
           executedAt,
         };
@@ -797,6 +1163,20 @@ export class SocialAdapterRegistry {
           : json.data && typeof json.data === "object"
             ? (json.data as Record<string, unknown>)
             : json;
+      const shadowbanned =
+        json.shadowbanned === true ||
+        dataObj.shadowbanned === true ||
+        json.reach_suppressed === true ||
+        dataObj.reach_suppressed === true;
+      if (shadowbanned) {
+        this.compliance.getBreaker(scopeKey).recordSafetySignal({
+          kind: "manual_kill",
+          active: true,
+          reason: `${input.platform}:shadowban_detected`,
+        });
+      }
+      const restliHeaderId =
+        input.platform === "linkedin" ? res.headers.get("x-restli-id")?.trim() || null : null;
       const ref =
         typeof dataObj.id === "string"
           ? dataObj.id
@@ -812,7 +1192,7 @@ export class SocialAdapterRegistry {
                     ? dataObj.publish_id
                     : typeof json.publish_id === "string"
                       ? json.publish_id
-                      : `${input.platform}:${input.idempotencyKey}`;
+                      : restliHeaderId ?? `${input.platform}:${input.idempotencyKey}`;
 
       return {
         ok: true,
@@ -820,7 +1200,10 @@ export class SocialAdapterRegistry {
         mode: resolved.mockMode ? "mock_http" : "live",
         status: res.status,
         externalRef: ref,
-        reason: `Dispatched via ${resolved.mockMode ? "mock HTTP" : "live API"} (${input.platform}).`,
+        reason: shadowbanned
+          ? `Dispatched via ${resolved.mockMode ? "mock HTTP" : "live API"} (${input.platform}), shadowban detected — breaker opened.`
+          : `Dispatched via ${resolved.mockMode ? "mock HTTP" : "live API"} (${input.platform}).`,
+        ...(shadowbanned ? { shadowbanned: true } : {}),
         data: json,
         executedAt,
       };
@@ -840,6 +1223,130 @@ export class SocialAdapterRegistry {
         data: null,
         executedAt,
       };
+    }
+  }
+
+  private resolveLinkedinApiBase(): { base: string; authHeader: string; mockMode: boolean; configured: boolean } {
+    const mockBase = resolveMockBaseUrl(this.env);
+    if (mockBase) {
+      return {
+        base: `${mockBase}/social/linkedin/v2`,
+        authHeader: "Bearer mock-linkedin-token",
+        mockMode: true,
+        configured: true,
+      };
+    }
+    const token = this.env.LINKEDIN_ACCESS_TOKEN?.trim() ?? "";
+    return {
+      base: "https://api.linkedin.com/v2",
+      authHeader: token ? `Bearer ${token}` : "",
+      mockMode: false,
+      configured: Boolean(token && this.env.MARKETING_LIVE_SEND === "1"),
+    };
+  }
+
+  async listLinkedinInvitations(): Promise<{
+    ok: boolean;
+    elements: LinkedinInvitationRecord[];
+    status: number;
+    error?: string;
+  }> {
+    const cfg = this.resolveLinkedinApiBase();
+    if (!cfg.configured) return { ok: true, elements: [], status: 200 };
+    try {
+      const res = await this.fetchFn(`${cfg.base}/invitations`, {
+        method: "GET",
+        headers: { authorization: cfg.authHeader },
+        redirect: "error",
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const raw = Array.isArray(json.elements) ? json.elements : [];
+      const elements = raw
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          id: typeof e.id === "string" ? e.id : "",
+          handle: typeof e.handle === "string" ? e.handle : "",
+          invitee: typeof e.invitee === "string" ? e.invitee : "",
+          status: (typeof e.status === "string"
+            ? e.status.toLowerCase()
+            : "pending") as LinkedinInvitationRecord["status"],
+          updatedAt: typeof e.updatedAt === "string" ? e.updatedAt : undefined,
+        }));
+      return { ok: res.ok, elements, status: res.status };
+    } catch (err) {
+      return { ok: false, elements: [], status: 503, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async listLinkedinConnections(): Promise<{
+    ok: boolean;
+    elements: LinkedinInvitationRecord[];
+    status: number;
+    error?: string;
+  }> {
+    const cfg = this.resolveLinkedinApiBase();
+    if (!cfg.configured) return { ok: true, elements: [], status: 200 };
+    try {
+      const res = await this.fetchFn(`${cfg.base}/connections`, {
+        method: "GET",
+        headers: { authorization: cfg.authHeader },
+        redirect: "error",
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const raw = Array.isArray(json.elements) ? json.elements : [];
+      const elements = raw
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          id: typeof e.id === "string" ? e.id : "",
+          handle: typeof e.handle === "string" ? e.handle : "",
+          invitee: typeof e.invitee === "string" ? e.invitee : "",
+          status: (typeof e.status === "string"
+            ? e.status.toLowerCase()
+            : "accepted") as LinkedinInvitationRecord["status"],
+          updatedAt: typeof e.updatedAt === "string" ? e.updatedAt : undefined,
+        }));
+      return { ok: res.ok, elements, status: res.status };
+    } catch (err) {
+      return { ok: false, elements: [], status: 503, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async listLinkedinMessages(handle?: string): Promise<{
+    ok: boolean;
+    elements: LinkedinMessageRecord[];
+    status: number;
+    error?: string;
+  }> {
+    const cfg = this.resolveLinkedinApiBase();
+    if (!cfg.configured) return { ok: true, elements: [], status: 200 };
+    const qs = handle?.trim() ? `?handle=${encodeURIComponent(handle.trim())}` : "";
+    try {
+      const res = await this.fetchFn(`${cfg.base}/messages${qs}`, {
+        method: "GET",
+        headers: { authorization: cfg.authHeader },
+        redirect: "error",
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonBody(res);
+      const raw = Array.isArray(json.elements)
+        ? json.elements
+        : Array.isArray(json.messages)
+          ? json.messages
+          : [];
+      const elements = raw
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+        .map((e) => ({
+          id: typeof e.id === "string" ? e.id : "",
+          sender: typeof e.sender === "string" ? e.sender : undefined,
+          recipient: typeof e.recipient === "string" ? e.recipient : undefined,
+          body: typeof e.body === "string" ? e.body : typeof e.text === "string" ? e.text : undefined,
+          createdAt: typeof e.createdAt === "string" ? e.createdAt : undefined,
+        }));
+      return { ok: res.ok, elements, status: res.status };
+    } catch (err) {
+      return { ok: false, elements: [], status: 503, error: err instanceof Error ? err.message : String(err) };
     }
   }
 

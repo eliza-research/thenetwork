@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resolveDevLoopbackUrl, SimClock } from "@thenetwork/core";
+import { DEFAULT_CLOUD_STAGING_TOKEN } from "../src/services/cloud-auth.ts";
 import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { auditThenetworkExternalServices, REPO_ROOT } from "../../../scripts/vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../platform/src/external-recs/events.ts";
@@ -23,6 +24,7 @@ import {
   extractShape,
   normalizeContentType,
   REDACTED,
+  validateCapturedExchange,
   verifyEmulatorParity,
   type CapturedExchange,
 } from "../../../tools/vibestack/vibestack/emulate/verify.ts";
@@ -60,16 +62,94 @@ function makeCanonicalCapture(
   };
 }
 
+function standaloneTarget(fleet: TwinFleet, service: string, route: string, capture: CapturedExchange) {
+  switch (service) {
+    case "public-events":
+      return { origin: fleet.publicEvents.server.origin, route: new URL(capture.request.url).pathname };
+    case "cf-access":
+      return { origin: fleet.cfAccess.server.origin, route: new URL(fleet.cfAccess.certsUrl).pathname };
+    case "surplus":
+      return { origin: fleet.llm.surplus.origin, route: "/v1/chat/completions", token: fleet.llm.surplusApiKey };
+    case "openai":
+      return { origin: fleet.llm.openai.origin, route: "/v1/models", token: fleet.llm.openaiApiKey };
+    case "turnstile": {
+      const body = capture.request.body;
+      if (!body || typeof body !== "object") throw new Error("Turnstile requires a request body");
+      return { origin: fleet.turnstile.server.origin, route, body: { ...body, secret: fleet.turnstile.defaultSecret } };
+    }
+    case "workers-ai":
+      return {
+        origin: fleet.workersAi.server.origin,
+        route: route.replace(/^\/cf\//, "/").replace(":accountId", fleet.workersAi.accountId),
+        token: fleet.workersAi.token,
+      };
+    default:
+      return { origin: fleet.externalRecs.server.origin, route };
+  }
+}
+
+it("loads emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
+  const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
+  expect(manifest.version).toBe(1);
+  expect(manifest.entries.length).toBeGreaterThanOrEqual(50);
+
+  // Ensure zero overlapping service vs alias collisions across the manifest
+  const serviceIds = new Set(manifest.entries.map((e) => e.service));
+  const aliasCollisions: string[] = [];
+  for (const entry of manifest.entries) {
+    for (const alias of entry.aliases ?? []) {
+      if (serviceIds.has(alias)) {
+        aliasCollisions.push(`${entry.service}.aliases contains ${alias}`);
+      }
+    }
+  }
+  expect(aliasCollisions).toEqual([]);
+
+  const status = resolveManifestStatus(REPO_ROOT, manifest, DEFAULT_MANIFEST_PATH);
+  expect(status.exists).toBe(true);
+  expect(status.summary.stale).toBe(0);
+  expect(status.entries.filter((e) => e.missingFiles.length > 0)).toEqual([]);
+
+  const repoAudit = auditThenetworkExternalServices(REPO_ROOT);
+  expect(repoAudit.ok).toBe(true);
+  expect(repoAudit.uncovered).toEqual([]);
+  expect(repoAudit.covered.length).toBeGreaterThanOrEqual(55);
+  const coveredNames = new Set(repoAudit.covered.map((c) => c.service));
+  for (const mustDetect of ["cf-access", "webhooks-sink", "indeed", "openstreetmap"]) {
+    expect(coveredNames.has(mustDetect), `expected audit to detect ${mustDetect}`).toBe(true);
+  }
+
+  // Negative test: verify an uncovered external service IS caught
+  const scratch = mkdtempSync(path.join(tmpdir(), "emulate-audit-neg-"));
+  try {
+    mkdirSync(path.join(scratch, "packages/sample/src"), { recursive: true });
+    writeFileSync(
+      path.join(scratch, "packages/sample/src/client.ts"),
+      `export const ENDPOINT = "https://api.uncoveredvendor.io/v1/ping";\nexport const KEY = process.env.UNCOVERED_VENDOR_API_KEY;\n`,
+    );
+    const negAudit = auditThenetworkExternalServices(scratch, {
+      scanDirs: ["packages/sample/src"],
+    });
+    expect(negAudit.ok).toBe(false);
+    expect(negAudit.uncovered.map((u) => u.service).sort()).toEqual(["uncovered-vendor", "uncoveredvendor"]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 describe("vibestack/emulate control plane, namespace isolation, bug fixes, and parity contracts", () => {
   let mock: MockServicesServer;
+  let standalone: TwinFleet;
   let clock: SimClock;
 
   beforeAll(async () => {
     clock = new SimClock(Date.UTC(2026, 11, 1, 12, 0, 0));
     mock = await startMockServices({ port: 0, clock, seed: 42 });
+    standalone = await TwinFleet.start({ clock });
   });
 
   afterAll(async () => {
+    await standalone?.stop();
     await mock?.stop(true);
   });
 
@@ -80,6 +160,53 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       body: JSON.stringify({ all: true }),
     });
     expect(res.status).toBe(200);
+  });
+
+  const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
+    entry.capturesDir ? [{ ...entry, capturesDir: entry.capturesDir }] : [],
+  );
+  it.each(captures)("replays the saved $service provider contract on loopback", async entry => {
+    const dir = path.join(REPO_ROOT, entry.capturesDir);
+    const files = readdirSync(dir).filter(file => file.endsWith(".json"));
+    expect(files.length).toBeGreaterThan(0);
+    const endpoints = entry.verifiedEndpoints ?? [];
+    expect(endpoints.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const capture = validateCapturedExchange(JSON.parse(readFileSync(path.join(dir, file), "utf8")), file);
+      assertNoSecrets(capture, file);
+      const query = new URL(capture.request.url).search;
+      for (const endpoint of endpoints) {
+        const [method, route] = endpoint.split(" ");
+        expect(method).toBe(capture.request.method);
+        if (!route?.startsWith("/")) throw new Error(`Invalid saved route for ${entry.service}`);
+        const targets = [
+          { origin: mock.url, route: route.replace(":accountId", "test-account") },
+          ...(entry.files.some(file => file.startsWith("test/twins/services/"))
+            ? [standaloneTarget(standalone, entry.service, route, capture)] : []),
+        ];
+        for (const target of targets) {
+          const token = "token" in target ? target.token : "twin-local";
+          const parity = await verifyEmulatorParity({
+            realCapture: capture,
+            emulatorOrigin: target.origin,
+            path: target.route + query,
+            ...("body" in target ? { body: target.body } : {}),
+            headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+            fetchImpl: async (input, init) => {
+              const response = await fetch(input, { ...init, redirect: "manual" });
+              if (response.status !== 303 || method !== "GET") return response;
+              const location = response.headers.get("location");
+              if (!location) throw new Error("Redirect without a location");
+              const next = new URL(location, response.url);
+              expect(next.origin).toBe(target.origin);
+              return fetch(next, { ...init, redirect: "error" });
+            },
+          });
+          const server = target.origin === mock.url ? "mounted" : "standalone";
+          expect.soft(parity.issues, `${server} ${endpoint}`).toEqual([]);
+        }
+      }
+    }
   });
 
   it("handles OPTIONS CORS preflight and full /__control/{reset,requests,state,fault} lifecycle", async () => {
@@ -493,9 +620,9 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         expectedBody: {
           success: true,
           result: {
-            model: "@cf/cloudflare/clef-flash",
-            answers: { "gate.one_adult": { type: "noul", noul: 0.95, confidence: 0.91 } },
-            usage: { input_tokens: 444, output_tokens: 76 },
+            model: "clef-flash",
+            answers: { "gate.one_adult": { type: "noul", noul: 0.95 } },
+            usage: { input_tokens: 444, output_tokens: 0 },
           },
           errors: [],
           messages: [],
@@ -529,7 +656,6 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
               categories: [{ alias: "coffee", title: "Coffee" }],
               coordinates: { latitude: 40.7, longitude: -74.0 },
               location: { address1: "1 St", display_address: ["1 St"] },
-              hours: [{ is_open_now: true, open: [{ day: 0, start: "0800", end: "2100", is_overnight: false }] }],
             },
           ],
           total: 1,
@@ -733,55 +859,6 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     }
   });
 
-  it("loads emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
-    const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
-    expect(manifest.version).toBe(1);
-    expect(manifest.entries.length).toBeGreaterThanOrEqual(50);
-
-    // Ensure zero overlapping service vs alias collisions across the manifest
-    const serviceIds = new Set(manifest.entries.map((e) => e.service));
-    const aliasCollisions: string[] = [];
-    for (const entry of manifest.entries) {
-      for (const alias of entry.aliases ?? []) {
-        if (serviceIds.has(alias)) {
-          aliasCollisions.push(`${entry.service}.aliases contains ${alias}`);
-        }
-      }
-    }
-    expect(aliasCollisions).toEqual([]);
-
-    const status = resolveManifestStatus(REPO_ROOT, manifest, DEFAULT_MANIFEST_PATH);
-    expect(status.exists).toBe(true);
-    expect(status.summary.stale).toBe(0);
-    expect(status.entries.filter((e) => e.missingFiles.length > 0)).toEqual([]);
-
-    const repoAudit = auditThenetworkExternalServices(REPO_ROOT);
-    expect(repoAudit.ok).toBe(true);
-    expect(repoAudit.uncovered).toEqual([]);
-    expect(repoAudit.covered.length).toBeGreaterThanOrEqual(55);
-    const coveredNames = new Set(repoAudit.covered.map((c) => c.service));
-    for (const mustDetect of ["cf-access", "webhooks-sink", "indeed", "openstreetmap"]) {
-      expect(coveredNames.has(mustDetect), `expected audit to detect ${mustDetect}`).toBe(true);
-    }
-
-    // Negative test: verify an uncovered external service IS caught
-    const scratch = mkdtempSync(path.join(tmpdir(), "emulate-audit-neg-"));
-    try {
-      mkdirSync(path.join(scratch, "packages/sample/src"), { recursive: true });
-      writeFileSync(
-        path.join(scratch, "packages/sample/src/client.ts"),
-        `export const ENDPOINT = "https://api.uncoveredvendor.io/v1/ping";\nexport const KEY = process.env.UNCOVERED_VENDOR_API_KEY;\n`,
-      );
-      const negAudit = auditThenetworkExternalServices(scratch, {
-        scanDirs: ["packages/sample/src"],
-      });
-      expect(negAudit.ok).toBe(false);
-      expect(negAudit.uncovered.map((u) => u.service).sort()).toEqual(["uncovered-vendor", "uncoveredvendor"]);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  });
-
   it("enforces P0.4/P1 parity across municipal, events, cloud-auth, s3, ops, venues, workers-ai, llm, webhooks, stripe, apollo, blooio, and 9 launch cities", async () => {
     for (const city of ["nyc", "sf", "la", "chicago", "miami", "austin"]) {
       const res = await fetch(`${mock.url}/municipal/${city}.json`);
@@ -877,7 +954,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         issuedAt: Math.floor(clock.now() / 1000),
       }),
     });
-    expect(cloudValidate.status).toBe(200);
+    expect(cloudValidate.status).toBe(401);
 
     const s3Put = await fetch(`${mock.url}/s3/private-bucket/chunked.txt`, {
       method: "PUT",
@@ -1003,7 +1080,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Bearer sk_test_123" },
       body: "amount=999999999&currency=usd&destination=acct_1",
     });
-    expect(stripeTooMuch.status).toBe(402);
+    expect(stripeTooMuch.status).toBe(400);
 
     const apolloOrg = await fetch(`${mock.url}/ops/apollo/v1/organizations/search`, {
       method: "POST",
@@ -1275,6 +1352,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       body?: unknown;
       expectedStatus: number;
       expectedBody: unknown;
+      expectedContentType?: string;
       allowExtraKeys?: boolean;
     }> = [
       {
@@ -1318,7 +1396,8 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json", authorization: "Bearer sg" },
         body: { from: { email: "a@ntwrk.local" }, personalizations: [{ to: [{ email: "b@ntwrk.local" }] }], subject: "Hi", content: [{ type: "text/plain", value: "Ok" }] },
         expectedStatus: 202,
-        expectedBody: { message_id: "se_1", status: "accepted" },
+        expectedBody: null,
+        expectedContentType: "",
       },
       {
         name: "postmark",
@@ -1336,7 +1415,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { to: ["b@ntwrk.local"], subject: "Hi", text: "Ok" },
         expectedStatus: 200,
-        expectedBody: { message_id: "ag_1", id: "ag_1", inbox_id: "inb_1", status: "delivered" },
+        expectedBody: { message_id: "ag_1", id: "ag_1", thread_id: "thr_1", inbox_id: "inb_1", status: "delivered" },
       },
       {
         name: "smtp",
@@ -1354,7 +1433,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { name: "NYC", daily_budget: 5000 },
         expectedStatus: 200,
-        expectedBody: { id: "meta_1", success: true },
+        expectedBody: { id: "meta_1", success: true, special_ad_categories: [] },
       },
       {
         name: "google-ads",
@@ -1474,7 +1553,18 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { to: "123 Main" },
         expectedStatus: 200,
-        expectedBody: { id: "psc_1", object: "postcard", expected_delivery_date: "2026-12-05" },
+        expectedBody: {
+          id: "psc_1",
+          object: "postcard",
+          size: "4x6",
+          mail_type: "usps_first_class",
+          use_type: "marketing",
+          carrier: "USPS",
+          send_date: "2026-12-01T12:00:00.000Z",
+          expected_delivery_date: "2026-12-05",
+          url: "http://127.0.0.1/s3/sim-media/psc_1.pdf",
+          tracking_events: [],
+        },
       },
       {
         name: "elevenlabs",
@@ -1508,7 +1598,26 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { external_id: "trm1" },
         expectedStatus: 200,
-        expectedBody: { order: { id: "trm_1", external_id: "trm1", status: "EXECUTED" } },
+        expectedBody: {
+          order: {
+            id: "trm_1",
+            external_id: "trm1",
+            status: "EXECUTED",
+            amount_cents: 2500,
+            rewards: [
+              {
+                id: "trm_rwd_1",
+                order_id: "trm_1",
+                external_id: "trm1",
+                created_at: "2026-12-01T12:00:00.000Z",
+                value: { denomination: 25, currency_code: "USD" },
+                delivery: { method: "EMAIL", status: "SUCCEEDED" },
+                recipient: {},
+                status: "EXECUTED",
+              },
+            ],
+          },
+        },
       },
       {
         name: "rentahuman",
@@ -1628,7 +1737,8 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         headers: { "content-type": "application/json" },
         body: { text: "parity alert" },
         expectedStatus: 200,
-        expectedBody: { ok: true },
+        expectedContentType: "text/plain",
+        expectedBody: "ok",
       },
       {
         name: "hn-algolia",
@@ -1658,7 +1768,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         path: "/discovery/github?q=NYC",
         expectedStatus: 200,
         allowExtraKeys: true,
-        expectedBody: { total_count: 1, items: [{ id: 1, login: "u", hireable: true, location: "New York, NY", html_url: "https://github.com/u", bio: "b", followers: 10, public_repos: 2 }] },
+        expectedBody: { total_count: 1, incomplete_results: false, items: [{ id: 1, login: "u", html_url: "https://github.com/u", type: "User", site_admin: false, score: 1 }] },
       },
       {
         name: "openalex",
@@ -1674,7 +1784,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         path: "/discovery/sec",
         expectedStatus: 200,
         allowExtraKeys: true,
-        expectedBody: { hits: { hits: [{ _id: "f1", _source: { entity_name: "Acme", form: "D" } }] } },
+        expectedBody: { hits: { hits: [{ _id: "f1", _source: { display_names: ["Acme (CIK 0000000001)"], form: "D" } }] } },
       },
       {
         name: "propublica",
@@ -1703,7 +1813,13 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     ];
 
     for (const tc of cases) {
-      const capture = makeCanonicalCapture(tc.method, `https://api.example.invalid${tc.path}`, tc.expectedStatus, tc.expectedBody);
+      const capture = makeCanonicalCapture(
+        tc.method,
+        `https://api.example.invalid${tc.path}`,
+        tc.expectedStatus,
+        tc.expectedBody,
+        tc.expectedContentType,
+      );
       const parity = await verifyEmulatorParity({
         realCapture: capture,
         emulatorOrigin: mock.url,
@@ -1737,8 +1853,8 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
           created: 1700000000,
           model: "gpt-6-luna",
           service_tier: "default",
-          obfuscation: "",
-          choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+          system_fingerprint: null,
+          choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop", logprobs: null }],
           usage: {
             prompt_tokens: 10,
             completion_tokens: 5,
@@ -1752,7 +1868,6 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
             prompt_tokens_details: {
               cached_tokens: 0,
               audio_tokens: 0,
-              cache_write_tokens: 0,
             },
           },
         },
@@ -1816,6 +1931,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(cloudCode).toMatch(/^enso_[a-f0-9]{64}$/);
 
     const cloudExchangeBody: Record<string, unknown> = {
+      ok: true,
       userId: "u1",
       organizationId: "org_1",
       stewardUserId: "st_1",
@@ -1838,7 +1954,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       emulatorOrigin: mock.url,
       path: "/cloud/api/auth/sso-bridge/network-exchange",
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${DEFAULT_CLOUD_STAGING_TOKEN}` },
       body: { code: cloudCode, codeVerifier: verifier },
       fetchImpl: async (input, init) => {
         const res = await fetch(input, init);
@@ -1858,7 +1974,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       emulatorOrigin: mock.url,
       path: "/cloud/api/auth/sso-bridge/network-validate",
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${DEFAULT_CLOUD_STAGING_TOKEN}` },
       body: { proof: issuedProof },
     });
     expect(cloudValidateParity.ok, `eliza-cloud validate parity issues: ${JSON.stringify(cloudValidateParity.issues)}`).toBe(true);
@@ -1966,9 +2082,9 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     }
   });
 
-  it("maps all 63 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
+  it("maps all 75 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
     const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
-    expect(manifest.entries).toHaveLength(63);
+    expect(manifest.entries).toHaveLength(75);
     const missingFaultMappings = manifest.entries
       .map((e) => e.service)
       .filter((svc) => {

@@ -514,7 +514,7 @@ describe("Marketing audit P0/P1 budget & security regressions (#3, #4, #5, #16, 
                 headers: { "content-type": "application/json" },
               });
             }
-            return new Response(JSON.stringify({ order: { id: `trm_race_${callNum}` } }), {
+            return new Response(JSON.stringify({ order: { id: `trm_race_${callNum}`, status: "EXECUTED" } }), {
               status: 200,
               headers: { "content-type": "application/json" },
             });

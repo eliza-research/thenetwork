@@ -87,7 +87,7 @@ export function homeCityOf(value: unknown): City | undefined {
   const city = value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
   if (!city) return undefined;
   if (isCity(city) && LAUNCH_CITIES.includes(city)) return city;
-  const aliased = HOME_CITY_ALIASES[city];
+  const aliased = Object.hasOwn(HOME_CITY_ALIASES, city) ? HOME_CITY_ALIASES[city] : undefined;
   if (aliased) return aliased;
   const resolved = resolveCity(city);
   return isCity(resolved) ? resolved : undefined;
@@ -373,6 +373,7 @@ export interface AccountHooks {
   onStop?(ctx: Omit<MemberHookContext, "memberId"> & { memberId?: string }): Promise<void> | void;
   onForget?(ctx: MemberHookContext, reason: MemberForgetReason): Promise<void> | void;
   onEraseAccount?(personId: string): Promise<void> | void;
+  onPersonErased?: (personId: string) => Promise<void> | void;
   onExport?(ctx: MemberHookContext): Promise<unknown> | unknown;
   onAgeLowered?(ctx: { personId: string; age: number }): Promise<void> | void;
   profileAges?(text: string): number[];
@@ -582,7 +583,14 @@ export class Accounts {
   private readonly memReliabilityByPerson = new Map<string, StoredMemberReliability>();
   constructor(
     readonly store: PeopleStore,
-    private readonly opts: { hashKey: string; now?: () => number; hooks?: AccountHooks; apps: (id: AppId) => AppInfo; sql?: SQL },
+    private readonly opts: {
+      hashKey: string;
+      now?: () => number;
+      hooks?: AccountHooks;
+      apps: (id: AppId) => AppInfo;
+      sql?: SQL;
+      onPersonErased?: (personId: string) => Promise<void> | void;
+    },
   ) {}
   private now() { return (this.opts.now ?? Date.now)(); }
   private get hooks() { return this.opts.hooks ?? {}; }
@@ -672,6 +680,10 @@ export class Accounts {
 
   private async runEraseHooks(personId: string): Promise<void> {
     await this.hooks.onEraseAccount?.(personId);
+    await this.hooks.onPersonErased?.(personId);
+    if (this.opts.onPersonErased && this.opts.onPersonErased !== this.hooks.onPersonErased) {
+      await this.opts.onPersonErased(personId);
+    }
     for (const fn of this.eraseListeners) {
       await Promise.resolve().then(() => fn(personId)).catch(() => {});
     }
@@ -1373,6 +1385,24 @@ export class Accounts {
     if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
     const hasChoice = input.domains !== undefined;
     const selected = resolveJoinDomains(app.id, input.domains, joinAge);
+    // Materialize fallback-derived enabled domains before writing join rows, as
+    // updateMemberDomains does: the first explicit row ends fallback derivation,
+    // so a legacy member would otherwise lose their existing enabled domain.
+    {
+      const available = availableDomainsForAge(joinAge);
+      for (const row of await this.store.listMemberDomains(person.id)) {
+        if (row.source !== "membership_fallback" || !row.enabled) continue;
+        const eligible = available.includes(row.domain);
+        await this.store.setMemberDomain({
+          personId: person.id,
+          domain: row.domain,
+          enabled: eligible,
+          originBrand: row.originBrand,
+          source: eligible ? "membership_backfill" : "age_lowered",
+          at: eligible ? (row.enabledAt || at) : at,
+        });
+      }
+    }
     for (const domain of selected) {
       await this.store.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "onboarding", at });
     }

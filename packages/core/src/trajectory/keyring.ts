@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 import type { Clock } from "../clock.ts";
 import type { SQL } from "../runtime/postgres.ts";
 import type { DekResolution, DekSubject, TrajectoryKeyRing } from "./types.ts";
@@ -10,6 +10,14 @@ const DEK_BYTES = 32;
 const KEK_INFO = Buffer.from("thenetwork-trajectory-kek-v1");
 const SYS_KEY_PREFIX = "sys:";
 const PERSON_KEY_PREFIX = "person:";
+
+function normalizePersonId(personId: string): string {
+  return personId.trim().toLowerCase();
+}
+
+export function trajectoryTombstoneHash(personId: string): string {
+  return createHash("sha256").update(normalizePersonId(personId), "utf8").digest("hex");
+}
 
 export function deriveMasterKek(masterKey: string): Buffer {
   if (Buffer.byteLength(masterKey, "utf8") < MIN_MASTER_KEY_BYTES) {
@@ -45,11 +53,25 @@ function aesGcmDecrypt(envelope: Buffer, key: Buffer, aad?: Buffer): Buffer {
 }
 
 export function wrapDek(dek: Buffer, kek: Buffer, personId: string): Buffer {
-  return aesGcmEncrypt(dek, kek, Buffer.from(personId, "utf8"));
+  return aesGcmEncrypt(dek, kek, Buffer.from(normalizePersonId(personId), "utf8"));
 }
 
 export function unwrapDek(wrapped: Buffer, kek: Buffer, personId: string): Buffer {
-  return aesGcmDecrypt(wrapped, kek, Buffer.from(personId, "utf8"));
+  const normalized = normalizePersonId(personId);
+  const candidates = [normalized];
+  if (personId !== normalized) candidates.push(personId);
+  const upper = normalized.toUpperCase();
+  if (upper !== normalized && upper !== personId) candidates.push(upper);
+  let lastError: unknown;
+  for (const aad of candidates) {
+    try {
+      return aesGcmDecrypt(wrapped, kek, Buffer.from(aad, "utf8"));
+    } catch (err) {
+      if (wrapped.length < IV_BYTES + TAG_BYTES) throw err;
+      lastError = err;
+    }
+  }
+  throw lastError;
 }
 
 export function encryptTrajectoryPayload(payload: Record<string, unknown>, key: Buffer, dekRef: string): string {
@@ -63,15 +85,19 @@ export function decryptTrajectoryPayload(encoded: string, key: Buffer, dekRef: s
   return JSON.parse(plaintext.toString("utf8")) as Record<string, unknown>;
 }
 
-function parsePersonRef(dekRef: string): { personId: string; version: number } | undefined {
-  if (!dekRef.startsWith(PERSON_KEY_PREFIX)) return undefined;
-  const rest = dekRef.slice(PERSON_KEY_PREFIX.length);
+function parsePersonRef(dekRef: string): { personId: string; rawPersonId: string; version: number } | undefined {
+  const normalizedRef = dekRef.trim();
+  if (!normalizedRef.startsWith(PERSON_KEY_PREFIX)) return undefined;
+  const rest = normalizedRef.slice(PERSON_KEY_PREFIX.length);
   const sep = rest.lastIndexOf(":v");
   if (sep <= 0) return undefined;
-  const personId = rest.slice(0, sep);
-  const version = Number(rest.slice(sep + 2));
-  if (!personId || !Number.isInteger(version) || version < 1) return undefined;
-  return { personId, version };
+  const rawPersonId = rest.slice(0, sep);
+  const personId = normalizePersonId(rawPersonId);
+  const versionText = rest.slice(sep + 2);
+  if (!personId || !/^[1-9]\d*$/.test(versionText)) return undefined;
+  const version = Number(versionText);
+  if (!Number.isSafeInteger(version) || version < 1) return undefined;
+  return { personId, rawPersonId, version };
 }
 
 export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
@@ -85,44 +111,60 @@ export class MemoryTrajectoryKeyRing implements TrajectoryKeyRing {
 
   async getOrCreateDek(subject: DekSubject): Promise<DekResolution> {
     if (subject.isMinor) return "redacted";
-    if (!subject.personId) {
-      const dekRef = `${SYS_KEY_PREFIX}${subject.dayKey}`;
-      return { dekRef, key: deriveSystemDayKey(this.kek, subject.dayKey) };
+    const personId = subject.personId ? normalizePersonId(subject.personId) : "";
+    if (!personId) {
+      const dayKey = subject.dayKey.trim();
+      const dekRef = `${SYS_KEY_PREFIX}${dayKey}`;
+      return { dekRef, key: deriveSystemDayKey(this.kek, dayKey) };
     }
-    if (this.shredded.has(subject.personId)) return "redacted";
-    let entry = this.wrappedDeks.get(subject.personId);
+    const hash = trajectoryTombstoneHash(personId);
+    if (this.shredded.has(hash)) return "redacted";
+    let entry = this.wrappedDeks.get(personId);
     if (!entry) {
       const dek = randomBytes(DEK_BYTES);
-      entry = { version: 1, wrapped: wrapDek(dek, this.kek, subject.personId) };
-      this.wrappedDeks.set(subject.personId, entry);
-      return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${entry.version}`, key: dek };
+      entry = { version: 1, wrapped: wrapDek(dek, this.kek, personId) };
+      this.wrappedDeks.set(personId, entry);
+      return { dekRef: `${PERSON_KEY_PREFIX}${personId}:v${entry.version}`, key: dek };
     }
     return {
-      dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${entry.version}`,
-      key: unwrapDek(entry.wrapped, this.kek, subject.personId),
+      dekRef: `${PERSON_KEY_PREFIX}${personId}:v${entry.version}`,
+      key: unwrapDek(entry.wrapped, this.kek, subject.personId ?? personId),
     };
   }
 
   async resolveDek(dekRef: string): Promise<Buffer | undefined> {
-    if (dekRef === "redacted") return undefined;
-    if (dekRef.startsWith(SYS_KEY_PREFIX)) {
-      const dayKey = dekRef.slice(SYS_KEY_PREFIX.length);
+    const normalizedRef = dekRef.trim();
+    if (normalizedRef === "redacted") return undefined;
+    if (normalizedRef.startsWith(SYS_KEY_PREFIX)) {
+      const dayKey = normalizedRef.slice(SYS_KEY_PREFIX.length).trim();
       return dayKey ? deriveSystemDayKey(this.kek, dayKey) : undefined;
     }
-    const parsed = parsePersonRef(dekRef);
-    if (!parsed || this.shredded.has(parsed.personId)) return undefined;
+    const parsed = parsePersonRef(normalizedRef);
+    if (!parsed || this.shredded.has(trajectoryTombstoneHash(parsed.personId))) return undefined;
     const entry = this.wrappedDeks.get(parsed.personId);
     if (!entry || entry.version !== parsed.version) return undefined;
-    return unwrapDek(entry.wrapped, this.kek, parsed.personId);
+    return unwrapDek(entry.wrapped, this.kek, parsed.rawPersonId);
   }
 
   async shredPerson(personId: string): Promise<void> {
-    this.wrappedDeks.delete(personId);
-    this.shredded.add(personId);
+    const normalized = normalizePersonId(personId);
+    if (!normalized) return;
+    const existing = this.wrappedDeks.get(normalized);
+    if (existing) existing.wrapped.fill(0);
+    this.wrappedDeks.delete(normalized);
+    this.shredded.add(trajectoryTombstoneHash(normalized));
+  }
+
+  isShredded(personId: string): boolean {
+    const normalized = normalizePersonId(personId);
+    if (!normalized) return false;
+    return this.shredded.has(trajectoryTombstoneHash(normalized));
   }
 
   hasPersonDek(personId: string): boolean {
-    return this.wrappedDeks.has(personId);
+    const normalized = normalizePersonId(personId);
+    if (!normalized) return false;
+    return this.wrappedDeks.has(normalized);
   }
 }
 
@@ -130,6 +172,7 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
   private readonly sql: SQL;
   private readonly kek: Buffer;
   private readonly clock: Clock;
+  private readonly shredded = new Set<string>();
 
   constructor(options: { sql: SQL; masterKey: string; clock: Clock }) {
     this.sql = options.sql;
@@ -137,59 +180,106 @@ export class PgTrajectoryKeyRing implements TrajectoryKeyRing {
     this.clock = options.clock;
   }
 
+  private async isTombstoned(personId: string): Promise<boolean> {
+    const normalized = normalizePersonId(personId);
+    if (!normalized) return false;
+    const hash = trajectoryTombstoneHash(normalized);
+    if (this.shredded.has(hash)) return true;
+    try {
+      const rows = await this.sql<{ hit: number }[]>`
+        select 1 as hit from analytics.trajectory_dek_tombstones
+        where person_id_hash = ${hash} limit 1`;
+      if (rows.length > 0) {
+        this.shredded.add(hash);
+        return true;
+      }
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "42P01") throw err;
+    }
+    return false;
+  }
+
+  async isShredded(personId: string): Promise<boolean> {
+    return this.isTombstoned(personId);
+  }
+
   async getOrCreateDek(subject: DekSubject): Promise<DekResolution> {
     if (subject.isMinor) return "redacted";
-    if (!subject.personId) {
-      const dekRef = `${SYS_KEY_PREFIX}${subject.dayKey}`;
-      return { dekRef, key: deriveSystemDayKey(this.kek, subject.dayKey) };
+    const personId = subject.personId ? normalizePersonId(subject.personId) : "";
+    if (!personId) {
+      const dayKey = subject.dayKey.trim();
+      const dekRef = `${SYS_KEY_PREFIX}${dayKey}`;
+      return { dekRef, key: deriveSystemDayKey(this.kek, dayKey) };
     }
+    if (await this.isTombstoned(personId)) return "redacted";
     const existing = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
-      select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${subject.personId}::uuid`;
+      select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${personId}::uuid`;
     const found = existing[0];
     if (found) {
       const version = Number(found.key_version);
-      const key = unwrapDek(Buffer.from(found.wrapped_dek), this.kek, subject.personId);
-      return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${version}`, key };
+      const key = unwrapDek(Buffer.from(found.wrapped_dek), this.kek, subject.personId ?? personId);
+      return { dekRef: `${PERSON_KEY_PREFIX}${personId}:v${version}`, key };
     }
     const freshDek = randomBytes(DEK_BYTES);
-    const wrapped = wrapDek(freshDek, this.kek, subject.personId);
+    const wrapped = wrapDek(freshDek, this.kek, personId);
     const createdAt = new Date(this.clock.now());
     const inserted = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       insert into analytics.trajectory_deks (person_id, key_version, wrapped_dek, created_at)
-      values (${subject.personId}::uuid, 1, ${wrapped}, ${createdAt})
+      values (${personId}::uuid, 1, ${wrapped}, ${createdAt})
       on conflict (person_id) do nothing
       returning key_version, wrapped_dek`;
     if (inserted.length === 1) {
+      if (await this.isTombstoned(personId)) {
+        freshDek.fill(0);
+        await this.sql`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
+        return "redacted";
+      }
       const version = Number(inserted[0]!.key_version);
-      return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${version}`, key: freshDek };
+      return { dekRef: `${PERSON_KEY_PREFIX}${personId}:v${version}`, key: freshDek };
     }
     freshDek.fill(0);
+    if (await this.isTombstoned(personId)) return "redacted";
     const raced = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
-      select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${subject.personId}::uuid`;
+      select key_version, wrapped_dek from analytics.trajectory_deks where person_id = ${personId}::uuid`;
     const row = raced[0];
     if (!row) return "redacted";
     const version = Number(row.key_version);
-    const key = unwrapDek(Buffer.from(row.wrapped_dek), this.kek, subject.personId);
-    return { dekRef: `${PERSON_KEY_PREFIX}${subject.personId}:v${version}`, key };
+    const key = unwrapDek(Buffer.from(row.wrapped_dek), this.kek, subject.personId ?? personId);
+    return { dekRef: `${PERSON_KEY_PREFIX}${personId}:v${version}`, key };
   }
 
   async resolveDek(dekRef: string): Promise<Buffer | undefined> {
-    if (dekRef === "redacted") return undefined;
-    if (dekRef.startsWith(SYS_KEY_PREFIX)) {
-      const dayKey = dekRef.slice(SYS_KEY_PREFIX.length);
+    const normalizedRef = dekRef.trim();
+    if (normalizedRef === "redacted") return undefined;
+    if (normalizedRef.startsWith(SYS_KEY_PREFIX)) {
+      const dayKey = normalizedRef.slice(SYS_KEY_PREFIX.length).trim();
       return dayKey ? deriveSystemDayKey(this.kek, dayKey) : undefined;
     }
-    const parsed = parsePersonRef(dekRef);
+    const parsed = parsePersonRef(normalizedRef);
     if (!parsed) return undefined;
+    if (await this.isTombstoned(parsed.personId)) return undefined;
     const rows = await this.sql<{ key_version: number; wrapped_dek: Uint8Array }[]>`
       select key_version, wrapped_dek from analytics.trajectory_deks
       where person_id = ${parsed.personId}::uuid and key_version = ${parsed.version}`;
     const row = rows[0];
     if (!row) return undefined;
-    return unwrapDek(Buffer.from(row.wrapped_dek), this.kek, parsed.personId);
+    return unwrapDek(Buffer.from(row.wrapped_dek), this.kek, parsed.rawPersonId);
   }
 
   async shredPerson(personId: string): Promise<void> {
-    await this.sql`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
+    const normalized = normalizePersonId(personId);
+    if (!normalized) return;
+    const hash = trajectoryTombstoneHash(normalized);
+    this.shredded.add(hash);
+    const shreddedAt = new Date(this.clock.now());
+    try {
+      await this.sql`
+        insert into analytics.trajectory_dek_tombstones (person_id_hash, shredded_at)
+        values (${hash}, ${shreddedAt})
+        on conflict (person_id_hash) do nothing`;
+    } catch (err) {
+      if ((err as { code?: string })?.code !== "42P01") throw err;
+    }
+    await this.sql`delete from analytics.trajectory_deks where person_id = ${normalized}::uuid`;
   }
 }

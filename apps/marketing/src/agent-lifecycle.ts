@@ -17,11 +17,9 @@ import {
   type ResponseInfo,
 } from "../../../packages/core/src/llm.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
-import { spawnProcess } from "../../../packages/core/src/runtime/process.ts";
 import { evaluateComplianceGate } from "../../../packages/core/src/pacing/compliance.ts";
 import type { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import {
-  isDeployedEnvironment,
   resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "./compliance-runtime.ts";
@@ -78,10 +76,12 @@ import type {
   MarketingAgent,
   MarketingTask,
   OutreachChannel,
-  SubscriptionProvider,
 } from "./types.ts";
 
 export { CANONICAL_MARKETING_AGENTS, type CanonicalAgentSpec };
+
+export type AgentProvider = MarketingAgent["provider"];
+export type MeteredAgentAuthMode = "api" | "mcp";
 
 export const DEFAULT_SURPLUS_MODEL = DEFAULT_MODEL;
 export const DEFAULT_DAILY_TOKEN_CAP = 250_000;
@@ -95,23 +95,16 @@ export type SurplusClientFactory = (
   hooks: ClientOptions,
 ) => LLM;
 
-export type SubscriptionConnectionMode =
-  | AgentAuthMode
-  | "cli_session"
-  | "browser_profile"
-  | "oauth_session"
-  | "api_key";
+export type MeteredConnectionMode = MeteredAgentAuthMode | "api_key";
 
-export function normalizeAuthMode(mode: SubscriptionConnectionMode): AgentAuthMode {
-  if (mode === "cli_session" || mode === "cli") return "cli";
-  if (mode === "browser_profile" || mode === "browser") return "browser";
-  if (mode === "oauth_session" || mode === "oauth") return "oauth";
+export function normalizeAuthMode(mode: MeteredConnectionMode): MeteredAgentAuthMode {
   if (mode === "api_key" || mode === "api") return "api";
-  return "mcp";
+  if (mode === "mcp") return "mcp";
+  throw new Error(`Unsupported authMode "${String(mode)}": only metered "api" and "mcp" modes are permitted`);
 }
 
 export function modelForProvider(
-  provider: SubscriptionProvider,
+  provider: AgentProvider,
   env: Record<string, string | undefined> = process.env,
 ): string {
   if (provider === "surplus") {
@@ -121,21 +114,10 @@ export function modelForProvider(
     return env.MARKETING_CLAUDE_MODEL?.trim() || "claude-sonnet";
   }
   if (provider === "chatgpt") {
-    return env.MARKETING_CHATGPT_MODEL?.trim() || "codex-cli";
+    return env.MARKETING_CHATGPT_MODEL?.trim() || "gpt-4o-mini";
   }
-  return env.MARKETING_GEMINI_MODEL?.trim() || "gemini-cli";
+  return env.MARKETING_GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 }
-
-export interface CliRunResult {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-}
-
-export type CliProcessRunner = (
-  cmd: readonly string[],
-  opts: { stdin?: string; timeoutMs: number; env?: Record<string, string | undefined> },
-) => Promise<CliRunResult>;
 
 export interface ProviderExecutionResponse {
   ok: boolean;
@@ -157,18 +139,10 @@ export interface ProviderExecutionResponse {
   error?: string;
 }
 
-export type BrowserSessionRunner = (req: {
+export type ApiProviderRunner = (req: {
   agent: MarketingAgent;
-  provider: SubscriptionProvider;
-  sessionRef: string;
-  systemPrompt: string;
-  prompt: string;
-}) => Promise<ProviderExecutionResponse>;
-
-export type OAuthOrApiRunner = (req: {
-  agent: MarketingAgent;
-  provider: SubscriptionProvider;
-  authMode: AgentAuthMode;
+  provider: AgentProvider;
+  authMode: MeteredAgentAuthMode;
   sessionRef: string;
   systemPrompt: string;
   prompt: string;
@@ -179,9 +153,7 @@ export interface AgentLifecycleOptions {
   clock?: Clock;
   env?: Record<string, string | undefined>;
   dryRun?: boolean;
-  cliRunner?: CliProcessRunner;
-  browserRunner?: BrowserSessionRunner;
-  oauthOrApiRunner?: OAuthOrApiRunner;
+  apiRunner?: ApiProviderRunner;
   llmClient?: LLM;
   surplusClientFactory?: SurplusClientFactory;
   leakGuard?: LeakGuard;
@@ -193,7 +165,7 @@ export interface AgentLifecycleOptions {
   bridge?: NetworkCoreBridge;
   trajectoryWriter?: BufferedTrajectoryWriter;
   defaultCooldownMs?: number;
-  cliTimeoutMs?: number;
+  llmTimeoutMs?: number;
   llmDeadlineMs?: number;
   autopilotConcurrency?: number;
   onSafetyEvent?: (kind: "canary_leak" | "teen_violation" | "cross_app_leak") => void;
@@ -254,8 +226,8 @@ export interface AgentExecutedAction {
 export interface AgentTurnResult {
   ok: boolean;
   agent: MarketingAgent;
-  providerUsed: SubscriptionProvider;
-  failedOverFrom: SubscriptionProvider | null;
+  providerUsed: AgentProvider;
+  failedOverFrom: AgentProvider | null;
   failoverChain: string[];
   authMode: AgentAuthMode;
   model: string;
@@ -310,9 +282,7 @@ interface RecordLlmTrajectoryInput {
 }
 
 const DEFAULT_COOLDOWN_MS = 15 * 60_000;
-const DEFAULT_CLI_TIMEOUT_MS = 30_000;
-const CLI_KILL_GRACE_MS = 1_500;
-const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
+const DEFAULT_LLM_TIMEOUT_MS = 30_000;
 const DEFAULT_ESTIMATED_OUTPUT_TOKENS = 250;
 const MAX_IDLE_FINGERPRINTS = 256;
 const MAX_PROCESSED_TASK_FINGERPRINTS = 512;
@@ -374,29 +344,6 @@ async function runWithConcurrency<T, R>(
   await Promise.all(Array.from({ length: concurrency }, () => runner()));
   return results;
 }
-
-const BASE_CLI_ENV_ALLOWLIST: readonly string[] = [
-  "PATH",
-  "HOME",
-  "USER",
-  "LOGNAME",
-  "SHELL",
-  "LANG",
-  "LC_ALL",
-  "TERM",
-  "TMPDIR",
-  "XDG_CONFIG_HOME",
-  "XDG_CACHE_HOME",
-  "XDG_STATE_HOME",
-  "NO_COLOR",
-];
-
-const PROVIDER_CLI_ENV_ALLOWLIST: Record<SubscriptionProvider, readonly string[]> = {
-  claude: ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"],
-  chatgpt: ["CODEX_HOME", "CODEX_CONFIG_DIR"],
-  gemini: ["GEMINI_CLI_HOME", "GEMINI_CONFIG_DIR"],
-  surplus: [],
-};
 
 const CANONICAL_BY_PERSONA: ReadonlyMap<string, CanonicalAgentSpec> = new Map(
   CANONICAL_MARKETING_AGENTS.map((spec) => [spec.personaId, spec]),
@@ -566,36 +513,6 @@ function checkModelDraft(
   return unapprovedUrl ? appendUniqueReason(reasons, "contact:url") : reasons;
 }
 
-export function buildCliStdinPayload(systemPrompt: string, prompt: string): string {
-  const safePrompt = prompt.replace(/<\/?system\b[^>]*>/gi, "[redacted-system-tag]");
-  return `<system>\n${systemPrompt}\n</system>\n\n${safePrompt}`;
-}
-
-export function cliCommandForProvider(provider: SubscriptionProvider): string[] {
-  if (provider === "claude") return ["claude", "-p"];
-  if (provider === "chatgpt") return ["codex", "exec", "-"];
-  if (provider === "gemini") return ["gemini"];
-  throw new Error("Surplus provider uses core llmFor API rather than a CLI subprocess");
-}
-
-export function sanitizeCliEnv(
-  provider: SubscriptionProvider,
-  env: Record<string, string | undefined>,
-): Record<string, string> {
-  const clean: Record<string, string> = {};
-  const allowedKeys = [
-    ...BASE_CLI_ENV_ALLOWLIST,
-    ...PROVIDER_CLI_ENV_ALLOWLIST[provider],
-  ];
-  for (const key of allowedKeys) {
-    const val = env[key];
-    if (typeof val === "string" && val.length > 0) {
-      clean[key] = val;
-    }
-  }
-  return clean;
-}
-
 export function buildFencedAgentPrompt(
   prompt: string,
   opts: {
@@ -675,106 +592,12 @@ function isRateLimitMessage(text: string): boolean {
   );
 }
 
-async function readBoundedStream(
-  stream: ReadableStream<Uint8Array> | null,
-  maxBytes: number,
-): Promise<string> {
-  if (!stream) return "";
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      if (total < maxBytes) {
-        const remaining = maxBytes - total;
-        const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
-        chunks.push(slice);
-        total += slice.byteLength;
-      }
-    }
-  } catch {
-    // Stream closed after process termination.
-  } finally {
-    reader.releaseLock();
-  }
-  const combined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(combined);
-}
-
-async function defaultCliRunner(
-  cmd: readonly string[],
-  opts: { stdin?: string; timeoutMs: number; env?: Record<string, string | undefined> },
-): Promise<CliRunResult> {
-  let timedOut = false;
-  let softTimer: ReturnType<typeof setTimeout> | undefined;
-  let hardTimer: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    const proc = spawnProcess(cmd, {
-      stdin: opts.stdin !== undefined ? new Blob([opts.stdin]) : "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-      env: opts.env,
-    });
-    const timeoutMs = Math.max(250, opts.timeoutMs);
-    softTimer = setTimeout(() => {
-      timedOut = true;
-      try {
-        proc.kill("SIGTERM");
-      } catch {
-        // Process already exited.
-      }
-      hardTimer = setTimeout(() => {
-        try {
-          proc.kill("SIGKILL");
-        } catch {
-          // Process already exited.
-        }
-      }, CLI_KILL_GRACE_MS);
-    }, timeoutMs);
-
-    const [stdout, stderr, exitCode] = await Promise.all([
-      readBoundedStream(proc.stdout, MAX_CLI_OUTPUT_BYTES),
-      readBoundedStream(proc.stderr, MAX_CLI_OUTPUT_BYTES),
-      proc.exited,
-    ]);
-    if (timedOut) {
-      return {
-        exitCode: 124,
-        stdout,
-        stderr: stderr || `CLI command timed out after ${timeoutMs}ms`,
-      };
-    }
-    return { exitCode, stdout, stderr };
-  } catch (err) {
-    return {
-      exitCode: 127,
-      stdout: "",
-      stderr: err instanceof Error ? err.message : String(err),
-    };
-  } finally {
-    if (softTimer) clearTimeout(softTimer);
-    if (hardTimer) clearTimeout(hardTimer);
-  }
-}
-
 export class AgentLifecycleManager {
   private readonly store: MarketingStore;
   private readonly clock: Clock;
   private readonly env: Record<string, string | undefined>;
   private readonly dryRunDefault: boolean;
-  private readonly hasCustomCliRunner: boolean;
-  private readonly cliRunner: CliProcessRunner;
-  private readonly browserRunner?: BrowserSessionRunner;
-  private readonly oauthOrApiRunner?: OAuthOrApiRunner;
+  private readonly apiRunner?: ApiProviderRunner;
   private readonly llmClient?: LLM;
   private readonly surplusClientFactory: SurplusClientFactory;
   private readonly leakGuard: LeakGuard;
@@ -786,7 +609,7 @@ export class AgentLifecycleManager {
   private readonly bridge?: NetworkCoreBridge;
   private readonly trajectoryWriter?: BufferedTrajectoryWriter;
   private readonly defaultCooldownMs: number;
-  private readonly cliTimeoutMs: number;
+  private readonly llmTimeoutMs: number;
   private readonly llmDeadlineMs: number;
   private readonly autopilotConcurrency: number;
   private readonly onSafetyEvent?: (kind: "canary_leak" | "teen_violation" | "cross_app_leak") => void;
@@ -807,10 +630,7 @@ export class AgentLifecycleManager {
     const mockBase = resolveMockBaseUrl(this.env);
     this.dryRunDefault =
       opts.dryRun ?? (mockBase !== null ? false : this.env.MARKETING_LIVE_AGENTS !== "1");
-    this.hasCustomCliRunner = opts.cliRunner !== undefined;
-    this.cliRunner = opts.cliRunner ?? defaultCliRunner;
-    this.browserRunner = opts.browserRunner;
-    this.oauthOrApiRunner = opts.oauthOrApiRunner;
+    this.apiRunner = opts.apiRunner;
     this.llmClient = opts.llmClient;
     this.surplusClientFactory = opts.surplusClientFactory ?? llmFor;
     this.leakGuard =
@@ -835,7 +655,7 @@ export class AgentLifecycleManager {
     this.bridge = opts.bridge;
     this.onSafetyEvent = opts.onSafetyEvent;
     this.defaultCooldownMs = opts.defaultCooldownMs ?? DEFAULT_COOLDOWN_MS;
-    this.cliTimeoutMs = opts.cliTimeoutMs ?? DEFAULT_CLI_TIMEOUT_MS;
+    this.llmTimeoutMs = opts.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
     const rawDeadline = opts.llmDeadlineMs ?? DEFAULT_LLM_DEADLINE_MS;
     this.llmDeadlineMs =
       typeof rawDeadline === "number" && Number.isFinite(rawDeadline) && rawDeadline >= 1_000
@@ -853,7 +673,6 @@ export class AgentLifecycleManager {
   }
 
   private shouldDefaultRosterToSurplus(): boolean {
-    if (this.hasCustomCliRunner) return false;
     return Boolean(this.env.SURPLUS_API_KEY?.trim()) || resolveMockBaseUrl(this.env) !== null;
   }
 
@@ -865,12 +684,12 @@ export class AgentLifecycleManager {
       if (existing) {
         roster.push(existing);
       } else {
-        const provider: SubscriptionProvider = useSurplus ? "surplus" : spec.provider;
-        const failoverProvider: SubscriptionProvider = useSurplus
+        const provider: AgentProvider = useSurplus ? "surplus" : spec.provider;
+        const failoverProvider: AgentProvider = useSurplus
           ? spec.provider
           : spec.failoverProvider;
-        const authMode: AgentAuthMode = useSurplus ? "api" : spec.authMode;
-        const sessionRef = useSurplus ? `api:surplus:${spec.personaId}` : spec.sessionRef;
+        const authMode: MeteredAgentAuthMode = "api";
+        const sessionRef = `api:${provider}:${spec.personaId}`;
         roster.push(
           await this.store.upsertAgent({
             id: spec.id,
@@ -890,11 +709,11 @@ export class AgentLifecycleManager {
   }
 
   async registerAgent(
-    input: Omit<UpsertAgentInput, "authMode"> & { authMode?: SubscriptionConnectionMode },
+    input: Omit<UpsertAgentInput, "authMode"> & { authMode?: MeteredConnectionMode },
   ): Promise<MarketingAgent> {
     return this.store.upsertAgent({
       ...input,
-      authMode: input.authMode ? normalizeAuthMode(input.authMode) : "cli",
+      authMode: input.authMode ? normalizeAuthMode(input.authMode) : "api",
     });
   }
 
@@ -1124,8 +943,8 @@ export class AgentLifecycleManager {
 
     const allowFailover = opts.allowFailover !== false;
     let activeProvider = agent.provider;
-    let failedOverFrom: SubscriptionProvider | null = null;
-    const triedProviders = new Set<SubscriptionProvider>([activeProvider]);
+    let failedOverFrom: AgentProvider | null = null;
+    const triedProviders = new Set<AgentProvider>([activeProvider]);
     const failoverChain: string[] = [activeProvider];
 
     const systemPrompt = resolveSystemPrompt(agent, { channel: opts.channel });
@@ -2648,7 +2467,7 @@ export class AgentLifecycleManager {
 
   private async reportBridgeCost(
     agent: MarketingAgent,
-    provider: SubscriptionProvider,
+    provider: AgentProvider,
     model: string,
     totalTokens: number,
     costMicros: number,
@@ -2683,12 +2502,12 @@ export class AgentLifecycleManager {
 
   private pickBackupProvider(
     agent: MarketingAgent,
-    tried: ReadonlySet<SubscriptionProvider>,
+    tried: ReadonlySet<AgentProvider>,
     dryRun: boolean,
-  ): SubscriptionProvider | null {
-    const canChooseSubscription = dryRun || agent.authMode === "cli" || agent.authMode === "browser" || this.oauthOrApiRunner !== undefined;
-    const eligible = (provider: SubscriptionProvider) =>
-      provider !== agent.provider && !tried.has(provider) && (provider === "surplus" || canChooseSubscription);
+  ): AgentProvider | null {
+    const canChooseExternalApi = dryRun || this.apiRunner !== undefined;
+    const eligible = (provider: AgentProvider) =>
+      provider !== agent.provider && !tried.has(provider) && (provider === "surplus" || canChooseExternalApi);
     if (agent.failoverProvider && eligible(agent.failoverProvider)) {
       return agent.failoverProvider;
     }
@@ -2705,7 +2524,7 @@ export class AgentLifecycleManager {
 
     const hooks: ClientOptions = {
       clock: this.clock,
-      timeoutMs: Math.min(this.cliTimeoutMs, this.llmDeadlineMs),
+      timeoutMs: Math.min(this.llmTimeoutMs, this.llmDeadlineMs),
       deadlineMs: this.llmDeadlineMs,
       onResponse: (info: ResponseInfo) => {
         const acc = this.surplusCallStore.getStore();
@@ -2846,11 +2665,11 @@ export class AgentLifecycleManager {
       }
     }
 
-    if (this.oauthOrApiRunner) {
-      return this.oauthOrApiRunner({
+    if (this.apiRunner) {
+      return this.apiRunner({
         agent,
         provider: "surplus",
-        authMode: agent.authMode,
+        authMode: agent.authMode === "mcp" ? "mcp" : "api",
         sessionRef: agent.sessionRef,
         systemPrompt,
         prompt,
@@ -2945,7 +2764,7 @@ export class AgentLifecycleManager {
 
   private async executeProvider(
     agent: MarketingAgent,
-    provider: SubscriptionProvider,
+    provider: AgentProvider,
     systemPrompt: string,
     prompt: string,
     dryRun: boolean,
@@ -2965,79 +2784,24 @@ export class AgentLifecycleManager {
       };
     }
 
-    if (provider === "surplus") {
-      return this.executeSurplusProvider(agent, systemPrompt, prompt, opts);
-    }
-
-    if (
-      isDeployedEnvironment(this.env) &&
-      (agent.authMode === "cli" || agent.authMode === "browser")
-    ) {
+    if (agent.authMode !== "api" && agent.authMode !== "mcp") {
       const gate = evaluateComplianceGate({
         mode: "consumer_cli_subscription",
         env: resolveRuntimeEnvironment(this.env),
       });
-      if (!gate.allowed) {
-        return {
-          ok: false,
-          text: "",
-          model,
-          error: `${gate.code}: ${gate.reason}`,
-        };
-      }
-    }
-
-    if (agent.authMode === "cli") {
-      const cmd = cliCommandForProvider(provider);
-      const stdin = buildCliStdinPayload(systemPrompt, prompt);
-      const res = await this.cliRunner(cmd, {
-        stdin,
-        timeoutMs: this.cliTimeoutMs,
-        env: sanitizeCliEnv(provider, this.env),
-      });
-      if (res.exitCode === 0) {
-        const text = res.stdout.trim() || "(ok)";
-        const inputTokens = estimateTokens(stdin);
-        const outputTokens = estimateTokens(text);
-        return {
-          ok: true,
-          text,
-          model,
-          inputTokens,
-          outputTokens,
-          costMicros: estimateLlmCostMicros({ model, inputTokens, outputTokens }),
-          usageKnown: false,
-        };
-      }
-      const combined = `${res.stderr} ${res.stdout}`.trim();
       return {
         ok: false,
         text: "",
         model,
-        rateLimited: isRateLimitMessage(combined),
-        error: combined || `cli_exit_${res.exitCode}`,
+        error: `${gate.code}: ${gate.reason}`,
       };
     }
 
-    if (agent.authMode === "browser") {
-      if (!this.browserRunner) {
-        return {
-          ok: false,
-          text: "",
-          model,
-          error: `browser_profile runner not attached for session ${agent.sessionRef}`,
-        };
-      }
-      return this.browserRunner({
-        agent,
-        provider,
-        sessionRef: agent.sessionRef,
-        systemPrompt,
-        prompt,
-      });
+    if (provider === "surplus") {
+      return this.executeSurplusProvider(agent, systemPrompt, prompt, opts);
     }
 
-    if (!this.oauthOrApiRunner) {
+    if (!this.apiRunner) {
       return {
         ok: false,
         text: "",
@@ -3045,7 +2809,7 @@ export class AgentLifecycleManager {
         error: `${agent.authMode} runner not attached for provider ${provider}`,
       };
     }
-    return this.oauthOrApiRunner({
+    return this.apiRunner({
       agent,
       provider,
       authMode: agent.authMode,

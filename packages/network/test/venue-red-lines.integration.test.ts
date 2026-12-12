@@ -7,12 +7,38 @@ import {
   seedVenuesForCity,
   timeZoneOf,
   type ExternalEventDraft,
+  type MemberId,
+  type StructuredTagRecord,
   type VenueRecord,
 } from "@thenetwork/core";
 import { objectivesFor } from "../../engine/src/packs/network/taxonomy.ts";
 import { parseOntologyTags } from "../../engine/src/packs/network/ontology.ts";
 import { understandPrompt, validateUnderstood } from "../src/extract.ts";
 import { Mini } from "./mini.ts";
+
+
+function entityTagMini(specs: ConstructorParameters<typeof Mini>[0], opts: ConstructorParameters<typeof Mini>[1] = {}) {
+  const entityTags: Record<MemberId, StructuredTagRecord[]> = {};
+  class EntityTagMini extends Mini {
+    override ctx() {
+      const base = super.ctx();
+      return {
+        ...base,
+        snapshot: () => ({ ...base.snapshot(), ...(Object.keys(entityTags).length ? { entityTags } : {}) }),
+      };
+    }
+  }
+  const mini = new EntityTagMini(specs, {
+    ...opts,
+    onStructuredTags: (memberId, tags) => {
+      const byKey = new Map((entityTags[memberId] ?? []).map(tag => [`${tag.tagId}|${tag.polarity}`, tag]));
+      for (const tag of tags) byKey.set(`${tag.tagId}|${tag.polarity}`, tag);
+      entityTags[memberId] = [...byKey.values()];
+      opts?.onStructuredTags?.(memberId, tags);
+    },
+  });
+  return { mini, entityTags };
+}
 
 describe("Track B safety, red lines, multi-city extraction, and external bridge", () => {
   test("unknown-age member fails closed on 21+ bars and venue picks, while verified teens get allAges venues only", async () => {
@@ -106,6 +132,50 @@ describe("Track B safety, red lines, multi-city extraction, and external bridge"
     const chiLate = fromLocal(2026, 11, 18, 22, timeZoneOf("chicago"));
     const latePick = mini.net.pickVenueWithRedLines(["m-chi-1", "m-chi-2"], chiLate, { city: "chicago", mode: "date" });
     expect(latePick.primary).toBeUndefined();
+  });
+
+
+  test("facet spend:low baseline caps venue price at tier 1", async () => {
+    const mini = new Mini([
+      { id: "m-base-1", name: "Nadia", age: 29, area: "West Loop", interests: ["coffee"] },
+      { id: "m-base-2", name: "Omar", age: 31, area: "River North", interests: ["coffee"] },
+    ], { city: "chicago" });
+    mini.facets.push({
+      id: "m-base-1:spend",
+      memberId: "m-base-1",
+      kind: "preference",
+      value: "low budget only",
+      tags: ["spend:low"],
+      scope: "matchable",
+      provenance: "said",
+      confidence: 1,
+    });
+    await mini.onboard("m-base-1", "m-base-2");
+    const start = fromLocal(2026, 11, 18, 14, timeZoneOf("chicago"));
+    const pick = mini.net.pickVenueWithRedLines(["m-base-1", "m-base-2"], start, { city: "chicago", mode: "date" });
+    expect(pick.primary).toBeDefined();
+    expect(pick.primary!.venue.priceTier).toBeLessThanOrEqual(1);
+    const expensiveVenue: VenueRecord = { ...pick.primary!.venue, id: "chi-expensive-baseline-3", priceTier: 3 };
+    expect(mini.net.venuePassesRedLines(expensiveVenue, ["m-base-1", "m-base-2"], start)).toBe(false);
+  });
+
+  test("a member's low-spend text caps venue price at tier 1", async () => {
+    const { mini, entityTags } = entityTagMini([
+      { id: "m-budget-1", name: "Alex", age: 29, area: "West Village", interests: ["coffee"] },
+      { id: "m-budget-2", name: "Jordan", age: 30, area: "East Village", interests: ["coffee"] },
+    ]);
+    await mini.say("m-budget-1", "hi!");
+    await mini.say("m-budget-1", "low spend please");
+    expect(entityTags["m-budget-1"]).toContainEqual(expect.objectContaining({ tagId: "lifestyle:spend_low", polarity: "has" }));
+    await mini.say("m-budget-1", "Weekends, mostly.");
+    await mini.say("m-budget-1", "One-on-one is good.");
+    await mini.onboard("m-budget-2");
+    const start = fromLocal(2026, 11, 18, 14, timeZoneOf("nyc"));
+    const pick = mini.net.pickVenueWithRedLines(["m-budget-1", "m-budget-2"], start, { city: "nyc", mode: "date" });
+    expect(pick.primary).toBeDefined();
+    expect(pick.primary!.venue.priceTier).toBeLessThanOrEqual(1);
+    const expensiveVenue: VenueRecord = { ...pick.primary!.venue, id: "nyc-expensive-budget-3", priceTier: 3 };
+    expect(mini.net.venuePassesRedLines(expensiveVenue, ["m-budget-1", "m-budget-2"], start)).toBe(false);
   });
 
   test("extract.ts validates all 5 launch cities, extended ontology, red lines, and shifts static vocab to system prompt", () => {

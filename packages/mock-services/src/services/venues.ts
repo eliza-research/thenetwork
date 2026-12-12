@@ -14,7 +14,10 @@
  * NOTE: Zero Resy/OpenTable scraping endpoints — reservations are deep-link only!
  */
 
+import { CORS_HEADERS } from "../../../../tools/vibestack/vibestack/emulate/server.ts";
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { getLayer2State } from "../seeds/index.ts";
+import type { SeedVenue } from "../seeds/types.ts";
 import type { MockSessionState } from "../state.ts";
 import { getCitizensRegistry } from "./citizens.ts";
 
@@ -555,7 +558,52 @@ const SEED_VENUES: readonly Omit<TwinVenueRecord, "openNow">[] = [
 
 const venuesStates = new WeakMap<MockSessionState, VenuesTwinState>();
 
-export function createVenuesTwinState(): VenuesTwinState {
+function seedVenueToTwinRecord(v: SeedVenue): TwinVenueRecord {
+  const priceLevel: TwinVenueRecord["priceLevel"] =
+    v.priceLevel <= 0
+      ? "PRICE_LEVEL_FREE"
+      : v.priceLevel === 1
+        ? "PRICE_LEVEL_INEXPENSIVE"
+        : v.priceLevel === 2
+          ? "PRICE_LEVEL_MODERATE"
+          : "PRICE_LEVEL_EXPENSIVE";
+  const yelpPrice: TwinVenueRecord["yelpPrice"] =
+    v.priceLevel <= 1 ? "$" : v.priceLevel === 2 ? "$$" : "$$$";
+  const types = [v.primaryType, ...v.tags.filter((t) => t !== v.primaryType)].slice(0, 4);
+  return {
+    placeId: v.googlePlaceId,
+    yelpId: v.yelpId,
+    city: v.city,
+    neighborhood: v.neighborhood,
+    displayName: v.name,
+    formattedAddress: v.address,
+    lat: v.lat,
+    lng: v.lng,
+    types,
+    yelpCategories: [{ alias: v.primaryType, title: v.primaryType.replace(/_/g, " ") }],
+    priceLevel,
+    yelpPrice,
+    rating: v.rating,
+    reviewCount: 240,
+    noiseLevel: v.noiseLevel,
+    wheelchairAccessible: v.wheelchairAccessible,
+    goodForChildren: v.goodForChildren,
+    goodForGroups: v.goodForGroups,
+    servesVegetarianFood: v.servesVegetarianFood,
+    servesVegan: v.servesVegan,
+    halalFriendly: v.halalFriendly,
+    glutenFreeFriendly: v.servesVegetarianFood,
+    servesBeer: v.servesBeer,
+    servesWine: v.servesWine,
+    servesCocktails: v.servesCocktails,
+    reservable: v.reservable,
+    outdoorSeating: v.primaryType === "park",
+    businessStatus: v.businessStatus,
+    openNow: v.businessStatus === "OPERATIONAL",
+  };
+}
+
+export function createVenuesTwinState(state?: MockSessionState): VenuesTwinState {
   const venuesByPlaceId = new Map<string, TwinVenueRecord>();
   const venuesByYelpId = new Map<string, TwinVenueRecord>();
   for (const seed of SEED_VENUES) {
@@ -566,6 +614,16 @@ export function createVenuesTwinState(): VenuesTwinState {
     venuesByPlaceId.set(rec.placeId, rec);
     venuesByYelpId.set(rec.yelpId, rec);
   }
+  if (state) {
+    const l2 = getLayer2State(state);
+    for (const v of l2.venues.values()) {
+      if (!venuesByPlaceId.has(v.googlePlaceId)) {
+        const rec = seedVenueToTwinRecord(v);
+        venuesByPlaceId.set(rec.placeId, rec);
+        venuesByYelpId.set(rec.yelpId, rec);
+      }
+    }
+  }
   return { venuesByPlaceId, venuesByYelpId };
 }
 
@@ -574,7 +632,7 @@ export function getVenuesTwinState(state: MockSessionState): VenuesTwinState {
   if (attached) return attached;
   let s = venuesStates.get(state);
   if (!s) {
-    s = createVenuesTwinState();
+    s = createVenuesTwinState(state);
     venuesStates.set(state, s);
   }
   return s;
@@ -652,7 +710,9 @@ function parseFieldMask(header: string | null, stripPrefix = ""): Set<string> | 
 
 function formatGooglePlacePayload(v: TwinVenueRecord, mask: Set<string> | null): Record<string, unknown> {
   const isBar = v.types.includes("bar") || v.types.includes("wine_bar");
+  const periods = isBar ? BAR_OPENING_PERIODS : DEFAULT_OPENING_PERIODS;
   const full: Record<string, unknown> = {
+    name: `places/${v.placeId}`,
     id: v.placeId,
     displayName: { text: v.displayName, languageCode: "en" },
     formattedAddress: v.formattedAddress,
@@ -661,10 +721,15 @@ function formatGooglePlacePayload(v: TwinVenueRecord, mask: Set<string> | null):
     businessStatus: v.businessStatus,
     currentOpeningHours: {
       openNow: v.openNow && v.businessStatus === "OPERATIONAL",
-      periods: isBar ? BAR_OPENING_PERIODS : DEFAULT_OPENING_PERIODS,
+      periods,
+    },
+    regularOpeningHours: {
+      openNow: v.openNow && v.businessStatus === "OPERATIONAL",
+      periods,
     },
     types: [...v.types],
     rating: v.rating,
+    userRatingCount: v.reviewCount,
     accessibilityOptions: {
       wheelchairAccessibleEntrance: v.wheelchairAccessible,
       wheelchairAccessibleSeating: v.wheelchairAccessible,
@@ -709,33 +774,86 @@ function formatGooglePlacePayload(v: TwinVenueRecord, mask: Set<string> | null):
   return filtered;
 }
 
-function formatYelpBusiness(v: TwinVenueRecord): Record<string, unknown> {
+const CITY_STATE_ZIP: Record<TwinVenueRecord["city"], { city: string; state: string; zip: string }> = {
+  nyc: { city: "New York", state: "NY", zip: "10012" },
+  sf: { city: "San Francisco", state: "CA", zip: "94110" },
+  la: { city: "Los Angeles", state: "CA", zip: "90026" },
+  chicago: { city: "Chicago", state: "IL", zip: "60607" },
+  miami: { city: "Miami", state: "FL", zip: "33127" },
+};
+
+function formatYelpBusiness(
+  v: TwinVenueRecord,
+  opts: { includeHours: boolean; distanceMeters?: number },
+): Record<string, unknown> {
   const isBar = v.types.includes("bar") || v.types.includes("wine_bar");
+  const meta = CITY_STATE_ZIP[v.city] ?? { city: "New York", state: "NY", zip: "10001" };
+  const alias = v.yelpId.replace(/^yelp_/, "").replace(/_/g, "-");
   return {
     id: v.yelpId,
+    alias,
     name: v.displayName,
+    image_url: `https://s3-media0.fl.yelpcdn.com/bphoto/${alias}/o.jpg`,
     is_closed: v.businessStatus === "CLOSED_PERMANENTLY" || v.businessStatus === "CLOSED_TEMPORARILY",
-    rating: v.rating,
+    url: `https://www.yelp.com/biz/${alias}`,
     review_count: v.reviewCount,
-    price: v.yelpPrice,
     categories: [...v.yelpCategories],
+    rating: v.rating,
     coordinates: { latitude: v.lat, longitude: v.lng },
+    transactions: [],
+    price: v.yelpPrice,
     location: {
-      address1: v.formattedAddress.split(",")[0] ?? v.formattedAddress,
+      address1: v.formattedAddress.split(",")[0]?.trim() ?? v.formattedAddress,
+      address2: "",
+      address3: null,
+      city: meta.city,
+      zip_code: meta.zip,
+      country: "US",
+      state: meta.state,
       display_address: v.formattedAddress.split(",").map((s) => s.trim()),
     },
-    hours: [
-      {
-        is_open_now: v.openNow && v.businessStatus === "OPERATIONAL",
-        open: [0, 1, 2, 3, 4, 5, 6].map((day) => ({
-          day,
-          start: isBar ? "1700" : "0800",
-          end: isBar ? "2330" : "2100",
-          is_overnight: false,
-        })),
-      },
-    ],
+    phone: "+12125550199",
+    display_phone: "(212) 555-0199",
+    ...(opts.distanceMeters !== undefined ? { distance: Number(opts.distanceMeters.toFixed(2)) } : {}),
+    ...(opts.includeHours
+      ? {
+          hours: [
+            {
+              hours_type: "REGULAR",
+              is_open_now: v.openNow && v.businessStatus === "OPERATIONAL",
+              open: [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+                day,
+                start: isBar ? "1700" : "0800",
+                end: isBar ? "2330" : "2100",
+                is_overnight: false,
+              })),
+            },
+          ],
+        }
+      : {}),
   };
+}
+
+function mcpResponse(
+  rpcPayload: Record<string, unknown>,
+  req: Request,
+  headers: Record<string, string>,
+): Response {
+  const accept = (req.headers.get("accept") ?? "").toLowerCase();
+  const wantsSseOnly = accept.includes("text/event-stream") && !accept.includes("application/json");
+  if (wantsSseOnly) {
+    const body = `event: message\ndata: ${JSON.stringify(rpcPayload)}\n\n`;
+    return new Response(body, {
+      status: 200,
+      headers: {
+        ...CORS_HEADERS,
+        ...headers,
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache",
+      },
+    });
+  }
+  return jsonResponse(rpcPayload, 200, headers);
 }
 
 const VENUES_RATE_LIMIT = { limit: 240, windowMs: 60_000 };
@@ -805,6 +923,21 @@ export async function handleVenuesRequest(
 
   // ---- Google Places API (New) ----
   if (isGoogle) {
+    const apiKeyHeader = req.headers.get("x-goog-api-key");
+    if (apiKeyHeader !== null) {
+      const cleanKey = apiKeyHeader.trim();
+      if (!cleanKey || cleanKey === "invalid" || cleanKey === "bad_key" || cleanKey.startsWith("invalid_")) {
+        return {
+          service: "venues",
+          response: jsonResponse(
+            { error: { code: 403, message: "The request is missing a valid API key.", status: "PERMISSION_DENIED" } },
+            403,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
     const subPath = path.replace(/^\/(?:google\/places|venues\/google)\/v1/, "");
 
     if (req.method === "POST" && subPath === "/places:searchNearby") {
@@ -812,10 +945,16 @@ export async function handleVenuesRequest(
       const restriction = body.locationRestriction as { circle?: { center?: { latitude?: number; longitude?: number }; radius?: number } } | undefined;
       const lat = restriction?.circle?.center?.latitude;
       const lng = restriction?.circle?.center?.longitude;
-      const radius = restriction?.circle?.radius ?? 10_000;
+      const radius =
+        typeof restriction?.circle?.radius === "number" && Number.isFinite(restriction.circle.radius) && restriction.circle.radius > 0
+          ? restriction.circle.radius
+          : 10_000;
       const maxResults = Math.max(1, Math.min(20, Number(body.maxResultCount ?? 15) || 15));
       const includedTypes = Array.isArray(body.includedTypes)
         ? new Set(body.includedTypes.map((t) => String(t).toLowerCase()))
+        : null;
+      const excludedTypes = Array.isArray(body.excludedTypes)
+        ? new Set(body.excludedTypes.map((t) => String(t).toLowerCase()))
         : null;
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
 
@@ -823,10 +962,13 @@ export async function handleVenuesRequest(
         .filter((v) => {
           if (typeof lat === "number" && typeof lng === "number") {
             const dist = haversineMeters(lat, lng, v.lat, v.lng);
-            if (dist > Math.max(radius, 15_000)) return false;
+            if (dist > radius) return false;
           }
           if (includedTypes && includedTypes.size > 0) {
             if (!v.types.some((t) => includedTypes.has(t.toLowerCase()))) return false;
+          }
+          if (excludedTypes && excludedTypes.size > 0) {
+            if (v.types.some((t) => excludedTypes.has(t.toLowerCase()))) return false;
           }
           return true;
         })
@@ -837,6 +979,46 @@ export async function handleVenuesRequest(
         service: "venues",
         response: jsonResponse({ places: matched }, 200, headers),
         requestSummary: { lat, lng, radius, maxResults },
+        responseSummary: { count: matched.length },
+        rateLimit: rateMeta,
+      };
+    }
+
+    if (req.method === "POST" && subPath === "/places:searchText") {
+      const body = await parseJsonBody(req);
+      const query = strField(body, "textQuery").trim().toLowerCase();
+      const bias = body.locationBias as { circle?: { center?: { latitude?: number; longitude?: number }; radius?: number } } | undefined;
+      const lat = bias?.circle?.center?.latitude;
+      const lng = bias?.circle?.center?.longitude;
+      const radius =
+        typeof bias?.circle?.radius === "number" && Number.isFinite(bias.circle.radius) && bias.circle.radius > 0
+          ? bias.circle.radius
+          : 25_000;
+      const maxResults = Math.max(1, Math.min(20, Number(body.pageSize ?? body.maxResultCount ?? 15) || 15));
+      const includedType = strField(body, "includedType").trim().toLowerCase();
+      const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
+
+      const matched = [...vs.venuesByPlaceId.values()]
+        .filter((v) => {
+          if (typeof lat === "number" && typeof lng === "number") {
+            if (haversineMeters(lat, lng, v.lat, v.lng) > radius) return false;
+          }
+          if (includedType && !v.types.some((t) => t.toLowerCase() === includedType)) {
+            return false;
+          }
+          if (query) {
+            const hay = `${v.displayName} ${v.neighborhood} ${v.formattedAddress} ${v.city} ${v.types.join(" ")}`.toLowerCase();
+            if (!query.split(/\s+/).some((tok) => tok && hay.includes(tok))) return false;
+          }
+          return true;
+        })
+        .slice(0, maxResults)
+        .map((v) => formatGooglePlacePayload(v, mask));
+
+      return {
+        service: "venues",
+        response: jsonResponse({ places: matched }, 200, headers),
+        requestSummary: { textQuery: query, maxResults },
         responseSummary: { count: matched.length },
         rateLimit: rateMeta,
       };
@@ -870,11 +1052,24 @@ export async function handleVenuesRequest(
     const body = await parseJsonBody(req);
     const rpcId = body.id ?? 1;
     const method = strField(body, "method", "tools/call");
+    const sessionIdHeader = req.headers.get("mcp-session-id") ?? `yelp-mcp-${ctx.state.sessionId}`;
+    const mcpHeaders: Record<string, string> = {
+      ...headers,
+      "mcp-session-id": sessionIdHeader,
+    };
+
+    if (method === "notifications/initialized") {
+      return {
+        service: "venues",
+        response: new Response(null, { status: 202, headers: { ...CORS_HEADERS, ...mcpHeaders } }),
+        rateLimit: rateMeta,
+      };
+    }
 
     if (method === "initialize") {
       return {
         service: "venues",
-        response: jsonResponse(
+        response: mcpResponse(
           {
             jsonrpc: "2.0",
             id: rpcId,
@@ -884,8 +1079,8 @@ export async function handleVenuesRequest(
               capabilities: { tools: {} },
             },
           },
-          200,
-          headers,
+          req,
+          mcpHeaders,
         ),
         rateLimit: rateMeta,
       };
@@ -894,12 +1089,26 @@ export async function handleVenuesRequest(
     if (method === "tools/list") {
       return {
         service: "venues",
-        response: jsonResponse(
+        response: mcpResponse(
           {
             jsonrpc: "2.0",
             id: rpcId,
             result: {
               tools: [
+                {
+                  name: "yelp_agent",
+                  description: "Natural-language Yelp Fusion AI search & venue attribute lookup.",
+                  inputSchema: {
+                    type: "object",
+                    properties: {
+                      natural_language_query: { type: "string" },
+                      user_latitude: { type: "number" },
+                      user_longitude: { type: "number" },
+                      chat_id: { type: "string" },
+                    },
+                    required: ["natural_language_query"],
+                  },
+                },
                 {
                   name: "yelp_venue_tiebreak",
                   description: "Fetch ephemeral noise level and dietary tiebreak cues for a venue.",
@@ -917,23 +1126,65 @@ export async function handleVenuesRequest(
               ],
             },
           },
-          200,
-          headers,
+          req,
+          mcpHeaders,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+
+    if (method !== "tools/call") {
+      return {
+        service: "venues",
+        response: mcpResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32601, message: `Method not found: ${method}` },
+          },
+          req,
+          mcpHeaders,
         ),
         rateLimit: rateMeta,
       };
     }
 
     const params = (body.params as Record<string, unknown> | undefined) ?? {};
+    const toolName = strField(params, "name", "yelp_venue_tiebreak");
+    if (toolName !== "yelp_venue_tiebreak" && toolName !== "yelp_agent") {
+      return {
+        service: "venues",
+        response: mcpResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32602, message: `Unknown Yelp MCP tool: ${toolName}` },
+          },
+          req,
+          mcpHeaders,
+        ),
+        rateLimit: rateMeta,
+      };
+    }
+
     const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
     const yelpId = strField(args, "yelpId");
     const venueId = strField(args, "venueId");
     const name = strField(args, "name").toLowerCase();
+    const nlQuery = (strField(args, "natural_language_query") || strField(args, "query")).toLowerCase();
 
     const found =
       (yelpId ? vs.venuesByYelpId.get(yelpId) : undefined) ??
       (venueId ? vs.venuesByPlaceId.get(venueId.replace(/^gplaces-/, "")) : undefined) ??
-      (name ? [...vs.venuesByPlaceId.values()].find((v) => v.displayName.toLowerCase().includes(name)) : undefined);
+      (name ? [...vs.venuesByPlaceId.values()].find((v) => v.displayName.toLowerCase().includes(name)) : undefined) ??
+      (nlQuery
+        ? [...vs.venuesByPlaceId.values()].find(
+            (v) =>
+              nlQuery.includes(v.displayName.toLowerCase()) ||
+              v.displayName.toLowerCase().includes(nlQuery) ||
+              nlQuery.includes(v.neighborhood.toLowerCase()),
+          )
+        : undefined);
 
     const structuredContent = found
       ? {
@@ -946,6 +1197,11 @@ export async function handleVenuesRequest(
           goodForGroups: found.goodForGroups,
           rating: found.rating,
           reviewCount: found.reviewCount,
+          ...(toolName === "yelp_agent"
+            ? {
+                business: formatYelpBusiness(found, { includeHours: true }),
+              }
+            : {}),
         }
       : {
           noiseLevel: "conversational",
@@ -961,7 +1217,7 @@ export async function handleVenuesRequest(
 
     return {
       service: "venues",
-      response: jsonResponse(
+      response: mcpResponse(
         {
           jsonrpc: "2.0",
           id: rpcId,
@@ -970,10 +1226,10 @@ export async function handleVenuesRequest(
             content: [{ type: "text", text: JSON.stringify(structuredContent) }],
           },
         },
-        200,
-        headers,
+        req,
+        mcpHeaders,
       ),
-      requestSummary: { method, venueId, yelpId },
+      requestSummary: { method, toolName, venueId, yelpId },
       responseSummary: { matched: Boolean(found), noiseLevel: structuredContent.noiseLevel },
       rateLimit: rateMeta,
     };
@@ -981,24 +1237,74 @@ export async function handleVenuesRequest(
 
   // ---- Yelp Fusion REST v3 ----
   if (isYelpRest) {
+    const authHeader = req.headers.get("authorization");
+    if (authHeader !== null) {
+      const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (!token || token === "invalid" || token === "bad_key" || token.startsWith("invalid_")) {
+        return {
+          service: "venues",
+          response: jsonResponse(
+            { error: { code: "UNAUTHORIZED_ACCESS_TOKEN", description: "The access token provided is not currently able to query this endpoint." } },
+            401,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+    }
+
     const subPath = path.slice("/venues/yelp/v3".length);
     if (req.method === "GET" && subPath === "/businesses/search") {
-      const lat = Number(url.searchParams.get("latitude"));
-      const lng = Number(url.searchParams.get("longitude"));
-      const radius = Number(url.searchParams.get("radius") ?? 10_000) || 10_000;
+      const latRaw = url.searchParams.get("latitude");
+      const lngRaw = url.searchParams.get("longitude");
+      const hasCoords = latRaw !== null && lngRaw !== null && Number.isFinite(Number(latRaw)) && Number.isFinite(Number(lngRaw));
+      const lat = hasCoords ? Number(latRaw) : NaN;
+      const lng = hasCoords ? Number(lngRaw) : NaN;
+      const radiusRaw = Number(url.searchParams.get("radius"));
+      const radius = Number.isFinite(radiusRaw) && radiusRaw > 0 ? Math.min(40_000, radiusRaw) : 10_000;
       const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? 20) || 20));
+      const categoriesParam = url.searchParams.get("categories")?.trim();
+      const categories = categoriesParam
+        ? new Set(categoriesParam.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean))
+        : null;
+      const term = url.searchParams.get("term")?.trim().toLowerCase() ?? "";
+
       const matched = [...vs.venuesByYelpId.values()]
-        .filter((v) => {
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            return haversineMeters(lat, lng, v.lat, v.lng) <= Math.max(radius, 15_000);
+        .map((v) => ({
+          venue: v,
+          dist: hasCoords ? haversineMeters(lat, lng, v.lat, v.lng) : undefined,
+        }))
+        .filter(({ venue: v, dist }) => {
+          if (dist !== undefined && dist > radius) return false;
+          if (categories && categories.size > 0) {
+            const aliases = new Set([
+              ...v.yelpCategories.map((c) => c.alias.toLowerCase()),
+              ...v.types.map((t) => t.toLowerCase()),
+            ]);
+            if (![...categories].some((cat) => aliases.has(cat))) return false;
+          }
+          if (term) {
+            const hay = `${v.displayName} ${v.neighborhood} ${v.formattedAddress} ${v.yelpCategories.map((c) => c.title).join(" ")}`.toLowerCase();
+            if (!hay.includes(term)) return false;
           }
           return true;
         })
         .slice(0, limit)
-        .map(formatYelpBusiness);
+        .map(({ venue, dist }) => formatYelpBusiness(venue, { includeHours: false, distanceMeters: dist }));
+
+      const centerLat = hasCoords ? lat : (matched[0]?.coordinates as { latitude: number } | undefined)?.latitude ?? 40.7284;
+      const centerLng = hasCoords ? lng : (matched[0]?.coordinates as { longitude: number } | undefined)?.longitude ?? -74.0001;
       return {
         service: "venues",
-        response: jsonResponse({ businesses: matched, total: matched.length }, 200, headers),
+        response: jsonResponse(
+          {
+            businesses: matched,
+            total: matched.length,
+            region: { center: { latitude: centerLat, longitude: centerLng } },
+          },
+          200,
+          headers,
+        ),
         responseSummary: { total: matched.length },
         rateLimit: rateMeta,
       };
@@ -1017,7 +1323,7 @@ export async function handleVenuesRequest(
       }
       return {
         service: "venues",
-        response: jsonResponse(formatYelpBusiness(found), 200, headers),
+        response: jsonResponse(formatYelpBusiness(found, { includeHours: true }), 200, headers),
         responseSummary: { yelpId, businessStatus: found.businessStatus },
         rateLimit: rateMeta,
       };

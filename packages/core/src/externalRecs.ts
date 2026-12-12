@@ -205,6 +205,7 @@ export interface ExternalRecommendation {
   readonly url: string;
   readonly venue?: string;
   readonly startsAt?: number;
+  readonly startsBefore?: number;
   readonly endsAt?: number;
   readonly priceCents?: number | null;
   readonly audienceCeiling: AudienceCeiling;
@@ -238,6 +239,7 @@ export interface RawExternalCandidate {
   readonly url: string;
   readonly venue?: string;
   readonly startsAt?: number;
+  readonly startsBefore?: number;
   readonly endsAt?: number;
   readonly priceCents?: number | null;
   readonly category?: string;
@@ -430,6 +432,7 @@ const MAX_ITEM_PRICE_CENTS = 2_500_000;
 const DEFAULT_REC_TTL_MS = 6 * 3600 * 1000;
 
 const HN_ITEM_URL_RE = /^https:\/\/news\.ycombinator\.com\/item\?id=\d{1,12}$/;
+const ADZUNA_LAND_URL_RE = /^https:\/\/(?:www\.)?adzuna\.com\/land\/ad\/\d+/i;
 const URL_CONTROL_RE = /[\u0000-\u001f\u007f\s]/;
 const URL_PHONE_SMUGGLE_RE = /(?:\+?1[-.\s()]*)?\(?\d{3}\)?[-.\s]+\d{3}[-.\s]+\d{4}|(?:phone|tel|sms|text|call|whatsapp|wa|telegram|tg)=[^&]*\d{7,}/i;
 
@@ -464,6 +467,7 @@ function checkExternalUrl(
   }
   if (parsed.protocol !== "https:") return { ok: false, reason: "non_https_url" };
   if (parsed.username || parsed.password) return { ok: false, reason: "url_credentials_blocked" };
+  if (parsed.port !== "") return { ok: false, reason: "non_default_port_blocked" };
   if (ENCODED_TRAVERSAL_RE.test(parsed.pathname)) return { ok: false, reason: "path_traversal_blocked" };
   const decodedPath = fullyDecodeUrlPart(parsed.pathname);
   if (decodedPath === null) return { ok: false, reason: "invalid_url" };
@@ -489,7 +493,7 @@ function checkExternalUrl(
   const rawQueryHash = `${parsed.search}${parsed.hash}`;
   const decodedQueryHash = fullyDecodeUrlPart(rawQueryHash);
   if (decodedQueryHash === null) return { ok: false, reason: "contact_smuggling_url" };
-  if (!HN_ITEM_URL_RE.test(normalized) && (/\d{7,}/.test(rawQueryHash) || /\d{7,}/.test(decodedQueryHash))) {
+  if (!HN_ITEM_URL_RE.test(normalized) && !ADZUNA_LAND_URL_RE.test(normalized) && (/\d{7,}/.test(rawQueryHash) || /\d{7,}/.test(decodedQueryHash))) {
     return { ok: false, reason: "contact_smuggling_url" };
   }
   return { ok: true, url: normalized, host };
@@ -602,6 +606,7 @@ export function screenExternalRecommendation(
       url: urlCheck.url,
       ...(raw.venue ? { venue: raw.venue.trim() } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
+      ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),
       ...(raw.priceCents !== undefined ? { priceCents: raw.priceCents } : {}),
       audienceCeiling,
@@ -735,13 +740,19 @@ function resolveRecNeighborhood(city: City, rec: ExternalRecommendation): string
   const spec = getCity(city);
   if (!spec) return undefined;
   const hay = `${rec.venue ?? ""} ${rec.title} ${rec.summary}`.toLowerCase();
+  // Longest match wins, as in findNeighborhood: "mission" must not shadow "mission bay".
+  let best: string | undefined;
+  let bestLen = 0;
   for (const n of spec.neighborhoods) {
-    if (hay.includes(n.name.toLowerCase())) return n.name;
-    for (const alias of n.aliases) {
-      if (alias.length >= 4 && hay.includes(alias.toLowerCase())) return n.name;
+    for (const cand of [n.name, ...n.aliases.filter(a => a.length >= 4)]) {
+      const needle = cand.toLowerCase();
+      if (needle.length > bestLen && hay.includes(needle)) {
+        best = n.name;
+        bestLen = needle.length;
+      }
     }
   }
-  return undefined;
+  return best;
 }
 
 function isEventRecKind(kind: ExternalRecKind): boolean {
@@ -795,7 +806,7 @@ export function rankExternalRecs(
     if (dedup.has(rec.id)) continue;
     if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
       if (rec.startsAt === undefined) {
-        if (!memberCtx.allowNoStartTimeEvents) continue;
+        if (!memberCtx.allowNoStartTimeEvents || (rec.startsBefore !== undefined && rec.startsBefore <= nowMs)) continue;
       } else if (rec.startsAt <= nowMs) {
         continue;
       }

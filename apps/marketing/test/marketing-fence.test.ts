@@ -8,7 +8,6 @@ import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import {
   AgentLifecycleManager,
   buildFencedAgentPrompt,
-  type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
 import {
   applyCityDensitySnapshot,
@@ -64,20 +63,17 @@ describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density
     });
 
     const receivedPrompts: string[] = [];
-    const cliRunner: CliProcessRunner = (cmd, opts) => {
-      receivedPrompts.push(opts.stdin ?? cmd[cmd.length - 1] ?? "");
-      return Promise.resolve({
-        exitCode: 0,
-        stdout: "Safe draft ready for review.",
-        stderr: "",
-      });
-    };
-
     const manager = new AgentLifecycleManager({
       store,
       clock,
+      env: { NODE_ENV: "test", SURPLUS_API_KEY: "test-surplus-fence-key" },
       dryRun: false,
-      cliRunner,
+      surplusClientFactory: () => ({
+        chat(messages) {
+          receivedPrompts.push(messages.map((m) => m.content).join("\n"));
+          return Promise.resolve("Safe draft ready for review.");
+        },
+      }),
     });
     const [chadwick] = await manager.ensureCanonicalRoster();
 
@@ -150,13 +146,13 @@ describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density
     const leakyManager = new AgentLifecycleManager({
       store,
       clock,
+      env: { NODE_ENV: "test", SURPLUS_API_KEY: "test-surplus-fence-key" },
       dryRun: false,
-      cliRunner: () =>
-        Promise.resolve({
-          exitCode: 0,
-          stdout: "Call me at +1 212-555-0199 right now!",
-          stderr: "",
-        }),
+      surplusClientFactory: () => ({
+        chat() {
+          return Promise.resolve("Call me at +1 212-555-0199 right now!");
+        },
+      }),
     });
     const leakBlocked = await leakyManager.dispatchTurn(
       chadwick?.id ?? "",

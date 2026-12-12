@@ -8,6 +8,7 @@ import {
 } from "../http-helpers.ts";
 import { getLayer2State, type SeedCity, type SeedJob } from "../seeds/index.ts";
 import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
+import { ashbyJob, buildHnAlgoliaSearchPayload, greenhouseJob, leverPosting } from "./jobs-wire.ts";
 
 function matchesQuery(haystack: string, q: string): boolean {
   if (!q.trim()) return true;
@@ -74,8 +75,10 @@ function filterJobs(
 }
 
 function formatMcpJob(job: SeedJob) {
+  const postedIso = new Date(job.postedAtMs).toISOString();
   return {
     id: job.id,
+    job_key: job.id,
     title: job.title,
     company: job.company,
     location: job.location,
@@ -85,10 +88,13 @@ function formatMcpJob(job: SeedJob) {
     platform: job.platform,
     boardSlug: job.boardSlug,
     compensation: job.compensation ?? null,
+    salary: job.compensation ?? null,
     summary: job.description,
+    snippet: job.description,
     description: job.description,
     url: job.url,
-    postedAt: new Date(job.postedAtMs).toISOString(),
+    postedAt: postedIso,
+    posted_date: postedIso,
     tags: [...job.tags],
   };
 }
@@ -96,17 +102,29 @@ function formatMcpJob(job: SeedJob) {
 const MCP_TOOLS = [
   {
     name: "search_jobs",
-    description: "Search jobs across Greenhouse, Lever, Ashby, Indeed, Adzuna, Wellfound, and HN boards.",
+    description: "Search jobs across Indeed, Greenhouse, Lever, Ashby, Adzuna, Wellfound, and HN boards.",
     inputSchema: {
       type: "object",
       properties: {
+        query: { type: "string" },
+        location: { type: "string" },
         city: { type: "string" },
         keywords: { type: "string" },
         remote: { type: "boolean" },
         excludedEmployers: { type: "array", items: { type: "string" } },
         systems: { type: "array", items: { type: "string" } },
         limit: { type: "number" },
+        page: { type: "number" },
       },
+    },
+  },
+  {
+    name: "get_job_details",
+    description: "Fetch full details for a specific job posting by job_key.",
+    inputSchema: {
+      type: "object",
+      required: ["job_key"],
+      properties: { job_key: { type: "string" }, jobId: { type: "string" } },
     },
   },
   {
@@ -115,7 +133,7 @@ const MCP_TOOLS = [
     inputSchema: {
       type: "object",
       required: ["jobId"],
-      properties: { jobId: { type: "string" } },
+      properties: { jobId: { type: "string" }, job_key: { type: "string" } },
     },
   },
   {
@@ -156,6 +174,21 @@ export async function handleJobsRequest(
   const l2 = getLayer2State(ctx.state);
   const nowMs = ctx.registry.clock.now();
 
+  const rl = ctx.chaos.checkRateLimit(ctx.state.sessionId, "jobs", `${method}:${path}`, path, nowMs, {
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.result.allowed) {
+    return {
+      service: "jobs",
+      response: jsonResponse({ ok: false, error: "rate_limit_exceeded" }, 429, {
+        "retry-after": String(rl.result.retryAfterSec),
+      }),
+      rateLimit: { limit: rl.result.limit, remaining: rl.result.remaining, resetAtSec: rl.result.resetAtSec },
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   // ── 1. Agentic Jobs MCP Server (JSON-RPC 2.0) ───────────────────────────
   if (path === "/mcp/jobs" && method === "POST") {
     const body = await parseJsonBody(req);
@@ -164,19 +197,33 @@ export async function handleJobsRequest(
     const params = (body.params && typeof body.params === "object"
       ? (body.params as Record<string, unknown>)
       : {}) as Record<string, unknown>;
+    const mcpSessionId = req.headers.get("mcp-session-id") || `jobs-mcp-sess-${ctx.state.seed}`;
+    const mcpHeaders = { "mcp-session-id": mcpSessionId };
 
     if (rpcMethod === "initialize") {
       return {
         service: "jobs",
-        response: jsonResponse({
-          jsonrpc: "2.0",
-          id: rpcId,
-          result: {
-            protocolVersion: "2025-03-26",
-            serverInfo: { name: "thenetwork-jobs-mcp-twin", version: "1.0.0" },
-            capabilities: { tools: {} },
+        response: jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            result: {
+              protocolVersion: strField(params, "protocolVersion", "2025-03-26"),
+              serverInfo: { name: "thenetwork-jobs-mcp-twin", version: "1.0.0" },
+              capabilities: { tools: {} },
+            },
           },
-        }),
+          200,
+          mcpHeaders,
+        ),
+        requestSummary: { rpcMethod },
+      };
+    }
+
+    if (rpcMethod === "notifications/initialized") {
+      return {
+        service: "jobs",
+        response: new Response(null, { status: 202, headers: mcpHeaders }),
         requestSummary: { rpcMethod },
       };
     }
@@ -184,11 +231,15 @@ export async function handleJobsRequest(
     if (rpcMethod === "tools/list") {
       return {
         service: "jobs",
-        response: jsonResponse({
-          jsonrpc: "2.0",
-          id: rpcId,
-          result: { tools: MCP_TOOLS },
-        }),
+        response: jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            result: { tools: MCP_TOOLS },
+          },
+          200,
+          mcpHeaders,
+        ),
         requestSummary: { rpcMethod },
       };
     }
@@ -200,41 +251,54 @@ export async function handleJobsRequest(
         : {}) as Record<string, unknown>;
 
       if (toolName === "search_jobs") {
-        const city = strField(args, "city", "");
-        const keywords = strField(args, "keywords", "") || strField(args, "query", "");
+        const city = strField(args, "location", "") || strField(args, "city", "");
+        const keywords = strField(args, "query", "") || strField(args, "keywords", "") || strField(args, "search_term", "");
         const remote = typeof args.remote === "boolean" ? args.remote : undefined;
         const excludedEmployers = Array.isArray(args.excludedEmployers)
           ? args.excludedEmployers.map((x) => String(x))
           : [];
         const systems = Array.isArray(args.systems) ? args.systems.map((x) => String(x)) : [];
-        const limit = numField(args, "limit", 20);
-        const matched = filterJobs(l2.jobs.values(), {
+        const limit = Math.max(1, Math.min(50, Math.floor(numField(args, "limit", 20))));
+        const page = Math.max(1, Math.floor(numField(args, "page", 1)));
+        const allMatched = filterJobs(l2.jobs.values(), {
           city,
           keywords,
           remote,
           excludedEmployers,
           systems,
-          limit: Math.max(1, Math.min(50, limit)),
-        }).map(formatMcpJob);
+        });
+        const offset = (page - 1) * limit;
+        const matched = allMatched.slice(offset, offset + limit).map(formatMcpJob);
 
-        const payload = { jobs: matched, total: matched.length };
+        const payload = {
+          results: matched,
+          jobs: matched,
+          total: allMatched.length,
+          total_count: allMatched.length,
+          page,
+        };
         return {
           service: "jobs",
-          response: jsonResponse({
-            jsonrpc: "2.0",
-            id: rpcId,
-            result: {
-              content: [{ type: "text", text: JSON.stringify(payload) }],
-              ...payload,
+          response: jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              result: {
+                content: [{ type: "text", text: JSON.stringify(payload) }],
+                structuredContent: payload,
+                ...payload,
+              },
             },
-          }),
+            200,
+            mcpHeaders,
+          ),
           requestSummary: { rpcMethod, toolName, city, keywords },
           responseSummary: { count: matched.length },
         };
       }
 
-      if (toolName === "get_job") {
-        const jobId = strField(args, "jobId", "");
+      if (toolName === "get_job" || toolName === "get_job_details") {
+        const jobId = strField(args, "job_key", "") || strField(args, "jobId", "");
         const job = l2.jobs.get(jobId);
         if (!job) {
           return {
@@ -242,6 +306,7 @@ export async function handleJobsRequest(
             response: jsonResponse(
               { jsonrpc: "2.0", id: rpcId, error: { code: -32602, message: `job not found: ${jobId}` } },
               200,
+              mcpHeaders,
             ),
             requestSummary: { rpcMethod, toolName, jobId },
           };
@@ -249,14 +314,19 @@ export async function handleJobsRequest(
         const formatted = formatMcpJob(job);
         return {
           service: "jobs",
-          response: jsonResponse({
-            jsonrpc: "2.0",
-            id: rpcId,
-            result: {
-              content: [{ type: "text", text: JSON.stringify({ job: formatted }) }],
-              job: formatted,
+          response: jsonResponse(
+            {
+              jsonrpc: "2.0",
+              id: rpcId,
+              result: {
+                content: [{ type: "text", text: JSON.stringify({ job: formatted }) }],
+                structuredContent: { job: formatted },
+                job: formatted,
+              },
             },
-          }),
+            200,
+            mcpHeaders,
+          ),
           requestSummary: { rpcMethod, toolName, jobId },
         };
       }
@@ -370,35 +440,8 @@ export async function handleJobsRequest(
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "greenhouse" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const jobs = matched.map((j, idx) => {
-      const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
-      const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
-      const iso = new Date(j.postedAtMs).toISOString();
-      return {
-        id: numericId,
-        internal_job_id: numericId + 100_000,
-        title: j.title,
-        location: { name: j.location },
-        content: `<p>${j.description}</p>`,
-        absolute_url: j.url,
-        updated_at: iso,
-        first_published: iso,
-        language: "en",
-        departments: [{ name: j.team }],
-        company: j.company,
-        company_name: j.company,
-        data_compliance: [
-          {
-            type: "gdpr",
-            requires_consent: false,
-            requires_processing_consent: false,
-            requires_retention_consent: false,
-            retention_period: null,
-            demographic_data_consent_applies: false,
-          },
-        ],
-      };
-    });
+    const includeContent = url.searchParams.get("content") === "true";
+    const jobs = matched.map((job, index) => greenhouseJob(job, includeContent, index));
     return {
       service: "jobs",
       response: jsonResponse({ jobs, meta: { total: jobs.length } }),
@@ -448,30 +491,7 @@ export async function handleJobsRequest(
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "lever" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const postings = matched.map((j) => ({
-      id: j.id,
-      text: j.title,
-      categories: {
-        location: j.location,
-        allLocations: [j.location],
-        team: j.team,
-        commitment: "Full-time",
-      },
-      country: "US",
-      workplaceType: j.remote ? "remote" : "hybrid",
-      opening: `<p>${j.description}</p>`,
-      openingPlain: j.description,
-      description: `<p>${j.description}</p>`,
-      descriptionPlain: j.description,
-      descriptionBody: `<p>${j.description}</p>`,
-      descriptionBodyPlain: j.description,
-      additional: "",
-      additionalPlain: "",
-      lists: [{ text: "Requirements", content: `<li>${j.description}</li>` }],
-      hostedUrl: j.url,
-      applyUrl: `${j.url}/apply`,
-      createdAt: j.postedAtMs,
-    }));
+    const postings = matched.map((job) => leverPosting(job));
     return {
       service: "jobs",
       response: jsonResponse(postings),
@@ -518,46 +538,11 @@ export async function handleJobsRequest(
   const ashbyMatch = /^\/ats\/ashby\/posting-api\/job-board\/([^/]+)\/?$/.exec(path);
   if (ashbyMatch && method === "GET") {
     const slug = decodeURIComponent(ashbyMatch[1]!).toLowerCase();
-    const includeComp = url.searchParams.get("includeCompensation") !== "false";
+    const includeComp = url.searchParams.get("includeCompensation") === "true";
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "ashby" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const jobs = matched.map((j) => ({
-      id: j.id,
-      title: j.title,
-      location: j.location,
-      department: j.team,
-      team: j.team,
-      employmentType: "FullTime",
-      workplaceType: j.remote ? "Remote" : "Hybrid",
-      isListed: true,
-      address: {
-        postalAddress: {
-          addressLocality: j.location,
-          addressCountry: "US",
-        },
-      },
-      secondaryLocations: [
-        {
-          location: j.location,
-          address: {
-            postalAddress: {
-              addressLocality: j.location,
-              addressCountry: "US",
-            },
-          },
-        },
-      ],
-      descriptionHtml: `<p>${j.description}</p>`,
-      descriptionPlain: j.description,
-      jobUrl: j.url,
-      applyUrl: `${j.url}/application`,
-      publishedAt: new Date(j.postedAtMs).toISOString(),
-      isRemote: j.remote,
-      ...(includeComp && j.compensation
-        ? { compensation: { compensationTierSummary: j.compensation } }
-        : {}),
-    }));
+    const jobs = matched.map((job) => ashbyJob(job, includeComp));
     return {
       service: "jobs",
       response: jsonResponse({ apiVersion: "1", jobs }),
@@ -605,27 +590,43 @@ export async function handleJobsRequest(
   const adzunaMatch = /^\/jobs\/adzuna\/v1\/api\/jobs\/([a-z]{2})\/search\/(\d+)\/?$/i.exec(path);
   if (adzunaMatch && method === "GET") {
     const country = adzunaMatch[1]!.toLowerCase();
+    const page = Math.max(1, Number(adzunaMatch[2] ?? "1") || 1);
     const where = url.searchParams.get("where") ?? "";
     const what = url.searchParams.get("what") ?? "";
     const perPage = Math.max(1, Math.min(50, Number(url.searchParams.get("results_per_page") ?? "20") || 20));
-    const matched = filterJobs(l2.jobs.values(), {
+    const allMatched = filterJobs(l2.jobs.values(), {
       city: where,
       keywords: what,
-      limit: perPage,
+      limit: 200,
     });
-    const results = matched.map((j) => ({
-      id: j.id,
-      title: j.title,
-      company: { display_name: j.company },
-      location: { display_name: j.location },
-      description: j.description,
-      redirect_url: j.url,
-      created: new Date(j.postedAtMs).toISOString(),
-    }));
+    const offset = (page - 1) * perPage;
+    const matched = allMatched.slice(offset, offset + perPage);
+    const results = matched.map((j, idx) => {
+      const digits = j.id.replace(/\D+/g, "");
+      const adId = digits.length >= 6 ? digits : String(5100000 + offset + idx + 1);
+      return {
+        id: j.id,
+        title: j.title,
+        company: { display_name: j.company },
+        location: { display_name: j.location, area: [country.toUpperCase(), j.location] },
+        category: { tag: "it-jobs", label: "IT Jobs" },
+        description: j.description,
+        redirect_url: `https://www.adzuna.com/land/ad/${adId}?se=twin_${country}&utm_medium=api&utm_source=thenetwork`,
+        created: new Date(j.postedAtMs).toISOString(),
+        salary_min: 120_000,
+        salary_max: 185_000,
+        salary_is_predicted: "0",
+      };
+    });
     return {
       service: "jobs",
-      response: jsonResponse({ count: results.length, results }),
-      requestSummary: { provider: "adzuna", country, where, what },
+      response: jsonResponse({
+        __CLASS__: "Adzuna::API::Response::JobSearchResults",
+        count: allMatched.length,
+        mean: 152_500,
+        results,
+      }),
+      requestSummary: { provider: "adzuna", country, page, where, what },
       responseSummary: { count: results.length },
     };
   }
@@ -761,6 +762,15 @@ export async function handleJobsRequest(
       updatedAtMs: nowMs,
     };
     l2.jobApplications.push(appRec);
+    if (ctx.state.livingWorld.isEnabled()) {
+      ctx.state.livingWorld.onWorkSubmission({
+        platform: "ats",
+        targetId: jobId,
+        contactIdentifier: strField(body, "recruiterIdentifier") || appRec.candidateEmail || jobId,
+        message: appRec.note,
+        nowMs,
+      });
+    }
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "application.submitted", {
       platform: "greenhouse",
       application: appRec,
@@ -992,7 +1002,7 @@ export async function handleJobsRequest(
 
   if (path === "/jobs/hn/api/v1/comments" && method === "POST") {
     const body = await parseJsonBody(req);
-    const objectID = ctx.registry.nextId(ctx.state, "hn_cmt");
+    const objectID = String(44_000_000 + l2.hnComments.size);
     const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
     const city = (cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc");
     const threadKind = strField(body, "threadKind", "hiring") === "seeking" ? "seeking" : "hiring";
@@ -1021,71 +1031,12 @@ export async function handleJobsRequest(
     (path === "/jobs/hn/api/v1/search_by_date" || path === "/jobs/hn/api/v1/search") &&
     method === "GET"
   ) {
-    const query = (url.searchParams.get("query") ?? "").trim();
-    const hitsPerPage = Math.max(1, Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? "10") || 10));
-    const qLower = query.toLowerCase();
-    const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
-    const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
-    const tokens = qLower
-      .replace(/who(?:'s| is)? hiring|who wants to be hired/g, " ")
-      .split(/[\s,]+/)
-      .filter((t) => t.length >= 2);
-    const allComments = [...l2.hnComments.values()];
-    const byKind = wantsSeeking
-      ? allComments.filter((c) => c.threadKind === "seeking")
-      : wantsHiring
-        ? allComments.filter((c) => c.threadKind === "hiring")
-        : allComments;
-    const matched = byKind.filter((c) => {
-      if (tokens.length === 0) return true;
-      const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
-      return tokens.some((t) => hay.includes(t));
-    });
-    const chosen = (matched.length > 0 ? matched : byKind).slice(0, hitsPerPage);
-    const hits = chosen.map((c) => {
-      const iso = new Date(c.createdAtMs).toISOString();
-      return {
-        objectID: c.objectID,
-        story_id: c.storyId,
-        story_title: c.storyTitle,
-        title: c.title,
-        author: c.author,
-        comment_text: c.commentText,
-        url: c.url,
-        points: c.points,
-        num_comments: 1,
-        children: [c.storyId],
-        created_at_i: Math.floor(c.createdAtMs / 1000),
-        created_at: iso,
-        updated_at: iso,
-        _tags: ["comment", `author_${c.author}`, `story_${c.storyId}`],
-        _highlightResult: {
-          author: { value: c.author, matchLevel: "none", matchedWords: [] },
-          title: { value: c.title, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
-          story_text: { value: c.commentText, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
-          url: { value: c.url, matchLevel: "none", matchedWords: [] },
-        },
-      };
-    });
+    const payload = buildHnAlgoliaSearchPayload([...l2.hnComments.values()], url);
     return {
       service: "jobs",
-      response: jsonResponse({
-        hits,
-        nbHits: hits.length,
-        page: 0,
-        nbPages: 1,
-        hitsPerPage,
-        exhaustiveNbHits: true,
-        exhaustiveTypo: true,
-        exhaustive: { nbHits: true, typo: true },
-        query,
-        params: url.search.replace(/^\?/, ""),
-        processingTimeMS: 1,
-        serverTimeMS: 1,
-        processingTimingsMS: { _request: { roundTrip: 1 }, fetch: { query: 1, scanning: 0, total: 1 }, total: 1 },
-      }),
-      requestSummary: { provider: "hn_algolia", query },
-      responseSummary: { count: hits.length },
+      response: jsonResponse(payload),
+      requestSummary: { provider: "hn_algolia", query: payload.query },
+      responseSummary: { count: payload.hits.length },
     };
   }
 
