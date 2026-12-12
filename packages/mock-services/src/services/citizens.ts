@@ -883,6 +883,7 @@ function recordInboundAgentMail(
   const nowMs = ctx.registry.clock.now();
   const id = ctx.registry.nextId(ctx.state, "am_in");
   const inboxId = to.includes("@") ? to.split("@")[0]! : "inbox";
+  const parentThreadId = opts.inReplyTo ? ctx.state.emailMessages.get(opts.inReplyTo)?.threadId : undefined;
   const rec: EmailMessageRecord = {
     id,
     provider: "agentmail",
@@ -895,7 +896,7 @@ function recordInboundAgentMail(
     direction: "inbound",
     ...(opts.autoReply ? { autoReply: true } : {}),
     ...(opts.headers ? { headers: opts.headers } : {}),
-    ...(opts.inReplyTo ? { inReplyTo: opts.inReplyTo } : {}),
+    ...(opts.inReplyTo ? { inReplyTo: opts.inReplyTo, threadId: parentThreadId ?? opts.inReplyTo } : {}),
     opened: false,
     clicked: false,
     createdAtMs: nowMs,
