@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classify } from "../src/classify.ts";
+import { classify, isPitchSlapMessage } from "../src/classify.ts";
 
 describe("third-party sales_spam disclosure classification", () => {
   test("classifies multi-sentence third-party sales reports with follow-up CTA words as disclosure", () => {
@@ -45,6 +45,19 @@ describe("third-party sales_spam disclosure classification", () => {
       expect(classified.abuse, text).toContain("sales_spam");
       expect(classified.risk, text).toBe(expectedRisk);
       expect(classified.disclosure, text).toBeUndefined();
+    }
+    });
+
+  test("does not flag negated pitch phrases as pitch-slapping", () => {
+    const rows: Array<[string, boolean]> = [
+      ["I'm not selling my services.", false],
+      ["I'm not asking you to book a demo.", false],
+      ["I'm not looking for clients.", false],
+      ["Book a demo with me.", true],
+      ["I'm not selling my services, but book a demo with me.", true],
+    ];
+    for (const [text, expected] of rows) {
+      expect(isPitchSlapMessage(text), text).toBe(expected);
     }
   });
 });
