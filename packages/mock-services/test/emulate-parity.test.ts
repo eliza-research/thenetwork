@@ -88,6 +88,55 @@ function standaloneTarget(fleet: TwinFleet, service: string, route: string, capt
   }
 }
 
+it("loads emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
+  const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
+  expect(manifest.version).toBe(1);
+  expect(manifest.entries.length).toBeGreaterThanOrEqual(50);
+
+  // Ensure zero overlapping service vs alias collisions across the manifest
+  const serviceIds = new Set(manifest.entries.map((e) => e.service));
+  const aliasCollisions: string[] = [];
+  for (const entry of manifest.entries) {
+    for (const alias of entry.aliases ?? []) {
+      if (serviceIds.has(alias)) {
+        aliasCollisions.push(`${entry.service}.aliases contains ${alias}`);
+      }
+    }
+  }
+  expect(aliasCollisions).toEqual([]);
+
+  const status = resolveManifestStatus(REPO_ROOT, manifest, DEFAULT_MANIFEST_PATH);
+  expect(status.exists).toBe(true);
+  expect(status.summary.stale).toBe(0);
+  expect(status.entries.filter((e) => e.missingFiles.length > 0)).toEqual([]);
+
+  const repoAudit = auditThenetworkExternalServices(REPO_ROOT);
+  expect(repoAudit.ok).toBe(true);
+  expect(repoAudit.uncovered).toEqual([]);
+  expect(repoAudit.covered.length).toBeGreaterThanOrEqual(55);
+  const coveredNames = new Set(repoAudit.covered.map((c) => c.service));
+  for (const mustDetect of ["cf-access", "webhooks-sink", "indeed", "openstreetmap"]) {
+    expect(coveredNames.has(mustDetect), `expected audit to detect ${mustDetect}`).toBe(true);
+  }
+
+  // Negative test: verify an uncovered external service IS caught
+  const scratch = mkdtempSync(path.join(tmpdir(), "emulate-audit-neg-"));
+  try {
+    mkdirSync(path.join(scratch, "packages/sample/src"), { recursive: true });
+    writeFileSync(
+      path.join(scratch, "packages/sample/src/client.ts"),
+      `export const ENDPOINT = "https://api.uncoveredvendor.io/v1/ping";\nexport const KEY = process.env.UNCOVERED_VENDOR_API_KEY;\n`,
+    );
+    const negAudit = auditThenetworkExternalServices(scratch, {
+      scanDirs: ["packages/sample/src"],
+    });
+    expect(negAudit.ok).toBe(false);
+    expect(negAudit.uncovered.map((u) => u.service).sort()).toEqual(["uncovered-vendor", "uncoveredvendor"]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 describe("vibestack/emulate control plane, namespace isolation, bug fixes, and parity contracts", () => {
   let mock: MockServicesServer;
   let standalone: TwinFleet;
@@ -807,55 +856,6 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       expect(fleet.traffic("llm").length).toBe(0);
     } finally {
       await fleet.stop();
-    }
-  });
-
-  it("loads emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
-    const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
-    expect(manifest.version).toBe(1);
-    expect(manifest.entries.length).toBeGreaterThanOrEqual(50);
-
-    // Ensure zero overlapping service vs alias collisions across the manifest
-    const serviceIds = new Set(manifest.entries.map((e) => e.service));
-    const aliasCollisions: string[] = [];
-    for (const entry of manifest.entries) {
-      for (const alias of entry.aliases ?? []) {
-        if (serviceIds.has(alias)) {
-          aliasCollisions.push(`${entry.service}.aliases contains ${alias}`);
-        }
-      }
-    }
-    expect(aliasCollisions).toEqual([]);
-
-    const status = resolveManifestStatus(REPO_ROOT, manifest, DEFAULT_MANIFEST_PATH);
-    expect(status.exists).toBe(true);
-    expect(status.summary.stale).toBe(0);
-    expect(status.entries.filter((e) => e.missingFiles.length > 0)).toEqual([]);
-
-    const repoAudit = auditThenetworkExternalServices(REPO_ROOT);
-    expect(repoAudit.ok).toBe(true);
-    expect(repoAudit.uncovered).toEqual([]);
-    expect(repoAudit.covered.length).toBeGreaterThanOrEqual(55);
-    const coveredNames = new Set(repoAudit.covered.map((c) => c.service));
-    for (const mustDetect of ["cf-access", "webhooks-sink", "indeed", "openstreetmap"]) {
-      expect(coveredNames.has(mustDetect), `expected audit to detect ${mustDetect}`).toBe(true);
-    }
-
-    // Negative test: verify an uncovered external service IS caught
-    const scratch = mkdtempSync(path.join(tmpdir(), "emulate-audit-neg-"));
-    try {
-      mkdirSync(path.join(scratch, "packages/sample/src"), { recursive: true });
-      writeFileSync(
-        path.join(scratch, "packages/sample/src/client.ts"),
-        `export const ENDPOINT = "https://api.uncoveredvendor.io/v1/ping";\nexport const KEY = process.env.UNCOVERED_VENDOR_API_KEY;\n`,
-      );
-      const negAudit = auditThenetworkExternalServices(scratch, {
-        scanDirs: ["packages/sample/src"],
-      });
-      expect(negAudit.ok).toBe(false);
-      expect(negAudit.uncovered.map((u) => u.service).sort()).toEqual(["uncovered-vendor", "uncoveredvendor"]);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
     }
   });
 

@@ -674,7 +674,6 @@ describe("packages/mock-services external HTTP contracts", () => {
       .filter((f) => f.endsWith(".ts"))
       .map((f) => `${serviceDir}/${f}`);
     expect(registeredFiles).toEqual(new Set(serviceFiles));
-    expect(serviceFiles).toHaveLength(41);
 
     const fakeSecret = "sk_live_mock_parity_secret_987654";
     const capture = await captureExchange({

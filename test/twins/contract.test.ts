@@ -216,6 +216,37 @@ const SAMPLE_REVIEW_PACKET = (rubric: "adult" | "minor"): ReviewPacket => ({
   packetHash: "b".repeat(64),
 });
 
+test("emulators/manifest.json passes readManifest, manifestStatus, and auditExternalServices", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..", "..");
+  const manifest = readManifest(repoRoot);
+  const status = manifestStatus(repoRoot);
+
+  expect(status.exists).toBe(true);
+  expect(status.summary.stale).toBe(0);
+  expect(status.entries.length).toBeGreaterThanOrEqual(30);
+
+  const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
+  const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => `test/twins/services/${f}`);
+  const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => `packages/mock-services/src/services/${f}`);
+
+  for (const file of [...twinFiles, ...mockFiles]) {
+    expect(registeredFiles.has(file)).toBe(true);
+  }
+  for (const entry of status.entries) {
+    expect(entry.missingFiles).toEqual([]);
+    expect(entry.contractHash).toBe(entry.currentContractHash);
+    expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
+  }
+
+  const audit = auditExternalServices(repoRoot);
+  expect(audit.uncovered).toEqual([]);
+  expect(audit.ok).toBe(true);
+});
+
 describe("External Service Digital Twin Fleet contract fidelity", () => {
   let clock: SimClock;
   let fleet: TwinFleet;
@@ -1869,36 +1900,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     }
   });
 
-  test("emulators/manifest.json passes readManifest, manifestStatus, auditExternalServices, assertNoSecrets, and diffShapes", async () => {
-    const repoRoot = path.resolve(import.meta.dirname, "..", "..");
-    const manifest = readManifest(repoRoot);
-    const status = manifestStatus(repoRoot);
-
-    expect(status.exists).toBe(true);
-    expect(status.summary.stale).toBe(0);
-    expect(status.entries.length).toBeGreaterThanOrEqual(30);
-
-    const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
-    const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
-      .filter((f) => f.endsWith(".ts"))
-      .map((f) => `test/twins/services/${f}`);
-    const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
-      .filter((f) => f.endsWith(".ts"))
-      .map((f) => `packages/mock-services/src/services/${f}`);
-
-    for (const file of [...twinFiles, ...mockFiles]) {
-      expect(registeredFiles.has(file)).toBe(true);
-    }
-    for (const entry of status.entries) {
-      expect(entry.missingFiles).toEqual([]);
-      expect(entry.contractHash).toBe(entry.currentContractHash);
-      expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
-    }
-
-    const audit = auditExternalServices(repoRoot);
-    expect(audit.uncovered).toEqual([]);
-    expect(audit.ok).toBe(true);
-
+  test("the Blooio capture redacts the bearer and matches the twin response", async () => {
     const capture = await captureExchange({
       method: "GET",
       url: `${fleet.blooio.server.origin}/v4/me`,

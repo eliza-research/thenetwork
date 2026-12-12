@@ -16,9 +16,16 @@ interface VerifyRequest {
 
 function pending(request: VerifyRequest, to: string, sid?: string) {
   const { state, accountSid, serviceSid, nowMs } = request;
-  const record = sid
-    ? state.bySid.get(sid)
-    : state.records.findLast(r => r.to === to && r.serviceSid === serviceSid && r.accountSid === accountSid);
+  let record = sid ? state.bySid.get(sid) : undefined;
+  if (!sid) {
+    for (let i = state.records.length - 1; i >= 0; i--) {
+      const item = state.records[i]!;
+      if (item.to === to && item.serviceSid === serviceSid && item.accountSid === accountSid) {
+        record = item;
+        break;
+      }
+    }
+  }
   if (!record || record.accountSid !== accountSid || record.serviceSid !== serviceSid || record.status !== "pending") {
     return;
   }
