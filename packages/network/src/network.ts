@@ -12995,9 +12995,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       return reply(GIG_COPY.scamBlocked);
     }
 
+    const parsed = parseGigPosting(body);
+    const editsHome = parsed.privateHome !== undefined && parsed.privateHome !== !!waiting?.privateHome;
     if (waiting && !isGigCommand(body)) {
       const yn = this.yesNoOf(body);
-      if (waiting.ready && yn === "yes") {
+      if (waiting.ready && yn === "yes" && !editsHome) {
         clear();
         const now = this.now();
         const gig: GigPosting = {
@@ -13031,7 +13033,6 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
     }
 
-    const parsed = parseGigPosting(body);
     const plainTitle = !parsed.title && !waiting?.title && waiting?.asked === "title"
       ? body.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "").toLowerCase().slice(0, 60)
       : undefined;
@@ -13049,11 +13050,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(parsed.skills?.length ? { skills: [...new Set([...(waiting?.skills ?? []), ...parsed.skills])] } : {}),
       ...(parsed.slots !== undefined ? { slots: parsed.slots } : {}),
       ...(parsed.turnaround ? { turnaround: parsed.turnaround } : {}),
-      ...(parsed.privateHome ? { privateHome: true } : {}),
+      ...(parsed.privateHome !== undefined ? { privateHome: parsed.privateHome } : {}),
     };
     const isInlineEdit = Boolean(
       waiting?.ready
-      && (parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
+      && (editsHome || parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
     );
     const asks = isInlineEdit ? (waiting?.asks ?? 1) : (waiting?.asks ?? 0) + 1;
     const missingTitle = !merged.title;
