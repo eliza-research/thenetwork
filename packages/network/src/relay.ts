@@ -201,21 +201,26 @@ export class RelayDesk {
     const live = eligible ? matches.filter(eligible) : matches;
     const selected = matchId !== undefined;
     const candidate = selected ? live.find(m => m.id === matchId) : live[0];
-    let liveCount = live.length;
-    if (targetName !== undefined && candidate) {
-      const name = foldRelayName(targetName);
-      const recipient = counterpart(candidate, from);
-      const firstName = this.host.member(recipient)?.firstName;
-      if (!relayTextRecipientAllowed(true, firstName !== undefined && foldRelayName(firstName) === name)) return { choice: "RelayToNoMatch" };
-      if (!selected) {
-        const people = new Set(live.map(match => counterpart(match, from)));
-        const otherHasName = [...people].some(id => id !== recipient && foldRelayName(this.host.member(id)?.firstName ?? "") === name);
-        if (relayNameCollisionRefuses(selected, otherHasName)) return { choice: "RelayAmbiguousName" };
-        // A name can select the newest match only when all of the live matches refer to the same person.
-        liveCount = people.size;
+    if (targetName !== undefined) {
+      const name = foldRelayName(targetName.trim());
+      const named = name
+        ? live.filter(match => {
+            const firstName = this.host.member(counterpart(match, from))?.firstName;
+            return firstName !== undefined && foldRelayName(firstName) === name;
+          })
+        : [];
+      if (selected) {
+        // A named, selected match must be the match that name identifies.
+        if (candidate && !named.some(match => match.id === candidate.id)) return { choice: "RelayToNoMatch" };
+      } else {
+        if (!relayTextRecipientAllowed(true, named.length > 0)) return { choice: "RelayToNoMatch" };
+        const people = new Set(named.map(match => counterpart(match, from)));
+        if (relayNameCollisionRefuses(selected, people.size > 1)) return { choice: "RelayAmbiguousName" };
+        // A name identifies one recipient: their newest live match (live is newest-first).
+        return { choice: "RelayToNamedMatch", match: named[0] };
       }
     }
-    const choice = relayTarget(liveCount, selected, candidate !== undefined);
+    const choice = relayTarget(live.length, selected, candidate !== undefined);
     const match = choice === "RelayToNamedMatch" || choice === "RelayToOnlyMatch" ? candidate : undefined;
     return match ? { choice, match } : { choice };
   }
