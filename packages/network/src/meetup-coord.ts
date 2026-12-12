@@ -235,6 +235,19 @@ function hasCurrentFirstPersonArrival(text: string): boolean {
 const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s*-\s*(\d{1,3}))?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
 const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
 
+/** Spelled-out amounts ("ten minutes") read as their digits, so the existing arrival grammar applies unchanged. Only a word directly before a time unit (or "and a half") is rewritten. */
+const ARRIVAL_WORD_NUMBERS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25,
+  thirty: 30, "thirty-five": 35, "thirty five": 35, forty: 40, "forty-five": 45, "forty five": 45,
+  fifty: 50, "fifty-five": 55, "fifty five": 55,
+};
+const ARRIVAL_WORD_NUMBER_RX = /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty(?:[- ]five)?|thirty(?:[- ]five)?|forty(?:[- ]five)?|fifty(?:[- ]five)?)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?half))/gi;
+
+function normalizeArrivalWords(text: string): string {
+  return text.replace(ARRIVAL_WORD_NUMBER_RX, word => String(ARRIVAL_WORD_NUMBERS[word.toLowerCase()] ?? word));
+}
+
 function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | undefined {
   const durations = [...text.matchAll(ETA_RX)];
   let linked: RegExpMatchArray | undefined;
@@ -320,7 +333,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
-  const t = normalizeArrivalText(raw);
+  const t = normalizeArrivalWords(normalizeArrivalText(raw));
 
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
