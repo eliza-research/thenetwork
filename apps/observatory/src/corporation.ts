@@ -3,6 +3,7 @@ import {
   AutonomousCorporation,
   DEFAULT_AI_DISCLOSURE_TEXT,
   DEFAULT_PURPOSE_TRUST_CLAUSES,
+  handleNtwrkWorkPortalRequest,
   MAX_DP_EPSILON,
   ageFromBirthDate,
   d14RetentionDays,
@@ -1052,6 +1053,22 @@ export class ObservatoryCorporationRuntime {
       hasVerifiedIrlOrWork: input.hasVerifiedIrlOrWork,
       delegatedVoteBps: input.delegatedVoteBps,
       choice: input.choice,
+    });
+  }
+
+  /**
+   * Handles enterprise `ntwrk.work` / `Network Talent` hiring portal requests
+   * (Phase 1A flat SaaS vs Phase 1B NY DCWP licensed placement, payment-blind role intake,
+   * NYC LL 144 10-business-day notice/opt-out, and anonymized four-fifths bias-audit export).
+   */
+  handleHiringPortalRequest(input: {
+    method: string;
+    path: string;
+    headers?: Record<string, string | undefined>;
+    body?: unknown;
+  }) {
+    return handleNtwrkWorkPortalRequest(this.corporation.hiring, input, {
+      basePath: "/api/corporation/hiring",
     });
   }
 
