@@ -19,3 +19,12 @@ test("existing gig turnarounds are unchanged", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn $50/hr, in 12 days").turnaround).toBeUndefined();
   expect(parseGigPosting("post a gig: need a mover in Brooklyn $50/hr").turnaround).toBeUndefined();
 });
+
+test("48-hour pay, history and work hours do not set a deadline", () => {
+  expect(parseGigPosting("need a mover, paid within 48 hours, flexible").turnaround).toBe("flexible");
+  expect(parseGigPosting("need a mover, payment in 2 days").turnaround).toBeUndefined();
+  expect(parseGigPosting("need a mover, not within two days, this weekend").turnaround).toBe("this_week");
+  expect(parseGigPosting("need a mover, posted 48 hours ago").turnaround).toBeUndefined();
+  expect(parseGigPosting("need a mover, 48 hours a week").turnaround).toBeUndefined();
+  expect(parseGigPosting("need a mover within 48 hrs, paid in two days").turnaround).toBe("48h");
+});
