@@ -19,7 +19,11 @@ export function toE164(raw: string): string | null {
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
-  let digits = s.replace(/\D/g, "");
+  // "+44 (0)20 ..." writes the domestic trunk 0 in parentheses after the
+  // country code. It is not part of the international number: keeping it
+  // keys (and dials) a different number, +44020... instead of +4420....
+  const body = plus ? s.replace(/\(\s*0\s*\)/, "") : s;
+  let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
   let out: string;
