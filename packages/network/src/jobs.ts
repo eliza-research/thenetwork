@@ -310,7 +310,7 @@ export function parsePosting(body: string): PostingDraft {
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
-  const sponsorText = t.replace(/\b(?:no (?:visa )?sponsorship(?: available)?|(?:visa )?sponsorship (?:is )?(?:not|no longer) (?:available|provided|offered)) for (?!(?:this|the) (?:role|position|job|posting)\b)[^,.;]+/gi, " ");
+  const sponsorText = t.replace(/(?:\b(?:no (?:visa )?sponsorship(?: available)?|(?:visa )?sponsorship (?:is )?(?:(?:not|no longer) (?:available|provided|offered)|unavailable)|(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not|never) (?:(?:offer|provide) (?:visa )?sponsorship|sponsor)|(?:not|no longer|never) (?:offering|providing) (?:visa )?sponsorship)|n't (?:offering|providing) (?:visa )?sponsorship)(?: for (?!(?:this|the) (?:role|position|job|posting|opening)\b)[^,.;]+|\s+(?:interns?|contractors?|students?|freelancers?|consultants?|temporary workers?|part[- ]timers?)\b[^,.;]*)/gi, " ");
   if (sponsorText.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
   else if (SPONSORSHIP_OFFER.test(sponsorText)) d.sponsors = true;
   const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");

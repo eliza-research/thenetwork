@@ -10,3 +10,12 @@ test("a general sponsorship refusal or offer is unchanged", () => {
   expect(parsePosting("hiring a data analyst, $90k-$120k, remote, no sponsorship available").sponsors).toBe(false);
   expect(parsePosting("hiring a data analyst, $90k-$120k, remote, sponsorship available").sponsors).toBe(true);
 });
+
+test("scoped refusals in other refusal forms, and this-opening scope", () => {
+  const base = "hiring a data analyst, $90k-$120k, remote, sponsorship available, ";
+  expect(parsePosting(base + "sponsorship unavailable for interns").sponsors).toBe(true);
+  expect(parsePosting(base + "we don't sponsor interns").sponsors).toBe(true);
+  expect(parsePosting(base + "cannot provide sponsorship for interns").sponsors).toBe(true);
+  expect(parsePosting(base + "we aren't offering sponsorship for interns").sponsors).toBe(true);
+  expect(parsePosting("hiring a data analyst, $90k-$120k, remote, sponsorship available for some teams, no sponsorship for this opening").sponsors).toBe(false);
+});
