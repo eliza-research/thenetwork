@@ -210,6 +210,11 @@ export class MarketingAnalyticsRuntime {
   private readonly liveOutreach: Array<OutreachTelemetryRecord & { _messageId?: string }> = [];
   private readonly liveMembers = new Map<string, MemberLifecycleRecord>();
   private safetyHydrated = false;
+  private safetyRollupHydrated = false;
+  private safetyRuntimeHydrated = false;
+  private safetyHydration: Promise<void> | null = null;
+  private readonly pendingSafety: SafetyInvariantCounters = { canaryLeaks: 0, teenViolationContacts: 0, crossAppLeaks: 0, unverifiedAdultPayouts: 0 };
+  private pendingSafetyExtra = 0;
   private readonly safetyCounters: SafetyInvariantCounters = {
     canaryLeaks: 0,
     teenViolationContacts: 0,
@@ -301,40 +306,28 @@ export class MarketingAnalyticsRuntime {
 
   private async hydrateSafetyCounters(): Promise<void> {
     if (this.safetyHydrated) return;
-    await this.hydrateFromStore();
+    this.safetyHydration ??= this.hydrateFromStore().then(() => undefined).finally(() => { this.safetyHydration = null; });
+    await this.safetyHydration;
   }
 
   async hydrateFromStore(): Promise<{ safetyCountersRestored: boolean }> {
-    this.safetyHydrated = true;
+    if (this.safetyHydrated) return { safetyCountersRestored: false };
     let restored = false;
     const readCount = (val: unknown): number =>
       typeof val === "number" && Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
 
-    if (typeof this.store.getAnalyticsRollup === "function") {
+    if (typeof this.store.getAnalyticsRollup !== "function") this.safetyRollupHydrated = true;
+    if (!this.safetyRollupHydrated && typeof this.store.getAnalyticsRollup === "function") {
       try {
         const existing = await this.store.getAnalyticsRollup(SAFETY_ROLLUP_KEY);
+        this.safetyRollupHydrated = true;
         if (existing?.metrics) {
           const m = existing.metrics;
-          this.safetyCounters.canaryLeaks = Math.max(
-            this.safetyCounters.canaryLeaks,
-            readCount(m.canaryLeaks),
-          );
-          this.safetyCounters.teenViolationContacts = Math.max(
-            this.safetyCounters.teenViolationContacts,
-            readCount(m.teenViolationContacts),
-          );
-          this.safetyCounters.crossAppLeaks = Math.max(
-            this.safetyCounters.crossAppLeaks,
-            readCount(m.crossAppLeaks),
-          );
-          this.safetyCounters.unverifiedAdultPayouts = Math.max(
-            this.safetyCounters.unverifiedAdultPayouts,
-            readCount(m.unverifiedAdultPayouts),
-          );
-          this.extraSafetyViolations = Math.max(
-            this.extraSafetyViolations,
-            readCount(m.extraSafetyViolations),
-          );
+          this.safetyCounters.canaryLeaks = Math.max(this.safetyCounters.canaryLeaks - this.pendingSafety.canaryLeaks, readCount(m.canaryLeaks)) + this.pendingSafety.canaryLeaks;
+          this.safetyCounters.teenViolationContacts = Math.max(this.safetyCounters.teenViolationContacts - this.pendingSafety.teenViolationContacts, readCount(m.teenViolationContacts)) + this.pendingSafety.teenViolationContacts;
+          this.safetyCounters.crossAppLeaks = Math.max(this.safetyCounters.crossAppLeaks - this.pendingSafety.crossAppLeaks, readCount(m.crossAppLeaks)) + this.pendingSafety.crossAppLeaks;
+          this.safetyCounters.unverifiedAdultPayouts = Math.max(this.safetyCounters.unverifiedAdultPayouts - this.pendingSafety.unverifiedAdultPayouts, readCount(m.unverifiedAdultPayouts)) + this.pendingSafety.unverifiedAdultPayouts;
+          this.extraSafetyViolations = Math.max(this.extraSafetyViolations - this.pendingSafetyExtra, readCount(m.extraSafetyViolations)) + this.pendingSafetyExtra;
           restored = true;
         }
       } catch {
@@ -342,35 +335,31 @@ export class MarketingAnalyticsRuntime {
       }
     }
 
-    const saved = await this.store
-      .getRuntimeState<Partial<SafetyInvariantCounters> & { extraSafetyViolations?: number }>(
-        "analytics:safety_counters",
-      )
-      .catch(() => null);
+    let saved: (Partial<SafetyInvariantCounters> & { extraSafetyViolations?: number }) | null = null;
+    if (!this.safetyRuntimeHydrated) {
+      try {
+        saved = await this.store.getRuntimeState<Partial<SafetyInvariantCounters> & { extraSafetyViolations?: number }>("analytics:safety_counters");
+        this.safetyRuntimeHydrated = true;
+      } catch {
+        saved = null;
+      }
+    }
     if (saved && typeof saved === "object") {
-      this.safetyCounters.canaryLeaks = Math.max(
-        this.safetyCounters.canaryLeaks,
-        readCount(saved.canaryLeaks),
-      );
-      this.safetyCounters.teenViolationContacts = Math.max(
-        this.safetyCounters.teenViolationContacts,
-        readCount(saved.teenViolationContacts),
-      );
-      this.safetyCounters.crossAppLeaks = Math.max(
-        this.safetyCounters.crossAppLeaks,
-        readCount(saved.crossAppLeaks),
-      );
-      this.safetyCounters.unverifiedAdultPayouts = Math.max(
-        this.safetyCounters.unverifiedAdultPayouts,
-        readCount(saved.unverifiedAdultPayouts),
-      );
-      this.extraSafetyViolations = Math.max(
-        this.extraSafetyViolations,
-        readCount(saved.extraSafetyViolations),
-      );
+      this.safetyCounters.canaryLeaks = Math.max(this.safetyCounters.canaryLeaks - this.pendingSafety.canaryLeaks, readCount(saved.canaryLeaks)) + this.pendingSafety.canaryLeaks;
+      this.safetyCounters.teenViolationContacts = Math.max(this.safetyCounters.teenViolationContacts - this.pendingSafety.teenViolationContacts, readCount(saved.teenViolationContacts)) + this.pendingSafety.teenViolationContacts;
+      this.safetyCounters.crossAppLeaks = Math.max(this.safetyCounters.crossAppLeaks - this.pendingSafety.crossAppLeaks, readCount(saved.crossAppLeaks)) + this.pendingSafety.crossAppLeaks;
+      this.safetyCounters.unverifiedAdultPayouts = Math.max(this.safetyCounters.unverifiedAdultPayouts - this.pendingSafety.unverifiedAdultPayouts, readCount(saved.unverifiedAdultPayouts)) + this.pendingSafety.unverifiedAdultPayouts;
+      this.extraSafetyViolations = Math.max(this.extraSafetyViolations - this.pendingSafetyExtra, readCount(saved.extraSafetyViolations)) + this.pendingSafetyExtra;
       restored = true;
     }
 
+    this.safetyHydrated = this.safetyRollupHydrated && this.safetyRuntimeHydrated;
+    const pendingTotal = this.pendingSafetyExtra + Object.values(this.pendingSafety).reduce((sum, n) => sum + n, 0);
+    if (this.safetyHydrated && pendingTotal > 0) {
+      for (const key of Object.keys(this.pendingSafety) as Array<keyof SafetyInvariantCounters>) this.pendingSafety[key] = 0;
+      this.pendingSafetyExtra = 0;
+      this.persistSafetyCounters();
+    }
     if (restored) {
       this.invalidateCache();
     }
@@ -421,12 +410,12 @@ export class MarketingAnalyticsRuntime {
     delta = 1,
   ): void {
     const n = Math.max(1, Math.floor(delta));
-    if (kind === "canary_leak") this.safetyCounters.canaryLeaks += n;
-    else if (kind === "teen_violation") this.safetyCounters.teenViolationContacts += n;
-    else if (kind === "cross_app_leak") this.safetyCounters.crossAppLeaks += n;
-    else if (kind === "unverified_adult_payout") this.safetyCounters.unverifiedAdultPayouts += n;
-    else this.extraSafetyViolations += n;
-    this.persistSafetyCounters();
+    if (kind === "canary_leak") { this.safetyCounters.canaryLeaks += n; if (!this.safetyHydrated) this.pendingSafety.canaryLeaks += n; }
+    else if (kind === "teen_violation") { this.safetyCounters.teenViolationContacts += n; if (!this.safetyHydrated) this.pendingSafety.teenViolationContacts += n; }
+    else if (kind === "cross_app_leak") { this.safetyCounters.crossAppLeaks += n; if (!this.safetyHydrated) this.pendingSafety.crossAppLeaks += n; }
+    else if (kind === "unverified_adult_payout") { this.safetyCounters.unverifiedAdultPayouts += n; if (!this.safetyHydrated) this.pendingSafety.unverifiedAdultPayouts += n; }
+    else { this.extraSafetyViolations += n; if (!this.safetyHydrated) this.pendingSafetyExtra += n; }
+    if (this.safetyHydrated) this.persistSafetyCounters();
     this.invalidateCache();
   }
 
