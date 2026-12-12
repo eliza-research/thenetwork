@@ -143,6 +143,16 @@ test("explicit attendance estimates and inventory counts do not impose an age li
   expect(listedEventMinimumAge({ title: "Rally expecting 80+ participants" })).toBe(0);
 });
 
+test("inventory and attendance counts still impose no age limit when the field continues past them", () => {
+  expect(listedEventMinimumAge({ title: "Festival with 40+ food trucks on site", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Market with 15+ stalls and 40+ food trucks", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Concert expecting 100+ participants tonight", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Raffle with 100+ raffle prizes tonight", tags: ["social"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Zine fest with 50+ pages of comics", tags: ["books"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Market, 15+ stalls, open late", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Ages 21+ with 40+ food trucks on site", tags: ["food"] })).toBe(21);
+});
+
 test("an ambiguous count cannot make a restricted event available to a minor", () => {
   for (const [title, age] of [
     ["Singles meetup with 25+ singles", 25],
