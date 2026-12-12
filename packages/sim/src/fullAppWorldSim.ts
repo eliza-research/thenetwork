@@ -109,8 +109,8 @@ import {
   mintCfAccessJwt,
   setTwinVenueStatus,
   TwinExternalLeakError,
-  type MockTrafficEntry,
   type SimulationModeRuntime,
+  type TrafficLog,
 } from "../../mock-services/src/index.ts";
 import { getLastTwilioOtp } from "../../mock-services/src/services/twilio.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
@@ -288,14 +288,27 @@ async function withSimDateClock<T>(clock: SimClock, fn: () => Promise<T>): Promi
   }
 }
 
-function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]): string[] {
+export function trackFullAppTraffic(log: TrafficLog) {
   const hit = new Set<string>();
-  for (const e of entries) {
-    const p = e.path;
-    const s = e.service;
+  const byService: Record<string, number> = {};
+  const byStatusBucket: Record<string, number> = {};
+  let totalRequests = 0;
+  let llmSurplusCalls = 0;
+  let llmOpenAiFallbackCalls = 0;
+  const stop = log.subscribe(({ path: p, service: s, status }) => {
+    totalRequests += 1;
+    byService[s] = (byService[s] ?? 0) + 1;
+    const bucket = `${Math.floor(status / 100)}xx`;
+    byStatusBucket[bucket] = (byStatusBucket[bucket] ?? 0) + 1;
     // Granular path-to-manifest-ID mapping (matches emulators/manifest.json IDs).
-    if (p.includes("/llm/surplus/")) hit.add("surplus");
-    if (p.includes("/llm/openai/")) hit.add("openai");
+    if (p.includes("/llm/surplus/")) {
+      llmSurplusCalls += 1;
+      hit.add("surplus");
+    }
+    if (p.includes("/llm/openai/")) {
+      llmOpenAiFallbackCalls += 1;
+      hit.add("openai");
+    }
     if (p.startsWith("/cf/")) hit.add("workers-ai");
     if (p.startsWith("/cf-access/")) hit.add("cf-access");
     if (p.startsWith("/blooio/") || p.startsWith("/media/")) hit.add("blooio");
@@ -304,14 +317,16 @@ function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]
     if (p.startsWith("/s3/")) hit.add("r2");
     if (p.startsWith("/turnstile/")) hit.add("turnstile");
     if (p.startsWith("/work-comms/") || p.startsWith("/work-email/") || p.startsWith("/video/")) hit.add("work-comms");
-    if (p.startsWith("/google/places/")) hit.add("google-places");
+    if (p.startsWith("/google/places/") || p.startsWith("/venues/google/")) hit.add("google-places");
     if (p.startsWith("/venues/yelp") || p === "/mcp/yelp") hit.add("yelp");
     if (p.startsWith("/tiles/")) hit.add("openstreetmap");
-    if (p.startsWith("/ops/luma") || p.startsWith("/events/luma") || p.startsWith("/web/luma")) hit.add("luma");
-    if (p.startsWith("/events/meetup")) hit.add("meetup");
-    if (p.startsWith("/events/eventbrite") || p.startsWith("/web/eventbrite")) hit.add("eventbrite");
-    if (p.startsWith("/events/partiful") || p.startsWith("/web/partiful")) hit.add("partiful");
-    if (p.startsWith("/municipal/") || p.startsWith("/public-events/")) hit.add("public-events");
+    const event = /^\/(?:ops|events|discovery|web(?:\/events)?)\/(luma|meetup|eventbrite|partiful)(?:\/|$)/.exec(p);
+    if (event) hit.add(event[1]!);
+    if (
+      p.startsWith("/municipal/") || p.startsWith("/public-events/") ||
+      /^\/discovery\/(?:opendata|nyc_open_data|city_open_data|nyc[-_]parks|nys[-_]sla(?:[-_]pending)?)(?:\/|$)/.test(p) ||
+      /^\/(?:web\/)?events\/parks(?:\/|$)/.test(p) || p.startsWith("/web/parks/")
+    ) hit.add("public-events");
     if (p.startsWith("/ats/greenhouse")) hit.add("greenhouse");
     if (p.startsWith("/ats/lever")) hit.add("lever");
     if (p.startsWith("/ats/ashby")) hit.add("ashby");
@@ -340,7 +355,7 @@ function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]
     if (p.startsWith("/discovery/arxiv")) hit.add("arxiv");
     if (p.startsWith("/discovery/clinicaltrials")) hit.add("clinicaltrials");
     if (p.startsWith("/discovery/github")) hit.add("github");
-    if (p.startsWith("/discovery/hn")) hit.add("hn-algolia");
+    if (p.startsWith("/discovery/hn") || p.startsWith("/jobs/hn/")) hit.add("hn-algolia");
     if (p.startsWith("/discovery/openalex")) hit.add("openalex");
     if (p.startsWith("/discovery/propublica")) hit.add("propublica");
     if (p.startsWith("/discovery/sec")) hit.add("sec");
@@ -352,7 +367,7 @@ function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]
     if (p.startsWith("/ops/stripe")) hit.add("stripe");
     if (p.startsWith("/ops/tremendous")) hit.add("tremendous");
     if (p.startsWith("/ops/rentahuman")) hit.add("rentahuman");
-    if (p.startsWith("/ops/dub") || p.startsWith("/go/")) hit.add("dub");
+    if (s === "beacon" || p.startsWith("/ops/dub") || p.startsWith("/go/")) hit.add("dub");
     if (p.startsWith("/ops/printful")) hit.add("printful");
     if (p.startsWith("/ops/fourover")) hit.add("fourover");
     if (p.startsWith("/ops/lob")) hit.add("lob");
@@ -366,6 +381,7 @@ function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]
     if (
       p.startsWith("/webhooks-sink/") ||
       p === "/telemetry-sink" ||
+      p === "/telemetry/sink" ||
       p === "/ops/alert" ||
       p === "/ops/heartbeat" ||
       p === "/backup/heartbeat" ||
@@ -375,6 +391,7 @@ function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]
       hit.add("webhooks-sink");
     }
     // Fallback for any direct service tags already normalized
+    if (s === "age_assurance" || s.startsWith("corp_")) hit.add(s.replaceAll("_", "-"));
     if (s === "s3") hit.add("r2");
     if (s === "workers_ai") hit.add("workers-ai");
     if (s === "cf_access") hit.add("cf-access");
@@ -382,10 +399,24 @@ function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]
     if (s === "work_comms") hit.add("work-comms");
     if (s === "webhooks_sink") hit.add("webhooks-sink");
     if (s === "gmail_web") hit.add("gmail-web");
-    if (s === "tiles") hit.add("openstreetmap");
+    if (s === "tiles" || s === "osm_tiles") hit.add("openstreetmap");
     if (s === "public_events") hit.add("public-events");
-  }
-  return [...hit].sort();
+  });
+  return {
+    stop,
+    snapshot(externalEgressBlocked: number) {
+      return {
+        totalRequests,
+        byService: { ...byService },
+        byStatusBucket: { ...byStatusBucket },
+        externalEgressBlocked,
+        llmSurplusCalls,
+        llmOpenAiFallbackCalls,
+        manifestServicesHit: [...hit].sort(),
+        manifestServicesCount: hit.size,
+      } satisfies FullAppTrafficSummary;
+    },
+  };
 }
 
 function birthPartsFromKey(birthKey: number): { year: number; month: number; day: number } {
@@ -479,6 +510,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
   const fallbacks: FallbackInfo[] = [];
   let dbUrl = "";
   let simMode: SimulationModeRuntime | null = null;
+  let trafficTracker: ReturnType<typeof trackFullAppTraffic> | undefined;
   let mktSql: SQL | null = null;
   let obsSql: SQL | null = null;
   let pingSql: SQL | null = null;
@@ -522,6 +554,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         cities: [...cities],
       },
     });
+
+    trafficTracker = trackFullAppTraffic(simMode.mock.traffic);
 
     // Seed Layer-2 deterministic twins across all 5 launch cities (venues, events, dating, jobs/ATS/Indeed/gigs, exchange, adversarial traps).
     const seedRes = await fetch(`${simMode.mock.url}/_mock/seed`, {
@@ -4618,30 +4652,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const auxiliaryLifecycleMatches =
       gigCofounderRes.gigCompleted + gigCofounderRes.cofounderTrialSprintsStarted + exchangeRes.matchesCompleted;
 
-    const allTraffic = simMode.mock.traffic.query({ limit: 10_000 });
-    const byService: Record<string, number> = {};
-    const byStatusBucket: Record<string, number> = {};
-    let llmSurplusCalls = 0;
-    let llmOpenAiFallbackCalls = 0;
-    for (const entry of allTraffic) {
-      byService[entry.service] = (byService[entry.service] ?? 0) + 1;
-      const bucket = `${Math.floor(entry.status / 100)}xx`;
-      byStatusBucket[bucket] = (byStatusBucket[bucket] ?? 0) + 1;
-      if (entry.path.includes("/llm/surplus/")) llmSurplusCalls += 1;
-      if (entry.path.includes("/llm/openai/")) llmOpenAiFallbackCalls += 1;
-    }
-    const manifestServicesHit = extractManifestServicesFromTraffic(allTraffic);
-
-    const traffic: FullAppTrafficSummary = {
-      totalRequests: allTraffic.length,
-      byService,
-      byStatusBucket,
-      externalEgressBlocked,
-      llmSurplusCalls,
-      llmOpenAiFallbackCalls,
-      manifestServicesHit,
-      manifestServicesCount: manifestServicesHit.length,
-    };
+    const traffic = trafficTracker.snapshot(externalEgressBlocked);
+    const { manifestServicesHit } = traffic;
 
     const attSample = sampleAttendanceRealism({
       seed,
@@ -4867,7 +4879,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         pass: manifestServicesHit.length >= 40,
         blocking: true,
         value: manifestServicesHit.length,
-        detail: `manifestServices=${manifestServicesHit.length}, totalHttp=${allTraffic.length}`,
+        detail: `manifestServices=${manifestServicesHit.length}, totalHttp=${traffic.totalRequests}`,
       },
       {
         id: "eliza_v4_runtime_turn",
@@ -5209,6 +5221,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       ...(observatoryUrl ? { observatoryUrl } : {}),
     };
   } finally {
+    trafficTracker?.stop();
     if (!options.keepObservatoryOpen) {
       await trajSystem?.shutdown().catch(() => {});
       await pwBrowser?.close().catch(() => {});
