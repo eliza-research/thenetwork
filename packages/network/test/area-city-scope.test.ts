@@ -45,6 +45,7 @@ describe("areaOf city scoping", () => {
 describe("extractTargetCity", () => {
   it("reads a later non-launch city after an earlier launch city or neighborhood", () => {
     expect(extractTargetCity("I moved to Chicago and then moved to Austin")).toBe("Austin");
+    expect(extractTargetCity("I moved to Chicago and then moved to São Paulo")).toBe("São Paulo");
     expect(extractTargetCity("I moved to Williamsburg and then moved to Austin")).toBe("Austin");
     expect(extractTargetCity("visiting Brooklyn this week and visiting Austin next week")).toBe("Austin");
     expect(extractProfile("I moved to Chicago and then moved to Austin").targetCity).toBe("Austin");
