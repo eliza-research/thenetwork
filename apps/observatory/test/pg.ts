@@ -12,7 +12,11 @@ const DB = `network_test_${process.pid}`;
 const ADMIN_URL = `postgres://${encodeURIComponent(USER)}@localhost:${DEV_PG_PORT}/postgres`;
 export const TEST_PG_URL = `postgres://${encodeURIComponent(USER)}@localhost:${DEV_PG_PORT}/${DB}`;
 
-export const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
+const PG_BIN_DIR = process.env.PG_BIN_DIR?.trim();
+export const pgAvailable =
+  (!!PG_BIN_DIR && existsSync(`${PG_BIN_DIR}/pg_ctl`)) ||
+  ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||
+  !!findExecutable("pg_ctl");
 
 async function admin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
   const sql = new SQL({ url: ADMIN_URL, max: 1, idleTimeout: 5 });

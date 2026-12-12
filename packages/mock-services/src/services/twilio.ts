@@ -1,3 +1,4 @@
+import { twilioPreflight, twilioVerify } from "./twilio-verify.ts";
 import { jsonResponse, parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
 import { onCitizenOutboundTouch } from "./citizens.ts";
@@ -7,6 +8,15 @@ export type { TwilioVerificationRecord, TwilioVerifyState };
 const TWILIO_RATE_LIMIT = { limit: 100, windowMs: 60_000 };
 const VERIFY_OTP_TTL_MS = 10 * 60_000;
 const VERIFY_DEFAULT_MAX_ATTEMPTS = 5;
+const TWILIO_OPT_OUT_KEYWORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
+const TWILIO_OPT_IN_KEYWORDS = new Set(["START", "UNSTOP", "YES"]);
+
+export function classifyTwilioKeyword(body: string): "opt_out" | "opt_in" | null {
+  const keyword = body.trim().toUpperCase();
+  if (TWILIO_OPT_OUT_KEYWORDS.has(keyword)) return "opt_out";
+  if (TWILIO_OPT_IN_KEYWORDS.has(keyword)) return "opt_in";
+  return null;
+}
 
 function parseBasicAuth(header: string | null): { accountSid: string; authToken: string } | null {
   if (!header) return null;
@@ -26,6 +36,24 @@ function parseBasicAuth(header: string | null): { accountSid: string; authToken:
   return { accountSid, authToken };
 }
 
+export function resolveVerifyOtpTtlMs(
+  state: MockSessionState,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const configured = state.twilioVerify.verifyTtlMs;
+  if (typeof configured === "number" && Number.isFinite(configured) && configured > 0) {
+    return Math.round(configured);
+  }
+  const raw = env.MOCK_TWILIO_VERIFY_TTL_MS?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.round(parsed);
+    }
+  }
+  return VERIFY_OTP_TTL_MS;
+}
+
 export function configureTwilioVerify(
   state: MockSessionState,
   opts: {
@@ -33,6 +61,7 @@ export function configureTwilioVerify(
     authToken?: string;
     serviceSid?: string;
     rejectCustomFriendlyName?: boolean;
+    verifyTtlMs?: number;
   },
 ): void {
   if ("accountSid" in opts) state.twilioVerify.accountSid = opts.accountSid;
@@ -41,6 +70,7 @@ export function configureTwilioVerify(
   if (opts.rejectCustomFriendlyName !== undefined) {
     state.twilioVerify.rejectCustomFriendlyName = opts.rejectCustomFriendlyName;
   }
+  if ("verifyTtlMs" in opts) state.twilioVerify.verifyTtlMs = opts.verifyTtlMs;
 }
 
 export function listTwilioVerifications(state: MockSessionState): readonly TwilioVerificationRecord[] {
@@ -156,8 +186,9 @@ export async function triggerTwilioInboundSms(
   const sid = ctx.registry.nextId(ctx.state, "SM");
   const to = input.to ?? "+14155550100";
   const accountSid = input.accountSid ?? "ACmock";
-  const optOut = /^\s*(stop|unsubscribe|cancel|end|quit)\b/i.test(input.body);
-  const optIn = /^\s*(start|unstop|yes)\b/i.test(input.body);
+  const keyword = classifyTwilioKeyword(input.body);
+  const optOut = keyword === "opt_out";
+  const optIn = keyword === "opt_in";
   if (optOut) {
     ctx.state.twilioOptedOut.add(input.from);
   } else if (optIn) {
@@ -225,6 +256,17 @@ export async function handleTwilioRequest(
     };
   }
 
+  if (req.method === "GET") {
+    const account = /^\/twilio\/2010-04-01\/Accounts\/(AC[A-Za-z0-9_-]+)\.json$/.exec(path)?.[1];
+    const service = /^\/twilio\/verify\/v2\/Services\/(VA[A-Za-z0-9_-]+)$/.exec(path)?.[1];
+    const target = account ? { account } : service ? { service } : undefined;
+    if (target) {
+      const result = twilioPreflight(ctx.state.twilioVerify, req.headers.get("authorization"), target);
+      if (result.status === 401) headers["www-authenticate"] = 'Basic realm="Twilio API"';
+      return { service: "twilio", response: jsonResponse(result.body, result.status, headers), rateLimit: rateMeta };
+    }
+  }
+
   // ── Twilio Verify v2 (Verifications & VerificationCheck) ────────────────
   const verifyMatch = /^\/twilio\/verify\/v2\/Services\/([^/]+)\/(Verifications|VerificationCheck)$/.exec(path);
   if (req.method === "POST" && verifyMatch) {
@@ -274,62 +316,28 @@ export async function handleTwilioRequest(
       };
     }
 
-    const form = await parseFormBody(req);
-    const accountSid = auth.accountSid;
+    const result = twilioVerify({
+      state: vs,
+      accountSid: auth.accountSid,
+      serviceSid,
+      endpoint,
+      form: new URLSearchParams(await req.text()),
+      nowMs,
+      ttlMs: resolveVerifyOtpTtlMs(ctx.state),
+      maxAttempts: VERIFY_DEFAULT_MAX_ATTEMPTS,
+      baseUrl: "https://verify.twilio.com",
+      nextSequence: () => ++ctx.state.seq,
+      nextCode: sequence => deterministicOtpCode(ctx.state.seed, sequence),
+    });
+    const response = jsonResponse(result.body, result.status, headers);
+    if (!("record" in result)) return { service: "twilio", response, rateLimit: rateMeta };
 
-    if (endpoint === "Verifications") {
-      const to = (form.To ?? "").trim();
-      const channel = (form.Channel ?? "").trim();
-      const customFriendlyName = (form.CustomFriendlyName ?? "").trim() || undefined;
-      if (!to || !channel) {
-        return {
-          service: "twilio",
-          response: jsonResponse({ code: 60200, message: "Invalid parameter: To and Channel are required", status: 400 }, 400, headers),
-          rateLimit: rateMeta,
-        };
-      }
-      if (customFriendlyName && vs.rejectCustomFriendlyName) {
-        return {
-          service: "twilio",
-          response: jsonResponse(
-            {
-              code: 60204,
-              message: "Custom friendly name is not supported for this Verify Service",
-              more_info: "https://www.twilio.com/docs/errors/60204",
-              status: 403,
-            },
-            403,
-            headers,
-          ),
-          rateLimit: rateMeta,
-        };
-      }
-      ctx.state.seq += 1;
-      const sid = `VE${String(ctx.state.seq).padStart(32, "0")}`;
-      const code = deterministicOtpCode(ctx.state.seed, ctx.state.seq);
-      const record: TwilioVerificationRecord = {
-        sid,
-        serviceSid,
-        accountSid,
-        to,
-        channel,
-        ...(customFriendlyName ? { customFriendlyName } : {}),
-        code,
-        status: "pending",
-        attempts: 0,
-        maxAttempts: VERIFY_DEFAULT_MAX_ATTEMPTS,
-        createdAtMs: nowMs,
-        expiresAtMs: nowMs + VERIFY_OTP_TTL_MS,
-        updatedAtMs: nowMs,
-      };
-      vs.records.push(record);
-      vs.bySid.set(sid, record);
-
-      // Mirror into state.twilioMessages so GET /_mock/state/twilio exposes the issued OTP.
+    const { record } = result;
+    if (result.status === 201) {
       ctx.state.twilioMessages.push({
         sid: record.sid,
         service_sid: serviceSid,
-        account_sid: accountSid,
+        account_sid: record.accountSid,
         to: record.to,
         from: "TwilioVerify",
         channel: record.channel,
@@ -337,150 +345,20 @@ export async function handleTwilioRequest(
         otp_code: record.code,
         body: `Your verification code is: ${record.code}`,
         direction: "outbound-api",
-        status: record.status,
-        attempts: record.attempts,
+        get status() { return record.status; },
+        get attempts() { return record.attempts; },
         max_attempts: record.maxAttempts,
         expires_at_ms: record.expiresAtMs,
         date_created: new Date(nowMs).toUTCString(),
       });
-
-      return {
-        service: "twilio",
-        response: jsonResponse(
-          {
-            sid: record.sid,
-            service_sid: record.serviceSid,
-            account_sid: record.accountSid,
-            to: record.to,
-            channel: record.channel,
-            status: record.status,
-            valid: false,
-            amount: null,
-            payee: null,
-            sna_attempts_error_codes: [],
-            send_code_attempts: [
-              {
-                attempt_sid: `VL${record.sid.slice(2)}`,
-                channel: record.channel,
-                time: new Date(record.createdAtMs).toISOString(),
-              },
-            ],
-            lookup: { carrier: null },
-            date_created: new Date(record.createdAtMs).toISOString(),
-            date_updated: new Date(record.updatedAtMs).toISOString(),
-            url: `https://verify.twilio.com/v2/Services/${encodeURIComponent(record.serviceSid)}/Verifications/${encodeURIComponent(record.sid)}`,
-          },
-          201,
-          headers,
-        ),
-        requestSummary: { serviceSid, to, channel },
-        responseSummary: { sid: record.sid, status: record.status },
-        rateLimit: rateMeta,
-      };
     }
-
-    // VerificationCheck
-    const verificationSid = (form.VerificationSid ?? "").trim() || undefined;
-    const to = (form.To ?? "").trim() || undefined;
-    const code = (form.Code ?? "").trim();
-    if (!code || (!verificationSid && !to)) {
-      return {
-        service: "twilio",
-        response: jsonResponse({ code: 60200, message: "Invalid parameter: Code and VerificationSid or To required", status: 400 }, 400, headers),
-        rateLimit: rateMeta,
-      };
-    }
-
-    let record: TwilioVerificationRecord | undefined;
-    if (verificationSid) {
-      const candidate = vs.bySid.get(verificationSid);
-      if (candidate && candidate.serviceSid === serviceSid) {
-        record = candidate;
-      }
-    } else if (to) {
-      for (let i = vs.records.length - 1; i >= 0; i--) {
-        const c = vs.records[i]!;
-        if (c.serviceSid === serviceSid && c.to === to && c.status === "pending") {
-          record = c;
-          break;
-        }
-      }
-    }
-
-    if (record && record.status === "pending" && nowMs > record.expiresAtMs) {
-      record.status = "expired";
-      record.updatedAtMs = nowMs;
-      const mirrored = ctx.state.twilioMessages.find((m) => m.sid === record!.sid);
-      if (mirrored) mirrored.status = "expired";
-    }
-
-    if (!record || record.status !== "pending") {
-      return {
-        service: "twilio",
-        response: jsonResponse(
-          {
-            code: 20404,
-            message: "The requested resource /VerificationCheck was not found",
-            status: 404,
-          },
-          404,
-          headers,
-        ),
-        rateLimit: rateMeta,
-      };
-    }
-
-    if (record.attempts >= record.maxAttempts) {
-      return {
-        service: "twilio",
-        response: jsonResponse(
-          {
-            code: 60202,
-            message: "Max check attempts reached",
-            more_info: "https://www.twilio.com/docs/errors/60202",
-            status: 429,
-          },
-          429,
-          headers,
-        ),
-        rateLimit: rateMeta,
-      };
-    }
-
-    record.attempts += 1;
-    record.updatedAtMs = nowMs;
-    const matched = record.code === code;
-    if (matched) {
-      record.status = "approved";
-    }
-    const mirrored = ctx.state.twilioMessages.find((m) => m.sid === record!.sid);
-    if (mirrored) {
-      mirrored.status = record.status;
-      mirrored.attempts = record.attempts;
-    }
-
     return {
       service: "twilio",
-      response: jsonResponse(
-        {
-          sid: record.sid,
-          service_sid: record.serviceSid,
-          account_sid: record.accountSid,
-          to: record.to,
-          channel: record.channel,
-          status: record.status,
-          valid: matched,
-          amount: null,
-          payee: null,
-          sna_attempts_error_codes: [],
-          date_created: new Date(record.createdAtMs).toISOString(),
-          date_updated: new Date(record.updatedAtMs).toISOString(),
-        },
-        200,
-        headers,
-      ),
-      requestSummary: { serviceSid, verificationSid: record.sid, to: record.to },
-      responseSummary: { sid: record.sid, status: record.status, valid: matched, attempts: record.attempts },
+      response,
+      requestSummary: result.status === 201
+        ? { serviceSid, to: record.to, channel: record.channel }
+        : { serviceSid, verificationSid: record.sid, to: record.to },
+      responseSummary: { sid: record.sid, status: record.status, valid: result.body.valid, attempts: record.attempts },
       rateLimit: rateMeta,
     };
   }

@@ -348,8 +348,11 @@ export function summarizeCfAccessState(state: MockSessionState): Record<string, 
   };
 }
 
-export const summarizeCfAccessKeyring = summarizeCfAccessState;
-
+/**
+ * Canonical owner of the `/_mock/cf-access/*` control plane (config, rotate, mint).
+ * Dispatched only from the `/_mock/*` router in `index.ts`; `handleCfAccessRequest` serves the public
+ * `/cf-access/*` surface and never handles `/_mock/*` paths.
+ */
 export async function handleCfAccessControlRequest(
   ctx: ServiceContext,
   req: Request,
@@ -472,13 +475,6 @@ export async function handleCfAccessRequest(
       response: jsonResponse({ ok: true, jwt: minted.token, kid: minted.kid }),
       responseSummary: { minted: true, kid: minted.kid },
     };
-  }
-
-  if (path.startsWith("/_mock/cf-access/")) {
-    const res = await handleCfAccessControlRequest(ctx, req, url);
-    if (res) {
-      return { service: "cf_access", response: res };
-    }
   }
 
   return null;

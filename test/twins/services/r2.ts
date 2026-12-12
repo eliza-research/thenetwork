@@ -270,19 +270,23 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
 
         type ListEntry =
           | { kind: "object"; sortKey: string; obj: R2StoredObject }
-          | { kind: "prefix"; sortKey: string; prefix: string };
+          | { kind: "prefix"; sortKey: string; prefix: string; lastKey: string };
 
         const entries: ListEntry[] = [];
-        const seenCommonPrefixes = new Set<string>();
+        const prefixEntries = new Map<string, Extract<ListEntry, { kind: "prefix" }>>();
         for (const obj of matching) {
           if (delimiter) {
             const rest = obj.key.slice(prefix.length);
             const delimIdx = rest.indexOf(delimiter);
             if (delimIdx >= 0) {
               const cp = prefix + rest.slice(0, delimIdx + delimiter.length);
-              if (!seenCommonPrefixes.has(cp)) {
-                seenCommonPrefixes.add(cp);
-                entries.push({ kind: "prefix", sortKey: cp, prefix: cp });
+              const seen = prefixEntries.get(cp);
+              if (seen) {
+                seen.lastKey = obj.key;
+              } else {
+                const entry: Extract<ListEntry, { kind: "prefix" }> = { kind: "prefix", sortKey: cp, prefix: cp, lastKey: obj.key };
+                prefixEntries.set(cp, entry);
+                entries.push(entry);
               }
               continue;
             }
@@ -295,7 +299,8 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         const pageEntries = isTruncated ? entries.slice(0, maxKeys) : entries;
         const page = pageEntries.filter((e): e is Extract<ListEntry, { kind: "object" }> => e.kind === "object").map((e) => e.obj);
         const commonPrefixes = pageEntries.filter((e): e is Extract<ListEntry, { kind: "prefix" }> => e.kind === "prefix").map((e) => e.prefix);
-        const nextToken = isTruncated ? pageEntries[pageEntries.length - 1]!.sortKey : undefined;
+        const lastEntry = pageEntries[pageEntries.length - 1]!;
+        const nextToken = isTruncated ? (lastEntry.kind === "object" ? lastEntry.sortKey : lastEntry.lastKey) : undefined;
 
         const contentsXml = page
           .map(

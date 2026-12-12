@@ -219,6 +219,7 @@ function cofounderEquityCompatible(ea: CofounderExtraSignals, eb: CofounderExtra
   if (ea.equity === "minority_joiner" && eb.equity === "minority_joiner") return false;
   if ((ea.equity === "equal" && eb.equity === "advisory") || (ea.equity === "advisory" && eb.equity === "equal")) return false;
   if ((ea.equity === "equal" && eb.equity === "majority_lead") || (ea.equity === "majority_lead" && eb.equity === "equal")) return false;
+  if ((ea.equity === "equal" && eb.equity === "minority_joiner") || (ea.equity === "minority_joiner" && eb.equity === "equal")) return false;
   return true;
 }
 

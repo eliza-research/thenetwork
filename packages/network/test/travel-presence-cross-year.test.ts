@@ -60,3 +60,29 @@ describe("travelPresenceCommand cross-year natural dates with explicit end year"
     expect(reversedMonths?.dates?.from).toBe("2027-08-28");
   });
 });
+
+describe("travelPresenceCommand the-day end after an explicit month", () => {
+  const nov2026 = Date.UTC(2026, 10, 30, 16, 0, 0);
+
+  it("reads a the-day end day in the named month", () => {
+    const cmd = travelPresenceCommand("I'll be in SF Dec 10 to the 14th", nov2026);
+    expect(cmd?.city).toBe("sf");
+    expect(cmd?.dates?.from).toBe("2026-12-10");
+    expect(cmd?.dates?.to).toBe("2026-12-15");
+    const through = travelPresenceCommand("I'm visiting SF December 10 through the 15th", nov2026);
+    expect(through?.dates?.from).toBe("2026-12-10");
+    expect(through?.dates?.to).toBe("2026-12-16");
+    const from = travelPresenceCommand("I'll be in SF from Dec 10 until the 14th", nov2026);
+    expect(from?.dates?.from).toBe("2026-12-10");
+    expect(from?.dates?.to).toBe("2026-12-15");
+  });
+
+  it("still asks for dates when no month is named or the range is reversed", () => {
+    const bare = travelPresenceCommand("I will be in SF the 10th to the 14th.", nov2026);
+    expect(bare?.city).toBe("sf");
+    expect(bare?.dates).toBeUndefined();
+    const reversed = travelPresenceCommand("I'll be in SF Dec 14 to the 10th", nov2026);
+    expect(reversed?.city).toBe("sf");
+    expect(reversed?.dates).toBeUndefined();
+  });
+});

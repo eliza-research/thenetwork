@@ -139,6 +139,13 @@ test("a past table larger than the maximum is skipped, and a past table at the m
   expect(seeded.map(c => c.members.join(""))).toContain("ABCDEF");
 });
 
+test("growth does not stop at a dip: a larger coherent circle can still win", () => {
+  const { profiles } = closeProfiles(5);
+  const values = { ...everyPair("ABC", 500), AD: 340, BD: 340, CD: 340, AE: 340, BE: 340, CE: 340, DE: 340 };
+  const circles = buildWith(profiles, values, {});
+  expect(circles.map(c => c.members.join(""))).toEqual(["ABCDE"]);
+});
+
 test("the swap round moves a member to the circle where the lower of the two lowest pair values rises", () => {
   const { profiles } = closeProfiles(7);
   const values = { ...everyPair("ABC", 900), AD: 200, BD: 200, CD: 200, ...everyPair("EFG", 500), DE: 600, DF: 600, DG: 600 };

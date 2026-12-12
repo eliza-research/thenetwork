@@ -1,0 +1,201 @@
+import { describe, expect, test } from "vitest";
+import type { Clock } from "../src/clock.ts";
+import type { ChatMessage, LLM } from "../src/llm.ts";
+import { withLLMCache } from "../src/llmCache.ts";
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (err: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function fakeClock(start = 1_700_000_000_000): Clock & { advance(ms: number): void } {
+  let now = start;
+  return {
+    now: () => now,
+    advance(ms: number) {
+      now += ms;
+    },
+  };
+}
+
+const MSGS: ChatMessage[] = [{ role: "user", content: "classify this request" }];
+
+describe("withLLMCache clearCache epoch isolation", () => {
+  test("clearCache prevents an in-flight pre-clear call from repopulating the cache on completion", async () => {
+    const clock = fakeClock();
+    const pending: Array<Deferred<string>> = [];
+    const llm: LLM = {
+      chat: () => {
+        const d = deferred<string>();
+        pending.push(d);
+        return d.promise;
+      },
+    };
+    const cached = withLLMCache(llm, { clock, ttlMs: 60_000 });
+
+    const p1 = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(1);
+
+    cached.clearCache();
+
+    pending[0]!.resolve("stale-v1");
+    expect(await p1).toBe("stale-v1");
+    expect(cached.cacheStats()).toEqual({ hits: 0, misses: 1, coalesced: 0, size: 0 });
+
+    const p2 = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(2);
+    pending[1]!.resolve("fresh-v2");
+    expect(await p2).toBe("fresh-v2");
+    expect(cached.cacheStats()).toEqual({ hits: 0, misses: 2, coalesced: 0, size: 1 });
+
+    expect(await cached.chat(MSGS)).toBe("fresh-v2");
+    expect(pending).toHaveLength(2);
+    expect(cached.cacheStats()).toEqual({ hits: 1, misses: 2, coalesced: 0, size: 1 });
+  });
+
+  test("clearCache detaches in-flight calls so post-clear callers do not coalesce onto stale work", async () => {
+    const clock = fakeClock();
+    const pending: Array<Deferred<string>> = [];
+    const llm: LLM = {
+      chat: () => {
+        const d = deferred<string>();
+        pending.push(d);
+        return d.promise;
+      },
+    };
+    const cached = withLLMCache(llm, { clock, ttlMs: 60_000 });
+
+    const p1 = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(1);
+
+    cached.clearCache();
+
+    // Two concurrent post-clear callers must start a fresh upstream call and coalesce with each other, not p1.
+    const p2 = cached.chat(MSGS);
+    const p3 = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(2);
+    expect(cached.cacheStats()).toEqual({ hits: 0, misses: 2, coalesced: 1, size: 0 });
+
+    pending[0]!.resolve("stale-v1");
+    expect(await p1).toBe("stale-v1");
+    expect(cached.cacheStats().size).toBe(0);
+
+    pending[1]!.resolve("fresh-v2");
+    expect(await p2).toBe("fresh-v2");
+    expect(await p3).toBe("fresh-v2");
+
+    expect(await cached.chat(MSGS)).toBe("fresh-v2");
+    expect(pending).toHaveLength(2);
+    expect(cached.cacheStats()).toEqual({ hits: 1, misses: 2, coalesced: 1, size: 1 });
+  });
+
+  test("slow pre-clear resolution or rejection does not clobber post-clear entries or in-flight state", async () => {
+    const clock = fakeClock();
+    const pending: Array<Deferred<string>> = [];
+    const llm: LLM = {
+      chat: () => {
+        const d = deferred<string>();
+        pending.push(d);
+        return d.promise;
+      },
+    };
+    const cached = withLLMCache(llm, { clock, ttlMs: 60_000 });
+
+    // Subcase A: post-clear call finishes first; slow pre-clear completion must not overwrite fresh entry.
+    const slowPre = cached.chat(MSGS);
+    await Promise.resolve();
+    cached.clearCache();
+
+    const fastPost = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(2);
+
+    pending[1]!.resolve("fresh-v2");
+    expect(await fastPost).toBe("fresh-v2");
+
+    pending[0]!.resolve("stale-v1");
+    expect(await slowPre).toBe("stale-v1");
+
+    expect(await cached.chat(MSGS)).toBe("fresh-v2");
+    expect(pending).toHaveLength(2);
+
+    // Subcase B: pre-clear rejection while post-clear call is still in flight must not remove post-clear in-flight entry.
+    cached.clearCache();
+    const failingPre = cached.chat(MSGS);
+    await Promise.resolve();
+    cached.clearCache();
+
+    const postLeader = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(4);
+
+    pending[2]!.reject(new Error("pre-clear upstream failure"));
+    await expect(failingPre).rejects.toThrow("pre-clear upstream failure");
+
+    const postJoiner = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(4);
+
+    pending[3]!.resolve("fresh-v3");
+    expect(await postLeader).toBe("fresh-v3");
+    expect(await postJoiner).toBe("fresh-v3");
+  });
+
+  test("repeated clearCache generations isolate earlier runs and preserve normal TTL behavior", async () => {
+    const clock = fakeClock();
+    const pending: Array<Deferred<string>> = [];
+    const llm: LLM = {
+      chat: () => {
+        const d = deferred<string>();
+        pending.push(d);
+        return d.promise;
+      },
+    };
+    const cached = withLLMCache(llm, { clock, ttlMs: 1_000 });
+
+    const p0 = cached.chat(MSGS);
+    await Promise.resolve();
+    cached.clearCache();
+
+    const p1 = cached.chat(MSGS);
+    await Promise.resolve();
+    cached.clearCache();
+
+    const p2 = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(3);
+
+    pending[0]!.resolve("gen0");
+    pending[1]!.resolve("gen1");
+    expect(await p0).toBe("gen0");
+    expect(await p1).toBe("gen1");
+    expect(cached.cacheStats().size).toBe(0);
+
+    pending[2]!.resolve("gen2");
+    expect(await p2).toBe("gen2");
+    expect(cached.cacheStats().size).toBe(1);
+    expect(await cached.chat(MSGS)).toBe("gen2");
+
+    clock.advance(1_000);
+    const p3 = cached.chat(MSGS);
+    await Promise.resolve();
+    expect(pending).toHaveLength(4);
+    pending[3]!.resolve("gen2-refreshed");
+    expect(await p3).toBe("gen2-refreshed");
+  });
+});

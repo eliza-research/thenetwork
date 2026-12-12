@@ -333,7 +333,7 @@ const OPERATOR_PROMPT_LEAD_RE =
   /^(?:\[|(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create|advance|prepare|handle|process|review|check|audit|triage|screen|can|could|would|will|please|help|give|tell|show|list|brainstorm|generate|suggest|how|what|why|when|where|which|describe|outline|compare|evaluate|analyze|test|verify|validate|fix|update|rewrite|edit|translate|format|convert|parse)\b)/i;
 
 const POSITIVE_FTC_TAG_RE =
-  /(?<!\bnot\s+(?:an?\s+)?)(?<!\bnon[-\s]?)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
+  /(?<!\b(?:not|no|never|isn['’]t|isnt|aren['’]t|wasn['’]t|weren['’]t|non[-\s]?|un)(?:\s+(?:an?|longer))?\s*)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
 
 const BARE_CTA_KEYWORD_RE = /^(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*$/i;
 

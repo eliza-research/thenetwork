@@ -1,3 +1,4 @@
+import { isDeployedEnvironment, isLoopbackHttpUrl } from "./compliance-runtime.ts";
 import type { BudgetEntry, Campaign, MarketingTask, PayoutRail } from "./types.ts";
 
 export type FiatRail = Extract<PayoutRail, "fiat_stripe" | "fiat_tremendous">;
@@ -64,6 +65,43 @@ export interface LiveFiatPayoutTransportOptions {
 
 const DEFAULT_LIVE_FIAT_TIMEOUT_MS = 15_000;
 const MAX_TRACKED_CORRELATIONS = 2_000;
+const STRIPE_API_ORIGIN = "https://api.stripe.com";
+const TREMENDOUS_API_ORIGINS = ["https://api.tremendous.com", "https://testflight.tremendous.com"];
+
+function resolveFiatBaseUrl(
+  override: string | undefined,
+  providerOrigins: readonly string[],
+  env: Record<string, string | undefined>,
+  envName: string,
+): string | undefined {
+  const trimmed = override?.trim();
+  if (!trimmed) return undefined;
+  const cleaned = trimmed.replace(/\/+$/, "");
+  let parsed: URL | null;
+  try {
+    parsed = new URL(cleaned);
+  } catch {
+    parsed = null;
+  }
+  if (
+    parsed &&
+    !parsed.username &&
+    !parsed.password &&
+    !parsed.search &&
+    !parsed.hash &&
+    providerOrigins.includes(parsed.origin) &&
+    parsed.pathname === "/"
+  ) {
+    return parsed.origin;
+  }
+  if (parsed && !parsed.username && !parsed.password && !parsed.search && !parsed.hash &&
+    !isDeployedEnvironment(env) && isLoopbackHttpUrl(cleaned)) {
+    return cleaned;
+  }
+  throw new Error(
+    `${envName} must be ${providerOrigins.join(" or ")} or a loopback URL in dev/test.`,
+  );
+}
 
 function classifyLiveHttpFailure(claim: FiatPayoutClaim, status: number): FiatPayoutOutcome {
   if (status >= 400 && status < 500 && status !== 408) {
@@ -74,6 +112,59 @@ function classifyLiveHttpFailure(claim: FiatPayoutClaim, status: number): FiatPa
     };
   }
   return { kind: "unknown" };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stripeTransferMatches(value: unknown, claim: FiatPayoutClaim): value is Record<string, unknown> {
+  return isRecord(value) && isRecord(value.metadata) && value.metadata.correlation === claim.correlation;
+}
+
+function stripeTransferOutcome(value: unknown, claim: FiatPayoutClaim): FiatPayoutOutcome {
+  if (
+    !stripeTransferMatches(value, claim) ||
+    typeof value.id !== "string" || !value.id.trim() ||
+    value.destination !== claim.destinationRef ||
+    value.currency !== claim.currency ||
+    value.amount !== claim.amountCents
+  ) return { kind: "unknown" };
+  if (value.reversed === true && value.amount_reversed === claim.amountCents) {
+    return { kind: "no_effect", claim, externalRef: "rejected:fiat_stripe:transfer_reversed" };
+  }
+  if (value.reversed !== false || value.amount_reversed !== 0) return { kind: "unknown" };
+  return { kind: "settled", claim, externalRef: value.id.trim() };
+}
+
+function tremendousOrderOutcome(value: unknown, claim: FiatPayoutClaim): FiatPayoutOutcome {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" || !value.id.trim() ||
+    value.external_id !== claim.correlation
+  ) return { kind: "unknown" };
+  if (value.status === "FAILED" || value.status === "CANCELLED") {
+    return {
+      kind: "no_effect",
+      claim,
+      externalRef: `rejected:fiat_tremendous:order_${value.status.toLowerCase()}`,
+    };
+  }
+  if (value.status !== "EXECUTED" || !Array.isArray(value.rewards) || value.rewards.length !== 1) {
+    return { kind: "unknown" };
+  }
+  const reward: unknown = value.rewards[0];
+  if (!isRecord(reward) || !isRecord(reward.value) || !isRecord(reward.recipient)) {
+    return { kind: "unknown" };
+  }
+  const denomination = reward.value.denomination;
+  if (
+    typeof denomination !== "number" || !Number.isFinite(denomination) ||
+    Math.round(denomination * 100) !== claim.amountCents ||
+    reward.value.currency_code !== claim.currency.toUpperCase() ||
+    reward.recipient.email !== claim.destinationRef
+  ) return { kind: "unknown" };
+  return { kind: "settled", claim, externalRef: value.id.trim() };
 }
 
 /**
@@ -87,8 +178,20 @@ export function createLiveFiatPayoutTransport(
   const fetchFn = opts.fetchFn ?? fetch;
   const stripeKey = opts.env.STRIPE_SECRET_KEY?.trim() ?? "";
   const tremendousKey = opts.env.TREMENDOUS_API_KEY?.trim() ?? "";
-  const stripeBase = (opts.stripeBaseUrl ?? opts.env.STRIPE_API_BASE_URL ?? "https://api.stripe.com").replace(/\/+$/, "");
-  const explicitTremendousBase = (opts.tremendousBaseUrl ?? opts.env.TREMENDOUS_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const stripeBase =
+    resolveFiatBaseUrl(
+      opts.stripeBaseUrl ?? opts.env.STRIPE_API_BASE_URL,
+      [STRIPE_API_ORIGIN],
+      opts.env,
+      "STRIPE_API_BASE_URL",
+    ) ?? STRIPE_API_ORIGIN;
+  const explicitTremendousBase =
+    resolveFiatBaseUrl(
+      opts.tremendousBaseUrl ?? opts.env.TREMENDOUS_API_BASE_URL,
+      TREMENDOUS_API_ORIGINS,
+      opts.env,
+      "TREMENDOUS_API_BASE_URL",
+    ) ?? "";
   const resolveTremendousBase = (claim: FiatPayoutClaim): string => {
     if (explicitTremendousBase) return explicitTremendousBase;
     const isSandbox =
@@ -115,10 +218,12 @@ export function createLiveFiatPayoutTransport(
     settledByCorrelation.set(correlation, ref);
   };
 
-  return {
+  const transport: FiatPayoutTransport = {
     async dispatch(claim: FiatPayoutClaim): Promise<FiatPayoutOutcome> {
       const existing = settledByCorrelation.get(claim.correlation);
-      if (existing) return { kind: "settled", claim, externalRef: existing };
+      if (existing) {
+        return transport.lookup(claim);
+      }
 
       if (claim.rail === "fiat_tremendous") {
         if (!tremendousKey) {
@@ -156,11 +261,10 @@ export function createLiveFiatPayoutTransport(
           return { kind: "unknown" };
         }
         if (!res.ok) return classifyLiveHttpFailure(claim, res.status);
-        const body = (await res.json().catch(() => ({}))) as { id?: string; order?: { id?: string } };
-        const ref = (typeof body.order?.id === "string" ? body.order.id : typeof body.id === "string" ? body.id : "").trim();
-        if (!ref) return { kind: "unknown" };
-        rememberSettled(claim.correlation, ref);
-        return { kind: "settled", claim, externalRef: ref };
+        const body: unknown = await res.json().catch(() => null);
+        const outcome = tremendousOrderOutcome(isRecord(body) && isRecord(body.order) ? body.order : body, claim);
+        if (outcome.kind === "settled") rememberSettled(claim.correlation, outcome.externalRef);
+        return outcome;
       }
 
       if (!stripeKey) {
@@ -197,17 +301,13 @@ export function createLiveFiatPayoutTransport(
         return { kind: "unknown" };
       }
       if (!res.ok) return classifyLiveHttpFailure(claim, res.status);
-      const body = (await res.json().catch(() => ({}))) as { id?: string };
-      const ref = typeof body.id === "string" ? body.id.trim() : "";
-      if (!ref) return { kind: "unknown" };
-      rememberSettled(claim.correlation, ref);
-      return { kind: "settled", claim, externalRef: ref };
+      const outcome = stripeTransferOutcome(await res.json().catch(() => null), claim);
+      if (outcome.kind === "settled") rememberSettled(claim.correlation, outcome.externalRef);
+      return outcome;
     },
 
     async lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
       const cached = settledByCorrelation.get(claim.correlation);
-      if (cached) return { kind: "settled", claim, externalRef: cached };
-
       if (claim.rail === "fiat_tremendous") {
         if (!tremendousKey) return { kind: "unknown" };
         let res: Response;
@@ -225,16 +325,16 @@ export function createLiveFiatPayoutTransport(
           return { kind: "unknown" };
         }
         if (!res.ok) return { kind: "unknown" };
-        const body = (await res.json().catch(() => ({}))) as {
-          orders?: Array<{ id?: string; external_id?: string }>;
-        };
-        const match = Array.isArray(body.orders)
-          ? body.orders.find((o) => o.external_id === claim.correlation && typeof o.id === "string" && o.id.trim().length > 0)
-          : undefined;
-        if (!match?.id) return { kind: "unknown" };
-        const ref = match.id.trim();
-        rememberSettled(claim.correlation, ref);
-        return { kind: "settled", claim, externalRef: ref };
+        const body: unknown = await res.json().catch(() => null);
+        if (!isRecord(body) || !Array.isArray(body.orders)) return { kind: "unknown" };
+        const matches = body.orders.filter(
+          (item: unknown) => isRecord(item) && item.external_id === claim.correlation,
+        );
+        if (matches.length !== 1) return { kind: "unknown" };
+        const outcome = tremendousOrderOutcome(matches[0], claim);
+        if (outcome.kind !== "settled" || (cached && cached !== outcome.externalRef)) return { kind: "unknown" };
+        rememberSettled(claim.correlation, outcome.externalRef);
+        return outcome;
       }
 
       if (!stripeKey) return { kind: "unknown" };
@@ -253,29 +353,15 @@ export function createLiveFiatPayoutTransport(
         return { kind: "unknown" };
       }
       if (!res.ok) return { kind: "unknown" };
-      const body = (await res.json().catch(() => ({}))) as {
-        data?: Array<{
-          id?: string;
-          destination?: string;
-          amount?: number;
-          currency?: string;
-          metadata?: Record<string, string>;
-        }>;
-      };
-      const match = Array.isArray(body.data)
-        ? body.data.find(
-            (t) =>
-              typeof t.id === "string" &&
-              t.id.trim().length > 0 &&
-              t.metadata?.correlation === claim.correlation &&
-              t.destination === claim.destinationRef &&
-              t.amount === claim.amountCents,
-          )
-        : undefined;
-      if (!match?.id) return { kind: "unknown" };
-      const ref = match.id.trim();
-      rememberSettled(claim.correlation, ref);
-      return { kind: "settled", claim, externalRef: ref };
+      const body: unknown = await res.json().catch(() => null);
+      if (!isRecord(body) || !Array.isArray(body.data)) return { kind: "unknown" };
+      const matches = body.data.filter((item: unknown) => stripeTransferMatches(item, claim));
+      if (matches.length !== 1) return { kind: "unknown" };
+      const outcome = stripeTransferOutcome(matches[0], claim);
+      if (outcome.kind !== "settled" || (cached && cached !== outcome.externalRef)) return { kind: "unknown" };
+      rememberSettled(claim.correlation, outcome.externalRef);
+      return outcome;
     },
   };
+  return transport;
 }

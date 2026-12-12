@@ -184,6 +184,17 @@ export class ComputePoolEngine {
     return `${prefix}_${this.seq}`;
   }
 
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
   private nextChallengeNonce(): string {
     const a = this.rng.int(0, 0x7fffffff).toString(16).padStart(8, "0");
     const b = this.rng.int(0, 0x7fffffff).toString(16).padStart(8, "0");
@@ -227,12 +238,9 @@ export class ComputePoolEngine {
       };
     }
 
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.contributorId,
-        statedAge: input.contributorAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.contributorId, statedAge: input.contributorAge },
+      input.ageEvidence,
       "Distributed Compute Pool contributor",
     );
     if (!ageCheck.ok) {
@@ -289,7 +297,17 @@ export class ComputePoolEngine {
       };
     }
 
-    const batchId = input.batchId ?? this.nextId("cmp_bat");
+    // A batch id names one admission for its whole life. Re-assigning an existing id would replace a
+    // paid or rejected batch with a fresh BatchAssigned one (double payout, or a second try at a
+    // permanently rejected proof with a caller-chosen expected digest).
+    if (input.batchId !== undefined && this.batches.has(input.batchId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_BATCH_ID",
+        reason: `Compute batch '${input.batchId}' already exists and cannot be re-assigned.`,
+      };
+    }
+    const batchId = input.batchId ?? this.nextFreeId("cmp_bat", (id) => this.batches.has(id));
     const modelName = input.modelName ?? "qwen3-32b-open";
     const tokensProcessed = Math.max(1, Math.trunc(input.tokensProcessed ?? 10_000));
     const challengeNonce = input.challengeNonce ?? this.nextChallengeNonce();

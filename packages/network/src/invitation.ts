@@ -24,14 +24,16 @@ export interface MemberInviteRequest extends MemberInviteEvidence {
 export type MemberInviteResult = { status: "issued"; url: string } | { status: "review"; reviewId?: string };
 
 const personalRelationships = {
-  friend: "friend", "best friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", "co-worker": "coworker", colleague: "coworker", roommate: "roommate", housemate: "roommate", "house-mate": "roommate", flatmate: "roommate", "flat-mate": "roommate",
+  friend: "friend", "best friend": "friend", "close friend": "friend", "old friend": "friend", "childhood friend": "friend", "good friend": "friend", "dear friend": "friend", "longtime friend": "friend", "long-time friend": "friend", "long time friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", "co-worker": "coworker", colleague: "coworker", roommate: "roommate", housemate: "roommate", "house-mate": "roommate", flatmate: "roommate", "flat-mate": "roommate",
   cousin: "family", sister: "family", brother: "family", mother: "family", mom: "family", father: "family", dad: "family",
   parent: "family", daughter: "family", son: "family", aunt: "family", uncle: "family", niece: "family", nephew: "family",
   grandmother: "family", grandma: "family", grandfather: "family", grandpa: "family", wife: "family", husband: "family", spouse: "family",
+  partner: "family", girlfriend: "family", boyfriend: "family", fiancé: "family", fiancée: "family", fiance: "family", fiancee: "family",
+  "sister-in-law": "family", "brother-in-law": "family", "mother-in-law": "family", "father-in-law": "family",
   "flat mate": "roommate", workmate: "coworker", "work mate": "coworker", "work-mate": "coworker",
 } as const satisfies Record<string, InviteRelationship>;
 
-const namedVouch = /\b[Mm]y (best friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
+const namedVouch = /\b[Mm]y (best friend|close friend|old friend|childhood friend|good friend|dear friend|longtime friend|long-time friend|long time friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister-in-law|brother-in-law|mother-in-law|father-in-law|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse|partner|girlfriend|boyfriend|fiancé|fiancée|fiance|fiancee) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
 const restOfRequest = /^\s*(?:to (?:the network|join))?\s*(?:please)?\s*$/i;
@@ -52,9 +54,35 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
   return undefined;
 }
 
-const inviteDuration = /(?<![\d.])\b(half\s+an?|(?:\d{1,4}(?:\.\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|couple(?:\s+of)?)(?:\s+and\s+a\s+half)?)\s*(day|week|month|year)s?(\s+and\s+a\s+half)?\b/i;
-const durationWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12 };
+// Spelled amounts run past twelve ("fifteen years", "twenty-five years"), and a
+// decade is a duration unit like a year ("a decade", "half a decade"): a long
+// friendship stated in words is the same evidence as its digits, and a compound
+// must read whole rather than as its unit ("twenty-five" is 25, never "five").
+const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
+const inviteDuration = new RegExp(
+  String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?)(?:\s+and\s+(?:a\s+half|a\s+quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(day|week|month|year|decade)s?(\s+and\s+a\s+half)?\b`,
+  "i",
+);
+const secondDurationWithUnit = new RegExp(
+  String.raw`^\s*,?\s*and\s+(\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount})\s+(day|week|month|year|decade)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)`,
+  "i",
+);
+const durationWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const durationTens: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+function spelledAmountValue(text: string): number {
+  const parts = text.split(/[- ]+/);
+  return parts.length === 2 ? durationTens[parts[0]!]! + durationWords.indexOf(parts[1]!) : durationTens[text] ?? durationWords.indexOf(text);
+}
+function durationAmount(raw: string): number {
+  const text = raw.toLowerCase().replace(/\s+/g, " ");
+  if (/^a quarter\b/.test(text)) return 0.25;
+  if (/^three quarters?\b/.test(text)) return 0.75;
+  if (/^(?:a )?half\b/.test(text)) return 0.5;
+  if (/^(?:a )?couple\b/.test(text)) return 2;
+  if (text === "a" || text === "an") return 1;
+  return /^\d/.test(text) ? Number(text) : spelledAmountValue(text);
+}
+const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12, decade: 120 };
 const recurringAfterOnce = String.raw`\s+(?:(?:per|every)\s+(?:(?:\d+|two|three|four|few|couple(?:\s+of)?|other)\s+)?(?:day|week|weekend|fortnight|month|quarter|semester|year)s?\b|a\s+(?:day|week|weekend|fortnight|month|quarter|semester|year)\b(?![^.!?;,\n]{0,30}\b(?:ago|back|earlier|before|prior|previously)\b)|or\s+twice\b)`;
 const singleMeetingDepth = new RegExp(
   String.raw`\b(?:(?<!not )(?<!not just )(?<!not only )(?:met|spoken|talked|hung out)\b[^.!?;,\n]{0,30}(?<!more than )\bonce\b(?!${recurringAfterOnce})|(?:met|spoken|talked|hung out)(?: (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}))? (?:just |only )?(?<!\bat\s)(?:one|a single) time(?!\s+or\s+another\b))\b`,
@@ -76,22 +104,22 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const depthText = text.replace(discourseFillerWell, "$1");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
-  const stated = duration[1]!.toLowerCase();
-  const head = stated.split(/\s+/)[0]!;
-  const base = head === "half" ? 0.5 : /^\d/.test(head) ? Number(head) : head === "a" || head === "an" ? 1 : head === "couple" ? 2 : durationWords.indexOf(head);
-  const addHalf = head !== "half" && !head.includes(".") && (/\band\s+a\s+half\b/.test(stated) || Boolean(duration[3]));
-  let amount = base + (addHalf ? 0.5 : 0);
+  const [whole, fraction] = duration[1]!.split(/\s+and\s+/i);
+  let amount = durationAmount(whole!);
+  if (Number.isInteger(amount) && !whole!.includes(".")) {
+    if (fraction) amount += durationAmount(fraction);
+    else if (duration[3]) amount += 0.5;
+  }
   const unitMonths = durationPerMonth[duration[2]!.toLowerCase()]!;
   const rest = text.slice(duration.index! + duration[0].length);
-  const secondWithUnit = /^\s*,?\s*and\s+(\d{1,4}(?:\.\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(day|week|month|year)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest);
+  const secondWithUnit = secondDurationWithUnit.exec(rest);
   const secondBare = secondWithUnit === null
-    ? (/^\s*,?\s*and\s+(a\s+quarter)(?:\s+(day|week|month|year)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
-      ?? /^\s*,?\s*and\s+(a\s+couple(?:\s+of)?)\s+(day|week|month|year)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest))
+    ? (/^\s*,?\s*and\s+(a\s+quarter|three\s+quarters?|half)(?:\s+of)?(?:\s+an?)?(?:\s+(day|week|month|year|decade)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
+      ?? /^\s*,?\s*and\s+(a\s+couple(?:\s+of)?)\s+(day|week|month|year|decade)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest))
     : null;
   const second = secondWithUnit ?? secondBare;
   if (second) {
-    const sHead = second[1]!.toLowerCase();
-    const sAmount = sHead === "a quarter" ? 0.25 : /^a\s+couple\b/.test(sHead) ? 2 : /^\d/.test(sHead) ? Number(sHead) : sHead === "a" || sHead === "an" ? 1 : durationWords.indexOf(sHead);
+    const sAmount = durationAmount(second[1]!);
     amount = amount * unitMonths + sAmount * durationPerMonth[(second[2] ?? duration[2])!.toLowerCase()]!;
     return { durationMonths: Math.floor(amount), depth };
   }

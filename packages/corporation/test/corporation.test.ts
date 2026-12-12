@@ -76,6 +76,123 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     }
   });
 
+  it("keeps the engine's own person id and stated age when the caller adds age evidence", () => {
+    const clock = new SimClock(START_MS);
+    const treasury = new TreasuryEngine({ clock });
+    const vote = (voterId: string, voterAge: number, ageEvidence: { personId?: string; statedAge?: number }) =>
+      treasury.castAssemblyVote({
+        proposalId: "asm_age",
+        voterId,
+        voterAge,
+        ageEvidence,
+        tenureDays: 90,
+        hasVerifiedIrlOrWork: true,
+        delegatedVoteBps: 10,
+        choice: "for",
+      });
+
+    const olderClaim = vote("teen_16", 16, { statedAge: 30 });
+    expect(olderClaim.ok).toBe(false);
+    expect(treasury.getState().assemblyVotesRecorded).toBe(0);
+
+    expect(vote("teen_17", 17, {}).ok).toBe(false);
+    const otherId = vote("teen_17", 30, { personId: "fresh_id", statedAge: 30 });
+    expect(otherId.ok).toBe(false);
+    if (!otherId.ok) expect(["AGE_CONFLICT_BLOCKED", "AGE_EVIDENCE_SUBJECT_MISMATCH"]).toContain(otherId.code);
+    expect(vote("adult_says_16", 30, { statedAge: 16 }).ok).toBe(false);
+    expect(treasury.getState().assemblyVotesRecorded).toBe(0);
+
+    const missions = new MissionsEngine({ clock, rng: new Rng("age-evidence") });
+    const camp = missions.createCampaign({
+      title: "Park cleanup",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      tier2D7Cents: 400,
+      tier3D14Cents: 600,
+      tier4D30Cents: 1_000,
+      microBoostCapCents: 4_000,
+    });
+    expect(camp.ok).toBe(true);
+    if (!camp.ok) return;
+    const proof = missions.submitProof({
+      campaignId: camp.campaign.campaignId,
+      promoterId: "promo_16",
+      promoterAge: 16,
+      ageEvidence: { statedAge: 30 },
+      phoneNumber: "+12125550144",
+      ftcDisclosed: true,
+      sentimentConditioned: false,
+      qrCode: "QR-AGE",
+      nonce: "N-AGE",
+      mediaHash: "M-AGE",
+    });
+    expect(proof.ok).toBe(false);
+
+    const adult = vote("adult_30", 30, { personId: "adult_30", statedAge: 30 });
+    expect(adult.ok).toBe(true);
+  });
+
+  it("still checks the named reviewer's own age record when sign-off age evidence names another person", () => {
+    const clock = new SimClock(START_MS);
+    const ageAuthority = new AgeAuthority({ clock });
+    ageAuthority.registerRecord({ personId: "reviewer_17", statedAge: 17 });
+    ageAuthority.barPerson("barred_reviewer");
+    const evo = new SelfEvolutionEngine({ clock, ageAuthority });
+    const clustered = evo.clusterDemand({
+      topic: "protected_age_patch",
+      summary: "Update protected policy rule",
+      clusterSize: 28,
+      changedPaths: ["packages/core/src/policy.ts"],
+    });
+    expect(clustered.ok).toBe(true);
+    if (!clustered.ok) return;
+    const id = clustered.proposal.proposalId;
+    expect(
+      evo.approveHumanScope(id, {
+        threatModelComplete: true,
+        alternativeDesigns: ["alt_a", "alt_b"],
+        ceoCtoApprover: "founder_ceo",
+        complianceApprover: "compliance_officer",
+        priorHalfYearCount: 0,
+      }).ok,
+    ).toBe(true);
+    expect(evo.synthesizeSpecPatch(id, "diff").ok).toBe(true);
+    expect(evo.verifyGates(id, { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true }).ok).toBe(true);
+    expect(evo.deployCanary(id).ok).toBe(true);
+    for (let i = 0; i < 3; i += 1) evo.advanceCanary(id, { errorRate: 0, invariantViolations: 0 });
+    expect(
+      evo.recordBountiedAdultQa(id, {
+        adultTestersVerified: true,
+        testerIds: ["qa_adult_1"],
+        minorTesterCount: 0,
+        stripeUsdFiatOnly: true,
+        receiptsComplete: true,
+        criticalDefects: 0,
+      }).ok,
+    ).toBe(true);
+
+    const minor = evo.mergeWithHumanSignOff(id, "reviewer_17", true, { personId: "fresh_id", statedAge: 30 });
+    expect(minor.ok).toBe(false);
+    if (!minor.ok) expect(["MINOR_EXCLUDED", "AGE_EVIDENCE_SUBJECT_MISMATCH"]).toContain(minor.code);
+    const barred = evo.mergeWithHumanSignOff(id, "barred_reviewer", true, { personId: "fresh_id_2", statedAge: 30 });
+    expect(barred.ok).toBe(false);
+    if (!barred.ok) expect(["PERSON_BARRED", "AGE_EVIDENCE_SUBJECT_MISMATCH"]).toContain(barred.code);
+    expect(evo.getProposal(id)?.state.humanSignedOff).toBe(false);
+
+    const adult = evo.mergeWithHumanSignOff(
+      id,
+      "adult_reviewer",
+      true,
+      { personId: "adult_reviewer", statedAge: 30 },
+      {
+        reviewer: "ts_officer_pat",
+        role: "ts_compliance_officer",
+        reviewerAgeEvidence: { personId: "ts_officer_pat", statedAge: 34 },
+      },
+    );
+    expect(adult.ok).toBe(true);
+  });
+
   it("persists and restores all 11 corp.* tables via MemoryCorpRepository and builds valid SQL via createPgCorpRepository", async () => {
     const repo = createMemoryCorpRepository();
     await repo.insertTreasuryLedger({
@@ -272,6 +389,426 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
       expect(executedSql.some((q) => q.includes(tbl))).toBe(true);
     }
   });
+
+  it("MemoryCorpRepository preserves append-only assembly votes, flywheel exports, and idempotency keys across duplicate ids and delimiter collisions", async () => {
+    const repo = createMemoryCorpRepository();
+
+    await repo.insertAssemblyVote({
+      id: "vote_1",
+      proposalId: "asm_1",
+      voterId: "alice",
+      choice: "for",
+      weightUnits: 10,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+
+    await expect(
+      repo.insertAssemblyVote({
+        id: "vote_1",
+        proposalId: "asm_1",
+        voterId: "bob",
+        choice: "against",
+        weightUnits: 50,
+        minorExcluded: true,
+        castAtMs: START_MS + MINUTE,
+      }),
+    ).rejects.toThrow(/duplicate vote id/i);
+
+    const votesAfterCollision = await repo.listAssemblyVotes("asm_1");
+    expect(votesAfterCollision).toHaveLength(1);
+    expect(votesAfterCollision[0]?.voterId).toBe("alice");
+    expect(votesAfterCollision[0]?.choice).toBe("for");
+    expect(votesAfterCollision[0]?.weightUnits).toBe(10);
+
+    await repo.insertAssemblyVote({
+      id: "vote_2",
+      proposalId: "asm_1",
+      voterId: "bob",
+      choice: "against",
+      weightUnits: 50,
+      minorExcluded: true,
+      castAtMs: START_MS + 2 * MINUTE,
+    });
+    expect(await repo.listAssemblyVotes("asm_1")).toHaveLength(2);
+
+    await expect(
+      repo.insertAssemblyVote({
+        id: "vote_3",
+        proposalId: "asm_1",
+        voterId: "alice",
+        choice: "abstain",
+        weightUnits: 1,
+        minorExcluded: true,
+        castAtMs: START_MS + 3 * MINUTE,
+      }),
+    ).rejects.toThrow(/duplicate vote/i);
+
+    await repo.insertAssemblyVote({
+      id: "vote_delim_1",
+      proposalId: "a::b",
+      voterId: "c",
+      choice: "for",
+      weightUnits: 5,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+    await repo.insertAssemblyVote({
+      id: "vote_delim_2",
+      proposalId: "a",
+      voterId: "b::c",
+      choice: "against",
+      weightUnits: 5,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+    expect(await repo.listAssemblyVotes("a::b")).toHaveLength(1);
+    expect(await repo.listAssemblyVotes("a")).toHaveLength(1);
+
+    await repo.insertFlywheelExport({
+      id: "fw_1",
+      city: "nyc",
+      appId: "ntwrk",
+      datasetKind: "dpo",
+      kSize: 30,
+      epsilonScaled: 50,
+      rowCount: 30,
+      piiScrubbed: true,
+      minorExcluded: true,
+      objectKey: "clean-room/fw_1.jsonl.enc",
+      createdAtMs: START_MS,
+    });
+    await repo.insertFlywheelExport({
+      id: "fw_1",
+      city: "sf",
+      appId: "slop",
+      datasetKind: "sft",
+      kSize: 99,
+      epsilonScaled: 199,
+      rowCount: 999,
+      piiScrubbed: true,
+      minorExcluded: true,
+      objectKey: "clean-room/tampered.jsonl.enc",
+      createdAtMs: START_MS + MINUTE,
+    });
+    const exports = await repo.listFlywheelExports();
+    expect(exports).toHaveLength(1);
+    expect(exports[0]?.objectKey).toBe("clean-room/fw_1.jsonl.enc");
+    expect(exports[0]?.rowCount).toBe(30);
+    expect(exports[0]?.kSize).toBe(30);
+
+    await repo.insertTreasuryLedger({
+      id: "led_empty_1",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 1_000,
+      balanceAfterCents: 1_000,
+      currency: "USD",
+      idempotencyKey: "",
+      referenceId: "ref_empty_1",
+      metadata: {},
+      createdAtMs: START_MS,
+    });
+    await repo.insertTreasuryLedger({
+      id: "led_empty_2",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 2_000,
+      balanceAfterCents: 3_000,
+      currency: "USD",
+      idempotencyKey: "",
+      referenceId: "ref_empty_2",
+      metadata: {},
+      createdAtMs: START_MS + MINUTE,
+    });
+    await repo.insertTreasuryLedger({
+      id: "led_null_1",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 500,
+      balanceAfterCents: 1_500,
+      currency: "USD",
+      idempotencyKey: null,
+      referenceId: "ref_null_1",
+      metadata: {},
+      createdAtMs: START_MS + 2 * MINUTE,
+    });
+    await repo.insertTreasuryLedger({
+      id: "led_null_2",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 500,
+      balanceAfterCents: 2_000,
+      currency: "USD",
+      referenceId: "ref_null_2",
+      metadata: {},
+      createdAtMs: START_MS + 3 * MINUTE,
+    });
+    const ledgerIds = (await repo.listTreasuryLedger()).map((r) => r.id).sort();
+    expect(ledgerIds).toEqual(["led_empty_1", "led_null_1", "led_null_2"]);
+  });
+
+  it("MemoryCorpRepository.restore rolls back atomically on invalid snapshots and enforces finite numeric constraints", async () => {
+    const repo = createMemoryCorpRepository();
+    await repo.insertTreasuryLedger({
+      id: "led_keep",
+      city: "nyc",
+      appId: "shared",
+      entryType: "revenue",
+      amountCents: 50_000,
+      balanceAfterCents: 50_000,
+      currency: "USD",
+      idempotencyKey: "idem_keep",
+      referenceId: "ref_keep",
+      metadata: { kept: true },
+      createdAtMs: START_MS,
+    });
+    await repo.insertAssemblyVote({
+      id: "vote_keep",
+      proposalId: "asm_keep",
+      voterId: "voter_keep",
+      choice: "for",
+      weightUnits: 5,
+      minorExcluded: true,
+      castAtMs: START_MS,
+    });
+    await repo.insertFlywheelExport({
+      id: "fw_keep",
+      city: "nyc",
+      appId: "ntwrk",
+      datasetKind: "dpo",
+      kSize: 30,
+      epsilonScaled: 50,
+      rowCount: 30,
+      piiScrubbed: true,
+      minorExcluded: true,
+      objectKey: "clean-room/fw_keep.jsonl.enc",
+      createdAtMs: START_MS,
+    });
+
+    const before = await repo.snapshot();
+    const corruptSnap = {
+      ...before,
+      treasuryLedger: [
+        {
+          id: "led_partial",
+          city: "sf",
+          appId: "shared" as const,
+          entryType: "revenue" as const,
+          amountCents: 100,
+          balanceAfterCents: 100,
+          currency: "USD" as const,
+          idempotencyKey: "idem_partial",
+          referenceId: "ref_partial",
+          metadata: {},
+          createdAtMs: START_MS,
+        },
+      ],
+      flywheelExports: [
+        {
+          id: "fw_bad",
+          city: "nyc",
+          appId: "ntwrk" as const,
+          datasetKind: "dpo" as const,
+          kSize: 10,
+          epsilonScaled: 50,
+          rowCount: 10,
+          piiScrubbed: true as const,
+          minorExcluded: true as const,
+          objectKey: "clean-room/bad.jsonl.enc",
+          createdAtMs: START_MS,
+        },
+      ],
+    };
+
+    await expect(repo.restore(corruptSnap)).rejects.toThrow(/k_size/i);
+    expect(await repo.snapshot()).toEqual(before);
+
+    await repo.restore(before);
+    await repo.restore(before);
+    expect(await repo.snapshot()).toEqual(before);
+
+    await expect(
+      repo.upsertMission({
+        id: "msn_neg_cap",
+        title: "Negative Cap Mission",
+        city: "nyc",
+        status: "active",
+        tier1PayoutCents: 0,
+        d7VestPayoutCents: 500,
+        d14VestPayoutCents: 1_000,
+        dailyBoostCapCents: -1,
+        ftcDisclosureRequired: true,
+        minorExcluded: true,
+        createdAtMs: START_MS,
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/daily_boost_cap_cents/i);
+
+    await expect(
+      repo.insertTreasuryLedger({
+        id: "led_nan",
+        city: "nyc",
+        appId: "shared",
+        entryType: "revenue",
+        amountCents: Number.NaN,
+        balanceAfterCents: 100,
+        currency: "USD",
+        metadata: {},
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/amount_cents/i);
+
+    await expect(
+      repo.insertTreasuryLedger({
+        id: "led_inf",
+        city: "nyc",
+        appId: "shared",
+        entryType: "revenue",
+        amountCents: 100,
+        balanceAfterCents: Number.POSITIVE_INFINITY,
+        currency: "USD",
+        metadata: {},
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/balance_after_cents/i);
+
+    await expect(
+      repo.upsertOwnershipUnit({
+        id: "own_inf",
+        holderId: "h_1",
+        holderKind: "member",
+        units: Number.POSITIVE_INFINITY,
+        vestedUnits: 1,
+        minorExcluded: true,
+        reason: "inf",
+        grantedAtMs: START_MS,
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/units/i);
+
+    await expect(
+      repo.upsertDemandOffer({
+        id: "dm_frac_eps",
+        city: "nyc",
+        appId: "ntwrk",
+        desireLane: "coffee",
+        kSize: 30,
+        epsilonScaled: 0.5,
+        minorExcluded: true,
+        offerCents: 400,
+        status: "open",
+        topTags: ["coffee"],
+        createdAtMs: START_MS,
+        expiresAtMs: START_MS + DAY,
+      }),
+    ).rejects.toThrow(/epsilon_scaled/i);
+
+    await expect(
+      repo.upsertComputeBatch({
+        id: "cmp_inf",
+        contributorId: "c_1",
+        providerKind: "cloud_gpu",
+        modelName: "qwen",
+        tokenCount: Number.POSITIVE_INFINITY,
+        toplocDigest: "abc",
+        verified: true,
+        payoutCents: 100,
+        minorSafetyRoutingProhibited: true,
+        minorExcluded: true,
+        status: "paid",
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/token_count/i);
+
+    await expect(
+      repo.upsertCostPerMauDaily({
+        day: "2026-11-01",
+        appId: "shared",
+        city: "nyc",
+        costCategory: "total",
+        activeMau: Number.POSITIVE_INFINITY,
+        totalCostMicros: 100,
+        costPerMauMicros: 10,
+        throttleMode: "normal",
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/active_mau/i);
+
+    let pgQueries = 0;
+    const countingSql = Object.assign(
+      (() => {
+        pgQueries += 1;
+        return Promise.resolve([]);
+      }) as unknown as SQL,
+      { array: (values: readonly unknown[]) => values },
+    );
+    const pgRepo = createPgCorpRepository(countingSql);
+    await expect(
+      pgRepo.insertTreasuryLedger({
+        id: "led_pg_nan",
+        city: "nyc",
+        appId: "shared",
+        entryType: "revenue",
+        amountCents: Number.NaN,
+        balanceAfterCents: 100,
+        currency: "USD",
+        metadata: {},
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/amount_cents/i);
+    await expect(
+      pgRepo.upsertDemandOffer({
+        id: "dm_pg_inf",
+        city: "nyc",
+        appId: "ntwrk",
+        desireLane: "coffee",
+        kSize: Number.POSITIVE_INFINITY,
+        epsilonScaled: 100,
+        minorExcluded: true,
+        offerCents: 400,
+        status: "open",
+        topTags: [],
+        createdAtMs: START_MS,
+        expiresAtMs: START_MS + DAY,
+      }),
+    ).rejects.toThrow(/demand_offers/i);
+    await expect(
+      pgRepo.insertFlywheelExport({
+        id: "fw_pg_inf",
+        city: "nyc",
+        appId: "ntwrk",
+        datasetKind: "dpo",
+        kSize: Number.POSITIVE_INFINITY,
+        epsilonScaled: 100,
+        rowCount: 10,
+        piiScrubbed: true,
+        minorExcluded: true,
+        objectKey: "clean-room/fw_pg_inf.jsonl.enc",
+        createdAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/flywheel_exports/i);
+    await expect(
+      pgRepo.upsertCostPerMauDaily({
+        day: "2026-11-01",
+        appId: "shared",
+        city: "nyc",
+        costCategory: "total",
+        activeMau: Number.POSITIVE_INFINITY,
+        totalCostMicros: 100,
+        costPerMauMicros: 10,
+        throttleMode: "normal",
+        updatedAtMs: START_MS,
+      }),
+    ).rejects.toThrow(/cost_per_mau_daily/i);
+    expect(pgQueries).toBe(0);
+
+    expect(await repo.snapshot()).toEqual(before);
+  });
 });
 
 describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Engines (F65–F72)", () => {
@@ -378,6 +915,398 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(treasury.verifyInvariants()).toBe(true);
   });
 
+  it("F65 TreasuryEngine: rejects duplicate or blank payoutId/voteId and prevents auto-id collisions across runAutonomousDay persistence", async () => {
+    const clock = new SimClock(START_MS);
+    const corp = new AutonomousCorporation({ clock, seed: "treasury-id-dedup" });
+
+    const day1 = await corp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 500,
+      baseRevenueCents: 100_000,
+      infraCostCents: 0,
+      treasuryPayouts: [
+        {
+          payoutId: "pay_dup_1",
+          recipientId: "contrib_1",
+          recipientAge: 30,
+          amountCents: 15_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+          memo: "Initial disbursement",
+        },
+      ],
+      assemblyVotes: [
+        {
+          voteId: "vote_dup_1",
+          proposalId: "prop_1",
+          voterId: "voter_alice",
+          voterAge: 30,
+          tenureDays: 120,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 20,
+          choice: "for",
+        },
+      ],
+    });
+    expect(day1.treasuryPayoutsCents).toBe(15_000);
+    expect(day1.assemblyVotesCast).toBe(1);
+    expect(corp.treasury.getState().cashCents).toBe(85_000);
+
+    clock.advance(DAY);
+    const day2 = await corp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 500,
+      baseRevenueCents: 0,
+      infraCostCents: 0,
+      treasuryPayouts: [
+        {
+          payoutId: "pay_dup_1",
+          recipientId: "contrib_1",
+          recipientAge: 30,
+          amountCents: 15_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+          memo: "Replayed disbursement",
+        },
+      ],
+      assemblyVotes: [
+        {
+          voteId: "vote_dup_1",
+          proposalId: "prop_1",
+          voterId: "voter_bob",
+          voterAge: 32,
+          tenureDays: 120,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 15,
+          choice: "against",
+        },
+        {
+          voteId: "vote_dup_1",
+          proposalId: "prop_2",
+          voterId: "voter_alice",
+          voterAge: 30,
+          tenureDays: 120,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 20,
+          choice: "abstain",
+        },
+      ],
+    });
+    expect(day2.treasuryPayoutsCents).toBe(0);
+    expect(day2.assemblyVotesCast).toBe(0);
+    expect(corp.treasury.getState().cashCents).toBe(85_000);
+    expect(corp.treasury.getState().fiatPayoutsCount).toBe(1);
+    expect(corp.treasury.getState().assemblyVotesRecorded).toBe(1);
+    expect(corp.treasury.getPayouts()).toHaveLength(1);
+    expect(corp.treasury.getAssemblyVotes()).toHaveLength(1);
+
+    const persistedLedger = (await corp.repository.listTreasuryLedger()).filter((r) => r.entryType === "member_distribution");
+    expect(persistedLedger).toHaveLength(1);
+    expect(persistedLedger[0]?.id).toBe("pay_dup_1");
+    expect(persistedLedger[0]?.balanceAfterCents).toBe(85_000);
+
+    const persistedVotes = await corp.repository.listAssemblyVotes();
+    expect(persistedVotes).toHaveLength(1);
+    expect(persistedVotes[0]?.id).toBe("vote_dup_1");
+    expect(persistedVotes[0]?.voterId).toBe("voter_alice");
+    expect(persistedVotes[0]?.proposalId).toBe("prop_1");
+
+    const dupPayoutTrim = corp.treasury.disbursePayout({
+      payoutId: " pay_dup_1 ",
+      recipientId: "contrib_2",
+      recipientAge: 29,
+      amountCents: 1_000,
+      rail: "ACH",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(dupPayoutTrim.ok).toBe(false);
+    if (!dupPayoutTrim.ok) expect(dupPayoutTrim.code).toBe("DUPLICATE_PAYOUT_ID");
+
+    const blankPayout = corp.treasury.disbursePayout({
+      payoutId: "   ",
+      recipientId: "contrib_2",
+      recipientAge: 29,
+      amountCents: 1_000,
+      rail: "ACH",
+      isUsResident: true,
+      isOssContractor: false,
+      explicitOptIn: false,
+    });
+    expect(blankPayout.ok).toBe(false);
+    if (!blankPayout.ok) expect(blankPayout.code).toBe("INVALID_PAYOUT_ID");
+
+    const dupVoteTrim = corp.treasury.castAssemblyVote({
+      voteId: " vote_dup_1 ",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 90,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(dupVoteTrim.ok).toBe(false);
+    if (!dupVoteTrim.ok) expect(dupVoteTrim.code).toBe("DUPLICATE_VOTE_ID");
+
+    const blankVote = corp.treasury.castAssemblyVote({
+      voteId: "   ",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 90,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(blankVote.ok).toBe(false);
+    if (!blankVote.ok) expect(blankVote.code).toBe("INVALID_VOTE_ID");
+
+    const failedPayout = corp.treasury.disbursePayout({
+      payoutId: "pay_retry_ok",
+      recipientId: "us_dev",
+      recipientAge: 30,
+      amountCents: 5_000,
+      rail: "IntlOssStablecoinOptIn",
+      isUsResident: true,
+      isOssContractor: true,
+      explicitOptIn: true,
+    });
+    expect(failedPayout.ok).toBe(false);
+    const retriedPayout = corp.treasury.disbursePayout({
+      payoutId: "pay_retry_ok",
+      recipientId: "us_dev",
+      recipientAge: 30,
+      amountCents: 5_000,
+      rail: "ACH",
+      isUsResident: true,
+      isOssContractor: true,
+      explicitOptIn: false,
+    });
+    expect(retriedPayout.ok).toBe(true);
+
+    const failedVote = corp.treasury.castAssemblyVote({
+      voteId: "vote_retry_ok",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 10,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(failedVote.ok).toBe(false);
+    const retriedVote = corp.treasury.castAssemblyVote({
+      voteId: "vote_retry_ok",
+      proposalId: "prop_3",
+      voterId: "voter_carol",
+      voterAge: 29,
+      tenureDays: 90,
+      hasVerifiedIrlOrWork: true,
+      delegatedVoteBps: 10,
+      choice: "for",
+    });
+    expect(retriedVote.ok).toBe(true);
+
+    const autoCorp = new AutonomousCorporation({ clock: new SimClock(START_MS), seed: "treasury-auto-id" });
+    const autoDay = await autoCorp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 200,
+      baseRevenueCents: 50_000,
+      infraCostCents: 0,
+      treasuryPayouts: [
+        {
+          payoutId: "tr_pay_3",
+          recipientId: "auto_1",
+          recipientAge: 28,
+          amountCents: 2_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+        },
+        {
+          recipientId: "auto_2",
+          recipientAge: 28,
+          amountCents: 3_000,
+          rail: "StripeConnect",
+          isUsResident: true,
+          isOssContractor: false,
+          explicitOptIn: false,
+        },
+      ],
+      assemblyVotes: [
+        {
+          voteId: "asm_vote_5",
+          proposalId: "prop_auto",
+          voterId: "auto_v1",
+          voterAge: 28,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "for",
+        },
+        {
+          proposalId: "prop_auto",
+          voterId: "auto_v2",
+          voterAge: 29,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "against",
+        },
+      ],
+    });
+    expect(autoDay.treasuryPayoutsCents).toBe(5_000);
+    expect(autoDay.assemblyVotesCast).toBe(2);
+    const autoPayoutIds = autoCorp.treasury.getPayouts().map((p) => p.payoutId);
+    expect(autoPayoutIds).toEqual(["tr_pay_3", "tr_pay_4"]);
+    const autoVoteIds = autoCorp.treasury.getAssemblyVotes().map((v) => v.voteId);
+    expect(new Set(autoVoteIds).size).toBe(2);
+    const autoLedger = (await autoCorp.repository.listTreasuryLedger()).filter((r) => r.entryType === "member_distribution");
+    expect(autoLedger).toHaveLength(2);
+    const autoVotes = await autoCorp.repository.listAssemblyVotes("prop_auto");
+    expect(autoVotes).toHaveLength(2);
+
+    const autoVoteCorp = new AutonomousCorporation({ clock: new SimClock(START_MS), seed: "treasury-auto-vote-id" });
+    const autoVoteDay = await autoVoteCorp.runAutonomousDay({
+      city: "nyc",
+      appId: "shared",
+      activeMau: 200,
+      baseRevenueCents: 0,
+      infraCostCents: 0,
+      assemblyVotes: [
+        {
+          voteId: "asm_vote_1",
+          proposalId: "prop_auto_seq",
+          voterId: "seq_v1",
+          voterAge: 28,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "for",
+        },
+        {
+          proposalId: "prop_auto_seq",
+          voterId: "seq_v2",
+          voterAge: 29,
+          tenureDays: 100,
+          hasVerifiedIrlOrWork: true,
+          delegatedVoteBps: 10,
+          choice: "against",
+        },
+      ],
+    });
+    expect(autoVoteDay.assemblyVotesCast).toBe(2);
+    expect(autoVoteCorp.treasury.getAssemblyVotes().map((v) => v.voteId)).toEqual(["asm_vote_1", "asm_vote_2"]);
+    expect(await autoVoteCorp.repository.listAssemblyVotes("prop_auto_seq")).toHaveLength(2);
+    expect(corp.verifyAllInvariants()).toBe(true);
+    expect(autoCorp.verifyAllInvariants()).toBe(true);
+    expect(autoVoteCorp.verifyAllInvariants()).toBe(true);
+  });
+
+  it("F65 TreasuryEngine (#1680): 6-account double-entry balance invariant, 10% post-tax Commons accrual, and 4-state cashflow throttle", () => {
+    const clock = new SimClock(START_MS);
+    const treasury = new TreasuryEngine({ clock });
+
+    // Fund operating cash via metered cashflow
+    expect(treasury.meterCashflow(1_000_000, 200_000, 10_000).ok).toBe(true);
+    expect(treasury.getAccountBalances()).toEqual({
+      cash_operating: 800_000,
+      ar_net60: 0,
+      stripe_reserve: 0,
+      tax_reserve_26pct: 0,
+      commons_payable_10pct: 0,
+      ap_payouts: 0,
+      totalDebitsCents: 1_200_000,
+      totalCreditsCents: 1_200_000,
+      balanced: true,
+    });
+
+    // Double-entry transfers across all 6 named accounts
+    expect(
+      treasury.postDoubleEntry({ fromAccount: "CashOperating", toAccount: "ArNet60", entryCents: 50_000 }).ok,
+    ).toBe(true);
+    expect(
+      treasury.postDoubleEntry({ fromAccount: "CashOperating", toAccount: "StripeReserve", entryCents: 40_000 }).ok,
+    ).toBe(true);
+    expect(
+      treasury.postDoubleEntry({ fromAccount: "CashOperating", toAccount: "ApPayouts", entryCents: 30_000 }).ok,
+    ).toBe(true);
+
+    // Same-account and overdraft transfers must be refused
+    const sameAcc = treasury.postDoubleEntry({
+      fromAccount: "CashOperating",
+      toAccount: "CashOperating",
+      entryCents: 1_000,
+    });
+    expect(sameAcc.ok).toBe(false);
+    const overdraft = treasury.postDoubleEntry({
+      fromAccount: "StripeReserve",
+      toAccount: "CashOperating",
+      entryCents: 99_999,
+    });
+    expect(overdraft.ok).toBe(false);
+
+    // 10% positive post-tax operating surplus Commons accrual:
+    // Negative/zero EBIT and Purpose Trust veto are refused
+    const negSurplus = treasury.accrueCommonsSurplus({ preTaxSurplusCents: -50_000 });
+    expect(negSurplus.ok).toBe(false);
+    if (!negSurplus.ok) expect(negSurplus.code).toBe("NON_POSITIVE_OPERATING_SURPLUS");
+
+    const vetoedCommons = treasury.accrueCommonsSurplus({
+      preTaxSurplusCents: 100_000,
+      purposeTrustClauses: {
+        freeConsumerBelonging: true,
+        zeroPayToRank: true,
+        minorCommercialWallIntact: false,
+        zeroRawPiiSale: true,
+      },
+    });
+    expect(vetoedCommons.ok).toBe(false);
+    if (!vetoedCommons.ok) expect(vetoedCommons.code).toBe("PURPOSE_TRUST_VETO");
+
+    // Pre-tax $1,000 (100,000c) -> 26% tax = 26,000c -> post-tax = 74,000c -> 10% Commons = 7,400c
+    const accrued = treasury.accrueCommonsSurplus({ preTaxSurplusCents: 100_000 });
+    expect(accrued.ok).toBe(true);
+    if (accrued.ok) {
+      expect(accrued.accrual.taxReserve26PctCents).toBe(26_000);
+      expect(accrued.accrual.postTaxSurplusCents).toBe(74_000);
+      expect(accrued.accrual.commonsPayable10PctCents).toBe(7_400);
+      expect(accrued.accounts.tax_reserve_26pct).toBe(26_000);
+      expect(accrued.accounts.commons_payable_10pct).toBe(7_400);
+      expect(accrued.accounts.balanced).toBe(true);
+      expect(accrued.accounts.totalDebitsCents).toBe(accrued.accounts.totalCreditsCents);
+    }
+
+    // 4-state cashflow/margin throttle transitions: NORMAL -> CAUTIOUS -> CONSERVE -> FREEZE_PAID_GROWTH
+    const normal = treasury.updateThrottle({ rolling30dCogsPerMauCents: 150, runwayMonths: 18, tsEscalationBps: 700 });
+    expect(normal.ok && normal.throttle === "ThrottleNormal" && normal.paidGrowthAllowed && normal.minorSafetyReviewJudgeAllowed).toBe(true);
+
+    const cautious = treasury.updateThrottle({ rolling30dCogsPerMauCents: 195, runwayMonths: 14, tsEscalationBps: 800 });
+    expect(cautious.ok && cautious.throttle === "ThrottleCautious" && cautious.paidGrowthAllowed && cautious.minorSafetyReviewJudgeAllowed).toBe(true);
+
+    const conserve = treasury.updateThrottle({ rolling30dCogsPerMauCents: 230, runwayMonths: 10, tsEscalationBps: 900 });
+    expect(conserve.ok && conserve.throttle === "ThrottleConserve" && conserve.paidGrowthAllowed && conserve.minorSafetyReviewJudgeAllowed).toBe(true);
+
+    const frozen = treasury.updateThrottle({ rolling30dCogsPerMauCents: 260, runwayMonths: 10, tsEscalationBps: 900 });
+    expect(frozen.ok).toBe(true);
+    if (frozen.ok) {
+      expect(frozen.throttle).toBe("ThrottleFreezePaidGrowth");
+      expect(frozen.paidGrowthAllowed).toBe(false);
+      expect(frozen.minorSafetyReviewJudgeAllowed).toBe(true);
+    }
+    expect(treasury.verifyInvariants()).toBe(true);
+  });
+
   it("F66 SponsorshipEngine: fixes counter-offer settlement bug, enforces 21+ alcohol gate, and screens all outbound comms", () => {
     const clock = new SimClock(START_MS);
     const engine = new SponsorshipEngine({ clock });
@@ -444,6 +1373,8 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     // Deposit $500 against $450 negotiated escrow -> activates and tracks $50 refund
     const actRes = engine.activateDeal(dealRes.deal.dealId, {
       contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() + 90 * DAY,
       escrowDepositedCents: 50_000,
     });
     expect(actRes.ok).toBe(true);
@@ -470,9 +1401,252 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(settled.ok).toBe(true);
     if (settled.ok) {
       expect(settled.settledCents).toBe(45_000);
+      expect(settled.directEventCogsCents).toBe(18_900);
       expect(settled.refundCents).toBe(5_000);
     }
     expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F66 #1688 SponsorshipEngine: enforces CGL/Host Liquor COI expiry gate, off-by-default adult-only lead-share opt-in, and direct TreasuryEngine 42% event COGS booking", () => {
+    // spec/corpSponsorship.md, "Activation requires a verified non-expired CGL and Host Liquor COI, and attendee lead sharing is off by default and adult-only"
+    const clock = new SimClock(START_MS);
+    const ageAuthority = new AgeAuthority({ clock });
+    const treasury = new TreasuryEngine({ clock, ageAuthority });
+    const engine = new SponsorshipEngine({ clock, ageAuthority, treasury });
+
+    // 1. Alcohol-restricted 21+ cohort + proposal
+    const alcoholCohort = engine.createCohortCard({
+      city: "nyc",
+      category: "SponsorAlcoholRestricted",
+      venueTier: "VenueAdult21",
+      cohortSize: 32,
+      minMemberAge: 25,
+      summary: "32 verified 21+ NYC builders in SoHo",
+      tags: ["nyc", "builders"],
+    });
+    expect(alcoholCohort.ok).toBe(true);
+    if (!alcoholCohort.ok) return;
+
+    const dealRes = engine.proposeDeal({
+      dealId: "deal_1688_coi_cogs",
+      cohortId: alcoholCohort.cohort.cohortId,
+      sponsorName: "Vesper Spirits Co.",
+      eventName: "SoHo Builders Reception",
+      escrowCents: 250_000,
+      pitchText: "Sponsoring our 21+ SoHo builders reception with full FTC disclosure.",
+    });
+    expect(dealRes.ok).toBe(true);
+    if (!dealRes.ok) return;
+
+    // 1a. Missing / unverified COI -> blocked
+    const unverifiedCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: false,
+      coiExpiresAtMs: clock.now() + 30 * DAY,
+      hostLiquorCovered: true,
+    });
+    expect(unverifiedCoi.ok).toBe(false);
+    if (!unverifiedCoi.ok) expect(unverifiedCoi.code).toBe("COI_MISSING_OR_EXPIRED");
+
+    // 1b. Expired COI (past and exact boundary nowMs) -> blocked
+    const expiredCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() - 1,
+      hostLiquorCovered: true,
+    });
+    expect(expiredCoi.ok).toBe(false);
+    if (!expiredCoi.ok) expect(expiredCoi.code).toBe("COI_MISSING_OR_EXPIRED");
+
+    const boundaryCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now(),
+      hostLiquorCovered: true,
+    });
+    expect(boundaryCoi.ok).toBe(false);
+    if (!boundaryCoi.ok) expect(boundaryCoi.code).toBe("COI_MISSING_OR_EXPIRED");
+
+    // 1c. Alcohol venue missing Host Liquor Liability rider -> blocked
+    const missingLiquorCoi = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() + 60 * DAY,
+      hostLiquorCovered: false,
+    });
+    expect(missingLiquorCoi.ok).toBe(false);
+    if (!missingLiquorCoi.ok) expect(missingLiquorCoi.code).toBe("COI_HOST_LIQUOR_REQUIRED");
+
+    // 1d. Verified CGL + Host Liquor COI expiring after Clock nowMs -> activates cleanly
+    const validActivation = engine.activateDeal(dealRes.deal.dealId, {
+      contractSigned: true,
+      coiVerified: true,
+      coiExpiresAtMs: clock.now() + 60 * DAY,
+      hostLiquorCovered: true,
+      coiPolicyId: "CGL-HL-2026-0091",
+    });
+    expect(validActivation.ok).toBe(true);
+    if (!validActivation.ok) return;
+    expect(validActivation.deal.state.coiVerified).toBe(true);
+    expect(validActivation.deal.state.coiActiveAtActivation).toBe(true);
+    expect(validActivation.deal.coi?.policyId).toBe("CGL-HL-2026-0091");
+
+    // 2. Explicit off-by-default attendee lead-share opt-in toggle & minor exclusion
+    // 2a. Adult RSVP with omitted toggle -> default-off, zero PII in sponsor recap
+    const defaultOffAdult = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_adult_default_off",
+      attendeeAge: 31,
+      workEmail: "private.alice@company.example",
+    });
+    expect(defaultOffAdult.ok).toBe(true);
+    if (defaultOffAdult.ok) expect(defaultOffAdult.optedIn).toBe(false);
+
+    // 2b. Minor (16yo) attempting explicit opt-in -> hard blocked
+    const minorAttempt = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_minor_16",
+      attendeeAge: 16,
+      workEmail: "teen@school.example",
+      attendeeLeadShareOptIn: true,
+    });
+    expect(minorAttempt.ok).toBe(false);
+    if (!minorAttempt.ok) expect(minorAttempt.code).toBe("MINOR_LEAD_SHARE_PROHIBITED");
+
+    // 2c. Under-21 adult (19yo) on 21+ alcohol event -> blocked
+    const under21Attempt = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_19",
+      attendeeAge: 19,
+      workEmail: "nineteen@company.example",
+      attendeeLeadShareOptIn: true,
+    });
+    expect(under21Attempt.ok).toBe(false);
+
+    // 2d. Verified 21+ adult explicitly opts in -> included in sponsor recap ONLY
+    const optInAdult = engine.recordAttendeeLeadShare({
+      dealId: dealRes.deal.dealId,
+      attendeeId: "att_adult_opt_in",
+      attendeeAge: 29,
+      workEmail: "bob.eng@devtools.example",
+      attendeeLeadShareOptIn: true,
+    });
+    expect(optInAdult.ok).toBe(true);
+    if (optInAdult.ok) {
+      expect(optInAdult.optedIn).toBe(true);
+      expect(optInAdult.deal.state.attendeeLeadShareOptInCount).toBe(1);
+    }
+
+    // Verify public deal snapshot never leaks raw attendee emails
+    expect(JSON.stringify(engine.getDeal(dealRes.deal.dealId))).not.toContain("private.alice@company.example");
+    expect(JSON.stringify(engine.getDeal(dealRes.deal.dealId))).not.toContain("bob.eng@devtools.example");
+
+    const recapRes = engine.exportOptInLeadShareRecap(dealRes.deal.dealId);
+    expect(recapRes.ok).toBe(true);
+    if (recapRes.ok) {
+      expect(recapRes.recap.totalRsvps).toBe(2);
+      expect(recapRes.recap.optedInCount).toBe(1);
+      expect(recapRes.recap.optedInLeads).toHaveLength(1);
+      expect(recapRes.recap.optedInLeads[0]?.workEmail).toBe("bob.eng@devtools.example");
+      expect(JSON.stringify(recapRes.recap)).not.toContain("private.alice@company.example");
+    }
+
+    // 2e. All-ages minor-accessible event blocks sponsor lead-share even for adult attendees
+    const minorCohort = engine.createCohortCard({
+      city: "nyc",
+      category: "SponsorAllAgesSafe",
+      venueTier: "VenueAllAges",
+      cohortSize: 30,
+      hasMinorAttendees: true,
+      allowMinorAllAgesVenue: true,
+      summary: "30 community hackathon attendees in Brooklyn",
+    });
+    expect(minorCohort.ok).toBe(true);
+    if (minorCohort.ok) {
+      const minorDeal = engine.proposeDeal({
+        cohortId: minorCohort.cohort.cohortId,
+        sponsorName: "Civic Library Foundation",
+        eventName: "All-Ages Community Workshop",
+        escrowCents: 60_000,
+        pitchText: "Community workshop sponsorship.",
+      });
+      expect(minorDeal.ok).toBe(true);
+      if (minorDeal.ok) {
+        expect(
+          engine.activateDeal(minorDeal.deal.dealId, {
+            contractSigned: true,
+            coiVerified: true,
+            coiExpiresAtMs: clock.now() + 30 * DAY,
+          }).ok,
+        ).toBe(true);
+        const blockedLead = engine.recordAttendeeLeadShare({
+          dealId: minorDeal.deal.dealId,
+          attendeeId: "att_adult_at_minor_event",
+          attendeeAge: 34,
+          workEmail: "mentor@org.example",
+          attendeeLeadShareOptIn: true,
+        });
+        expect(blockedLead.ok).toBe(false);
+        if (!blockedLead.ok) expect(blockedLead.code).toBe("MINOR_LEAD_SHARE_PROHIBITED");
+      }
+    }
+
+    // 3. Verify fulfillment & settle -> direct Stripe invoice + 42% event COGS booked into TreasuryEngine
+    expect(
+      engine.verifyFulfillment(dealRes.deal.dealId, {
+        attendanceCount: 30,
+        mediaHashes: ["sha256:soho_reception_01"],
+        disclosureConfirmed: true,
+      }).ok,
+    ).toBe(true);
+
+    const settled = engine.settleDeal(dealRes.deal.dealId, {
+      stripeInvoiceId: "in_1SponsorshipTest1688",
+      activeMau: 25_000,
+    });
+    expect(settled.ok).toBe(true);
+    if (!settled.ok) return;
+
+    expect(settled.settledCents).toBe(250_000);
+    expect(settled.directEventCogsCents).toBe(105_000); // exact 42% of 250,000
+    expect(settled.stripeInvoiceId).toBe("in_1SponsorshipTest1688");
+    expect(settled.treasuryBooking).toBeDefined();
+    expect(settled.treasuryBooking?.netMarginCents).toBe(145_000);
+
+    // Double-entry ledger verification in TreasuryEngine
+    const trState = treasury.getState();
+    expect(trState.cashCents).toBe(145_000);
+    expect(trState.mauCount).toBe(25_000);
+    expect(treasury.getSponsorshipBookings()).toHaveLength(1);
+    expect(treasury.getSponsorshipBookings()[0]?.settledCents).toBe(250_000);
+    expect(treasury.getSponsorshipBookings()[0]?.directEventCogsCents).toBe(105_000);
+
+    const ledger = treasury.getLedgerEntries();
+    const revEntry = ledger.find((e) => e.creditAccount === "sponsorship_stripe_invoice_revenue");
+    const cogsEntry = ledger.find((e) => e.debitAccount === "sponsorship_event_cogs_42pct");
+    expect(revEntry).toBeDefined();
+    expect(revEntry?.debitAccount).toBe("pbc_operating_cash");
+    expect(revEntry?.amountCents).toBe(250_000);
+    expect(revEntry?.memo).toContain("in_1SponsorshipTest1688");
+    expect(cogsEntry).toBeDefined();
+    expect(cogsEntry?.creditAccount).toBe("pbc_operating_cash");
+    expect(cogsEntry?.amountCents).toBe(105_000);
+    expect(cogsEntry?.balanceAfterCents).toBe(145_000);
+
+    // Replay protection: re-booking the same Stripe invoice must fail closed
+    const dupBooking = treasury.bookSponsorshipSettlement({
+      dealId: "deal_replay",
+      sponsorName: "Vesper Spirits Co.",
+      eventName: "SoHo Builders Reception",
+      stripeInvoiceId: "in_1SponsorshipTest1688",
+      settledCents: 250_000,
+      directEventCogsCents: 105_000,
+    });
+    expect(dupBooking.ok).toBe(false);
+    if (!dupBooking.ok) expect(dupBooking.code).toBe("DUPLICATE_SPONSORSHIP_INVOICE");
+
+    expect(engine.verifyInvariants()).toBe(true);
+    expect(treasury.verifyInvariants()).toBe(true);
   });
 
   it("F67 DemandExchangeEngine: 10% permanent organic holdout, bid-blind Stage 1, multi-offer tracking, and auto-quarantine", () => {
@@ -577,6 +1751,81 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     });
     expect(afterQuarantine.ok).toBe(false);
     if (!afterQuarantine.ok) expect(afterQuarantine.code).toBe("MERCHANT_QUARANTINED");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F67b DemandExchangeEngine: delivering or recording an offer through another merchant must be rejected", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new DemandExchangeEngine({ clock, rng: new Rng("dex-seed-43") });
+    engine.registerMerchant("m_a", "Merchant A");
+    engine.registerMerchant("m_b", "Merchant B");
+
+    const adm = engine.admitStage1({
+      merchantId: "m_a",
+      memberId: "mem_a",
+      memberAge: 30,
+      expectedUtility: 90,
+      holdoutBucket: 25,
+    });
+    expect(adm.ok).toBe(true);
+    if (!adm.ok) return;
+    const offerId = adm.offer.offerId;
+
+    const foreignDeliver = engine.deliverOffer({
+      offerId,
+      merchantId: "m_b",
+      memberId: "mem_a",
+      memberAge: 30,
+      bidCents: 5000,
+      conciergeText: "Tasting this Friday.",
+    });
+    expect(foreignDeliver.ok).toBe(false);
+    if (!foreignDeliver.ok) expect(foreignDeliver.code).toBe("OFFER_MERCHANT_MISMATCH");
+    expect(engine.getMerchant("m_a")?.totalBidsClearedCents).toBe(0);
+    expect(engine.getMerchant("m_b")?.totalBidsClearedCents).toBe(0);
+    expect(engine.getOffer(offerId)?.status).toBe("stage1_admitted");
+    expect(engine.getMerchant("m_a")?.state.stage).toBe("OfferStage1Passed");
+    expect(engine.verifyInvariants()).toBe(true);
+
+    const ownDeliver = engine.deliverOffer({
+      offerId,
+      merchantId: "m_a",
+      memberId: "mem_a",
+      memberAge: 30,
+      bidCents: 400,
+      conciergeText: "Tasting this Friday.",
+    });
+    expect(ownDeliver.ok).toBe(true);
+    if (ownDeliver.ok) expect(ownDeliver.clearedBidCents).toBe(400);
+    expect(engine.getMerchant("m_a")?.totalBidsClearedCents).toBe(400);
+    expect(engine.getMerchant("m_b")?.totalBidsClearedCents).toBe(0);
+
+    const foreignOutcome = engine.recordOutcome({
+      offerId,
+      merchantId: "m_b",
+      satisfied: true,
+      disputed: false,
+      simPct: 90,
+      actualPct: 88,
+    });
+    expect(foreignOutcome.ok).toBe(false);
+    if (!foreignOutcome.ok) expect(foreignOutcome.code).toBe("OFFER_MERCHANT_MISMATCH");
+    expect(engine.getMerchant("m_a")?.calibrationSamples.length).toBe(0);
+    expect(engine.getMerchant("m_b")?.calibrationSamples.length).toBe(0);
+    expect(engine.getOffer(offerId)?.status).toBe("delivered");
+
+    const ownOutcome = engine.recordOutcome({
+      offerId,
+      merchantId: "m_a",
+      satisfied: true,
+      disputed: false,
+      simPct: 90,
+      actualPct: 88,
+    });
+    expect(ownOutcome.ok).toBe(true);
+    expect(engine.getMerchant("m_a")?.calibrationSamples.length).toBe(1);
+    expect(engine.getMerchant("m_b")?.calibrationSamples.length).toBe(0);
+    expect(engine.getOffer(offerId)?.status).toBe("outcome_recorded");
     expect(engine.verifyInvariants()).toBe(true);
   });
 
@@ -727,6 +1976,26 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(engine.verifyInvariants()).toBe(true);
   });
 
+  it("F69c MissionsEngine: creating a campaign carries over micro-boost spend recorded before it existed", () => {
+    const clock = new SimClock(START_MS);
+    const engine = new MissionsEngine({ clock, rng: new Rng("msn-carryover") });
+
+    expect(engine.recordMicroBoost({ campaignId: "msn_late", armId: "arm_high", amountCents: 5_000 }).ok).toBe(true);
+    const created = engine.createCampaign({
+      campaignId: "msn_late",
+      title: "Late Registered Mission",
+      city: "nyc",
+      tier1PayoutCents: 0,
+      microBoostCapCents: 5_000,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.campaign.boostSpentCents).toBe(5_000);
+    expect(engine.recordMicroBoost({ campaignId: "msn_late", armId: "arm_high", amountCents: 1 }).ok).toBe(false);
+    expect(engine.getBoostStats().totalBoostSpentCents).toBe(5_000);
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
   it("F70 VideoOutreachEngine: disclosure validation, pre-buffer recordingBufferActive, accredited 506(c), and budget cap", () => {
     const clock = new SimClock(START_MS);
     const engine = new VideoOutreachEngine({ clock });
@@ -786,11 +2055,20 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     const p1 = engine.clusterDemand({
       topic: "ics_calendar_summary",
       summary: "Improve meetup calendar invite notes.",
-      clusterSize: 15,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/ics.ts"],
     });
     expect(p1.ok).toBe(true);
     if (!p1.ok) return;
+    expect(
+      engine.approveHumanScope(p1.proposal.proposalId, {
+        threatModelComplete: true,
+        alternativeDesigns: ["ics_notes_minimal", "ics_notes_template"],
+        ceoCtoApprover: "ceo_cto_steward",
+        complianceApprover: "compliance_steward",
+        priorHalfYearCount: 0,
+      }).ok,
+    ).toBe(true);
     expect(engine.synthesizeSpecPatch(p1.proposal.proposalId, "Format location line").ok).toBe(true);
 
     // Missing Dafny gate blocks transition
@@ -813,11 +2091,37 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     ).toBe(true);
     expect(engine.deployCanary(p1.proposal.proposalId).ok).toBe(true);
 
-    clock.advance(5 * MINUTE);
+    // 3-window hysteresis (#1686): single transient 429 / error spike MUST NOT flap/rollback
+    clock.advance(20_000);
+    const transient1 = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0, http429Rate: 0.25 });
+    expect(transient1.ok).toBe(true);
+    if (transient1.ok) {
+      expect(transient1.rolledBack).toBe(false);
+      expect(transient1.proposal.state.phase).toBe("EvoCanaryRunning");
+      expect(transient1.proposal.state.breachStreak).toBe(1);
+    }
+
+    // Healthy window resets breachStreak to 0 without rollback
+    clock.advance(20_000);
+    const recovered = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.001, invariantViolations: 0, soakComplete: false });
+    expect(recovered.ok).toBe(true);
+    if (recovered.ok) {
+      expect(recovered.rolledBack).toBe(false);
+      expect(recovered.proposal.state.breachStreak).toBe(0);
+    }
+
+    // 3 consecutive breach windows roll back with honest unclamped Clock latency (5 minutes > 2 min SLA -> reports true 300_000ms!)
+    const b1 = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0 });
+    expect(b1.ok && !b1.rolledBack).toBe(true);
+    clock.advance(2 * MINUTE);
+    const b2 = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0 });
+    expect(b2.ok && !b2.rolledBack).toBe(true);
+    clock.advance(3 * MINUTE);
     const rb = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0 });
     expect(rb.ok).toBe(true);
     if (rb.ok) {
       expect(rb.rolledBack).toBe(true);
+      expect(rb.proposal.state.phase).toBe("EvoRolledBack");
       expect(rb.proposal.rollbackLatencyMs).toBe(5 * MINUTE);
       expect(rb.proposal.rollbackLatencyMs).toBeGreaterThan(MAX_ROLLBACK_LATENCY_MS);
       expect(rb.proposal.rollbackSlaMet).toBe(false);
@@ -884,18 +2188,93 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
       expect(typeof exp.exportRecord.aggregates.noisyRecordCount).toBe("number");
     }
 
-    // Strict > 60,000 MAU crossover & permanent frontier lock for minor review judge
-    expect(engine.updateRouting({ mauCount: 60_000, targetGeneralRoute: "SelfHostedOpenRoute" }).ok).toBe(false);
-    expect(engine.updateRouting({ mauCount: 60_001, targetGeneralRoute: "SelfHostedOpenRoute" }).ok).toBe(true);
+    // Strict > 60,000 MAU AND >= $25,000/mo API spend crossover & permanent frontier lock for minor review judge
+    expect(
+      engine.updateRouting({
+        mauCount: 60_000,
+        monthlyApiSpendCents: 2_500_000,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(false);
+    expect(
+      engine.updateRouting({
+        mauCount: 60_001,
+        monthlyApiSpendCents: 2_499_999,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(false);
+    expect(
+      engine.updateRouting({
+        mauCount: 60_001,
+        monthlyApiSpendCents: 2_500_000,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(true);
     expect(
       engine.updateRouting({
         mauCount: 100_000,
+        monthlyApiSpendCents: 4_000_000,
         targetGeneralRoute: "SelfHostedOpenRoute",
         targetMinorJudgeRoute: "SelfHostedOpenRoute",
       }).ok,
     ).toBe(false);
     expect(engine.routeInference("GeneralAssistantTask")).toBe("SelfHostedOpenRoute");
     expect(engine.routeInference("MinorSafetyReviewJudge")).toBe("FrontierApiRoute");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F72 ModelFlywheelEngine: ingesting a span under another member's key id is rejected, so shredding that key cannot purge the wrong member's records", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-key-mismatch") });
+
+    const keyA = await engine.registerAdultKey("adult_a", 29, "key_a");
+    expect(keyA.ok).toBe(true);
+    const keyB = await engine.registerAdultKey("adult_b", 33, "key_b");
+    expect(keyB.ok).toBe(true);
+
+    const makeSpan = (personId: string, traceId: string): TrajectorySpan => ({
+      schemaVersion: 1,
+      traceId,
+      spanId: `sp_${traceId}`,
+      app: "ntwrk",
+      city: "nyc",
+      kind: "turn",
+      name: "coordination_outcome",
+      startedAt: clock.now(),
+      durationMs: 120,
+      personId,
+      isMinor: false,
+      status: "ok",
+    });
+
+    const ownIngest = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_b", "t_own"),
+      memberAge: 33,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_b",
+    });
+    expect(ownIngest.ok).toBe(true);
+
+    const foreignIngest = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_b", "t_foreign"),
+      memberAge: 33,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_a",
+    });
+    expect(foreignIngest.ok).toBe(false);
+    if (!foreignIngest.ok) expect(foreignIngest.code).toBe("KEY_MEMBER_MISMATCH");
+
+    expect(engine.listRecords()).toHaveLength(1);
+    expect(engine.listRecords()[0]?.traceId).toBe("t_own");
+
+    const shredded = await engine.shredKey("key_a");
+    expect(shredded.ok).toBe(true);
+    if (!shredded.ok) return;
+    expect(shredded.purgedRecords).toBe(0);
+    expect(engine.listRecords()).toHaveLength(1);
+    expect((await engine.decryptRecord(engine.listRecords()[0]!.recordId))?.traceId).toBe("t_own");
     expect(engine.verifyInvariants()).toBe(true);
   });
 });
@@ -924,6 +2303,8 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
             attendanceCount: 34,
             mediaHashes: ["sha256_salon_d1"],
             disclosureConfirmed: true,
+            coiVerified: true,
+            coiExpiresAtMs: START_MS + 90 * DAY,
           },
         ],
         demandOffers: [
@@ -1003,12 +2384,14 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
           {
             topic: "ics_timezone_line",
             summary: "Clarify timezone label in ICS invite.",
-            clusterSize: 16,
+            clusterSize: 28,
             changedPaths: ["packages/core/src/ics.ts"],
             diffSummary: "Display local timezone abbreviation.",
             gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
             canaryErrorRate: 0.001,
             canaryInvariantViolations: 0,
+            humanReviewer: "maintainer_alice",
+            reviewerAgeEvidence: { personId: "maintainer_alice", birthDate: "1990-05-12" },
           },
         ],
         flywheelSpans: [
@@ -1215,11 +2598,13 @@ describe("Autonomous Corporation Package — Live Loopback HTTP Round-Trips (All
       tier: "CloudGPU",
       tokensProcessed: 15_000,
       rewardCents: 150,
+      expectedToplocHash: "expected_corp_hash",
     });
     expect(bat.status).toBe(201);
     const bObj = bat.data.batch as Record<string, unknown>;
     expect(bObj.tier).toBe("cloud_gpu_fiat");
-    const ver = await cmpClient.verifyBatch(String(bObj.id), String(bObj.expectedToplocHash));
+    expect(bObj.expectedToplocHash).toBeUndefined();
+    const ver = await cmpClient.verifyBatch(String(bObj.id), "expected_corp_hash");
     expect(ver.status).toBe(200);
 
     // 5. corp-missions (via CORP_MISSIONS_BASE_URL)
@@ -1288,5 +2673,145 @@ describe("Autonomous Corporation Package — Live Loopback HTTP Round-Trips (All
       changedPaths: ["packages/core/src/ics.ts"],
     });
     expect(ghPr.status).toBe(201);
+  });
+
+  it("F72 ModelFlywheelEngine: re-registering an existing key id does not erase another member's key", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-key-reuse") });
+
+    const keyA = await engine.registerAdultKey("adult_a", 29, "key_a");
+    expect(keyA.ok).toBe(true);
+    const keyB = await engine.registerAdultKey("adult_b", 33, "key_b");
+    expect(keyB.ok).toBe(true);
+
+    const makeSpan = (personId: string, traceId: string): TrajectorySpan => ({
+      schemaVersion: 1,
+      traceId,
+      spanId: `${traceId}_sp`,
+      app: "ntwrk",
+      city: "nyc",
+      kind: "turn",
+      name: "coordination_outcome",
+      startedAt: clock.now(),
+      durationMs: 320,
+      personId,
+      isMinor: false,
+      status: "ok",
+    });
+
+    const ing = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_a", "t_own"),
+      memberAge: 29,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_a",
+    });
+    expect(ing.ok).toBe(true);
+    if (!ing.ok) return;
+
+    const foreign = await engine.registerAdultKey("adult_b", 33, "key_a");
+    expect(foreign.ok).toBe(false);
+    if (!foreign.ok) expect(foreign.code).toBe("KEY_ALREADY_EXISTS");
+
+    const ownAgain = await engine.registerAdultKey("adult_a", 29, "key_a");
+    expect(ownAgain.ok).toBe(false);
+    if (!ownAgain.ok) expect(ownAgain.code).toBe("KEY_ALREADY_EXISTS");
+
+    const kept = engine.getKey("key_a");
+    expect(kept?.memberId).toBe("adult_a");
+    expect(kept?.status).toBe("KeyActive");
+    expect(engine.getKey("key_b")?.memberId).toBe("adult_b");
+
+    const ing2 = await engine.ingestTrajectorySpan({
+      span: makeSpan("adult_a", "t_own2"),
+      memberAge: 29,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      keyId: "key_a",
+    });
+    expect(ing2.ok).toBe(true);
+    expect(engine.listRecords()).toHaveLength(2);
+    expect((await engine.decryptRecord(ing.record.recordId))?.traceId).toBe("t_own");
+
+    const shredded = await engine.shredKey("key_a");
+    expect(shredded.ok).toBe(true);
+    if (!shredded.ok) return;
+    expect(shredded.purgedRecords).toBe(2);
+    expect(engine.getKey("key_b")?.status).toBe("KeyActive");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F72 ModelFlywheelEngine: an auto-generated key id never overwrites an existing key", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-key-auto") });
+
+    const explicit = await engine.registerAdultKey("adult_a", 29, "fw_key_1");
+    expect(explicit.ok).toBe(true);
+    if (!explicit.ok) return;
+    expect(explicit.key.keyId).toBe("fw_key_1");
+
+    const firstAuto = await engine.registerAdultKey("adult_b", 33);
+    expect(firstAuto.ok).toBe(true);
+    if (!firstAuto.ok) return;
+    expect(firstAuto.key.keyId).toBe("fw_key_2");
+    expect(engine.getKey("fw_key_1")?.memberId).toBe("adult_a");
+    expect(engine.getKey("fw_key_2")?.memberId).toBe("adult_b");
+    expect(engine.verifyInvariants()).toBe(true);
+  });
+
+  it("F72b ModelFlywheelEngine: an explicit approved domain cannot relabel a private-DM span into the flywheel", async () => {
+    const clock = new SimClock(START_MS);
+    const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-dm-relabel") });
+
+    for (const app of ["friends", "slop"] as const) {
+      const res = await engine.ingestTrajectorySpan({
+        span: {
+          schemaVersion: 1,
+          traceId: `dm_${app}`,
+          spanId: `dm_${app}_sp`,
+          app,
+          city: "nyc",
+          kind: "turn",
+          name: "private_dm",
+          startedAt: clock.now(),
+          durationMs: 120,
+          personId: "adult_dm",
+          isMinor: false,
+          status: "ok",
+        },
+        memberAge: 28,
+        explicitOptIn: true,
+        sourceKind: "OptInFirstPartyAdult",
+        domainKind: "ApprovedAdultCoordinationOutcome",
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.code).toBe("PRIVATE_DM_EXPORT_PROHIBITED");
+    }
+    expect(engine.listRecords()).toHaveLength(0);
+    expect(engine.getState().activeAdultRecords).toBe(0);
+
+    const approved = await engine.ingestTrajectorySpan({
+      span: {
+        schemaVersion: 1,
+        traceId: "coord_1",
+        spanId: "coord_1_sp",
+        app: "ntwrk",
+        city: "nyc",
+        kind: "turn",
+        name: "coordination_outcome",
+        startedAt: clock.now(),
+        durationMs: 120,
+        personId: "adult_dm",
+        isMinor: false,
+        status: "ok",
+      },
+      memberAge: 28,
+      explicitOptIn: true,
+      sourceKind: "OptInFirstPartyAdult",
+      domainKind: "ApprovedAdultCoordinationOutcome",
+    });
+    expect(approved.ok).toBe(true);
+    expect(engine.listRecords()).toHaveLength(1);
+    expect(engine.verifyInvariants()).toBe(true);
   });
 });

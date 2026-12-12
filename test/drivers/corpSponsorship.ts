@@ -13,14 +13,19 @@ const INITIAL_DEAL: SponsorshipDeal = {
   hasMinorAttendees: false,
   venueTier: "VenueAllAges",
   category: "SponsorAllAgesSafe",
+  coiVerified: false,
+  coiActiveAtActivation: false,
+  attendeeLeadShareOptInCount: 0,
   proofVerified: false,
   initialEscrowCents: 0,
   escrowCents: 0,
   settledCents: 0,
+  directEventCogsCents: 0,
   counterOfferCount: 0,
 };
 
 interface EngineSlot {
+  clock: any;
   engine: any;
   dealId?: string;
 }
@@ -48,7 +53,8 @@ async function slotFor(key: string): Promise<EngineSlot> {
   let slot = slots.get(key);
   if (!slot) {
     const { SimClock, SponsorshipEngine } = await loadRuntime();
-    slot = { engine: new SponsorshipEngine({ clock: new SimClock(START_MS) }) };
+    const clock = new SimClock(START_MS);
+    slot = { clock, engine: new SponsorshipEngine({ clock }) };
     slots.set(key, slot);
   }
   return slot;
@@ -108,8 +114,27 @@ export const driver: Driver = {
 
       case "activateSponsorship": {
         if (!slot.dealId) return "refused";
-        const res = engine.activateDeal(slot.dealId, { contractSigned: event.contractSigned });
+        const deltaMs = event.coiExpiresAtMs - event.nowMs;
+        const res = engine.activateDeal(slot.dealId, {
+          contractSigned: event.contractSigned,
+          coiVerified: event.coiVerified,
+          coiExpiresAtMs: slot.clock.now() + deltaMs,
+          hostLiquorCovered: event.hostLiquorCovered,
+        });
         return res.ok ? "accepted" : "refused";
+      }
+
+      case "recordAttendeeLeadShareOptIn": {
+        if (!slot.dealId) return "refused";
+        const id = `att_${++seq}`;
+        const res = engine.recordAttendeeLeadShare({
+          dealId: slot.dealId,
+          attendeeId: id,
+          attendeeAge: event.attendeeIsMinor ? 16 : 28,
+          workEmail: `${id}@company.example`,
+          attendeeLeadShareOptIn: event.attendeeLeadShareOptIn,
+        });
+        return res.ok && res.optedIn ? "accepted" : "refused";
       }
 
       case "verifyFulfillment": {

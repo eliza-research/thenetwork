@@ -21,7 +21,7 @@ const DEFAULT_EVOLUTION_CHANGED_PATHS: readonly string[] = [
 export interface SupplyDemandBridgeOptions {
   /** Minimum unmet-intent count in a city to surface a sponsorship cohort opportunity (default: 5). */
   sponsorshipMinGapK?: number;
-  /** Minimum unmet-intent cluster size to open a self-evolution discovery proposal (default: 10). */
+  /** Minimum unmet-intent cluster size to open a self-evolution discovery proposal (default: 25). */
   evolutionMinClusterK?: number;
   sponsorshipCategory?: SponsorCategory;
   sponsorshipVenueTier?: SponsorVenueTier;
@@ -63,7 +63,7 @@ export interface SupplyDemandBridgeResult {
  *   `SponsorshipEngine` adult-only cohort opportunities (preserving the formal `k >= 25`
  *   adult cohort anonymity floor; smaller adult pools are surfaced as deferred without
  *   weakening `minSponsorCohortK`).
- * - Larger unmet-demand clusters (`>= 10`) are routed into `SelfEvolutionEngine.clusterDemand`
+ * - Larger unmet-demand clusters (`>= 25`) are routed into `SelfEvolutionEngine.clusterDemand`
  *   discovery with prompt-injection fencing and routine non-protected path classification.
  */
 export function bridgeSupplyDemandToCorporation(
@@ -215,44 +215,35 @@ export function createPlatformErasureBridge(
       };
     }
 
-    const candidateKeyIds = new Set<string>();
-    if (corp.modelFlywheel.getKey(normalizedId)) {
-      candidateKeyIds.add(normalizedId);
-    }
-    for (const rec of corp.modelFlywheel.listRecords()) {
-      if (rec.memberId === normalizedId) {
-        candidateKeyIds.add(rec.keyId);
-      }
-    }
-    for (const extraId of opts.resolveKeyIds?.(normalizedId) ?? []) {
-      if (extraId) candidateKeyIds.add(extraId);
-    }
-
-    const shreddedKeyIds: string[] = [];
+    const shreddedKeyIdSet = new Set<string>();
     let purgedRecords = 0;
 
-    if (candidateKeyIds.size === 0) {
-      // Still invoke shredKey(personId) directly in case caller registered keyId === personId.
-      const res = await corp.modelFlywheel.shredKey(normalizedId);
-      if (res.ok) {
-        shreddedKeyIds.push(res.key.keyId);
-        purgedRecords += res.purgedRecords;
+    const memberShred = await corp.modelFlywheel.shredMember(normalizedId);
+    let keyRingShredded = memberShred.ok;
+    if (memberShred.ok) {
+      for (const k of memberShred.shreddedKeys) {
+        shreddedKeyIdSet.add(k.keyId);
       }
-    } else {
-      for (const keyId of candidateKeyIds) {
-        const res = await corp.modelFlywheel.shredKey(keyId);
-        if (res.ok) {
-          shreddedKeyIds.push(res.key.keyId);
-          purgedRecords += res.purgedRecords;
-        }
+      purgedRecords += memberShred.purgedRecords;
+    }
+
+    for (const extraId of opts.resolveKeyIds?.(normalizedId) ?? []) {
+      const resolvedExtra = extraId && corp.modelFlywheel.getKey(extraId) ? extraId : extraId.trim();
+      if (!resolvedExtra || shreddedKeyIdSet.has(resolvedExtra)) continue;
+      const res = await corp.modelFlywheel.shredKey(resolvedExtra);
+      if (res.ok) {
+        shreddedKeyIdSet.add(res.key.keyId);
+        purgedRecords += res.purgedRecords;
+        keyRingShredded = true;
       }
     }
 
-    let keyRingShredded = shreddedKeyIds.length > 0;
     if (opts.keyRing) {
       await opts.keyRing.shredPerson(normalizedId);
       keyRingShredded = true;
     }
+
+    const shreddedKeyIds = [...shreddedKeyIdSet];
 
     // Record erasure permanently on AgeAuthority so erased accounts are barred across all 8 corp engines.
     corp.ageAuthority.barPerson(normalizedId);

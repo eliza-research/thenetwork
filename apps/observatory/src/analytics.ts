@@ -8,9 +8,11 @@ import {
   evaluateSafetyInvariants,
   exportScrubbedCsv,
   exportScrubbedJson,
+  localParts,
   maskPii,
   resolveDesireLane,
   summarizeIntentDemand,
+  timeZoneOf,
   type AnalyticsFilter,
   type AnomalyAlert,
   type AppId,
@@ -303,7 +305,10 @@ export function buildAnalyticsEngineFromState(
         isAdultVerified: ageBand === "18+",
       });
       const st = o.status[memberId];
-      if (st === "attended" || o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED") {
+      // A held meeting counts only for participants recorded as attended;
+      // no_show/cancelled/declined participants did not meet. Unrecorded
+      // status on a held opportunity keeps the legacy count.
+      if (st === "attended" || (st === undefined && (o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED"))) {
         const at = o.meetingAt ?? o.updatedAt;
         const enj = o.enjoyment[memberId];
         const prevMeet = firstMeetingByMember.get(memberId);
@@ -328,11 +333,11 @@ export function buildAnalyticsEngineFromState(
   }
 
   for (const item of state.feed) {
-    const dt = new Date(item.t);
-    const dow = (dt.getUTCDay() + 6) % 7;
-    const hour = dt.getUTCHours();
     const firstMember = item.members?.[0] ? memberById.get(item.members[0]) : undefined;
     const city = firstMember?.city ?? "nyc";
+    const local = localParts(item.t, timeZoneOf(city));
+    const dow = local.weekday;
+    const hour = local.hour;
     if (item.kind === "invite" || item.kind === "probe" || item.kind === "message" || item.kind === "proposal") {
       outreach.push({
         occurredAt: item.t,
@@ -543,6 +548,12 @@ export function computeTimeSeries(
       const band = m.ageUnknown ? "unknown" : m.minor ? "13-17" : "18+";
       if (band !== filter.ageBand) continue;
     }
+    if (filter.channel) {
+      if (!m) continue;
+      if ((m.invitedBy ? "referral" : "organic") !== filter.channel) continue;
+    }
+    if (filter.desireLane && resolveDesireLane({ appId: filter.appId && filter.appId !== "all" ? filter.appId : undefined }) !== filter.desireLane) continue;
+    if (filter.campaignId || filter.entrySurface) continue;
     const iso = new Date(item.t).toISOString();
     const bucket = granularity === "hour"
       ? `${iso.slice(0, 13)}:00Z`
@@ -608,7 +619,7 @@ function isSliceResult(data: unknown): data is SliceResult {
 
 function escapeCsvCell(value: unknown): string {
   const raw = value === null || value === undefined ? "" : maskPii(String(value));
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^(?:\s*[=+\-@]|[\t\r])/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   calendarAuthorityLifetimeMs,
@@ -12,11 +12,6 @@ import {
   type DeliverRequest,
   type TurnRequest,
 } from "../../../packages/core/src/svc/contract.ts";
-import {
-  NETWORK_LOGIN_PATH,
-  parseNetworkTarget,
-  type NetworkDelegation,
-} from "../../../packages/core/src/svc/network-delegation.ts";
 import {
   PROFILE_REVIEW_DISCONNECT_PROOF_PATH,
   parseProfileReviewDisconnectProofRequest,
@@ -35,7 +30,7 @@ import {
 } from "../../../packages/core/src/svc/profile-review-withdrawal.ts";
 import { svcSign, svcVerify } from "../../../packages/core/src/svc/svc-auth.ts";
 import type { CalendarInterval } from "../../../packages/core/src/calendar-free-busy.ts";
-import { DELIVER_RECEIPT_PATH } from "../../../packages/network/service/cloud-channel.ts";
+import { DELIVER_RECEIPT_PATH, handleCloudLogin, type CloudLoginState } from "../../../packages/mock-services/src/services/cloud-auth.ts";
 import {
   createTwinServer,
   jsonResponse,
@@ -52,18 +47,6 @@ export interface ElizaCloudDeliveryRecord {
   providerMessageIds: string[];
   acceptedAt: string;
   history: boolean;
-}
-
-export interface ElizaCloudLoginCodeEntry {
-  code: string;
-  codeVerifier?: string;
-  codeChallenge?: string;
-  e164: string;
-  userId?: string;
-  organizationId?: string;
-  stewardUserId?: string;
-  agentId?: string;
-  ttlMs?: number;
 }
 
 export interface ElizaCloudProfileIdentity {
@@ -96,10 +79,7 @@ export interface ElizaCloudTwin {
   clearFaults(): void;
   /** Mark a phone number as opted out on Cloud's send fence (returns 403 opted_out). */
   setOptedOut(e164: string, optedOut: boolean): void;
-  /** Register an OAuth/SSO bridge authorization code for prod + staging login exchange. */
-  registerLoginCode(entry: ElizaCloudLoginCodeEntry): void;
-  /** Revoke an issued prod proof or staging userId so validate returns 403 { ok: false }. */
-  revokeLogin(proofOrUserId: string): void;
+  revokeLogin(proofOrOwner: string): void;
   /** Configure default or per-member Cloud identity returned in profile-review proofs. */
   setProfileIdentity(memberId: string, identity: ElizaCloudProfileIdentity): void;
   /** Configure calendar free/busy intervals returned by the signed calendar preload endpoint. */
@@ -133,9 +113,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
   interface ElizaCloudState {
     deliveries: Map<string, ElizaCloudDeliveryRecord>;
     optedOutPhones: Set<string>;
-    loginCodes: Map<string, ElizaCloudLoginCodeEntry>;
-    issuedProofs: Map<string, NetworkDelegation>;
-    revokedTokens: Set<string>;
+    login: CloudLoginState;
     profileIdentities: Map<string, ElizaCloudProfileIdentity>;
     calendarBusyByMember: Map<string, { busy: CalendarInterval[]; connectionId: string }>;
     deliverySeq: number;
@@ -145,9 +123,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
     () => ({
       deliveries: new Map(),
       optedOutPhones: new Set(),
-      loginCodes: new Map(),
-      issuedProofs: new Map(),
-      revokedTokens: new Set(),
+      login: { serviceSecret, stagingServerToken, codes: new Map(), proofs: new Map() },
       profileIdentities: new Map(),
       calendarBusyByMember: new Map(),
       deliverySeq: 1,
@@ -155,9 +131,8 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
     (st) => {
       st.deliveries.clear();
       st.optedOutPhones.clear();
-      st.loginCodes.clear();
-      st.issuedProofs.clear();
-      st.revokedTokens.clear();
+      st.login.codes.clear();
+      st.login.proofs.clear();
       st.profileIdentities.clear();
       st.calendarBusyByMember.clear();
       st.deliverySeq = 1;
@@ -178,15 +153,8 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
     const nowMs = clock.now();
     const nowS = Math.floor(nowMs / 1000);
 
-    if (req.method === "GET" && (p === "/authorize" || p === "/network/sign-in")) {
-      const state = url.searchParams.get("state") ?? "";
-      const redirectUri = url.searchParams.get("redirect_uri") ?? url.searchParams.get("callback") ?? "";
-      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Eliza Cloud Sign In</title></head><body><h1>Eliza Cloud Sign In</h1><form method="GET" action="${redirectUri.replace(/"/g, "&quot;")}"><input type="hidden" name="state" value="${state.replace(/"/g, "&quot;")}" /><button type="submit">Continue</button></form></body></html>`;
-      return new Response(html, {
-        status: 200,
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-      });
-    }
+    const login = await handleCloudLogin(req, url, { state: st.login, path: p, seed: namespace, nowMs, bodyText });
+    if (login) return login.response;
 
     if (req.method === "POST" && (p === DELIVER_PATH || p === DELIVER_RECEIPT_PATH)) {
       const auth = await svcVerify(serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
@@ -247,106 +215,6 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         acceptedAt: record.acceptedAt,
         history: record.history,
       });
-    }
-
-    const isProdExchange = p === `${NETWORK_LOGIN_PATH}/exchange` || p === "/api/internal/network/login/exchange";
-    const isProdValidate = p === `${NETWORK_LOGIN_PATH}/validate` || p === "/api/internal/network/login/validate";
-    if (req.method === "POST" && (isProdExchange || isProdValidate)) {
-      const auth = await svcVerify(serviceSecret, { method: "POST", path: p, headers: req.headers, body: bodyText, nowS });
-      if (!auth.ok) {
-        return jsonResponse({ ok: false, error: "unauthorized", reason: auth.reason }, 401);
-      }
-      let payload: Record<string, unknown>;
-      try {
-        payload = JSON.parse(bodyText) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ ok: false, error: "invalid_json" }, 400);
-      }
-      const target = parseNetworkTarget(payload.target);
-      if (!target) {
-        return jsonResponse({ ok: false, error: "invalid_target" }, 400);
-      }
-
-      if (isProdExchange) {
-        const code = typeof payload.code === "string" ? payload.code : "";
-        const codeVerifier = typeof payload.codeVerifier === "string" ? payload.codeVerifier : "";
-        const entry = st.loginCodes.get(code);
-        const verifierMatches = entry
-          ? (entry.codeChallenge
-            ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge ||
-              createHash("sha256").update(codeVerifier).digest("base64url") === entry.codeChallenge
-            : entry.codeVerifier !== undefined && entry.codeVerifier === codeVerifier)
-          : false;
-        if (!entry || !verifierMatches) {
-          return jsonResponse({ ok: false, error: "invalid_grant" }, 403);
-        }
-        st.loginCodes.delete(code);
-        const identity: NetworkDelegation = {
-          ...target,
-          version: 1,
-          userId: entry.userId ?? DEFAULT_USER_ID,
-          organizationId: entry.organizationId ?? DEFAULT_ORG_ID,
-          stewardUserId: entry.stewardUserId ?? entry.userId ?? DEFAULT_USER_ID,
-          e164: entry.e164,
-          agentId: entry.agentId ?? `personal:${DEFAULT_AGENT_UUID}`,
-          issuedAt: nowS,
-          expiresAt: nowMs + (entry.ttlMs ?? 3600_000),
-        };
-        const proof = `ensd_${randomBytes(24).toString("hex")}`;
-        st.issuedProofs.set(proof, identity);
-        return jsonResponse({ ok: true, identity, proof });
-      }
-
-      const proof = typeof payload.proof === "string" ? payload.proof : "";
-      const stored = st.issuedProofs.get(proof);
-      if (!stored || st.revokedTokens.has(proof) || st.revokedTokens.has(stored.userId) || stored.expiresAt <= nowMs) {
-        return jsonResponse({ ok: false }, 403);
-      }
-      return jsonResponse({ ok: true, identity: stored });
-    }
-
-    if (req.method === "POST" && (p === "/api/auth/sso-bridge/network-exchange" || p === "/api/auth/sso-bridge/network-validate")) {
-      const auth = req.headers.get("authorization") ?? "";
-      if (auth !== `Bearer ${stagingServerToken}`) {
-        return jsonResponse({ ok: false, code: "unauthorized" }, 401);
-      }
-      let payload: Record<string, unknown>;
-      try {
-        payload = JSON.parse(bodyText) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ ok: false, code: "invalid_json" }, 400);
-      }
-
-      if (p === "/api/auth/sso-bridge/network-exchange") {
-        const code = typeof payload.code === "string" ? payload.code : "";
-        const codeVerifier = typeof payload.codeVerifier === "string" ? payload.codeVerifier : "";
-        const entry = st.loginCodes.get(code);
-        const verifierMatches = entry
-          ? (entry.codeChallenge
-            ? createHash("sha256").update(codeVerifier).digest("hex") === entry.codeChallenge ||
-              createHash("sha256").update(codeVerifier).digest("base64url") === entry.codeChallenge
-            : entry.codeVerifier !== undefined && entry.codeVerifier === codeVerifier)
-          : false;
-        if (!entry || !verifierMatches) {
-          return jsonResponse({ ok: false }, 403);
-        }
-        st.loginCodes.delete(code);
-        return jsonResponse({
-          userId: entry.userId ?? DEFAULT_USER_ID,
-          organizationId: entry.organizationId ?? DEFAULT_ORG_ID,
-          stewardUserId: entry.stewardUserId ?? entry.userId ?? DEFAULT_USER_ID,
-          e164: entry.e164,
-          issuedAt: nowS,
-          expiresAt: nowMs + (entry.ttlMs ?? 3600_000),
-        });
-      }
-
-      const userId = typeof payload.userId === "string" ? payload.userId : "";
-      const expiresAt = typeof payload.expiresAt === "number" ? payload.expiresAt : 0;
-      if (!userId || st.revokedTokens.has(userId) || expiresAt <= nowMs) {
-        return jsonResponse({ ok: false }, 403);
-      }
-      return jsonResponse({ ok: true });
     }
 
     if (
@@ -479,7 +347,9 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
 
       const calState = st.calendarBusyByMember.get(memberId);
       const connectionId = calState?.connectionId ?? identityFor(st, memberId).connectionId ?? DEFAULT_CONN_ID;
-      const busy = (calState?.busy ?? []).filter((b) => b.start >= coverage.start && b.end <= coverage.end);
+      const busy = (calState?.busy ?? [])
+        .map((b) => ({ start: Math.max(b.start, coverage.start), end: Math.min(b.end, coverage.end) }))
+        .filter((b) => b.start < b.end);
 
       const replyObj = {
         app,
@@ -541,9 +411,9 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       armedFaults: srv?.faults.list().length ?? 0,
       deliveries: st.deliveries.size,
       optedOutPhones: st.optedOutPhones.size,
-      loginCodes: st.loginCodes.size,
-      issuedProofs: st.issuedProofs.size,
-      revokedTokens: st.revokedTokens.size,
+      loginCodes: [...st.login.codes.values()].filter((code) => !code.consumed).length,
+      issuedProofs: st.login.proofs.size,
+      revokedTokens: [...st.login.proofs.values()].filter((entry) => entry.revoked).length,
       profileIdentities: st.profileIdentities.size,
       calendarBusyMembers: st.calendarBusyByMember.size,
     };
@@ -595,11 +465,12 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       if (optedOut) store.defaultState.optedOutPhones.add(e164);
       else store.defaultState.optedOutPhones.delete(e164);
     },
-    registerLoginCode(entry) {
-      store.defaultState.loginCodes.set(entry.code, { ...entry });
-    },
-    revokeLogin(proofOrUserId) {
-      store.defaultState.revokedTokens.add(proofOrUserId);
+    revokeLogin(proofOrOwner) {
+      for (const entry of store.defaultState.login.proofs.values()) {
+        if (proofOrOwner === entry.proof || proofOrOwner === entry.identity.userId || proofOrOwner === entry.identity.e164) {
+          entry.revoked = true;
+        }
+      }
     },
     setProfileIdentity(memberId, identity) {
       store.defaultState.profileIdentities.set(memberId, { ...identity });

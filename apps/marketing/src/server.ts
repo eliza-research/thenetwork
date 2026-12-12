@@ -44,9 +44,6 @@ import {
 } from "./adapters/paid.ts";
 import {
   createLiveFiatPayoutTransport,
-  type FiatPayoutClaim,
-  type FiatPayoutOutcome,
-  type FiatPayoutReadback,
   type FiatPayoutTransport,
   type VerifiedFiatDestinations,
 } from "./fiat-payout.ts";
@@ -58,10 +55,11 @@ import {
   AgentLifecycleManager,
   DEFAULT_DAILY_COST_CAP_MICROS,
   DEFAULT_DAILY_TOKEN_CAP,
-  type CliProcessRunner,
+  type ApiProviderRunner,
 } from "./agent-lifecycle.ts";
 import {
   MarketingAnalyticsRuntime,
+  toCityLocalDayHour,
 } from "./analytics-bridge.ts";
 import {
   AntiFraudEngine,
@@ -382,7 +380,7 @@ export interface MarketingServerOptions {
   adAdapters?: AdAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
   discoveryFetch?: typeof fetch;
-  cliRunner?: CliProcessRunner;
+  apiRunner?: ApiProviderRunner;
   openGmailDraft?: typeof openGmailDraft;
   gmailAdapter?: GmailLocalAdapter;
   gmailSetup?: {
@@ -424,117 +422,21 @@ export function createEmulatedFiatPayoutTransport(
   mockBaseUrl: string,
   fetchFn: typeof fetch = fetch,
 ): FiatPayoutTransport {
-  const base = mockBaseUrl.replace(/\/+$/, "");
-  const settledByCorrelation = new Map<string, string>();
-  const maxTrackedCorrelations = 2_000;
-  const rememberSettled = (correlation: string, ref: string): void => {
-    if (settledByCorrelation.size >= maxTrackedCorrelations) {
-      const oldest = settledByCorrelation.keys().next().value;
-      if (oldest !== undefined) settledByCorrelation.delete(oldest);
-    }
-    settledByCorrelation.set(correlation, ref);
-  };
-  const classifyHttpFailure = (claim: FiatPayoutClaim, status: number): FiatPayoutOutcome => {
-    if (status >= 400 && status < 500 && status !== 408) {
-      return {
-        kind: "no_effect",
-        claim,
-        externalRef: `rejected:${claim.rail}:http_${status}`,
-      };
-    }
-    return { kind: "unknown" };
-  };
-  return {
-    async dispatch(claim: FiatPayoutClaim): Promise<FiatPayoutOutcome> {
-      const existing = settledByCorrelation.get(claim.correlation);
-      if (existing) {
-        return { kind: "settled", claim, externalRef: existing };
-      }
-      if (claim.rail === "fiat_tremendous") {
-        let res: Response;
-        try {
-          res = await fetchFn(`${base}/ops/tremendous/api/v2/orders`, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: "Bearer mock-tremendous-key",
-              "idempotency-key": claim.correlation,
-            },
-            body: JSON.stringify({
-              external_id: claim.correlation,
-              payment: { funding_source_id: claim.fundingRef },
-              reward: {
-                value: { denomination: Number((claim.amountCents / 100).toFixed(2)), currency_code: "USD" },
-                delivery: { method: "EMAIL" },
-                recipient: { email: claim.destinationRef, name: claim.workerId },
-                products: ["Q24BD9EZ332JT"],
-              },
-            }),
-          });
-        } catch {
-          return { kind: "unknown" };
-        }
-        if (!res.ok) return classifyHttpFailure(claim, res.status);
-        const body = (await res.json().catch(() => ({}))) as { order?: { id?: string } };
-        const ref = typeof body.order?.id === "string" ? body.order.id : `trm:${claim.correlation}`;
-        rememberSettled(claim.correlation, ref);
-        return { kind: "settled", claim, externalRef: ref };
-      }
-      const form = new URLSearchParams({
-        amount: String(claim.amountCents),
-        currency: claim.currency,
-        destination: claim.destinationRef,
-        transfer_group: claim.taskId,
-        "metadata[taskId]": claim.taskId,
-        "metadata[workerId]": claim.workerId,
-        "metadata[correlation]": claim.correlation,
-      });
-      let res: Response;
-      try {
-        res = await fetchFn(`${base}/ops/stripe/v1/transfers`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/x-www-form-urlencoded",
-            authorization: "Bearer sk_test_emulated",
-            "idempotency-key": claim.correlation,
-          },
-          body: form.toString(),
-        });
-      } catch {
-        return { kind: "unknown" };
-      }
-      if (!res.ok) return classifyHttpFailure(claim, res.status);
-      const body = (await res.json().catch(() => ({}))) as { id?: string };
-      const ref = typeof body.id === "string" ? body.id : `tr:${claim.correlation}`;
-      rememberSettled(claim.correlation, ref);
-      return { kind: "settled", claim, externalRef: ref };
+  const url = URL.parse(mockBaseUrl);
+  if (!url || !isLoopbackHttpUrl(url.href) || url.username || url.password || url.search || url.hash) {
+    throw new Error("Emulated payouts require a loopback URL without credentials, query, or fragment.");
+  }
+  const base = url.origin + url.pathname.replace(/\/+$/, "");
+  return createLiveFiatPayoutTransport({
+    env: {
+      MARKETING_ENV: "dev",
+      STRIPE_SECRET_KEY: "sk_test_emulated",
+      TREMENDOUS_API_KEY: "mock-tremendous-key",
     },
-    async lookup(claim: FiatPayoutClaim): Promise<FiatPayoutReadback> {
-      const ref = settledByCorrelation.get(claim.correlation);
-      if (ref) return { kind: "settled", claim, externalRef: ref };
-      if (claim.rail === "fiat_tremendous") {
-        try {
-          const res = await fetchFn(
-            `${base}/ops/tremendous/api/v2/orders?external_id=${encodeURIComponent(claim.correlation)}`,
-            { headers: { authorization: "Bearer trm_emulated" } },
-          );
-          if (res.ok) {
-            const body = (await res.json().catch(() => ({}))) as {
-              orders?: Array<{ id?: string; external_id?: string; status?: string }>;
-            };
-            const found = (body.orders ?? []).find((o) => o.external_id === claim.correlation && o.id);
-            if (found?.id) {
-              rememberSettled(claim.correlation, found.id);
-              return { kind: "settled", claim, externalRef: found.id };
-            }
-          }
-        } catch {
-          return { kind: "unknown" };
-        }
-      }
-      return { kind: "unknown" };
-    },
-  };
+    stripeBaseUrl: `${base}/ops/stripe`,
+    tremendousBaseUrl: `${base}/ops/tremendous`,
+    fetchFn,
+  });
 }
 
 function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
@@ -602,7 +504,7 @@ function escapeCsvCell(value: unknown): string {
       : typeof value === "string" || typeof value === "number" || typeof value === "boolean" || typeof value === "bigint"
         ? String(value)
         : JSON.stringify(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^(?:\s*[=+\-@]|[\t\r])/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
@@ -1513,8 +1415,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     env,
     bridge,
     trajectoryWriter: analytics.trajectoryWriter,
-    cliRunner: opts.cliRunner,
-    dryRun: opts.cliRunner ? false : undefined,
+    apiRunner: opts.apiRunner,
+    dryRun: opts.apiRunner ? false : undefined,
     dailyTokenCap,
     dailyCostCapMicros,
     onSafetyEvent: (kind) => analytics.recordSafetyEvent(kind),
@@ -3483,7 +3385,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               return jsonResponse({ ok: true, provider, processed: 0, eventType: "empty" });
             }
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             let processed = 0;
             let ignoredCount = 0;
             let lastEventType = "delivered";
@@ -3826,6 +3727,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 });
               }
 
+              const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, resolvedCity);
               analytics.ingestOutreachTelemetry(
                 {
                   occurredAt: nowMs,
@@ -3833,8 +3735,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   city: resolvedCity,
                   channel: "email",
                   campaignId: resolvedCampaignId,
-                  localDayOfWeek: d.getUTCDay(),
-                  localHour: d.getUTCHours(),
+                  localDayOfWeek: dayOfWeek,
+                  localHour: hour,
                   sent: 0,
                   delivered: isDelivered ? 1 : 0,
                   clicked: isClick ? 1 : 0,
@@ -3975,7 +3877,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const isObjection = !isOoo && !isStop && classified.isObjection;
             const isPositive = !isOoo && !isStop && (classified.isPositive || isInvitationAccepted);
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             const hasValidHandle =
               normalizedHandle.length > 0 && normalizedHandle.toLowerCase() !== "unknown";
             const qualifiedHash = hasValidHandle
@@ -4252,13 +4153,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               intakeRecorded = Boolean(scored?.candidate);
             }
 
+            const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, socialCity);
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
               appId: socialAppId,
               city: socialCity,
               channel: platform,
-              localDayOfWeek: d.getUTCDay(),
-              localHour: d.getUTCHours(),
+              localDayOfWeek: dayOfWeek,
+              localHour: hour,
               sent: 0,
               delivered: 0,
               clicked: 0,
@@ -4861,7 +4763,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 eventType.includes("stop") ||
                 eventType.includes("opt_out"));
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             let platformSuppression: string | null = null;
             if ((isStop || isMinorSignal) && normalizedFrom) {
               const keyedPhoneHash = keyedContactHash("phone", normalizedFrom, env);
@@ -4929,13 +4830,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 existing: null,
               });
             }
+            const smsCity = typeof dataObj.city === "string" ? dataObj.city : "nyc";
+            const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, smsCity);
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
               appId: "ntwrk",
-              city: typeof dataObj.city === "string" ? dataObj.city : "nyc",
+              city: smsCity,
               channel: "sms_opted_in",
-              localDayOfWeek: d.getUTCDay(),
-              localHour: d.getUTCHours(),
+              localDayOfWeek: dayOfWeek,
+              localHour: hour,
               sent: 0,
               delivered: eventType.includes("deliver") ? 1 : 0,
               clicked: 0,
@@ -6267,7 +6170,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             dailyCapCents: parsedBody.dailyCapCents,
             maxTaskCents: parsedBody.maxTaskCents,
             env,
-            preserveCliDefaults: Boolean(opts.cliRunner),
           });
           if (parsedBody.riskDial !== undefined || parsedBody.billingArmed !== undefined) {
             seeded.campaign = await opts.store.setRiskDial(
@@ -7685,7 +7587,36 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ deals });
         }
         if (method === "POST" && (path === "/api/bd" || path === "/api/bd-deals")) {
-          const body = parseCreateBdDeal(await readJsonBody(request));
+          const parsed = parseCreateBdDeal(await readJsonBody(request));
+          // Provenance fields are earned through their own endpoints
+          // (callback / contract / stage), exactly as parseBdUpdate
+          // refuses them on PATCH: a create must not be able to claim
+          // a live, verified, contracted state it never went through.
+          const body = {
+            ...parsed,
+            stage: "prospect" as const,
+            phoneCallbackVerified: false,
+            contractHash: null,
+            qrBatchId: null,
+          };
+          const boundsCheck = bdEngine.validateDealBoundsForWrite({
+            offeredCents: body.offeredCents ?? 0,
+            phoneCallbackVerified: body.phoneCallbackVerified,
+            contractHash: body.contractHash,
+            stage: body.stage,
+            qrBatchId: body.qrBatchId,
+          });
+          if (!boundsCheck.allowed) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: boundsCheck.reason ?? "BD deal exceeds max venue offer policy cap.",
+                code: "BD_OFFER_CAP_EXCEEDED",
+                bounds: boundsCheck,
+              },
+              403,
+            );
+          }
           const deal = await opts.store.createBdDeal(body);
           eventHub.publish("bd_deal", { action: "created", id: deal.id });
           return jsonResponse({ deal }, 201);

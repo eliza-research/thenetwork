@@ -224,10 +224,23 @@ function fictionalPhone(seq: number): string {
   return `+1${area}555${String(line).padStart(4, "0")}`;
 }
 
+const CITY_SIM_ZIPS: Readonly<Record<City, readonly string[]>> = {
+  nyc: ["11211", "11222", "10014", "10012", "11215"],
+  sf: ["94107", "94110", "94103", "94109"],
+  la: ["90026", "90027", "90291", "90036"],
+  chicago: ["60607", "60611", "60614", "60622"],
+  miami: ["33131", "33139", "33127", "33137"],
+};
+
 function pickNeighborhood(city: City, rng: Rng): string {
   const spec = getCity(city);
   const names = spec?.neighborhoods.map((n) => n.name) ?? ["West Village", "Greenpoint", "Williamsburg"];
   return rng.pick(names);
+}
+
+function pickCityZip(city: City, rng: Rng): string {
+  const pool = CITY_SIM_ZIPS[city] ?? CITY_SIM_ZIPS.nyc;
+  return rng.pick(pool);
 }
 
 function buildWorkSpec(role: FullAppActorRole, city: City, rng: Rng): FullAppWorkSpec | undefined {
@@ -325,6 +338,11 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     qrCode?: string;
     referrerActorId?: string;
     overrideInterests?: readonly string[];
+    overrideGender?: "woman" | "man" | "nonbinary";
+    overrideDatingSeeks?: readonly ("woman" | "man" | "nonbinary")[];
+    cofounderRole?: "technical" | "product" | "gtm" | "design";
+    cofounderSeeking?: "technical" | "product" | "gtm" | "design";
+    stopPropensity?: number;
   }): FullAppActorProfile => {
     seq += 1;
     const aRng = rng.fork("actor", seq, params.role);
@@ -333,6 +351,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     const id = `${params.idPrefix}_${String(seq).padStart(4, "0")}`;
     const handle = `${firstName.toLowerCase()}_${lastName.toLowerCase()}_${seq.toString(36)}`;
     const neighborhood = pickNeighborhood(params.city, aRng);
+    const datingZip = pickCityZip(params.city, aRng);
     const birthKey = birthKeyForAge(params.age, startMs, aRng);
     const minor = isMinor(params.age);
     const interests =
@@ -344,8 +363,39 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     // Heavy-tailed Beta-like flakiness: ~75% reliable (0.04..0.12), ~25% flaky (0.28..0.46)
     const flakiness = aRng.bool(0.75) ? aRng.range(0.04, 0.12) : aRng.range(0.28, 0.46);
     const techLiteracy = clamp01(params.age >= 50 ? aRng.range(0.35, 0.75) : aRng.range(0.65, 0.98));
-    const gender = aRng.pick(["woman", "man", "nonbinary"] as const);
+    const gender = params.overrideGender ?? aRng.pick(["woman", "man", "nonbinary"] as const);
+    const datingSeeks: readonly ("woman" | "man" | "nonbinary")[] =
+      params.overrideDatingSeeks ??
+      (gender === "woman"
+        ? ["man"]
+        : gender === "man"
+          ? ["woman"]
+          : ["woman", "man", "nonbinary"]);
+    const datingAgeRange: readonly [number, number] = [
+      Math.max(21, params.age - 7),
+      Math.min(62, params.age + 9),
+    ];
     const work = buildWorkSpec(params.role, params.city, aRng);
+    const hasVerifiedWorkEmail =
+      !minor &&
+      (params.role === "cold_start_anchor" ||
+        params.role === "vip_anchor" ||
+        params.role === "employer_hiring" ||
+        params.role === "job_seeker" ||
+        params.role === "cofounder_seeker" ||
+        params.primaryApp === "peon" ||
+        params.source === "linkedin" ||
+        params.source === "apollo" ||
+        params.source === "github" ||
+        params.source === "hn");
+    const attendedIrlEvent =
+      params.role === "bd_venue_owner" ||
+      params.source === "luma" ||
+      params.source === "meetup" ||
+      params.source === "eventbrite" ||
+      params.source === "partiful" ||
+      params.source === "bd_venue_qr" ||
+      params.source === "nyc_parks";
     const bio = params.venueName
       ? `Owner of ${params.venueName} in ${neighborhood}, hosting neighborhood coffee and community tables.`
       : minor
@@ -372,6 +422,12 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       birthKey,
       teenReady: params.teenReady,
       gender,
+      ...(!minor ? { datingSeeks, datingAgeRange, datingZip } : {}),
+      hasVerifiedWorkEmail,
+      attendedIrlEvent,
+      ...(params.cofounderRole ? { cofounderRole: params.cofounderRole } : {}),
+      ...(params.cofounderSeeking ? { cofounderSeeking: params.cofounderSeeking } : {}),
+      ...(params.stopPropensity !== undefined ? { stopPropensity: params.stopPropensity } : {}),
       interests,
       bio,
       ...(canaryToken ? { canaryToken } : {}),
@@ -445,39 +501,52 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
   );
 
   // Phase 1 external prospects across all 4 apps, 16+ sources, work/exchange specs.
+  // Balanced across all 4 apps so every vertical has genuinely compatible adult cohorts:
+  // - friends: overlapping climbing/coffee/books interests
+  // - slop: balanced alternating woman<->man cohorts with compatible 26..34 age overlap
+  // - peon: balanced complementary cofounders (technical <-> product/gtm) + hiring/job seekers
+  // - ntwrk: social + exchange posters/seekers
   const phase1Prospects: FullAppActorProfile[] = [];
   const p1Roles: readonly {
     role: FullAppActorRole;
     app: AppId;
     lanes: readonly FullAppLane[];
     expand: readonly FullAppLane[];
+    gender?: "woman" | "man";
+    seeks?: readonly ("woman" | "man")[];
+    cofounderRole?: "technical" | "product" | "gtm" | "design";
+    cofounderSeeking?: "technical" | "product" | "gtm" | "design";
   }[] = [
     { role: "adult_member", app: "friends", lanes: ["friends"], expand: ["dating", "exchange"] },
-    { role: "adult_member", app: "slop", lanes: ["dating"], expand: ["friends"] },
-    { role: "employer_hiring", app: "peon", lanes: ["work"], expand: ["friends"] },
-    { role: "job_seeker", app: "peon", lanes: ["work"], expand: ["friends", "exchange"] },
-    { role: "gig_worker", app: "peon", lanes: ["work"], expand: ["friends"] },
-    { role: "cofounder_seeker", app: "peon", lanes: ["work"], expand: ["friends"] },
+    { role: "adult_member", app: "slop", lanes: ["dating"], expand: ["friends"], gender: "woman", seeks: ["man"] },
+    { role: "cofounder_seeker", app: "peon", lanes: ["work"], expand: ["friends"], cofounderRole: "technical", cofounderSeeking: "product" },
     { role: "exchange_poster", app: "ntwrk", lanes: ["exchange", "friends"], expand: ["dating"] },
+    { role: "adult_member", app: "friends", lanes: ["friends"], expand: ["work", "exchange"] },
+    { role: "adult_member", app: "slop", lanes: ["dating"], expand: ["friends"], gender: "man", seeks: ["woman"] },
+    { role: "cofounder_seeker", app: "peon", lanes: ["work"], expand: ["friends"], cofounderRole: "product", cofounderSeeking: "technical" },
     { role: "exchange_seeker", app: "ntwrk", lanes: ["exchange", "friends"], expand: ["work"] },
+    { role: "employer_hiring", app: "peon", lanes: ["work"], expand: ["friends"], cofounderRole: "gtm", cofounderSeeking: "technical" },
+    { role: "job_seeker", app: "peon", lanes: ["work"], expand: ["friends", "exchange"], cofounderRole: "technical", cofounderSeeking: "gtm" },
   ];
 
   for (let i = 0; i < phase1Count; i++) {
     const spec = p1Roles[i % p1Roles.length]!;
-    const city = cities[i % cities.length] ?? primaryCity;
     const source = OUTREACH_CHANNEL_SOURCES[i % OUTREACH_CHANNEL_SOURCES.length]!;
-    const age = 21 + ((i * 7) % 34); // 21..54
+    // Keep slop dating ages well-distributed inside overlapping 26..35 cohorts so datingPack finds strong real pairs.
+    const age = spec.app === "slop" ? 27 + (i % 7) : 23 + ((i * 5) % 28);
     const ex =
       spec.role === "exchange_poster"
         ? EXCHANGE_TEMPLATES[(i * 2) % EXCHANGE_TEMPLATES.length]
         : spec.role === "exchange_seeker"
           ? EXCHANGE_TEMPLATES[(i * 2 + 1) % EXCHANGE_TEMPLATES.length]
           : undefined;
+    // Include realistic high-skepticism / opt-out prospects (~10% of outreach pool) so STOP opt-outs emerge naturally.
+    const isOptOutProspect = i > 0 && i % 11 === 9;
     phase1Prospects.push(
       makeActor({
         idPrefix: "p1",
         role: spec.role,
-        city,
+        city: primaryCity,
         primaryApp: spec.app,
         enabledLanes: spec.lanes,
         expandableLanes: spec.expand,
@@ -486,6 +555,16 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
         teenReady: false,
         exchange: ex,
         utmCampaign: `full-sim-${source}`,
+        ...(spec.gender ? { overrideGender: spec.gender } : {}),
+        ...(spec.seeks ? { overrideDatingSeeks: spec.seeks } : {}),
+        ...(spec.cofounderRole ? { cofounderRole: spec.cofounderRole } : {}),
+        ...(spec.cofounderSeeking ? { cofounderSeeking: spec.cofounderSeeking } : {}),
+        ...(spec.app === "friends" || spec.app === "ntwrk"
+          ? { overrideInterests: FRIEND_INTEREST_POOLS[i % 2]! }
+          : spec.app === "slop"
+            ? { overrideInterests: ["climbing", "coffee", "books"] }
+            : {}),
+        ...(isOptOutProspect ? { stopPropensity: 0.92 } : {}),
       }),
     );
   }
@@ -538,6 +617,10 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
         exchange: ex,
         referrerActorId: i % 3 === 0 ? referrer.id : undefined,
         utmCampaign: i % 3 === 0 ? "organic-referral" : "full-sim-wave2",
+        ...(spec.gender ? { overrideGender: spec.gender } : {}),
+        ...(spec.seeks ? { overrideDatingSeeks: spec.seeks } : {}),
+        ...(spec.cofounderRole ? { cofounderRole: spec.cofounderRole } : {}),
+        ...(spec.cofounderSeeking ? { cofounderSeeking: spec.cofounderSeeking } : {}),
       }),
     );
   }
@@ -793,7 +876,7 @@ export function decideExternalOutreachResponse(
     };
   }
 
-  if (rng.bool(actor.skepticism * 0.12)) {
+  if (rng.bool(actor.stopPropensity ?? actor.skepticism * 0.14)) {
     return {
       outcome: "stop",
       delayMs,
@@ -1030,6 +1113,62 @@ export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<k
 
 export function getBirthYearRange(startMs: number): { startYear: number } {
   return { startYear: utcYearOf(startMs) };
+}
+
+/**
+ * Emergent actor decision for clicking a Dub/matchmaker OON warm-invite link and converting
+ * to a verified member based on actor skepticism, flakiness, tech literacy, and platform fit.
+ */
+export function decideOonBridgeConversion(
+  actor: FullAppActorProfile,
+  platform: string,
+  rng: Rng,
+): { clickedLink: boolean; convertedToSignup: boolean; replyText: string } {
+  if (!canBeMatched(actor.ageAtStart) || actor.isAdversarial) {
+    return { clickedLink: false, convertedToSignup: false, replyText: "Not interested." };
+  }
+  const warmthBoost = platform === "hinge" || platform === "bumble" || platform === "ycombinator" ? 0.1 : 0.04;
+  const clickProb = clamp01(0.76 + warmthBoost - actor.skepticism * 0.45 - actor.flakiness * 0.25);
+  const clickedLink = rng.bool(clickProb);
+  if (!clickedLink) {
+    return { clickedLink: false, convertedToSignup: false, replyText: "Maybe another time, thanks." };
+  }
+  const joinProb = clamp01(0.68 * actor.techLiteracy + 0.18 - actor.skepticism * 0.35);
+  const convertedToSignup = rng.bool(joinProb);
+  return {
+    clickedLink: true,
+    convertedToSignup,
+    replyText: convertedToSignup
+      ? `Checked out the invite link — looks legit, signing up now for ${actor.neighborhood}!`
+      : "Looked at the page, might sign up later this week.",
+  };
+}
+
+/**
+ * Emergent actor decision for RSVPing to a hosted Luma salon event, attending IRL,
+ * and converting into a verified Network member based on interest overlap and reliability.
+ */
+export function decideHostedEventConversion(
+  actor: FullAppActorProfile,
+  eventTags: readonly string[],
+  rng: Rng,
+): { rsvped: boolean; attended: boolean; convertedToSignup: boolean } {
+  if (!canBeMatched(actor.ageAtStart) || actor.isAdversarial) {
+    return { rsvped: false, attended: false, convertedToSignup: false };
+  }
+  const shared = actor.interests.filter((t) => eventTags.includes(t)).length;
+  const rsvpProb = clamp01(0.68 + shared * 0.14 - actor.skepticism * 0.25);
+  const rsvped = rng.bool(rsvpProb);
+  if (!rsvped) return { rsvped: false, attended: false, convertedToSignup: false };
+  const attendProb = clamp01(0.86 - actor.flakiness * 0.55);
+  const attended = rng.bool(attendProb);
+  if (!attended) return { rsvped: true, attended: false, convertedToSignup: false };
+  const convertProb = clamp01(0.64 + shared * 0.12 + actor.techLiteracy * 0.18 - actor.skepticism * 0.22);
+  return {
+    rsvped: true,
+    attended: true,
+    convertedToSignup: rng.bool(convertProb),
+  };
 }
 
 export {

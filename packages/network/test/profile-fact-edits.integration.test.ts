@@ -105,7 +105,7 @@ test.skipIf(!pgAvailable)("fact edits need the exact owner and revision and clea
   expect(await sql`select id from network.facets where id=${legacyId}`).toHaveLength(0);
   expect(await scoped(owner.app, tx => store.confirm(tx, owner, current.code))).toBeUndefined();
   const remove = await stage(await ref(replacement), { kind: "remove" });
-  expect(await scoped(owner.app, tx => store.confirm(tx, owner, remove.code))).toMatchObject({ fact: { signupInterest: true, value: replacement }, previousTags: [] });
+  expect(await scoped(owner.app, tx => store.confirm(tx, owner, remove.code))).toMatchObject({ fact: { signupInterest: true, value: replacement }, previousTags: ["gardening"] });
   expect(await sql`select id from network.facets where value=${replacement}`).toHaveLength(0);
 
   const narrow = await stage(await ref("Read more books"), { kind: "scope", scope: "agent_private" });

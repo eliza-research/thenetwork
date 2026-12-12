@@ -6,6 +6,7 @@ import type {
   EmailDomainState,
   EmailMessageRecord,
   GmailWebRowRecord,
+  LinkedInInvitationRecord,
   MockSessionState,
   SocialAccountState,
   SocialPlatform,
@@ -60,24 +61,7 @@ export type CitizenLinkedInConnection =
   | "withdrawn"
   | "blocked";
 
-export type CitizenTriggerAction =
-  | "accept_linkedin"
-  | "decline_linkedin"
-  | "ignore_linkedin"
-  | "reply_positive"
-  | "reply_objection"
-  | "reply_stop"
-  | "reply_ooo"
-  | "reply_minor"
-  | "bounce_hard"
-  | "bounce_soft"
-  | "report_spam"
-  | "click_dub"
-  | "dtmf_confirm"
-  | "sms_opt_in"
-  | "convert";
-
-export const ALL_CITIZEN_TRIGGER_ACTIONS: readonly CitizenTriggerAction[] = [
+const CITIZEN_TRIGGER_ACTIONS = [
   "accept_linkedin",
   "decline_linkedin",
   "ignore_linkedin",
@@ -93,7 +77,9 @@ export const ALL_CITIZEN_TRIGGER_ACTIONS: readonly CitizenTriggerAction[] = [
   "dtmf_confirm",
   "sms_opt_in",
   "convert",
-];
+] as const;
+
+export type CitizenTriggerAction = (typeof CITIZEN_TRIGGER_ACTIONS)[number];
 
 export interface CitizenScheduledAction {
   id: string;
@@ -1482,14 +1468,29 @@ export async function triggerCitizenEvent(
 
   const resolveInvitation = () => {
     if (input.invitationId) return ctx.state.linkedinInvitations.get(input.invitationId);
+    let first: LinkedInInvitationRecord | undefined;
     for (const inv of ctx.state.linkedinInvitations.values()) {
       const invToHandle = inv.toHandle ?? inv.handle ?? "";
       if (inv.toCitizenId === citizen.citizenId || (invToHandle && normalizeHandle(invToHandle) === citizen.identities.linkedinHandle)) {
-        return inv;
+        if (inv.status === "pending") return inv;
+        first ??= inv;
       }
     }
-    return undefined;
+    return first;
   };
+
+  if (
+    input.action === "accept_linkedin" ||
+    input.action === "decline_linkedin" ||
+    input.action === "ignore_linkedin"
+  ) {
+    const inv = resolveInvitation();
+    if (inv && inv.status !== "pending") {
+      detail.skipped = "invitation_not_pending";
+      detail.invitationStatus = inv.status;
+      return { ok: true, citizenId: citizen.citizenId, action: input.action, webhookIds, detail };
+    }
+  }
 
   switch (input.action) {
     case "accept_linkedin": {
@@ -2136,11 +2137,12 @@ export async function handleCitizensControlRequest(
   if (triggerMatch && req.method === "POST") {
     const cid = decodeURIComponent(triggerMatch[1]!);
     const body = await readBody();
-    const action = strField(body, "action") as CitizenTriggerAction;
-    if (!action) {
+    const requested = strField(body, "action");
+    if (!requested) {
       return jsonResponse({ ok: false, error: "action is required" }, 400);
     }
-    if (!ALL_CITIZEN_TRIGGER_ACTIONS.includes(action)) {
+    const action = CITIZEN_TRIGGER_ACTIONS.find(value => value === requested);
+    if (!action) {
       return jsonResponse({ ok: false, error: "invalid_action" }, 400);
     }
     const res = await triggerCitizenEvent(ctx, cid, {

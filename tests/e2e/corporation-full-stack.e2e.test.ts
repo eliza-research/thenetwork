@@ -4,7 +4,7 @@
 // spec/corpComputePool.md, "Story: Operate fiat-first compute tiers with TOPLOC verification and ConsumerOAuthPool block"
 // spec/corpMissions.md, "Story: Settle outcome-verified adult missions via 4-tier anti-Sybil vesting"
 // spec/corpVideoOutreach.md, "Story: Gate disclosed AI video demos on pre-buffer consent and keep 506(b) human-only"
-// spec/corpSelfEvolution.md, "Story: Lock Tier-2 immutable paths behind explicit human sign-off and 4 hard gates"
+// spec/corpSelfEvolution.md, "Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback"
 // spec/corpModelFlywheel.md, "Story: Shred trajectory keys, block private DMs, and enforce strict >60,000 MAU routing crossover"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import https from "node:https";
@@ -306,6 +306,8 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
                 attendanceCount: 30,
                 mediaHashes: ["sha256_salon_01"],
                 disclosureConfirmed: true,
+                coiVerified: true,
+                coiExpiresAtMs: START_MS + 90 * DAY,
               },
             ],
             demandOffers: [
@@ -435,13 +437,15 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
             evolutions: [
               {
                 topic: "Venue cache TTL optimization",
-                summary: "Reduce stale venue cache misses for k>=10 NYC demand cluster",
-                clusterSize: 14,
+                summary: "Reduce stale venue cache misses for an NYC demand cluster",
+                clusterSize: 25,
                 changedPaths: ["packages/corporation/src/venue-cache.ts"],
                 diffSummary: "Tighten venue cache TTL from 60m to 15m",
                 gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
                 canaryErrorRate: 0.001,
                 canaryInvariantViolations: 0,
+                humanReviewer: "adult_alice",
+                reviewerAgeEvidence: { personId: "adult_alice" },
               },
             ],
             flywheelSpans: [
@@ -514,14 +518,16 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
               {
                 topic: "CI verification runner upgrade",
                 summary: "Update CI workflow runner version with explicit human maintainer sign-off",
-                clusterSize: 12,
+                clusterSize: 28,
                 changedPaths: [".github/workflows/ci.yml"],
                 diffSummary: "Bump CI workflow check matrix",
                 gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
                 canaryErrorRate: 0.001,
                 canaryInvariantViolations: 0,
-                humanReviewer: "founder_alice",
+                humanReviewer: "adult_alice",
                 reviewerAgeEvidence: { personId: "adult_alice" },
+                tsOfficerReviewer: "adult_bob",
+                tsOfficerAgeEvidence: { personId: "adult_bob" },
               },
             ],
           },
@@ -541,8 +547,11 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
       expect(cycle.totalMissionPaidCents).toBeGreaterThan(0);
       // Only sponsor demo connected (45 + 27 = 72c); 506(b) VC pitch blocked
       expect(cycle.totalVideoCallSpentCents).toBe(72);
-      // Tier-1 auto-merged + Tier-2 merged with human sign-off
       expect(cycle.totalEvolutionsMerged).toBe(2);
+      expect(corp.selfEvolution.listProposals()).toMatchObject([
+        { state: { tier: "Tier1Routine", phase: "EvoHumanMerged", humanApprovals: 1 } },
+        { state: { tier: "Tier2Protected", phase: "EvoHumanMerged", humanApprovals: 2, tsOfficerApproved: true } },
+      ]);
       expect(cycle.totalEvolutionsRolledBack).toBe(0);
       expect(cycle.totalFlywheelExports).toBe(2);
 
@@ -698,8 +707,8 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
       expect(holdoutFill.status).toBe(201);
       expect((holdoutFill.data.fill as Record<string, unknown>).outcome).toBe("holdout_organic");
 
-      const commFill = await demandExchange.createFill(
-        { admissionId, sponsorId: "vital_bk", memberId: "adult_alice", holdoutBucket: 42, bidCents: 250 },
+      const adm2 = await demandExchange.admitStage1({ slotKey: "bouldering_bk", expectedUtility: 85 }, { idempotencyKey: "e2e-de-adm-2" }); expect(adm2.status).toBe(201); const admissionId2 = String((adm2.data.admission as Record<string, unknown>).id); const commFill = await demandExchange.createFill(
+        { admissionId: admissionId2, sponsorId: "vital_bk", memberId: "adult_alice", holdoutBucket: 42, bidCents: 250 },
         { idempotencyKey: "e2e-de-fill-comm" },
       );
       expect(commFill.status).toBe(201);
@@ -725,12 +734,13 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
           modelName: "qwen3-32b-open",
           tokensProcessed: 50_000,
           rewardCents: 150,
+          expectedToplocHash: "expected_e2e_hash",
         },
         { idempotencyKey: "e2e-cmp-batch-1" },
       );
       expect(batchRes.status).toBe(201);
       const batch = batchRes.data.batch as Record<string, unknown>;
-      const verifyBatch = await computePool.verifyBatch(String(batch.id), String(batch.expectedToplocHash), {
+      const verifyBatch = await computePool.verifyBatch(String(batch.id), "expected_e2e_hash", {
         idempotencyKey: "e2e-cmp-verify-1",
       });
       expect(verifyBatch.status).toBe(200);

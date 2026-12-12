@@ -372,6 +372,14 @@ describe("Pass 4 [DECIDE-3]: get_context, set_availability, and set_red_lines MC
     expect((await call(env, `${origin("friends.help")}/mcp`, "set_red_lines", { redLines: ["not_a_real_tag"] }, { token })).body!.result.isError).toBe(true);
     expect((await call(env, `${origin("friends.help")}/mcp`, "set_availability", { notes: `Call ${PHONE_A}` }, { token })).body!.result.isError).toBe(true);
     expect((await call(env, `${origin("friends.help")}/mcp`, "set_availability", { quietHours: { start: "25:00", end: "08:00" } }, { token })).body!.result.isError).toBe(true);
+    // Timezone alone saves nothing downstream; refuse readably here, without the hook or the daily cap.
+    const tzOnly = await call(env, `${origin("friends.help")}/mcp`, "set_availability", { timezone: "America/Chicago" }, { token });
+    expect(tzOnly.body!.result.isError).toBe(true);
+    expect(JSON.stringify(tzOnly.body)).not.toContain("no_availability_changes");
+    const tzBad = await call(env, `${origin("friends.help")}/mcp`, "set_availability", { days: ["tue"], timezone: "Foo/Bar" }, { token });
+    expect(tzBad.body!.result.isError).toBe(true);
+    expect(JSON.stringify(tzBad.body)).toContain("valid timezone");
+    expect(availCalls).toHaveLength(0);
 
     // 5 valid calls succeed; 6th hits 429 daily cap.
     const r1 = await call(env, `${origin("friends.help")}/mcp`, "set_availability", {

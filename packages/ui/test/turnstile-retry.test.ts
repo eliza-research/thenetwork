@@ -1,0 +1,59 @@
+// spec/browserJoin.md, "The page sends a number only when it is valid and the security check passed"
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mountTurnstile } from "../src/api/turnstile.ts";
+
+const STORY = `spec/browserJoin.md, "The page sends a number only when it is valid and the security check passed"`;
+
+interface FakeScript {
+  src: string;
+  async: boolean;
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  remove: () => void;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe(`turnstile script retry (${STORY})`, () => {
+  it("a failed script load does not poison the next mount", async () => {
+    const scripts: FakeScript[] = [];
+    const fakeDocument = {
+      querySelector: () => null,
+      defaultView: { location: { hostname: "example.test" } },
+      createElement: () => {
+        const script: FakeScript = {
+          src: "",
+          async: false,
+          onload: null,
+          onerror: null,
+          remove: vi.fn(),
+        };
+        scripts.push(script);
+        return script;
+      },
+      head: { append: () => undefined },
+    };
+    const fakeWindow: { turnstile?: unknown } = {};
+    vi.stubGlobal("document", fakeDocument);
+    vi.stubGlobal("window", fakeWindow);
+    const element = { ownerDocument: fakeDocument } as unknown as HTMLElement;
+    const onFailed = vi.fn();
+    const callbacks = { onPassed: vi.fn(), onFailed, onExpired: vi.fn() };
+
+    mountTurnstile(element, "site-key", callbacks);
+    expect(scripts).toHaveLength(1);
+    scripts[0]?.onerror?.();
+    await vi.waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1));
+    expect(scripts[0]?.remove).toHaveBeenCalledTimes(1);
+
+    const render = vi.fn(() => "widget-1");
+    fakeWindow.turnstile = { render, remove: vi.fn() };
+    mountTurnstile(element, "site-key", callbacks);
+    expect(scripts).toHaveLength(2);
+    scripts[1]?.onload?.();
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+    expect(onFailed).toHaveBeenCalledTimes(1);
+  });
+});

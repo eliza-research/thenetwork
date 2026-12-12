@@ -171,7 +171,7 @@ export function ianaUtcOffsetHours(tz: string): number | undefined {
 
 export function timezoneOk(c: CandidateProfile, j: JobProfile, maxTzDiffHours = 3): boolean {
   if (j.mode !== "remote" || !j.timezone || c.timezones.size === 0) return true;
-  if (c.timezones.has(j.timezone) || c.timezones.has("UTC") || j.timezone === "UTC") return true;
+  if (c.timezones.has(j.timezone)) return true;
   const jobOffset = ianaUtcOffsetHours(j.timezone);
   if (jobOffset === undefined) return false;
   for (const tz of c.timezones) {

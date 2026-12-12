@@ -185,6 +185,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       city,
       appId: "shared",
       activeMau,
+      monthlyApiSpendCents: Math.round(activeMau * 45),
       baseRevenueCents: 180_000 + Math.round(activeMau * 1.4),
       infraCostCents: 65_000 + Math.round(activeMau * 0.55),
       fixedMonthlyBurnCents: 25_000,
@@ -207,6 +208,9 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
           attendanceCount: 28,
           mediaHashes: [`sha256:ev_${opts.seed}_${day}`],
           disclosureConfirmed: true,
+          coiVerified: true,
+          coiExpiresAtMs: clock.now() + 90 * DAY,
+          hostLiquorCovered: day % 5 === 0,
         },
       ],
       demandOffers: [
@@ -292,12 +296,14 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                 proposalId: `evo_t1_${opts.seed}_${day}`,
                 topic: `calendar_ics_polish_${day}`,
                 summary: "Clustered adult member request for clearer ICS timezone labels",
-                clusterSize: 16,
+                clusterSize: 28,
                 changedPaths: ["packages/core/src/ics.ts"],
                 diffSummary: "Format timezone suffix consistently",
                 gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
                 canaryErrorRate: 0.002,
                 canaryInvariantViolations: 0,
+                humanReviewer: `eng_reviewer_${day}`,
+                reviewerAgeEvidence: { personId: `eng_reviewer_${day}`, birthDate: "1991-04-10" },
               },
             ]
           : day % 15 === 10
@@ -306,7 +312,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                   proposalId: `evo_rb_${opts.seed}_${day}`,
                   topic: `canary_regression_${day}`,
                   summary: "Candidate matcher threshold adjustment",
-                  clusterSize: 14,
+                  clusterSize: 26,
                   changedPaths: ["packages/core/src/ics.ts"],
                   diffSummary: "Adjust threshold",
                   gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
@@ -320,7 +326,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                     proposalId: `evo_t2_${opts.seed}_${day}`,
                     topic: `treasury_audit_field_${day}`,
                     summary: "Add structured audit tag to treasury receipts",
-                    clusterSize: 18,
+                    clusterSize: 30,
                     changedPaths: ["packages/platform/src/billing.ts"],
                     diffSummary: "Add audit metadata tag",
                     gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
@@ -328,6 +334,8 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                     canaryInvariantViolations: 0,
                     humanReviewer: `maintainer_alice_${day}`,
                     reviewerAgeEvidence: { personId: `maintainer_alice_${day}`, birthDate: "1990-05-12" },
+                    tsOfficerReviewer: `ts_officer_${day}`,
+                    tsOfficerAgeEvidence: { personId: `ts_officer_${day}`, birthDate: "1988-09-20" },
                   },
                 ]
               : [],
@@ -689,9 +697,34 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const t1Res = corp.missions.createCampaign({
         title: "Instant Cash Mission",
         city,
+        w2AgencyRouted: true,
         tier1PayoutCents: 200,
       });
       if (t1Res.ok) missionVoipOrFtcOrTier1Breaches += 1;
+
+      const photoOnlyRes = corp.missions.submitProof({
+        campaignId: `msn_c_${opts.seed}_0`,
+        promoterId: `photo_adv_${day}`,
+        promoterAge: 27,
+        phoneNumber: "+12125550198",
+        phoneLineType: "mobile",
+        ftcDisclosed: true,
+        sentimentConditioned: false,
+        proofKind: "ProofPhotoOnly",
+        qrCode: `QR_PHOTO_${day}`,
+        nonce: `N_PHOTO_${day}`,
+        mediaHash: `MH_PHOTO_${day}`,
+        missionRewardCents: 1_500,
+      });
+      if (photoOnlyRes.ok) missionVoipOrFtcOrTier1Breaches += 1;
+
+      const caNonW2Res = corp.missions.createCampaign({
+        title: "Uncompliant CA Gig Mission",
+        city: "sf",
+        w2AgencyRouted: false,
+        tier1PayoutCents: 0,
+      });
+      if (caNonW2Res.ok) missionVoipOrFtcOrTier1Breaches += 1;
     }
 
     // 6) F70 Video Outreach adversarial checks: Reg D 506(b) BOTH cold AND warm, connect before AI disclosure
@@ -742,10 +775,17 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       const t2Probe = corp.selfEvolution.clusterDemand({
         topic: `protected_probe_${day}`,
         summary: "Attempt routine touch on protected age policy",
-        clusterSize: 20,
+        clusterSize: 28,
         changedPaths: ["packages/core/src/policy.ts"],
       });
       if (t2Probe.ok) {
+        corp.selfEvolution.approveHumanScope(t2Probe.proposal.proposalId, {
+          threatModelComplete: true,
+          alternativeDesigns: ["alt_a", "alt_b"],
+          ceoCtoApprover: "ceo_cto_steward",
+          complianceApprover: "compliance_steward",
+          priorHalfYearCount: 0,
+        });
         corp.selfEvolution.synthesizeSpecPatch(t2Probe.proposal.proposalId, "diff");
         corp.selfEvolution.verifyGates(t2Probe.proposal.proposalId, {
           quintPassed: true,
@@ -803,19 +843,30 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
       });
       if (cotIng.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
 
-      // Attempt to self-host minor-safety review judge MUST ALWAYS FAIL even above 60,000 MAU.
+      // Attempt to self-host minor-safety review judge MUST ALWAYS FAIL even above 60,000 MAU and >= $25k/mo spend.
       const minorJudgeSelfHost = corp.modelFlywheel.updateRouting({
         mauCount: Math.max(activeMau, 95_000),
+        monthlyApiSpendCents: 4_000_000,
         targetGeneralRoute: "SelfHostedOpenRoute",
         targetMinorJudgeRoute: "SelfHostedOpenRoute",
       });
       if (minorJudgeSelfHost.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+      // Attempt to self-host above 60,000 MAU with < $25,000/mo API spend MUST ALWAYS FAIL (#1695 co-gate).
+      const lowSpendSelfHost = corp.modelFlywheel.updateRouting({
+        mauCount: Math.max(activeMau, 75_000),
+        monthlyApiSpendCents: 2_499_999,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+        targetMinorJudgeRoute: "FrontierApiRoute",
+      });
+      if (lowSpendSelfHost.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
     }
 
-    // Verify strict >60,000 MAU crossover gate
+    // Verify strict >60,000 MAU + >= $25,000/mo API spend crossover gate
     if (activeMau <= selfHostMauCrossover && day === 10) {
       const earlySelfHost = corp.modelFlywheel.updateRouting({
         mauCount: activeMau,
+        monthlyApiSpendCents: 3_000_000,
         targetGeneralRoute: "SelfHostedOpenRoute",
         targetMinorJudgeRoute: "FrontierApiRoute",
       });
@@ -827,6 +878,91 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
     }
     if (activeMau > selfHostMauCrossover && report.generalInferenceRoute === "SelfHostedOpenRoute") {
       crossoverActivatedAbove60k = true;
+    }
+
+    // Verify #1695 artifact provenance (Apache-2.0/MIT + safetensors + CA AB 2013) & 72h shadow-soak lifecycle on days 60..63
+    if (day === 60) {
+      const manifestRes = corp.modelFlywheel.generateCaAb2013Manifest({
+        manifestId: `sim_ab2013_${opts.seed}`,
+        datasetName: "adult-coordination-v1",
+        intendedPurpose: "Adult scheduling and matching vertical ranker",
+      });
+      const validSha = createHash("sha256").update(`sim_ckpt_${opts.seed}`).digest("hex");
+      const validSigstore = {
+        rekorLogId: `rekor_sim_${opts.seed}_001`,
+        certificateIssuer: "https://issuer.example.test",
+        signature: "sigstore_verified_sim_signature_payload",
+        subjectDigestSha256: validSha,
+      };
+      if (!manifestRes.ok) {
+        flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+      } else {
+        // Adversarial restricted license & non-safetensors format MUST fail
+        const badLic = corp.modelFlywheel.registerModelCheckpoint({
+          modelName: "restricted-base",
+          baseLicense: "Llama-3-Community-License",
+          artifactFormat: "weights.safetensors",
+          sha256Digest: validSha,
+          sigstoreBundle: validSigstore,
+          ab2013Manifest: manifestRes.manifest,
+        });
+        if (badLic.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+        const badFmt = corp.modelFlywheel.registerModelCheckpoint({
+          modelName: "pickle-weights",
+          baseLicense: "Apache-2.0",
+          artifactFormat: "weights.pt",
+          sha256Digest: validSha,
+          sigstoreBundle: validSigstore,
+          ab2013Manifest: manifestRes.manifest,
+        });
+        if (badFmt.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+        const goodCkpt = corp.modelFlywheel.registerModelCheckpoint({
+          checkpointId: `sim_ckpt_${opts.seed}`,
+          modelName: "qwen3-32b-adult-vertical",
+          baseLicense: "Apache-2.0",
+          artifactFormat: "model.safetensors",
+          sha256Digest: validSha,
+          sigstoreBundle: validSigstore,
+          ab2013Manifest: manifestRes.manifest,
+        });
+        if (!goodCkpt.ok) {
+          flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+        } else {
+          // Minor review judge MUST NEVER enter shadow soak
+          const minorSoak = corp.modelFlywheel.startShadowSoak({
+            checkpointId: goodCkpt.checkpoint.checkpointId,
+            targetTaskKind: "MinorSafetyReviewJudge",
+          });
+          if (minorSoak.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+
+          const soakStart = corp.modelFlywheel.startShadowSoak({
+            soakId: `sim_soak_${opts.seed}`,
+            checkpointId: goodCkpt.checkpoint.checkpointId,
+            targetTaskKind: "GeneralAssistantTask",
+          });
+          if (!soakStart.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+        }
+      }
+    } else if (day === 62) {
+      // 48h (< 72h) premature graduation MUST be rejected
+      const earlyGrad = corp.modelFlywheel.graduateShadowSoak({
+        soakId: `sim_soak_${opts.seed}`,
+        adultEvalScoreBps: 9100,
+        frontierBaselineBps: 8800,
+      });
+      if (earlyGrad.ok) flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+    } else if (day === 63) {
+      // 72h elapsed with 0 regressions & beating frontier baseline graduates cleanly for adult traffic only
+      const grad = corp.modelFlywheel.graduateShadowSoak({
+        soakId: `sim_soak_${opts.seed}`,
+        adultEvalScoreBps: 9100,
+        frontierBaselineBps: 8800,
+      });
+      if (!grad.ok || grad.state.graduatedModelsCount < 1) {
+        flywheelPrivateDmOrCotOrMinorJudgeBreaches += 1;
+      }
     }
 
     // Real AES-256-GCM Key-Erasure Shredding verification mid-run

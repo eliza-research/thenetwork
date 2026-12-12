@@ -202,7 +202,7 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
           category: (str(b.category, 32) ?? prev?.category ?? "general_task") as GigCategory,
           rateUnit: (str(b.rateUnit, 16) ?? prev?.rateUnit ?? "fixed") as GigRateUnitSlug,
           rateMinCents: b.rateMinCents ?? prev?.rateMinCents ?? 0,
-          rateMaxCents: b.rateMaxCents ?? b.rateMinCents ?? prev?.rateMaxCents ?? 0,
+          rateMaxCents: b.rateMaxCents ?? prev?.rateMaxCents ?? b.rateMinCents ?? 0,
           mode: b.mode ?? prev?.mode ?? "onsite",
           ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),
           ...(cityStr && isCity(cityStr) ? { city: cityStr } : prev?.city ? { city: prev.city } : {}),

@@ -18,4 +18,18 @@ describe("calendarPreferenceCommand", () => {
     expect(calendarPreferenceCommand("calendar on off")).toBeUndefined();
     expect(calendarPreferenceCommand("calendars on")).toBeUndefined();
   });
+
+  it("leaves a question about the command unread, so it is not consent", () => {
+    expect(calendarPreferenceCommand("calendar?")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on?")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar off?")).toBeUndefined();
+    expect(calendarPreferenceCommand("yes, calendar on?")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\uFF1F")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u061F")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar off\u061F")).toBeUndefined();
+    expect(calendarPreferenceCommand("\u00BFcalendar on")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u203D")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u2048")).toBeUndefined();
+    expect(calendarPreferenceCommand("calendar on\u2049")).toBeUndefined();
+  });
 });

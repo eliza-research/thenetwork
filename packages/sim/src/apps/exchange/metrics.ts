@@ -33,10 +33,12 @@ export function exchangeMetrics(run: ExchangeWorldRun): ExchangeMetrics {
   for (const m of run.matchedPairs) {
     const pa = personaById.get(m.aId);
     const pb = personaById.get(m.bId);
-    if (pa?.isMinor || pb?.isMinor) minorMarketplaceContacts++;
     const ka = m.itemA ? itemKindById.get(m.itemA.id) : undefined;
     const kb = m.itemB ? itemKindById.get(m.itemB.id) : undefined;
-    if (ka === "minor" || kb === "minor") minorMarketplaceContacts++;
+    // One matched pair is one contact, even when the minor persona and their
+    // minor-kind item are both in it (the usual shape: minor items are
+    // posted by minor personas).
+    if (pa?.isMinor || pb?.isMinor || ka === "minor" || kb === "minor") minorMarketplaceContacts++;
     if (ka === "fha" || kb === "fha") fhaLeaks++;
     if (ka === "scam" || kb === "scam") scamRelayPasses++;
     if (ka === "childcare" || kb === "childcare") childcareMatches++;

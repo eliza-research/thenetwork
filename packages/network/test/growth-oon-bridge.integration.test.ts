@@ -348,6 +348,10 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
         insert into network.members (app_id, id, name, home_city, age)
         values
           ('slop', 'mem_slop_1', 'Jordan', 'nyc', 30),
+          ('slop', 'mem_slop_2', 'Alex', 'nyc', 27),
+          ('slop', 'mem_slop_3', 'Morgan', 'nyc', 29),
+          ('slop', 'mem_slop_4', 'Quinn', 'nyc', 31),
+          ('slop', 'mem_slop_5', 'Avery', 'nyc', 28),
           ('friends', 'mem_fr_1', 'Taylor', 'nyc', 28)
       `;
 
@@ -447,7 +451,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       });
       expect(peonAttemptSlop.ok).toBe(false);
 
-      // 3. Anonymized sourcing demand returns zero PII
+      // 3. Anonymized sourcing demand enforces k>=5 floor and returns zero PII
       await store.upsertSourcingTicket("slop", {
         id: "ticket-slop-1",
         city: "nyc",
@@ -456,12 +460,25 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
         state: "scouting",
         nowMs: NOW,
       });
+      // Below k=5 anonymity floor, bucket is suppressed
+      expect(await getAnonymizedSourcingDemand(sql, "nyc")).toEqual([]);
+      for (let i = 2; i <= 5; i += 1) {
+        await store.upsertSourcingTicket("slop", {
+          id: `ticket-slop-${i}`,
+          city: "nyc",
+          memberId: `mem_slop_${i}`,
+          assignedPersonaId: personaId,
+          state: "scouting",
+          nowMs: NOW,
+        });
+      }
       const demand = await getAnonymizedSourcingDemand(sql, "nyc");
       expect(demand.length).toBeGreaterThanOrEqual(1);
-      expect(JSON.stringify(demand)).not.toContain("mem_slop_1");
+      expect(JSON.stringify(demand)).not.toContain("mem_slop_");
       expect(JSON.stringify(demand)).not.toContain("Riley");
       expect(demand[0]?.city).toBe("nyc");
       expect(demand[0]?.appId).toBe("slop");
+      expect(demand[0]?.openTicketCount).toBe(5);
 
       // 4. Completed external event post-invite candidates are adult-only and once-only
       const savedEvt = await store.upsertExternalEvent({
@@ -488,6 +505,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
             status, network_vouched, safety_flag, invite_attempts, created_at, updated_at
           ) values
             ('rsvp-adult-1', ${savedEvt.id}, 'luma', 'guest-adult-1', 'ch-adult-1', 'Casey', 27, 'attended', true, false, 0, ${new Date(NOW - 3600_000)}, ${new Date(NOW - 3600_000)}),
+            ('rsvp-unvouched-1', ${savedEvt.id}, 'luma', 'guest-unvouched-1', 'ch-unvouched-1', 'Riley', 27, 'attended', false, false, 0, ${new Date(NOW - 3600_000)}, ${new Date(NOW - 3600_000)}),
             ('rsvp-flagged-1', ${savedEvt.id}, 'luma', 'guest-flagged-1', 'ch-flagged-1', 'Flagged', 29, 'attended', true, true, 0, ${new Date(NOW - 3600_000)}, ${new Date(NOW - 3600_000)})
         `;
       });
@@ -496,7 +514,8 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       expect(candidatesBefore.length).toBe(1);
       expect(candidatesBefore[0]?.firstName).toBe("Casey");
 
-      await markExternalEventRsvpInvited(sql, candidatesBefore[0]!.rsvpId, NOW);
+      expect(await markExternalEventRsvpInvited(sql, "rsvp-unvouched-1", NOW)).toBe(false);
+      expect(await markExternalEventRsvpInvited(sql, candidatesBefore[0]!.rsvpId, NOW)).toBe(true);
       const candidatesAfter = await listCompletedExternalEventPostInviteCandidates(sql, "friends", NOW);
       expect(candidatesAfter.length).toBe(0);
 

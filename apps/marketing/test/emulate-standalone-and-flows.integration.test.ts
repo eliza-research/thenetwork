@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
 import { DeviceBridge } from "../src/devices/bridge.ts";
+import type { FiatPayoutClaim, FiatRail } from "../src/fiat-payout.ts";
 import {
+  createEmulatedFiatDestinations,
   createEmulatedFiatPayoutTransport,
   createMarketingServer,
   seedNycLaunch,
@@ -61,6 +63,89 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
 
   afterAll(async () => {
     await server.stop();
+  });
+
+  function payoutClaim(rail: FiatRail): FiatPayoutClaim {
+    const destination = createEmulatedFiatDestinations()({ workerId: "creator", rail });
+    if (!destination) throw new Error("Missing emulated payout destination");
+    return {
+      ...destination,
+      taskId: `task-${rail}`,
+      proofId: `proof-${rail}`,
+      amountCents: 1_500,
+      currency: "usd",
+      correlation: `fiat-task:${rail}`,
+    };
+  }
+
+  test.each(["fiat_tremendous", "fiat_stripe"] as const)(
+    "LT-MKT-19 emulated %s readback reflects cancellation or reversal (spec/marketingPolicy.md)",
+    async (rail) => {
+      const base = server.mockBaseUrl;
+      if (!base) throw new Error("Missing embedded payout service");
+      const claim = payoutClaim(rail);
+      const transport = createEmulatedFiatPayoutTransport(base);
+      const receipt = await transport.dispatch(claim);
+      if (receipt.kind !== "settled") throw new Error("Expected the initial payout to settle");
+      expect(await transport.lookup(claim)).toEqual(receipt);
+      expect(await createEmulatedFiatPayoutTransport(base).lookup(claim)).toEqual(receipt);
+
+      const ref = encodeURIComponent(receipt.externalRef);
+      const cancellation = rail === "fiat_tremendous"
+        ? await fetch(`${base}/ops/tremendous/api/v2/orders/${ref}/cancel`, { method: "POST" })
+        : await fetch(`${base}/ops/stripe/v1/transfers/${ref}/reversals`, {
+            method: "POST",
+            headers: { authorization: "Bearer sk_test_emulated" },
+            body: new URLSearchParams({ amount: String(claim.amountCents) }),
+          });
+      expect(cancellation.ok).toBe(true);
+      expect(await transport.lookup(claim)).toEqual({ kind: "unknown" });
+      expect(await transport.dispatch(claim)).toEqual({ kind: "unknown" });
+      const restarted = createEmulatedFiatPayoutTransport(base);
+      expect(await restarted.lookup(claim)).toEqual({ kind: "unknown" });
+      if (rail === "fiat_tremendous") expect((await restarted.dispatch(claim)).kind).toBe("no_effect");
+    },
+  );
+
+  test("LT-MKT-19 emulated Tremendous rejects a failed order with an ID", async () => {
+    const base = server.mockBaseUrl;
+    if (!base) throw new Error("Missing embedded payout service");
+    const claim = { ...payoutClaim("fiat_tremendous"), correlation: "fiat-task:failed" };
+    const transport = createEmulatedFiatPayoutTransport(base, async (input, init) => {
+      if (init?.method !== "POST") return fetch(input, init);
+      if (typeof init.body !== "string") throw new Error("Expected a JSON order");
+      const order: unknown = JSON.parse(init.body);
+      if (!order || typeof order !== "object" || Array.isArray(order)) throw new Error("Expected an order object");
+      const response = await fetch(input, { ...init, body: JSON.stringify({ ...order, force_fail: true }) });
+      const failed: unknown = await response.clone().json();
+      expect(failed).toHaveProperty("order.id", expect.any(String));
+      expect(failed).toHaveProperty("order.status", "FAILED");
+      return response;
+    });
+    expect(await transport.dispatch(claim)).toMatchObject({
+      kind: "no_effect",
+      externalRef: "rejected:fiat_tremendous:order_failed",
+    });
+    expect(await createEmulatedFiatPayoutTransport(base).dispatch(claim)).toMatchObject({
+      kind: "no_effect",
+      externalRef: "rejected:fiat_tremendous:http_409",
+    });
+    expect(await transport.lookup(claim)).toEqual({ kind: "unknown" });
+  });
+
+  test("emulated payouts refuse non-loopback endpoints and redirects", async () => {
+    expect(() => createEmulatedFiatPayoutTransport("https://api.stripe.com")).toThrow(/loopback/);
+    const redirects: Array<RequestRedirect | undefined> = [];
+    const transport = createEmulatedFiatPayoutTransport("http://127.0.0.1:1", (_url, init) => {
+      redirects.push(init?.redirect);
+      return Promise.resolve(Response.redirect("https://example.invalid", 307));
+    });
+    for (const rail of ["fiat_stripe", "fiat_tremendous"] as const) {
+      const claim = payoutClaim(rail);
+      expect((await transport.dispatch(claim)).kind).toBe("unknown");
+      expect((await transport.lookup(claim)).kind).toBe("unknown");
+    }
+    expect(redirects).toEqual(["error", "error", "error", "error"]);
   });
 
   test("boots standalone in emulate mode with zero external keys, strict twin fetch, fault injection, and reset recovery", async () => {

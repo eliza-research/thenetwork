@@ -146,12 +146,36 @@ export interface AgeResolution {
   minorSignalAt: number | null;
   ageConflict: boolean;
   barred: boolean;
-  blockCode?: "MINOR_EXCLUDED" | "AGE_CONFLICT_BLOCKED" | "MINOR_SIGNAL_BLOCKED" | "PERSON_BARRED" | "AGE_UNVERIFIED";
+  blockCode?:
+    | "MINOR_EXCLUDED"
+    | "AGE_CONFLICT_BLOCKED"
+    | "MINOR_SIGNAL_BLOCKED"
+    | "PERSON_BARRED"
+    | "AGE_UNVERIFIED"
+    | "AGE_EVIDENCE_SUBJECT_MISMATCH";
   blockReason?: string;
 }
 
+/** Block code returned when caller-supplied age evidence names someone other than the action's subject. */
+export const AGE_EVIDENCE_SUBJECT_MISMATCH = "AGE_EVIDENCE_SUBJECT_MISMATCH";
+
 export interface AgeAuthorityOptions {
   clock?: Clock;
+}
+
+function normalizePersonId(personId: string | undefined): string | undefined {
+  const trimmed = personId?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function pickYoungerBirthDate(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a) return b;
+  if (!b || a === b) return a;
+  const parsedA = parseBirthDate(a);
+  const parsedB = parseBirthDate(b);
+  if (parsedA && parsedB) return b > a ? b : a;
+  if (parsedB) return b;
+  return a;
 }
 
 /**
@@ -178,57 +202,70 @@ export class AgeAuthority {
   }
 
   getRecord(personId: string): StoredAgeRecord | undefined {
-    const rec = this.records.get(personId);
+    const id = normalizePersonId(personId);
+    if (!id) return undefined;
+    const rec = this.records.get(id);
     return rec ? { ...rec, priorReadings: [...rec.priorReadings] } : undefined;
   }
 
   flagMinorSignal(personId: string, atMs = this.clock.now()): void {
-    const existing = this.records.get(personId);
+    const id = normalizePersonId(personId);
+    if (!id) return;
+    const nowMs = this.clock.now();
+    const signalAt = Number.isFinite(atMs) ? atMs : nowMs;
+    const existing = this.records.get(id);
     if (existing) {
-      existing.minorSignalAt = existing.minorSignalAt ?? atMs;
-      existing.updatedAtMs = this.clock.now();
+      existing.minorSignalAt =
+        existing.minorSignalAt === null ? signalAt : Math.min(existing.minorSignalAt, signalAt);
+      existing.updatedAtMs = nowMs;
     } else {
-      this.records.set(personId, {
-        personId,
+      this.records.set(id, {
+        personId: id,
         priorReadings: [],
-        minorSignalAt: atMs,
+        minorSignalAt: signalAt,
         ageConflict: false,
         barred: false,
-        updatedAtMs: this.clock.now(),
+        updatedAtMs: nowMs,
       });
     }
   }
 
   flagAgeConflict(personId: string): void {
-    const existing = this.records.get(personId);
+    const id = normalizePersonId(personId);
+    if (!id) return;
+    const nowMs = this.clock.now();
+    const existing = this.records.get(id);
     if (existing) {
       existing.ageConflict = true;
-      existing.updatedAtMs = this.clock.now();
+      existing.updatedAtMs = nowMs;
     } else {
-      this.records.set(personId, {
-        personId,
+      this.records.set(id, {
+        personId: id,
         priorReadings: [],
         minorSignalAt: null,
         ageConflict: true,
         barred: false,
-        updatedAtMs: this.clock.now(),
+        updatedAtMs: nowMs,
       });
     }
   }
 
   barPerson(personId: string): void {
-    const existing = this.records.get(personId);
+    const id = normalizePersonId(personId);
+    if (!id) return;
+    const nowMs = this.clock.now();
+    const existing = this.records.get(id);
     if (existing) {
       existing.barred = true;
-      existing.updatedAtMs = this.clock.now();
+      existing.updatedAtMs = nowMs;
     } else {
-      this.records.set(personId, {
-        personId,
+      this.records.set(id, {
+        personId: id,
         priorReadings: [],
         minorSignalAt: null,
         ageConflict: false,
         barred: true,
-        updatedAtMs: this.clock.now(),
+        updatedAtMs: nowMs,
       });
     }
   }
@@ -240,20 +277,65 @@ export class AgeAuthority {
   restore(records: readonly StoredAgeRecord[]): void {
     this.records.clear();
     for (const r of records) {
-      this.records.set(r.personId, { ...r, priorReadings: [...r.priorReadings] });
+      const id = normalizePersonId(r.personId);
+      if (!id) continue;
+      const birthDate = r.birthDate?.trim() || undefined;
+      const incomingReadings = r.priorReadings.filter((v) => typeof v === "number" && Number.isFinite(v));
+      const incomingMinorAt =
+        r.minorSignalAt !== null
+          ? Number.isFinite(r.minorSignalAt)
+            ? r.minorSignalAt
+            : this.clock.now()
+          : null;
+      const existing = this.records.get(id);
+      if (!existing) {
+        this.records.set(id, {
+          personId: id,
+          ...(birthDate ? { birthDate } : {}),
+          priorReadings: Array.from(new Set(incomingReadings)).sort((a, b) => a - b),
+          minorSignalAt: incomingMinorAt,
+          ageConflict: r.ageConflict === true,
+          barred: r.barred === true,
+          updatedAtMs: r.updatedAtMs,
+        });
+      } else {
+        const mergedReadings = Array.from(new Set([...existing.priorReadings, ...incomingReadings])).sort(
+          (a, b) => a - b,
+        );
+        const hasMinorAndAdult =
+          mergedReadings.some((v) => isMinor(v)) && mergedReadings.some((v) => !isMinor(v));
+        const birthDateMismatch = Boolean(existing.birthDate && birthDate && existing.birthDate !== birthDate);
+        const mergedBirthDate = pickYoungerBirthDate(existing.birthDate, birthDate);
+        const mergedMinorAt =
+          existing.minorSignalAt === null
+            ? incomingMinorAt
+            : incomingMinorAt === null
+              ? existing.minorSignalAt
+              : Math.min(existing.minorSignalAt, incomingMinorAt);
+        this.records.set(id, {
+          personId: id,
+          ...(mergedBirthDate ? { birthDate: mergedBirthDate } : {}),
+          priorReadings: mergedReadings,
+          minorSignalAt: mergedMinorAt,
+          ageConflict: existing.ageConflict || r.ageConflict === true || birthDateMismatch || hasMinorAndAdult,
+          barred: existing.barred || r.barred === true,
+          updatedAtMs: Math.max(existing.updatedAtMs, r.updatedAtMs),
+        });
+      }
     }
   }
 
   resolve(evidence: AgeEvidence): AgeResolution {
     const nowMs = this.clock.now();
-    const personId = evidence.personId?.trim() || undefined;
+    const personId = normalizePersonId(evidence.personId);
     const stored = personId ? this.records.get(personId) : undefined;
 
     let ageConflict = stored?.ageConflict === true || evidence.ageConflict === true;
     const barred = stored?.barred === true || evidence.barred === true;
     let minorSignalAt: number | null = stored?.minorSignalAt ?? null;
     if (evidence.minorSignalAt !== undefined && evidence.minorSignalAt !== null) {
-      minorSignalAt = minorSignalAt === null ? evidence.minorSignalAt : Math.min(minorSignalAt, evidence.minorSignalAt);
+      const evMinorAt = Number.isFinite(evidence.minorSignalAt) ? evidence.minorSignalAt : nowMs;
+      minorSignalAt = minorSignalAt === null ? evMinorAt : Math.min(minorSignalAt, evMinorAt);
     }
 
     const effectiveBirthDate = evidence.birthDate?.trim() || stored?.birthDate;
@@ -375,8 +457,82 @@ export class AgeAuthority {
   }
 
   /**
+   * Adult gate for an action taken by a known subject (payout recipient, voter, unit holder,
+   * contributor, promoter, counterparty, member, reviewer).
+   *
+   * The subject id named by the action is authoritative. Caller-supplied `evidence` can add
+   * readings about that subject but can never choose whose stored history is consulted:
+   * - evidence naming a different person fails closed with `AGE_EVIDENCE_SUBJECT_MISMATCH`
+   *   and writes nothing (so a mismatched attempt cannot poison either record);
+   * - evidence with a missing or blank `personId` is bound to the subject;
+   * - the action's own declared age and `evidence.statedAge` are both kept as readings, so the
+   *   youngest reading wins and a minor/adult disagreement raises the conflict bar.
+   *
+   * When the action names no subject, the evidence's own `personId` (if any) is used.
+   */
+  assertAdultSubject(
+    subject: { personId?: string; statedAge?: number },
+    evidence: AgeEvidence | undefined,
+    domainLabel: string,
+    minAge = ADULT_AGE,
+  ):
+    | { ok: true; age: number; resolution: AgeResolution }
+    | { ok: false; code: string; reason: string; resolution: AgeResolution } {
+    const subjectId = subject.personId?.trim() || undefined;
+    const evidenceId = evidence?.personId?.trim() || undefined;
+    if (subjectId && evidenceId && evidenceId !== subjectId) {
+      const blockReason = "Age evidence names a different person than the subject of this action.";
+      return {
+        ok: false,
+        code: AGE_EVIDENCE_SUBJECT_MISMATCH,
+        reason: `${domainLabel}: ${blockReason}`,
+        resolution: {
+          personId: subjectId,
+          effectiveAge: null,
+          birthDateAge: null,
+          allReadings: [],
+          canJoin: false,
+          isMinor: true,
+          isAdultVerified: false,
+          minorSignalAt: null,
+          ageConflict: false,
+          barred: false,
+          blockCode: AGE_EVIDENCE_SUBJECT_MISMATCH,
+          blockReason,
+        },
+      };
+    }
+
+    const personId = subjectId ?? evidenceId;
+    const priorReadings = [...(evidence?.priorReadings ?? [])];
+    let statedAge = evidence?.statedAge;
+    if (subject.statedAge !== undefined) {
+      if (statedAge === undefined) statedAge = subject.statedAge;
+      else if (subject.statedAge !== statedAge) priorReadings.push(subject.statedAge);
+    }
+
+    const bound: AgeEvidence = { ...evidence };
+    delete bound.personId;
+    delete bound.statedAge;
+    delete bound.priorReadings;
+    return this.assertAdult(
+      {
+        ...bound,
+        ...(personId ? { personId } : {}),
+        ...(statedAge !== undefined ? { statedAge } : {}),
+        ...(priorReadings.length > 0 ? { priorReadings } : {}),
+      },
+      domainLabel,
+      minAge,
+    );
+  }
+
+  /**
    * Enforce strict adult-only eligibility for commercial, ownership, governance,
    * compute, mission, video, evolution, or flywheel domains.
+   *
+   * Callers that act on behalf of a known subject must use `assertAdultSubject` so that
+   * caller-supplied evidence cannot rebind the check to another person's history.
    */
   assertAdult(
     evidence: AgeEvidence,
