@@ -265,7 +265,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
 
   if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
-  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days)\b/i.test(t)) d.turnaround = "48h";
+  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days|(?:within|in)\s+24\s*(?:h|hours?)\b|next\s+day)\b/i.test(t)) d.turnaround = "48h";
   else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
   else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
 
