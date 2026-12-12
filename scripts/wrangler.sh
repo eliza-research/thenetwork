@@ -9,7 +9,7 @@
 # ("--config x deploy"): a word the guard cannot place is treated as the command, so it fails closed.
 #
 # Read-only, always allowed:
-#   whoami, login, logout, dev and pages dev (local only: never --remote), tail, types, docs, help, version (and --version, -v, --help, -h)
+#   whoami, login, logout, dev and pages dev (local only: never --remote or --tunnel, which exposes the local server publicly), tail, types, docs, help, version (and --version, -v, --help, -h)
 #   deploy --dry-run, versions upload --dry-run (the last --dry-run / --no-dry-run wins, as in wrangler;
 #   the same for --help / --no-help, and a "true" or "false" word after a switch is its value)
 #   <noun> list|view|get|info|status: versions, deployments, secret, kv, r2, d1, pages, queues,
@@ -39,13 +39,13 @@ value_flag() {
     --compatibility-flags|--compatibility-flag|--log-level|--message|--tag|--preview-alias|--var|--define|\
     --alias|--assets|--site|--route|--routes|--port|--ip|--inspector-port|--local-protocol|--format|--search|\
     --status|--header|--method|--sampling-rate|--version-id|--deployment-id|--binding|--namespace-id|--path|\
-    --file|--persist-to|--host|--local-upstream) return 0 ;;
+    --file|--persist-to|--host|--local-upstream|--tunnel-name) return 0 ;;
     *) return 1 ;;
   esac
 }
 switch_flag() {
   case "$1" in
-    --dry-run|--help|-h|--version|-v|--remote|--local|--json|--latest|--minify|--no-bundle|--keep-vars|\
+    --dry-run|--help|-h|--version|-v|--remote|--tunnel|--local|--json|--latest|--minify|--no-bundle|--keep-vars|\
     --live-reload|--show-interactive-dev-session|--experimental-json-config|--x-versions|--yes|-y|--force) return 0 ;;
     *) return 1 ;;
   esac
@@ -57,12 +57,12 @@ is_read_verb() { case "$1" in list|view|get|info|status) return 0 ;; *) return 1
 # switches; mode "value" reads them as taking the next word.
 decide() {
   local mode="$1"; shift
-  local words=() dry_run=0 remote=0 help=0 skip_next=0 last="" a
+  local words=() dry_run=0 remote=0 tunnel=0 help=0 skip_next=0 last="" a
   for a in "$@"; do
     if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
     if [ -n "$last" ] && { [ "$a" = true ] || [ "$a" = false ]; }; then
       local v=0; [ "$a" = true ] && v=1
-      case "$last" in dry_run) dry_run=$v ;; remote) remote=$v ;; help) help=$v ;; esac
+      case "$last" in dry_run) dry_run=$v ;; remote) remote=$v ;; tunnel) tunnel=$v ;; help) help=$v ;; esac
       last=""; continue
     fi
     last=""
@@ -73,6 +73,8 @@ decide() {
       nodryrun) dry_run=0; continue ;;
       remote|r) case "$a" in *=false) remote=0 ;; *=*) remote=1 ;; *) remote=1; last=remote ;; esac; continue ;;
       noremote|nor) remote=0; continue ;;
+      tunnel) case "$a" in *=false) tunnel=0 ;; *=*) tunnel=1 ;; *) tunnel=1; last=tunnel ;; esac; continue ;;
+      notunnel) tunnel=0; continue ;;
       help|h) case "$a" in --help|-h) help=1; last=help ;; --help=true|-h=true) help=1 ;; *) help=0 ;; esac; continue ;;
       nohelp|noh) help=0; continue ;;
     esac
@@ -89,14 +91,14 @@ decide() {
   case "$cmd" in
     "") ok=1 ;;  # bare flags such as --version or --help only print
     whoami|login|logout|tail|types|docs|help|version) ok=1 ;;
-    dev) [ "$remote" = 0 ] && ok=1 ;;
+    dev) [ "$remote" = 0 ] && [ "$tunnel" = 0 ] && ok=1 ;;
     deploy) [ "$dry_run" = 1 ] && ok=1 ;;
     versions|deployments|secret|queues|vectorize|hyperdrive|workflows|containers|pipelines|d1)
       if [ "$cmd" = versions ] && [ "$w1" = upload ] && [ "$dry_run" = 1 ]; then ok=1
       elif is_read_verb "$w1"; then ok=1; fi ;;
     kv|r2|pages)
       # "pages dev" serves a built dist locally (the advanced-mode _worker.js included): nothing is uploaded.
-      if [ "$cmd" = pages ] && [ "$w1" = dev ] && [ "$remote" = 0 ]; then ok=1; fi
+      if [ "$cmd" = pages ] && [ "$w1" = dev ] && [ "$remote" = 0 ] && [ "$tunnel" = 0 ]; then ok=1; fi
       case "$w1" in
         key|namespace|bucket|object|project|deployment) is_read_verb "$w2" && ok=1 ;;
         *) is_read_verb "$w1" && ok=1 ;;
