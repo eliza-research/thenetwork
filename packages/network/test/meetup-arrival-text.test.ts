@@ -23,3 +23,23 @@ describe("parseArrivalText reads an hour and a half", () => {
     expect(parseArrivalText("in 2 hours")).toEqual({ state: "en_route", etaMinutes: 90 });
   });
 });
+
+describe("parseArrivalText reads an hour and a quarter", () => {
+  test("late reports keep the quarter hour", () => {
+    expect(parseArrivalText("running an hour and a quarter late")).toEqual({ state: "late", etaMinutes: 75 });
+    expect(parseArrivalText("running 1 and a quarter hours late")).toEqual({ state: "late", etaMinutes: 75 });
+    expect(parseArrivalText("running two and a quarter hours late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("I'll be an hour and a quarter late")).toEqual({ state: "late", etaMinutes: 75 });
+    expect(parseArrivalText("late by an hour and a quarter")).toEqual({ state: "late", etaMinutes: 75 });
+  });
+
+  test("en-route reports keep the quarter hour", () => {
+    expect(parseArrivalText("be there in an hour and a quarter")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("be there in 2 and a quarter hours")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("in an hour and a quarter")).toEqual({ state: "en_route", etaMinutes: 75 });
+  });
+
+  test("spelled-out quarter hours are rewritten", () => {
+    expect(parseArrivalText("running ten and a quarter hours late")).toEqual({ state: "late", etaMinutes: 90 });
+  });
+});
