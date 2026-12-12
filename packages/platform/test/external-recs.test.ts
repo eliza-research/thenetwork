@@ -2185,23 +2185,30 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(seenUrls[1]).toContain("https://data.cityofnewyork.us/resource/w3wp-dpdi.json");
   });
 
-  test("MunicipalOpenDataProvider ranks a matching event that sits past the first 50 Socrata rows", async () => {
-    const rows = Array.from({ length: 120 }, (_, i) => ({
+  test("MunicipalOpenDataProvider paginates past 5000 Socrata rows and ranks a match on the last page", async () => {
+    const rows = Array.from({ length: 5600 }, (_, i) => ({
       guid: String(1000 + i),
-      title: i === 119 ? "Washington Square Saturday Chess Meetup" : `Park Pavilion Notice ${i}`,
-      description: i === 119
+      title: i === 5599 ? "Washington Square Saturday Chess Meetup" : `Park Pavilion Notice ${i}`,
+      description: i === 5599
         ? "Free outdoor rapid chess boards for all ages."
         : "General community pavilion hours for all ages.",
-      location: i === 119 ? "Washington Square Park" : "Central Park",
-      parknames: i === 119 ? "Washington Square Park" : "Central Park",
-      starttime: "2026-11-18T15:00:00.000",
-      endtime: "2026-11-18T17:00:00.000",
+      location: i === 5599 ? "Washington Square Park" : "Central Park",
+      parknames: i === 5599 ? "Washington Square Park" : "Central Park",
+      starttime: i < 300 ? "2026-11-10T15:00:00.000" : "2026-11-18T15:00:00.000",
+      endtime: i < 300 ? "2026-11-10T17:00:00.000" : "2026-11-18T17:00:00.000",
       categories: "Community|All Ages",
       link: { url: `https://www.nycgovparks.org/events/2026/11/18/notice-${i}` },
     }));
+    const seenUrls: string[] = [];
     const fetchImpl = async (input: string | URL | Request) => {
+      seenUrls.push(String(input));
       const url = new URL(String(input));
       let out = [...rows];
+      const where = url.searchParams.get("$where");
+      const lowerBound = where?.match(/starttime >= '([^']+)'/)?.[1];
+      if (lowerBound) {
+        out = out.filter(row => !row.starttime || row.starttime >= lowerBound);
+      }
       const order = url.searchParams.get("$order");
       if (order) {
         const fields = order.split(",").map(part => part.trim().split(/\s+/)).filter(parts => parts[0]);
@@ -2247,8 +2254,17 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     );
     expect(res.ok).toBe(true);
     expect(res.candidates).toHaveLength(20);
-    expect(res.candidates[0]!.id).toBe("muni_nyc_1119");
+    expect(res.candidates[0]!.id).toBe("muni_nyc_6599");
     expect(res.candidates[0]!.tags).toContain("interest:chess");
+    const pageUrls = seenUrls.map(u => new URL(u));
+    expect(pageUrls.map(u => u.searchParams.get("$offset"))).toEqual(
+      ["0", "1000", "2000", "3000", "4000", "5000"],
+    );
+    for (const pageUrl of pageUrls) {
+      expect(pageUrl.searchParams.get("$limit")).toBe("1000");
+      expect(pageUrl.searchParams.get("$order")).toBe("starttime,guid");
+      expect(pageUrl.searchParams.get("$where")).toContain("starttime >= '2026-11-15T09:00:00'");
+    }
   });
 
   test("Eventbrite date-only startDate does not falsely trigger isAfterDark; Meetup keywordSearch passes lat/lon", async () => {
