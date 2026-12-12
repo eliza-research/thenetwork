@@ -991,7 +991,7 @@ export interface EventRedLines {
   readonly daytimeOnly?: boolean;
 }
 
-const AFTER_DARK_TEXT_RE = /\b(?:night|evening|late|7\s*pm|8\s*pm|9\s*pm|10\s*pm|11\s*pm)\b/i;
+const AFTER_DARK_TEXT_RE = /\b(?:night|evening|late|after[\s-]+dark|tonight|midnight|(?:7|8|9|10|11)(?::[0-5]\d)?\s*pm|(?:12|[1-6])(?::[0-5]\d)?\s*am)\b/i;
 
 export function inferSinglesActivityKind(text: string): string {
   const lower = text.toLowerCase();
