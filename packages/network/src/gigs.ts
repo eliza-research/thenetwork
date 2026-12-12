@@ -234,6 +234,8 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
     text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
       .replace(/\$?\b(\d+(?:[.,]+\d+)*(?:k(?![a-z]))?(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*(?:k(?![a-z]))?)?)\s+usd\b/gi, "$$$1");
   }
+  text = text.replace(/\bbetween\s+(\$?\s*\d+(?:[.,]+\d+)*)\s+and\s+(\$?\s*\d+(?:[.,]+\d+)*)(?=\s+(?:dollars?\b|(?:per|a|an)\s+(?:hr|hour|day)\b|hourly|daily|fixed|flat|total\b)|[,.;]|$)/gi,
+    (_, lo: string, hi: string) => `${lo.replace(/\s+/g, "")}-${hi.replace(/\s+/g, "")}`);
   let rateText = text;
   const dollars = /\$\s*\d/.test(text) ? null : GIG_DOLLAR_RATE.exec(text)
     ?? [...text.matchAll(GIG_LEAD_DOLLAR_RATE)].find(m => /\b(?:hourly|daily|fixed|flat)\s+rate\b\D*$/i.test(text.slice(0, m.index))) ?? null;
