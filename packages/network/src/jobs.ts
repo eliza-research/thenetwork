@@ -117,9 +117,12 @@ function payRange(text: string): [number, number] | undefined {
     if (!amounts.some(amount => /[$k]/i.test(amount))) continue;
     if (NON_YEARLY_PAY_LEAD.test(text.slice(0, hit.index)) || NON_YEARLY_PAY_TAIL.test(text.slice(hit.index + hit[0].length))) continue;
     const sharedK = amounts.some(amount => /k$/i.test(amount.trim()));
-    const [low, high] = amounts.map(amount => {
-      const value = Number(amount.replace(/[$,\sk]/gi, ""));
-      return /k$/i.test(amount.trim()) || (sharedK && value < 1000 && !amount.includes(",")) ? value : value / 1000;
+    const values = amounts.map(amount => Number(amount.replace(/[$,\sk]/gi, "")));
+    const fullDollarHigh = values[1]! >= 10_000 && !/[+/−-]$/.test(text.slice(0, hit.index));
+    const [low, high] = amounts.map((amount, index) => {
+      const value = values[index]!;
+      const inferred = sharedK || (index === 0 && fullDollarHigh);
+      return /k$/i.test(amount.trim()) || (inferred && value < 1000 && !amount.includes(",")) ? value : value / 1000;
     }) as [number, number];
     // spec/postingPolicy.md, "The low end of the pay range comes first"
     if (payRangeAllowed(low, high)) return [low, high];
