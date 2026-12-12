@@ -1116,13 +1116,20 @@ export class MissionsEngine {
       const tracked = this.banditArms.get(a.armId);
       return !(tracked && tracked.pulls >= 20 && tracked.stopRate > 0.1);
     });
-    const pool = eligible.length > 0 ? eligible : arms;
+    const seenArmIds = new Set<string>();
+    const pool = (eligible.length > 0 ? eligible : arms).filter((a) => {
+      if (seenArmIds.has(a.armId)) return false;
+      seenArmIds.add(a.armId);
+      return true;
+    });
     const scoreOf = (a: { armId: string; rewardRate?: number }): number => {
       const tracked = this.banditArms.get(a.armId);
       if (tracked && tracked.pulls > 0) return tracked.empiricalRewardRate;
-      return a.rewardRate ?? 0;
+      const rate = a.rewardRate ?? 0;
+      return Number.isFinite(rate) ? Math.max(0, Math.min(1, rate)) : 0;
     };
-    if (this.rng.bool(exploreProb)) {
+    const explore = Number.isFinite(exploreProb) ? Math.max(0, Math.min(1, exploreProb)) : 0;
+    if (this.rng.bool(explore)) {
       return this.rng.pick(pool).armId;
     }
     let best = pool[0]!;
