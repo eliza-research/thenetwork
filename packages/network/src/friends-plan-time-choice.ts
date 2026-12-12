@@ -7,7 +7,7 @@ import {
 import { parseProbeReply } from "./classify.ts";
 
 const KEYS = ["a", "b", "c"] as const;
-const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|interested|i'?d love to|i would love to)[, ]+(?:but )?)?(?:neither(?: of (?:those|these|them)(?: (?:times|options))?| (?:one|option|time|slot))?(?: (?:really )?(?:works?|does)(?: for me)?| for me)?|none work|those (?:times )?don'?t work|not those times)(?:[, ]+(?:sorry|thanks|thank you))?[.! ]*$/;
+const WHOLE_OFFER_REJECTION = /^(?:(?:sorry|thanks|thank you|yes|yeah|yep|sure|interested|i'?d love to|i would love to)[, ]+(?:but )?)?(?:neither(?: of (?:those|these|them)(?: (?:times|options))?| (?:one|option|time|slot))?(?: (?:really )?(?:works?|does)(?: for me)?| for me)?|none work|none of (?:those|these|them)(?: (?:times|options))? works?(?: for me)?|(?:i )?(?:can't|cannot|can not) do either(?: of (?:those|these|them))?|those (?:times )?don'?t work|not those times)(?:[, ]+(?:sorry|thanks|thank you))?[.! ]*$/;
 const exactTimes = (window: FriendsPlanWindow) => Number.isSafeInteger(window.start) && Number.isSafeInteger(window.end);
 
 export function friendsPlanProbeDeliveryKey(oppId: string, revision: number, memberId: string): string {
