@@ -71,4 +71,28 @@ describe('spec/marketingPolicy.md, "Cross-surface contact safety ... opt-outs" v
     expect(hash).not.toBeNull();
     expect(await store.isContactSuppressed(hash!)).not.toBeNull();
   });
+
+  test("a Postmark inbound reply with STOP in capitalized Subject and empty TextBody suppresses the sender", async () => {
+    const raw = JSON.stringify({
+      FromName: "Subject Stopper",
+      From: "subject.stop@example.com",
+      FromFull: { Email: "subject.stop@example.com", Name: "Subject Stopper" },
+      To: "outreach@marketing.example",
+      Subject: "STOP",
+      TextBody: "",
+      MessageID: "pm_inbound_subject_stop_1",
+    });
+    const res = await fetch(`${server.url}/api/webhooks/email/postmark`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Basic ${Buffer.from("pmuser:pmpass").toString("base64")}`,
+      },
+      body: raw,
+    });
+    expect(res.status).toBe(200);
+    const hash = keyedContactHash("email", "subject.stop@example.com", env);
+    expect(hash).not.toBeNull();
+    expect(await store.isContactSuppressed(hash!)).not.toBeNull();
+  });
 });
