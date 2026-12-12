@@ -246,10 +246,15 @@ export async function handleCorpChannelsRequest(
     if (idem.hit) return idem.hit;
 
     const rawStatus = strField(body, "status", "delivered").trim().toLowerCase();
-    const status: CorpChannelMessageRecord["status"] =
+    const status: CorpChannelMessageRecord["status"] | null =
       rawStatus === "sent" || rawStatus === "delivered" || rawStatus === "read" || rawStatus === "failed"
         ? rawStatus
-        : "delivered";
+        : null;
+    if (status === null) {
+      const errBody = { ok: false, code: "invalid_status", error: `Unknown receipt status ${rawStatus}.` };
+      idem.save(400, errBody);
+      return { service: "corp_channels", response: jsonResponse(errBody, 400) };
+    }
     msg.status = status;
     msg.updatedAtMs = nowMs;
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_channels", `channel.message.${status}`, {
