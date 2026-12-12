@@ -73,6 +73,7 @@ export const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
+const LABEL_FIRST_OPENING_COUNT = new RegExp(`\\b(?:openings?|headcount|positions?|roles?|seats?)\\s*[:=]\\s*(${OPENING_COUNT})\\b`, "i");
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
 const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(\\d+|${SPELLED_COUNT})\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
@@ -221,7 +222,7 @@ export function parsePosting(body: string): PostingDraft {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
-  const open = LABELED_OPENING_COUNT.exec(t) ?? MULTIPLIED_OPENING_COUNT.exec(t) ?? counted;
+  const open = LABEL_FIRST_OPENING_COUNT.exec(t) ?? LABELED_OPENING_COUNT.exec(t) ?? MULTIPLIED_OPENING_COUNT.exec(t) ?? counted;
   if (open?.[1]) d.openings = readOpeningCount(open[1]);
   const pay = payRange(t);
   if (pay) [d.payMin, d.payMax] = pay;
