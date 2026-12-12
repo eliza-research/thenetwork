@@ -255,8 +255,9 @@ export function parsePosting(body: string): PostingDraft {
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (t.search(NO_SPONSORSHIP) >= 0) d.sponsors = false;
   else if (SPONSORSHIP_OFFER.test(t)) d.sponsors = true;
-  if (/\bfull[- ]time\b/i.test(roleText)) d.jobType = "full_time";
-  else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
+  const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");
+  if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
+  else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
   else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
   const zoneText = t
