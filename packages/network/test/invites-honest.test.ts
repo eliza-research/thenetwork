@@ -39,7 +39,6 @@ test("inviteVouchEvidence reads a fraction of a unit at its stated length", () =
   expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
 });
 
-
 test("inviteVouchEvidence reads a duration stated as under its amount below that amount", () => {
   expect(inviteVouchEvidence("less than a month, close")).toEqual({ durationMonths: 0, depth: "well" });
   expect(inviteVouchEvidence("under a month, close")).toEqual({ durationMonths: 0, depth: "well" });
