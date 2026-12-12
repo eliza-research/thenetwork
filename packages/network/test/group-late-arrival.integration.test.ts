@@ -181,6 +181,12 @@ test("present-tense late statements reach the booked group", async () => {
     "I’m very late",
     "I’m a bit late",
     "I’m a little late",
+    "I’m delayed",
+    "sorry, I’m delayed",
+    "I’m delayed by 10 minutes",
+    "delayed ten minutes",
+    "my train is delayed",
+    "train delayed by an hour",
   ]) {
     const { world, oppId, meetingAt } = await booked();
     const mark = world.mark();
@@ -196,8 +202,14 @@ test("present-tense late statements reach the booked group", async () => {
   const { world, meetingAt } = await booked();
   const mark = world.mark();
   world.clock.set(meetingAt - HOUR);
-  for (const ignored of [
+  expect(parseLateArrivalReport("I’m delayed by 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+    expect(parseLateArrivalReport("delayed ten minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+    expect(parseLateArrivalReport("train delayed by an hour")).toEqual({ isLate: true, etaMinutes: 60 });
+    expect(parseLateArrivalReport("I’m delayed on rent")).toEqual({ isLate: false });
+    expect(parseLateArrivalReport("train was delayed yesterday")).toEqual({ isLate: false });
+    for (const ignored of [
     "I’m not late",
+      "I’m not delayed",
     "I was late yesterday",
     "if I’m late, start without me",
   ]) {
