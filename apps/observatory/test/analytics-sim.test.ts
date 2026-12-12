@@ -133,6 +133,19 @@ describe("SQL analytics guard", () => {
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM (SELECT * FROM (members) JOIN analytics.funnel_daily ON true) s").ok).toBe(false);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily) JOIN analytics.outreach_hourly ON true").ok).toBe(true);
     expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily JOIN analytics.outreach_hourly ON true)").ok).toBe(true);
+    // Regression: comma-joined tables must be rejected in every spelling.
+    // The FROM-clause guard refuses bare and depth-0 parenthesized lists,
+    // and extraction must still see a non-allowlisted table behind a comma
+    // inside a parenthesized table expression.
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily, members").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily), (members)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily, members)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM ((analytics.funnel_daily), (members))").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN analytics.outreach_hourly ON true, members").ok).toBe(false);
+    // Commas outside a FROM table list must not invent table references
+    expect(validateReadOnlyAnalyticsSql("SELECT day, event_count FROM analytics.funnel_daily WHERE event_count IN (1, 2)").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN analytics.outreach_hourly USING (day, app_id)").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily, analytics.outreach_hourly)").ok).toBe(true);
   });
 
   it("scopes validated analytics SQL queries to a single app via per-app CTEs", () => {
