@@ -3,6 +3,7 @@ import { constants as zlibConstants, zstdCompress, zstdDecompress } from "node:z
 import type { Clock } from "../clock.ts";
 import { findLeaks } from "../guard.ts";
 import { maskPii } from "../pii.ts";
+import { queryAllTraceManifestRows } from "./blob-store.ts";
 import { decryptTrajectoryPayload, encryptTrajectoryPayload } from "./keyring.ts";
 import type {
   DecryptedTrajectorySpan,
@@ -434,30 +435,29 @@ export class BufferedTrajectoryWriter {
     traceId: string,
     options: { decrypt?: boolean; objectKey?: string; byteOffset?: number; byteLength?: number } = {},
   ): Promise<DecryptedTrajectorySpan[]> {
-    let objectKey = options.objectKey;
-    let byteOffset = options.byteOffset;
-    let byteLength = options.byteLength;
-
-    if (!objectKey && this.manifestStore) {
-      const manifest = await this.manifestStore.getByTraceId(appId, traceId);
-      if (manifest) {
-        objectKey = manifest.objectKey;
-        byteOffset = manifest.byteOffset;
-        byteLength = manifest.byteLength;
-      }
+    // A trace can span several flush chunks (e.g. LLM retries across the flush interval);
+    // read every chunk the manifest knows, not only the latest one.
+    const chunks: { objectKey: string; byteOffset?: number; byteLength?: number }[] = [];
+    if (this.manifestStore) {
+      const rows = await queryAllTraceManifestRows(this.manifestStore, appId, traceId);
+      for (const row of rows) chunks.push({ objectKey: row.objectKey, byteOffset: row.byteOffset, byteLength: row.byteLength });
     }
+    if (chunks.length === 0 && options.objectKey) {
+      chunks.push({ objectKey: options.objectKey, byteOffset: options.byteOffset, byteLength: options.byteLength });
+    }
+    if (chunks.length === 0) return [];
 
-    if (!objectKey) return [];
-    const compressed = await this.blobStore.get(objectKey);
-    if (!compressed) return [];
-
-    const raw = Buffer.from(await decompressZstd(compressed));
-    const slice =
-      byteOffset !== undefined && byteLength !== undefined && byteLength > 0 && byteOffset + byteLength <= raw.length
-        ? raw.subarray(byteOffset, byteOffset + byteLength)
-        : raw;
-
-    const lines = slice.toString("utf8").split("\n").filter(line => line.trim().length > 0);
+    const lines: string[] = [];
+    for (const chunk of chunks) {
+      const compressed = await this.blobStore.get(chunk.objectKey);
+      if (!compressed) continue;
+      const raw = Buffer.from(await decompressZstd(compressed));
+      const slice =
+        chunk.byteOffset !== undefined && chunk.byteLength !== undefined && chunk.byteLength > 0 && chunk.byteOffset + chunk.byteLength <= raw.length
+          ? raw.subarray(chunk.byteOffset, chunk.byteOffset + chunk.byteLength)
+          : raw;
+      lines.push(...slice.toString("utf8").split("\n").filter(line => line.trim().length > 0));
+    }
     const results: DecryptedTrajectorySpan[] = [];
 
     for (const line of lines) {
@@ -502,7 +502,10 @@ export class BufferedTrajectoryWriter {
       }
     }
 
-    return results;
+    const seen = new Set<string>();
+    return results
+      .filter(span => (seen.has(span.spanId) ? false : (seen.add(span.spanId), true)))
+      .sort((a, b) => a.startedAt - b.startedAt || a.spanId.localeCompare(b.spanId));
   }
 
   async shutdown(): Promise<FlushResult> {

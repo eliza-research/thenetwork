@@ -716,5 +716,59 @@ describe("funnel drop-off reasons", () => {
     expect(funnel.dropOffReasons).toEqual([
       { reason: "churn_explicit_stop", count: 1, share: 1, suppressed: false },
     ]);
+
+describe("trajectory trace across flush chunks", () => {
+  it("readTrace returns spans from every chunk and the manifest aggregates them", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore: new MemoryTrajectoryBlobStore(),
+      manifestStore,
+      clock,
+      workerId: "api-1",
+      flushIntervalMs: 0,
+      maxBatchSpans: 50,
+    });
+    const span = (spanId: string, startedAt: number): TrajectorySpan => ({
+      schemaVersion: 1, traceId: "trace-retry", spanId, app: "slop", city: "nyc", kind: "llm",
+      name: "llm.chat", startedAt, durationMs: 100, status: "ok",
+      metrics: { model: "m", inputTokens: 10, outputTokens: 5, costMicros: 7 },
+    });
+    writer.record(span("attempt-1", clock.now()));
+    await writer.flush();
+    writer.record(span("attempt-2", clock.now() + 60_000));
+    await writer.flush();
+    const spans = await writer.readTrace("slop", "trace-retry");
+    expect(spans.map(s => s.spanId)).toEqual(["attempt-1", "attempt-2"]);
+    const manifest = await manifestStore.getByTraceId("slop", "trace-retry");
+    expect(manifest?.spanCount).toBe(2);
+    expect(manifest?.inputTokens).toBe(20);
+    expect(manifest?.startedAt).toBe(clock.now());
+  });
+
+  it("pages past the 1000-row query limit when a trace has more chunks", async () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const manifestStore = new MemoryTrajectoryManifestStore();
+    const writer = new BufferedTrajectoryWriter({
+      blobStore: new MemoryTrajectoryBlobStore(),
+      manifestStore,
+      clock,
+      workerId: "api-1",
+      flushIntervalMs: 0,
+      maxBatchSpans: 50,
+    });
+    for (let i = 0; i < 1001; i++) {
+      writer.record({
+        schemaVersion: 1, traceId: "trace-many-chunks", spanId: `chunk-${i}`, app: "slop", city: "nyc",
+        kind: "llm", name: "llm.chat", startedAt: clock.now() + i, durationMs: 1, status: "ok",
+        metrics: { model: "m", inputTokens: 1, outputTokens: 1, costMicros: 1 },
+      });
+      await writer.flush();
+    }
+    const spans = await writer.readTrace("slop", "trace-many-chunks");
+    expect(spans).toHaveLength(1001);
+    expect(spans[0]?.spanId).toBe("chunk-0");
+    const manifest = await manifestStore.getByTraceId("slop", "trace-many-chunks");
+    expect(manifest?.spanCount).toBe(1001);
   });
 });
