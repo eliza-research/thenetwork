@@ -383,6 +383,9 @@ test("a question, history or third-person quarter-hour estimate cannot trigger a
     "If I am running one and a quarter hours late, we should cancel",
     "Do not tell anyone I am running an hour and a quarter late",
     "Will you be there in one and a quarter hours?",
+    "Are you on the way in one and a quarter hours?",
+    "She is on the way, one and a quarter hours out",
+    "Do not tell them I am on the way in one and a quarter hours",
   ].entries()) {
     await report(world, `unsigned:a:quarter:${index}`, body);
     await report(world, `signed:a:quarter:${index}`, body);
