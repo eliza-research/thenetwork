@@ -389,7 +389,7 @@ describe("Digital Twin wire contracts", () => {
     assert.equal(ytRes.status, 200);
     assert.ok((await ytRes.text()).includes("<yt:channelId>UCtest99</yt:channelId>"));
 
-    const partifulRes = await fetch(`${mock.url}/discovery/partiful/west-village-walk`);
+    const partifulRes = await fetch(`${mock.url}/discovery/partiful/nyc-supper-1`);
     assert.equal(partifulRes.status, 200);
     assert.ok((await partifulRes.text()).includes('type="application/ld+json"'));
 
