@@ -247,13 +247,13 @@ export function meetingSpot(
       }
     }
     if (best) return { venue: best.venue, minutes: best.minutes, worst: best.worst };
-    if (city !== "nyc") return undefined;
+    return undefined;
   }
   const known = areasIn.filter((a): a is string => !!a && NEIGHBORHOOD.has(a));
   const areas = known.length ? known : ["Midtown"];
   const homes = areas.map(neighborhood);
-  const candidates = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id));
-  const pool = candidates.length ? candidates : VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans));
+  const pool = VENUES.filter(x => teenActivityOffered(rosterHasMinor, x.allAges, x.adultPlans) && !opts?.excludeIds?.has(x.id));
+  if (pool.length === 0) return undefined;
   let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
   for (const v of pool) {
     const mins = homes.map(h => travelMinutes(h, v));
