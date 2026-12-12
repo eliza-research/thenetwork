@@ -843,7 +843,7 @@ export async function handleJobsRequest(
     const platform = atsStageMatch[1]!;
     const appId = decodeURIComponent(atsStageMatch[2]!);
     const rec = l2.jobApplications.find((a) => a.id === appId);
-    if (!rec) {
+    if (!rec || rec.platform !== platform) {
       return { service: "jobs", response: jsonResponse({ ok: false, error: "application_not_found", appId }, 404) };
     }
     const body = await parseJsonBody(req);
