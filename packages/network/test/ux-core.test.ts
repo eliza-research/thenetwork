@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { gigProblem, parseGigPosting, type GigPosting } from "../src/gigs.ts";
+import { parsePosting } from "../src/jobs.ts";
 import {
   ExternalFallbackOrchestrator,
   FALLBACK_SMS_SESSION_TTL_MS,
@@ -144,6 +145,33 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       expect(couch.command.draft.mode).toBe("free");
       expect(couch.command.draft.priceCents).toBe(0);
     }
+  });
+
+  test("parseExchangeCommand reads a $0 listing as free and a sub-dollar price as paid", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    for (const text of ["list couch $0", "list couch $0.00", "list couch $ 0"]) {
+      const result = parseExchangeCommand(text, ctx);
+      expect(result.kind, text).toBe("command");
+      if (result.kind !== "command") throw new Error(text);
+      expect(result.command.kind, text).toBe("create");
+      if (result.command.kind !== "create") throw new Error(text);
+      expect(result.command.draft.mode, text).toBe("free");
+      expect(result.command.draft.subCategory, text).toBe("items_free");
+      expect(result.command.draft.priceCents, text).toBe(0);
+    }
+    const stickers = parseExchangeCommand("sell stickers $0.50", ctx);
+    expect(stickers.kind).toBe("command");
+    if (stickers.kind !== "command") throw new Error("sell stickers $0.50");
+    expect(stickers.command.kind).toBe("create");
+    if (stickers.command.kind !== "create") throw new Error("sell stickers $0.50");
+    expect(stickers.command.draft.mode).toBe("paid_in_person");
+    expect(stickers.command.draft.priceCents).toBe(50);
+    expect(parseExchangeCommand("sell bike $300, $0 delivery", ctx)).toMatchObject({
+      command: { kind: "create", draft: { mode: "paid_in_person", priceCents: 30000 } },
+    });
+    expect(parseExchangeCommand("sell bike $0,500", ctx)).toMatchObject({
+      command: { kind: "create", draft: { mode: "paid_in_person", priceCents: 50000 } },
+    });
   });
 
   test("parseExchangeCommand reads selling gear as an item sale, not a rental", () => {
@@ -453,11 +481,50 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(conflict.rateMinCents).toBeUndefined();
   });
 
+  test("parseGigPosting reads work from home as remote and a refused mode as not remote", () => {
+    expect(parseGigPosting("need a React developer, work from home, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("need a React developer, WFH, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("post a gig for a photographer, not remote, in Brooklyn, $200 fixed").mode).toBe("onsite");
+    expect(parseGigPosting("post a gig for a photographer, hybrid, not remote, in Brooklyn, $200 fixed").mode).toBe("hybrid");
+    expect(parseGigPosting("need a mover, WFH not available, in Brooklyn, $50/hr").mode).toBe("onsite");
+    expect(parseGigPosting("need a React developer, hybrid, 2 days WFH, $75/hr").mode).toBe("hybrid");
+    for (const refusal of ["cannot WFH", "WFH unavailable", "WFH is no longer available", "remote isn't possible"]) {
+      expect(parseGigPosting("need a developer, " + refusal + ", $75/hr").mode).toBe("onsite");
+    }
+    expect(parseGigPosting("need a developer, remote unavailable, hybrid, $75/hr").mode).toBe("hybrid");
+    expect(parseGigPosting("need a developer, onsite unavailable, WFH, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("need a developer, not remote or onsite, $75/hr").mode).toBeUndefined();
+    expect(parseGigPosting("need a developer, onsite or WFH not available, $75/hr").mode).toBeUndefined();
+    expect(parseGigPosting("need a photographer at the venue, $75/hr").mode).toBe("onsite");
+    expect(parsePosting("Hiring a photographer at the venue, $75k").mode).toBeUndefined();
+    expect(parsePosting("Hiring a photographer, not remote, hybrid in Brooklyn, $75k")).toMatchObject({
+      mode: "hybrid", area: "brooklyn",
+    });
+  });
+
   test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
     expect(parseGigPosting("post a gig for a mural $100000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
     expect(parseGigPosting("post a gig for a mural $500000 fixed in Williamsburg").rateMinCents).toBe(50_000_000);
     expect(parseGigPosting("post a gig for a mural $100,000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
     expect(parseGigPosting("post a gig for a mural $50-$100 fixed in Williamsburg").rateMaxCents).toBe(10_000);
+  });
+
+  test("parseGigPosting does not invent slots or a rate from malformed numbers", () => {
+    expect(parseGigPosting("post a gig for movers in Brooklyn, 2.5 spots, $50/hr").slots).toBeUndefined();
+    expect(parseGigPosting("post a gig for movers in Brooklyn, 2 spots, $50/hr").slots).toBe(2);
+    expect(parseGigPosting("need a mover in Brooklyn, $50.999/hr").rateMinCents).toBeUndefined();
+    expect(parseGigPosting("need a mover in Brooklyn, $1,2345 fixed").rateMinCents).toBeUndefined();
+    expect(parseGigPosting("need a mover in Brooklyn, $50.99/hr"))
+      .toMatchObject({ rateUnit: "hourly", rateMinCents: 5099, rateMaxCents: 5099 });
+    expect(parseGigPosting("need a photographer in Brooklyn $1.5k fixed").rateMinCents).toBe(150_000);
+    expect(parseGigPosting("need movers in Brooklyn,2 slots, $50/hr").slots).toBe(2);
+    expect(parseGigPosting("need movers in Brooklyn, 2,5 slots, $50/hr").slots).toBeUndefined();
+    for (const rate of ["$50-$60.999/hr", "$50.999-$80/hr", "$50 to $1,2345 fixed"]) {
+      const draft = parseGigPosting("need a mover in Brooklyn, " + rate);
+      expect(draft.rateConflict).toBe(true);
+      expect(draft.rateMinCents).toBeUndefined();
+      expect(draft.rateMaxCents).toBeUndefined();
+    }
   });
 
   test("an over-cap parsed gig rate is refused instead of posting at a truncated value", () => {

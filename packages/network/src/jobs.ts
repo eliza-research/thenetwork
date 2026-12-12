@@ -69,7 +69,7 @@ const WORDS: Record<string, number> = {
 };
 const COUNT_UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)";
 const COUNT_UNDER_HUNDRED = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:(?:-|\\s+)${COUNT_UNIT})?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|${COUNT_UNIT})`;
-const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
+export const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
@@ -85,6 +85,15 @@ const REFUSED_REMOTE =
 const REFUSED_WFH =
   /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
 const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in person)\b/i;
+
+export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
+  if (/\bremote\b/i.test(modeText)) return "remote";
+  if (/\bhybrid\b/i.test(modeText)) return "hybrid";
+  if (onsite.test(modeText)) return "onsite";
+  if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
+  return fallbackOnsite ? "onsite" : undefined;
+}
+
 const NO_SPONSORSHIP = /\bno (?:visa )?sponsorship(?:\s+available)?\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/gi;
 const PAY_RANGE = /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s*(?:-|–|—|to)\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
 const STATED_PAY = /(?<![\w.,])(?!401\s*k\b)(?:\$\s*\d[\d,.]*\s*k?|\d+(?:\.\d+)?\s*k)\b/i;
@@ -174,7 +183,7 @@ const POSTING_SITE = /\b(?:hybrid|on-?site)\s+(?:in|at|near)\s+([^,.;!?]+)|\b(?:
 const SITE_CLAUSE_END = /\b(?:but|where|paying|must have|nice to have|and (?:i|we|you|must))\b|\$/i;
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
-function readOpeningCount(text: string): number {
+export function readOpeningCount(text: string): number {
   const words = text.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
   const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)
@@ -199,11 +208,8 @@ export function parsePosting(body: string): PostingDraft {
   if (pay) [d.payMin, d.payMax] = pay;
   // A refused work mode ("not remote") is removed before the mode is read.
   const modeText = t.replace(REFUSED_MODE, " ").replace(REFUSED_WFH, " ");
-  if (/\bremote\b/i.test(modeText)) d.mode = "remote";
-  else if (/\bhybrid\b/i.test(modeText)) d.mode = "hybrid";
-  else if (/\b(on-?site|in[- ]office|in person)\b/i.test(modeText)) d.mode = "onsite";
-  else if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) d.mode = "remote";
-  else if (REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t)) d.mode = "onsite";
+  const mode = readWorkMode(modeText, REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t));
+  if (mode) d.mode = mode;
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const site = POSTING_SITE.exec(modeText);
   if (site) {
@@ -245,17 +251,20 @@ export function parsePosting(body: string): PostingDraft {
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
-  if (/\bno (?:visa )?sponsorship\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
-  else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:available|ok|yes)\b/i.test(t)) d.sponsors = true;
+  if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not available|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:offer (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
+  else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes)\b/i.test(t)) d.sponsors = true;
   if (/\bfull[- ]time\b/i.test(roleText)) d.jobType = "full_time";
   else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
   else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
-  if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(t)) d.timezone = "America/New_York";
-  else if (/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i.test(t)) d.timezone = "America/Chicago";
-  else if (/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i.test(t)) d.timezone = "America/Denver";
-  else if (/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i.test(t)) d.timezone = "America/Los_Angeles";
-  else if (/\butc\b/i.test(t)) d.timezone = "UTC";
+  const zoneText = t
+    .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
+    .replace(/\butc\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
+  if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(zoneText)) d.timezone = "America/New_York";
+  else if (/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i.test(zoneText)) d.timezone = "America/Chicago";
+  else if (/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i.test(zoneText)) d.timezone = "America/Denver";
+  else if (/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i.test(zoneText)) d.timezone = "America/Los_Angeles";
+  else if (/\butc\b/i.test(zoneText)) d.timezone = "UTC";
   return d;
 }
 
