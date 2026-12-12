@@ -806,7 +806,8 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           if (!person) return json(403, { ok: false, error: "not_member" });
           if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
           if (resolveConsent(await o.store.lastConsent(who.e164, appId)) === "opted_out") {
-            return json(403, { ok: false, error: "stopped", enabledDomains: [], availableDomains: [] });
+            const stored = await accounts.memberDomains(person.id, who.e164);
+            return json(403, { ok: false, error: "stopped", enabledDomains: stored.enabledDomains, availableDomains: stored.availableDomains });
           }
           const memberships = await o.store.memberships(person.id);
           const activeMemberships = memberships.filter(m => m.state !== "removed" && m.state !== "invited");

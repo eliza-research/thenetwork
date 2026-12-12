@@ -189,6 +189,21 @@ for (const s of stores) {
       expect(ntwrkMe.body.enabledDomains).toEqual(["dating", "friendship", "business"]);
     });
 
+    test("a STOP member's refused lanes save returns the stored domains, not empty arrays", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "friends", phone);
+      expect((await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Ruth", age: 27, consent: consentOf("friends"),
+      }, cookie)).status).toBe(200);
+      expect((await callApi(c, "friends", "POST", "/api/me/stop", {}, cookie)).status).toBe(200);
+      const refused = await callApi(c, "friends", "POST", "/api/me/domains", { enable: ["dating"] }, cookie);
+      expect(refused.status).toBe(403);
+      expect(refused.body.error).toBe("stopped");
+      expect(refused.body.enabledDomains).toEqual(["friendship"]);
+      expect(refused.body.availableDomains).toEqual(["dating", "friendship", "business"]);
+    });
+
     test("mid-lifecycle domain expansion and disabling via POST /api/me/domains provisions/pauses backing memberships", async () => {
       const c = makeCtx(store);
       const phone = newPhone();
