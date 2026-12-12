@@ -41,7 +41,7 @@ export type AgentStandingResult =
   | { kind: "unchanged"; entry: StandingEntry }
   | { kind: "refused"; reason: "unknown_ref" | "daily_limit" | "closed" | "posting" | "adults_only" };
 
-const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", keep: "KeepIntent" } as const;
+const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "ResumeIntent", unpause: "ResumeIntent", keep: "KeepIntent" } as const;
 
 const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
 const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
