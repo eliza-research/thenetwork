@@ -17,7 +17,7 @@
  * - GET  /mock/corp/treasury/tax/1099-nec                 Report recipients meeting $600 (60,000c) 1099-NEC threshold & W-9 compliance
  */
 
-import { ADULT_AGE } from "@thenetwork/core";
+import { ADULT_AGE, MAX_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
   emitCorpWebhook,
@@ -135,7 +135,7 @@ export async function handleCorpTreasuryRequest(
         : "contractor";
     const recipientCountry = strField(body, "recipientCountry", "US").trim().toUpperCase();
     const amountCents = Math.round(numField(body, "amountCents", 0));
-    const recipientAge = typeof body.recipientAge === "number" ? body.recipientAge : ADULT_AGE;
+    const recipientAge = numField(body, "recipientAge", ADULT_AGE);
 
     if (!recipientId) {
       const errBody = { ok: false, code: "RECIPIENT_REQUIRED", error: "recipientId is required." };
@@ -151,6 +151,13 @@ export async function handleCorpTreasuryRequest(
       const reason = "Treasury payouts strictly exclude minors.";
       st.rejectedAttempts.push({ code: "MINOR_PAYOUT_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_PAYOUT_PROHIBITED", error: reason };
+      idem.save(403, errBody);
+      return { service: "corp_treasury", response: jsonResponse(errBody, 403) };
+    }
+    if (recipientAge > MAX_AGE) {
+      const reason = `Treasury payouts require a recipient age of ${MAX_AGE} or less.`;
+      st.rejectedAttempts.push({ code: "INVALID_RECIPIENT_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_RECIPIENT_AGE", error: reason };
       idem.save(403, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 403) };
     }
@@ -428,7 +435,7 @@ export async function handleCorpTreasuryRequest(
     if (idem.hit) return idem.hit;
 
     const memberId = strField(body, "memberId").trim();
-    const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
+    const memberAge = numField(body, "memberAge", ADULT_AGE);
     if (!memberId) {
       const errBody = { ok: false, code: "MEMBER_REQUIRED", error: "memberId is required." };
       idem.save(400, errBody);
@@ -438,6 +445,13 @@ export async function handleCorpTreasuryRequest(
       const reason = "Digital Member Assembly voting is strictly 1-adult-1-vote; minors cannot vote.";
       st.rejectedAttempts.push({ code: "MINOR_VOTE_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_VOTE_PROHIBITED", error: reason };
+      idem.save(403, errBody);
+      return { service: "corp_treasury", response: jsonResponse(errBody, 403) };
+    }
+    if (memberAge > MAX_AGE) {
+      const reason = `Digital Member Assembly voting requires a voter age of ${MAX_AGE} or less.`;
+      st.rejectedAttempts.push({ code: "INVALID_VOTER_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_VOTER_AGE", error: reason };
       idem.save(403, errBody);
       return { service: "corp_treasury", response: jsonResponse(errBody, 403) };
     }
