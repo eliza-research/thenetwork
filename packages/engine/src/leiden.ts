@@ -635,7 +635,7 @@ export function computeAdamicAdar(
       const cap = Math.min(entries.length, MAX_HUB_FANOUT);
       for (let k = 0; k < cap; k++) {
         const [b, sb] = entries[k]!;
-        if (b === a || minors.has(b) || direct.has(b)) continue;
+        if (b === a || minors.has(b) || holds.has(b) || paused.has(b) || direct.has(b)) continue;
         if (blocked.has(canonicalPairKey(a, b))) continue;
         scores.set(b, (scores.get(b) ?? 0) + sx * sb * invLogDeg);
       }
