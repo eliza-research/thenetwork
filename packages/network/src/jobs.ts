@@ -76,8 +76,21 @@ const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
 const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(\\d+|${SPELLED_COUNT})\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
-const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
+const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
+const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5], [new RegExp(String.raw`\b${NEW_GRAD}\b`, "i"), 1]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
+function refusedRole(role: string): RegExp {
+  return new RegExp(String.raw`\b(?:(?:(?:no|not|never|non)[- ]+|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|wanted|needed))\b`, "gi");
+}
+const REFUSED_CONTRACT = refusedRole("(?:independent )?contract(?:ors?)?");
+const REFUSED_INTERN = refusedRole("(?:(?:paid|unpaid|spring|summer|fall|winter) ){0,2}intern(?:ship)?s?");
+const REFUSED_NEW_GRAD = refusedRole(NEW_GRAD);
+const ROLE_NAME = `(?:intern(?:ship)?s?|contractors?|${NEW_GRAD})`;
+const COLLEAGUE = String.raw`(?:(?!(?:and|or)\b)[\w-]+ ){0,3}${ROLE_NAME}\b`;
+const OTHER_ROLES = new RegExp(
+  String.raw`\b(?:mentor(?:s|ing)?|train(?:s|ing)?|support(?:s|ing)|(?:to|will) support|manag(?:es?|ing)|supervis(?:es?|ing)|work(?:s|ing)? with|previous|prior|former) ${COLLEAGUE}(?: (?:and|or) ${COLLEAGUE})*|\b${ROLE_NAME} (?:experience|program|mentor|supervisor|coordinator)\b`,
+  "gi",
+);
 const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
 const REFUSED_MODE = new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:${MODE})\\b(?:\\s+(?:or|nor)\\s+(?:${MODE})\\b)*`, "gi");
 const REFUSED_REMOTE =
@@ -172,10 +185,19 @@ function updatePosting(t: string): RegExpExecArray | undefined {
   return hasJobField ? update : undefined;
 }
 
+const CLOSE_REFUSAL =
+  /\b(?:don'?t|do\s+not|never)(?:\s+(?:close|take\s+down|remove|cancel|delete)\b|(?:\s+do(?:\s+(?:it|that|this))?)?(?:[,\s]+(?:please|thanks|thank\s+you))?\s*[.!?]*\s*$)|\bnever\s*mind\b|\bkeep\s+(?:it|this|that|the\s+post)\s+open\b/i;
+
+function closePosting(t: string): RegExpExecArray | undefined {
+  const close = CLOSE_POSTING.exec(t);
+  if (!close || CLOSE_REFUSAL.test(t)) return undefined;
+  return close;
+}
+
 function filledPosting(t: string): RegExpExecArray | undefined {
   const filled = FILLED_POSTING.exec(t);
   if (!filled) return undefined;
-  if (/\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
+  if (CLOSE_REFUSAL.test(t) || /\?\s*$/.test(t.trim())
     || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
   return filled;
 }
@@ -194,7 +216,7 @@ function isBareHiringPost(t: string): boolean {
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
+  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || closePosting(t) !== undefined || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -265,6 +287,8 @@ export function parsePosting(body: string): PostingDraft {
     d.payMin = undefined;
     d.payMax = undefined;
   }
+  roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
+    .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ");
   const levelText = roleText.replace(AREA_TEXT, " ");
   for (const [re, n] of SENIORITY) if (re.test(levelText)) { d.seniority = n; break; }
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
@@ -275,8 +299,8 @@ export function parsePosting(body: string): PostingDraft {
   const typeText = roleText.replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ");
   if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
   else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
-  else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
-  else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
+  else if (/\bcontract(?:[- ]to[- ]hire|ors?)?\b/i.test(typeText)) d.jobType = "contract";
+  else if (/\bintern(?:ship)?s?\b/i.test(typeText)) d.jobType = "internship";
   const zoneText = t
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
     .replace(/\b(?:utc|gmt)\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
@@ -415,7 +439,10 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
 export function postingReplyQualified(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
   const t = commandText(body).replace(/\s+/g, " ").trim();
   if (dropsUpdate(t, draft) || (!draft.close && refusesDraftMode(t, draft))) return true;
-  if (draft.close && namedPostings(t, open).some(p => p.id !== draft.id)) return true;
+  if (draft.jobType === "contract" && t.search(REFUSED_CONTRACT) >= 0) return true;
+  if (draft.jobType === "internship" && t.search(REFUSED_INTERN) >= 0) return true;
+  if (draft.seniority === 1 && t.search(REFUSED_NEW_GRAD) >= 0) return true;
+  if (draft.close && (CLOSE_REFUSAL.test(t) || namedPostings(t, open).some(p => p.id !== draft.id))) return true;
   let stripped = t.replace(BENIGN_POSTING_CONFIRM, " ");
   if (!draft.close) {
     stripped = stripped.replace(REFUSED_MODE, " ");
@@ -461,7 +488,7 @@ export function readPostingText(body: string, ctx: {
 }): IntakeStep | undefined {
   const t = commandText(body);
   const update = updatePosting(t);
-  const close = CLOSE_POSTING.exec(t);
+  const close = closePosting(t);
   let filled = filledPosting(t);
   if (filled && !close && !/^\s*we\s+/i.test(t)) {
     const open = ctx.postings.filter(p => p.active);
@@ -479,6 +506,7 @@ export function readPostingText(body: string, ctx: {
   if (!update && !close && !filled && !newPost && !pending) return undefined;
   if (pending && dropsUpdate(t, pending)) return { text: POSTING_COPY.dropped, ready: false };
 
+  if (pending?.close && CLOSE_REFUSAL.test(t)) return { text: POSTING_COPY.dropped, ready: false };
   if (close || filled || pending?.close) {
     const open = ctx.postings.filter(p => p.active);
     if (!open.length) return { text: POSTING_COPY.nothingToClose, ready: false };

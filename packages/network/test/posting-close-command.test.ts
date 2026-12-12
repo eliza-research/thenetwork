@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { businessSeats } from "@thenetwork/engine";
-import { POSTING_COPY, parsePosting, postingFacts, postingFromDraft, readPostingText, type JobPosting } from "../src/jobs.ts";
+import { POSTING_COPY, isPostingCommand, parsePosting, postingFacts, postingFromDraft, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { Mini } from "./mini.ts";
 
 const stored: JobPosting = {
@@ -169,6 +169,15 @@ describe("posting close command", () => {
     await w.say("mgr", "filled my calendar this week");
     expect(w.log("posting_read_back")).toHaveLength(beforeOrdinary);
 
+    for (const refusal of ["Yes, please don’t", "Yes, don't close it yet", "Yes, keep it open", "Yes, never mind"]) {
+      await w.say("mgr", "Close my data analyst post");
+      expect(w.to("mgr").at(-1)?.body).toBe(POSTING_COPY.readBackClose("data analyst"));
+      await w.say("mgr", refusal);
+      expect(w.to("mgr").at(-1)?.body, refusal).toBe(POSTING_COPY.dropped);
+      await w.say("mgr", "yes");
+      expect(saved, refusal).toMatchObject([{ status: "active" }]);
+    }
+
     await w.say("mgr", "I filled the data analyst role");
     expect(w.to("mgr").at(-1)?.body).toBe(POSTING_COPY.readBackClose("data analyst"));
     await w.say("mgr", "yes");
@@ -181,8 +190,18 @@ describe("posting close command", () => {
       "don't close my data analyst post",
       "please don't close my data analyst post",
       "close my data analyst post please don't",
+      "close my data analyst post, please don't",
+      "please close my data analyst post, don't",
+      "close my data analyst post. please don't",
+      "close my data analyst post; please don't do that",
+      "close my data analyst post, please don’t!  ",
+      "close my data analyst post, dont",
+      "close my data analyst post. nevermind",
+      "close my data analyst post, don't close it yet",
+      "we filled the data analyst role, please don't",
       "can you close my data analyst post?",
     ]) {
+      expect(isPostingCommand(text), text).toBe(false);
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
   });
