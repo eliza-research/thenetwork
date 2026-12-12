@@ -303,10 +303,11 @@ export function parseGigPosting(body: string): GigPostingDraft {
     d.privateHome = true;
   }
 
-  if (/\b(?:today|tonight|same[- ]day)\b/i.test(t) || /\b(?:asap|as soon as possible)\b/i.test(t.replace(/\b(?:not|never|no)\s+(?:asap|as soon as possible)\b/gi, " "))) d.turnaround = "same_day";
-  else if (gigDueWithinTwoDays(t)) d.turnaround = "48h";
-  else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
-  else if (/\b(?:flexible|no rush|no hurry|whenever(?: works)?|at your convenience)\b/i.test(t)) d.turnaround = "flexible";
+  if (gigWorkTiming(t, /\b(?:today|tonight|same[- ]day)\b/gi)) d.turnaround = "same_day";
+  else if (gigWorkTiming(t, /\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?))\b/gi)) d.turnaround = "48h";
+  else if (gigWorkTiming(t, /\b(?:this week(?:end)?|saturday|sunday)\b/gi)) d.turnaround = "this_week";
+  else if (gigWorkTiming(t, /\b(?:asap|as soon as possible)\b/gi)) d.turnaround = "same_day";
+  else if (gigWorkTiming(t, /\b(?:flexible|no rush|no hurry|whenever(?: works|(?=\s*(?:$|[.,;!?])))|at your convenience)\b/gi)) d.turnaround = "flexible";
 
   const skills: string[] = [];
   for (const [rx, sk] of SKILL_HINTS) {
@@ -322,12 +323,13 @@ export function parseGigPosting(body: string): GigPostingDraft {
   return d;
 }
 
-function gigDueWithinTwoDays(text: string): boolean {
-  for (const hit of text.matchAll(/\b(?:tomorrow|next[- ]day|next (?:2|two) days|(?:within|in) (?:(?:2|two) days|24\s*(?:h|hrs?|hours?))|(?:(?:within|in) )?48\s*(?:h|hrs?|hours?))\b/gi)) {
-    const before = text.slice(0, hit.index).replace(/\s+\$[\d,.]+(?:\/(?:hr|hour|day))?\s*$/i, "");
+function gigWorkTiming(text: string, timing: RegExp): boolean {
+  for (const hit of text.matchAll(timing)) {
+    const before = text.slice(0, hit.index)
+      .replace(/\s+(?:\$|usd\s*)?[\d,.]+(?:\s+(?:usd|dollars?))?(?:\s*(?:\/\s*(?:hr|hour|day)|(?:per|an?)\s+(?:hr|hour|day)|daily|hourly|flat|total|fixed))?\s*$/i, "");
     const after = text.slice(hit.index + hit[0].length);
-    if (/\b(?:not|never|no|pay(?:s|ment)?|paid|payout)(?:\s+(?:due|needed|required|is|will be|you))?\s*$/i.test(before)) continue;
-    if (/^\s+(?:pay(?:ment)?|payout|deposit|ago|weekly|(?:a|per|each) week)\b/i.test(after)) continue;
+    if (/\b(?:not|never|no|without|pay(?:s|ing|ment)?|paid|payout|deposit|reply|respond|confirm|call|email|text|rsvp|apply)(?:\s+(?:due|needed|required|is|will be|you|me|us|need for|to be)){0,2}\s*$/i.test(before)) continue;
+    if (/^\s+(?:(?:(?:on|for|with)\s+(?:the\s+)?)?(?:pay(?:ment)?|payout|deposit|reply|response|confirmation)|ago|weekly|(?:a|per|each) week|(?:(?:is )?not|isn't) (?:necessary|needed|required))\b/i.test(after)) continue;
     return true;
   }
   return false;
