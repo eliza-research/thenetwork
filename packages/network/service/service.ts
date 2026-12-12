@@ -4217,17 +4217,20 @@ export class NetworkService implements RuntimeHost {
       const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
       const lane: TagLaneContext = appId === "slop" ? "Date" : appId === "peon" ? "Hire" : "Friend";
       const nowDate = new Date(t);
-      await rt.scoped(async tx => {
-        if (extras.removeTags?.length) {
-          const removeIds = extras.removeTags
-            .map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase())
-            .filter(Boolean);
-          if (removeIds.length) {
-            await tx`delete from network.entity_tags
-              where app_id = ${appId} and member_id = ${m.memberId} and entity_type = 'member'
-                and tag_id = any(${tx.array(removeIds, "TEXT")})`;
+      const removeIds = (extras.removeTags ?? [])
+        .map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase())
+        .filter(Boolean);
+      if (removeIds.length) {
+        await rt.store.withLock(() => rt.scoped(async tx => {
+          await tx`delete from network.entity_tags
+            where app_id = ${appId} and member_id = ${m.memberId} and entity_type = 'member'
+              and tag_id = any(${tx.array(removeIds, "TEXT")})`;
+          for (const tagId of new Set(removeIds)) {
+            if (TAG_BY_ID.has(tagId)) await rt.clearMemberTagProjections(tx, m.memberId as MemberId, tagId);
           }
-        }
+        }));
+      }
+      await rt.scoped(async tx => {
         if (extras.tags?.length) {
           for (const raw of extras.tags.slice(0, 20)) {
             const resolved = canonicalizeTagInput(raw);
