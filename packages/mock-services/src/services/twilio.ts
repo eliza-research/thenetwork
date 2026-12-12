@@ -1,4 +1,4 @@
-import { twilioVerify } from "./twilio-verify.ts";
+import { twilioPreflight, twilioVerify } from "./twilio-verify.ts";
 import { jsonResponse, parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
 import { onCitizenOutboundTouch } from "./citizens.ts";
@@ -254,6 +254,17 @@ export async function handleTwilioRequest(
       rateLimit: rateMeta,
       chaosApplied: rl.chaosRuleId,
     };
+  }
+
+  if (req.method === "GET") {
+    const account = /^\/twilio\/2010-04-01\/Accounts\/(AC[A-Za-z0-9_-]+)\.json$/.exec(path)?.[1];
+    const service = /^\/twilio\/verify\/v2\/Services\/(VA[A-Za-z0-9_-]+)$/.exec(path)?.[1];
+    const target = account ? { account } : service ? { service } : undefined;
+    if (target) {
+      const result = twilioPreflight(ctx.state.twilioVerify, req.headers.get("authorization"), target);
+      if (result.status === 401) headers["www-authenticate"] = 'Basic realm="Twilio API"';
+      return { service: "twilio", response: jsonResponse(result.body, result.status, headers), rateLimit: rateMeta };
+    }
   }
 
   // ── Twilio Verify v2 (Verifications & VerificationCheck) ────────────────

@@ -650,6 +650,44 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(directOpsJson.entries.length).toBeGreaterThan(0);
   });
 
+  it.each([
+    {
+      url: "https://api.twilio.com/2010-04-01/Accounts/AC_PARITY_01.json",
+      expected: { sid: "AC_PARITY_01", status: "active" },
+    },
+    {
+      url: "https://verify.twilio.com/v2/Services/VA_PARITY_01",
+      expected: { sid: "VA_PARITY_01", account_sid: "AC_PARITY_01" },
+    },
+  ])("reads the Twilio preflight binding at $url without changing a pending OTP", async ({ url, expected }) => {
+    const state = mock.registry.session("default");
+    configureTwilioVerify(state, {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid: "VA_PARITY_01",
+    });
+    const start = await twinFetch("https://verify.twilio.com/v2/Services/VA_PARITY_01/Verifications", {
+      method: "POST",
+      headers: { authorization: TWILIO_TEST_BASIC },
+      body: new URLSearchParams({ To: "+12125550188", Channel: "sms" }),
+    });
+    expect(start.status).toBe(201);
+    const pending = structuredClone(state.twilioVerify.records);
+    expect(pending).toMatchObject([{ status: "pending", attempts: 0 }]);
+    const read = (target: string, authorization: string, session = "default") =>
+      twinFetch(target, { redirect: "error", headers: { authorization, "x-mock-session": session } });
+    const response = await read(url, TWILIO_TEST_BASIC);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(expected);
+    expect((await read(url.replace(expected.sid, `${expected.sid}_OTHER`), TWILIO_TEST_BASIC)).status).toBe(404);
+    expect((await twinFetch(url, { redirect: "error" })).status).toBe(401);
+    expect((await read(url, TWILIO_TEST_BASIC, "unconfigured")).status).toBe(401);
+    for (const pair of ["AC_OTHER:parity-secret-token", "AC_PARITY_01:wrong"]) {
+      expect((await read(url, `Basic ${Buffer.from(pair).toString("base64")}`)).status).toBe(401);
+    }
+    expect(state.twilioVerify.records).toEqual(pending);
+  });
+
   it("implements Twilio Verify v2 OTP lifecycle (201 create, /_mock/state/twilio OTP read, 5-attempt cap, 10m SimClock TTL)", async () => {
     const serviceSid = "VA_VERIFY_TEST_01";
     const phone = "+12125550188";
