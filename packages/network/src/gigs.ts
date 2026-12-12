@@ -211,25 +211,26 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 }
 
 const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
+const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
+const GIG_DOLLAR_RATE = new RegExp(String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+dollars?\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+dollars?\s+(${GIG_DOLLAR_UNIT})\b`, "i");
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
-  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
-  if (!range) {
-    const dollars = /\b(\d+(?:[.,]+\d+)*)(?:\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+dollars?\s+(?:(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))\b/i.exec(text);
-    if (!dollars) return undefined;
-    if (!GIG_AMOUNT.test(dollars[1]!) || (dollars[2] !== undefined && !GIG_AMOUNT.test(dollars[2]))) return { conflict: true };
-    const lo = Math.round(Number(dollars[1]!.replaceAll(",", "")) * 100);
-    const hi = dollars[2] === undefined ? lo : Math.round(Number(dollars[2]!.replaceAll(",", "")) * 100);
-    if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
-    const token = (dollars[3] ?? dollars[4] ?? "").toLowerCase();
-    const unit: GigRateUnitSlug = token === "hr" || token === "hour" || token === "hourly" ? "hourly" : token === "day" || token === "daily" ? "daily" : "fixed";
-    return { unit, minCents: lo, maxCents: hi };
+  const dollars = /\$\s*\d/.test(text) ? null : GIG_DOLLAR_RATE.exec(text);
+  if (dollars) {
+    const before = text.slice(0, dollars.index);
+    const after = text.slice(dollars.index + dollars[0].length);
+    if (/(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i.test(before)
+      || /^\s*(?:-|–|—|to)\s*[\d.,]+\s+dollars?\b/i.test(after) || GIG_DOLLAR_RATE.test(after)) return { conflict: true };
+    const [, lo, firstUnit, hi, unit] = dollars;
+    text = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + " " + unit;
   }
+  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+  if (!range) return undefined;
   if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
   const hi = range[6] === undefined ? lo
     : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
-  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars ? { conflict: true } : undefined;
   const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
     const t = (token ?? "").toLowerCase();
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
