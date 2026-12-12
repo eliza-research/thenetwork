@@ -146,6 +146,9 @@ test("polite standing commands manage the request they name and reject questions
   expect(standingIntentCommand("thanks so much, resume 1")).toEqual({ kind: "ResumeIntent", target: { kind: "position", position: 1 } });
   expect(standingIntentCommand("list my intents 2, thanks")).toEqual({ kind: "ListIntents", page: 2 });
   expect(standingIntentCommand("please list my intents")).toEqual({ kind: "ListIntents", page: 1 });
+  expect(standingIntentCommand("pause 100")).toEqual({ kind: "PauseIntent", target: { kind: "position", position: 100 } });
+  expect(standingIntentCommand("close 103")).toEqual({ kind: "CloseIntent", target: { kind: "position", position: 103 } });
+  expect(standingIntentCommand("pause 1000")).toBeUndefined();
   for (const text of [
     "thanks",
     "please",
