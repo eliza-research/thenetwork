@@ -97,7 +97,8 @@ test.skipIf(!pgAvailable)("signed participation controls commit with the reply a
     expect(await (await say("friends", "stop receiving texts after 11 thx")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
     expect(await (await say("friends", "stop receiving texts before 7 ty")).json()).toMatchObject({ reason: "participation_controls", replies: ["Use whole local hours, like ‘quiet hours 10 pm to 8 am’ or ‘quiet hours 22:00 to 08:00’."] });
     expect((await member("friends")).prefs.quietHours).toEqual([22, 7]);
-    expect(await (await say("friends", "Quiet hours off")).json()).toMatchObject({ replies: ["Quiet hours are off for this app."] });
+    // A final mark before a closing thanks still turns quiet hours off.
+    expect(await (await say("friends", "Quiet hours off. Thanks!")).json()).toMatchObject({ replies: ["Quiet hours are off for this app."] });
     expect((await member("friends")).prefs.quietHours).toEqual([0, 0]);
     expect((await say("friends", "STOP")).status).toBe(200);
     expect((await send(quiet)).status).toBe(409);

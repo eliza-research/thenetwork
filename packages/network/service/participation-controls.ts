@@ -49,7 +49,10 @@ function durationDaysOf(text: string | undefined): number | undefined {
 }
 
 export function participationCommand(text: string): ParticipationCommand | undefined {
-  const line = text.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "").replace(/\s+/g, " ").replace(/^please /, "").replace(/,? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
+  // Collapse the spaces first, so a spaced final mark ("Quiet hours off .") is dropped too.
+  // One mark may also come before a closing please or thanks ("Pause matching. Thanks!").
+  const line = text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim().replace(/ ?[.!]$/, "").replace(/^please /, "")
+    .replace(/(?: ?[.!]|,)? (?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)$/, "");
   const mode = /^(pause|resume) (?:my )?(?:matching|introductions|matches)$/.exec(line);
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
   const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
