@@ -25,6 +25,9 @@ describe("Issue #1689 — Disclosed AI Video Outreach: C2PA Provenance, Approved
     // Negated AI disclosure text must be rejected
     expect(isValidAiDisclosureNotice("You are not speaking with an AI representative.")).toBe(false);
     expect(isValidAiDisclosureNotice("I am a human, not an AI agent.")).toBe(false);
+    expect(isValidAiDisclosureNotice("This isn't an AI agent, this is a human representative speaking with you.")).toBe(false);
+    expect(isValidAiDisclosureNotice("You aren't speaking with an AI agent; a human representative is speaking.")).toBe(false);
+    expect(isValidAiDisclosureNotice("You are not actually speaking with an AI agent, this is a human representative.")).toBe(false);
     expect(isValidAiDisclosureNotice(DEFAULT_AI_DISCLOSURE_TEXT)).toBe(true);
 
     // Schedule valid B2B sponsor demo
