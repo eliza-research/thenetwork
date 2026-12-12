@@ -85,6 +85,15 @@ const REFUSED_REMOTE =
 const REFUSED_WFH =
   /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
 const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in person)\b/i;
+
+export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
+  if (/\bremote\b/i.test(modeText)) return "remote";
+  if (/\bhybrid\b/i.test(modeText)) return "hybrid";
+  if (onsite.test(modeText)) return "onsite";
+  if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
+  return fallbackOnsite ? "onsite" : undefined;
+}
+
 const NO_SPONSORSHIP = /\bno (?:visa )?sponsorship(?:\s+available)?\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/gi;
 const PAY_RANGE = /(?<![\w.,])(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)\s*(?:-|–|—|to)\s*(\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*k?)(?!\w|[.,]\d)/gi;
 const STATED_PAY = /(?<![\w.,])(?!401\s*k\b)(?:\$\s*\d[\d,.]*\s*k?|\d+(?:\.\d+)?\s*k)\b/i;
@@ -199,11 +208,8 @@ export function parsePosting(body: string): PostingDraft {
   if (pay) [d.payMin, d.payMax] = pay;
   // A refused work mode ("not remote") is removed before the mode is read.
   const modeText = t.replace(REFUSED_MODE, " ").replace(REFUSED_WFH, " ");
-  if (/\bremote\b/i.test(modeText)) d.mode = "remote";
-  else if (/\bhybrid\b/i.test(modeText)) d.mode = "hybrid";
-  else if (/\b(on-?site|in[- ]office|in person)\b/i.test(modeText)) d.mode = "onsite";
-  else if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) d.mode = "remote";
-  else if (REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t)) d.mode = "onsite";
+  const mode = readWorkMode(modeText, REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t));
+  if (mode) d.mode = mode;
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const site = POSTING_SITE.exec(modeText);
   if (site) {
@@ -251,11 +257,14 @@ export function parsePosting(body: string): PostingDraft {
   else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
   else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
-  if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(t)) d.timezone = "America/New_York";
-  else if (/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i.test(t)) d.timezone = "America/Chicago";
-  else if (/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i.test(t)) d.timezone = "America/Denver";
-  else if (/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i.test(t)) d.timezone = "America/Los_Angeles";
-  else if (/\butc\b/i.test(t)) d.timezone = "UTC";
+  const zoneText = t
+    .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
+    .replace(/\butc\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
+  if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(zoneText)) d.timezone = "America/New_York";
+  else if (/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i.test(zoneText)) d.timezone = "America/Chicago";
+  else if (/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i.test(zoneText)) d.timezone = "America/Denver";
+  else if (/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i.test(zoneText)) d.timezone = "America/Los_Angeles";
+  else if (/\butc\b/i.test(zoneText)) d.timezone = "UTC";
   return d;
 }
 

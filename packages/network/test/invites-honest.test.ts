@@ -3,6 +3,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
 import { directInviteVouch, inviteVouchEvidence, memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
+import { memberInviteVouchWeak } from "../../core/src/generated/memberInvitation.ts";
 import { Mini } from "./mini.ts";
 
 describe("no invite link: an unmet request does not wait for a friend's name", () => {
@@ -36,6 +37,18 @@ test("inviteVouchEvidence reads a fraction of a unit at its stated length", () =
   expect(inviteVouchEvidence("one year and three quarters, close")).toEqual({ durationMonths: 21, depth: "well" });
   expect(inviteVouchEvidence("a  quarter of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
   expect(inviteVouchEvidence("three  quarters of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her a dozen years, close")).toEqual({ durationMonths: 144, depth: "well" });
+  expect(inviteVouchEvidence("known her half a dozen years, close")).toEqual({ durationMonths: 72, depth: "well" });
+  expect(inviteVouchEvidence("known her a dozen months, close")).toEqual({ durationMonths: 12, depth: "well" });
+  expect(inviteVouchEvidence("known her half a dozen months, close")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a dozen months, close")).toEqual({ durationMonths: 36, depth: "well" });
+  expect(inviteVouchEvidence("known her half of a dozen months, close")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("known her three quarters of a dozen months, close")).toEqual({ durationMonths: 9, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and half of a dozen months, close")).toEqual({ durationMonths: 30, depth: "well" });
+  const recent = inviteVouchEvidence("known her a quarter of a dozen weeks, close");
+  expect(recent).toEqual({ durationMonths: 0, depth: "well" });
+  expect(memberInviteVouchWeak(recent!.durationMonths, recent!.depth)).toBe(true);
+  expect(inviteVouchEvidence("known her dozens of years, close")).toBeUndefined();
   expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
 });
 
@@ -624,4 +637,20 @@ test("directInviteVouch reads a partner and an in-law as family", () => {
   expect(directInviteVouch("Invite my brother-in-law Ben")).toEqual({ firstName: "Ben", relationship: "family" });
   expect(directInviteVouch("Don't invite my partner Sam.")).toBeUndefined();
   expect(directInviteVouch("My partner Sam would love this.")).toBeUndefined();
+});
+
+test("directInviteVouch reads a qualified sibling as family", () => {
+  expect(directInviteVouch("Invite my older sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my younger brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my little sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my big brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my twin sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my step-sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my stepsister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my half-brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my half-friend Ana")).toBeUndefined();
+  expect(directInviteVouch("Invite my step workmate Ben")).toBeUndefined();
+  expect(directInviteVouch("Invite my olderbrother Ben")).toBeUndefined();
+  expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
+  expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });

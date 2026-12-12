@@ -14,6 +14,7 @@ import {
   type GigTurnaround,
 } from "../../engine/src/packs/business/schema.ts";
 import { knownAreaTerms, resolveKnownArea } from "./extract.ts";
+import { readWorkMode } from "./jobs.ts";
 
 export interface GigPosting {
   id: string;
@@ -209,9 +210,12 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
+
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
-  const range = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
   if (!range) return undefined;
+  if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
   const hi = range[6] === undefined ? lo
     : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
@@ -227,6 +231,15 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   return { unit, minCents: lo, maxCents: hi };
 }
 
+const GIG_WFH = /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i;
+const GIG_ONSITE = /\b(?:on-?site|in[- ]office|in[- ]person|at\s+the\s+venue)\b/i;
+const GIG_MODE = `(?:remote|hybrid|${GIG_ONSITE.source}|${GIG_WFH.source})`;
+const GIG_MODE_LIST = String.raw`${GIG_MODE}(?:\s+(?:or|nor)\s+${GIG_MODE})*`;
+const GIG_REFUSED_MODE = new RegExp(
+  String.raw`\b(?:(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])${GIG_MODE_LIST}|${GIG_MODE_LIST}\s+(?:is\s+)?(?:unavailable|(?:not|isn'?t|no\s+longer)\s+(?:available|possible|offered|allowed|an option))|(?:can'?t|can\s*not|couldn'?t|won'?t)\s+${GIG_WFH.source})\b`,
+  "gi",
+);
+
 export function parseGigPosting(body: string): GigPostingDraft {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
   const d: GigPostingDraft = {};
@@ -241,9 +254,15 @@ export function parseGigPosting(body: string): GigPostingDraft {
   for (const [rx, cat] of CATEGORY_HINTS) {
     if (rx.test(t)) { d.category = cat; break; }
   }
-  if (/\bremote\b/i.test(t)) d.mode = "remote";
-  else if (/\bhybrid\b/i.test(t)) d.mode = "hybrid";
-  else if (/\b(?:on-?site|in[- ]person|at\s+the\s+venue)\b/i.test(t)) d.mode = "onsite";
+  let refusedRemote = false;
+  let refusedOnsite = false;
+  const modeText = t.replace(GIG_REFUSED_MODE, refused => {
+    refusedRemote ||= /\bremote\b/i.test(refused) || GIG_WFH.test(refused);
+    refusedOnsite ||= GIG_ONSITE.test(refused);
+    return " ";
+  });
+  const mode = readWorkMode(modeText, refusedRemote && !refusedOnsite, GIG_ONSITE);
+  if (mode) d.mode = mode;
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const area = KNOWN_AREA_TERMS.find(a => lower.includes(` ${a} `));
@@ -257,7 +276,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  const slotsHit = /\b(\d{1,2})\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
+  const slotsHit = /\b(?<!\.|\d,)(\d{1,2})\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
   if (slotsHit) d.slots = Number(slotsHit[1]);
 
   if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
