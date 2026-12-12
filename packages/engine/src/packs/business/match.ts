@@ -85,7 +85,7 @@ function hireMemberships(w: World, id: MemberId): Membership[] {
   }
   if (!workModeAllows(w, id, "jobsSeeking")) return [];
   if (!known(p.floor) || !memberOk(w, id, "seeker")) return [];
-  const capacity = laneLimits("Hire").weeklyCapacity;
+  const capacity = Math.max(0, laneLimits("Hire").weeklyCapacity - (w.get(id)?.recentProactive ?? 0));
   return p.families.map(f => ({ id: candidateEntityId(p, f), lane: "Hire" as const, side: "Seeking" as const, market: p.market, capacity }));
 }
 

@@ -88,7 +88,7 @@ export function peonAllows(w: World, c: Candidate, timesSelectedInRun: (id: Memb
     (w.get(id)?.recentProactive ?? Infinity) + timesSelectedInRun(id) < laneLimits("Cofounder").weeklyCapacity);
   if (c.lane === "Gig") return gigAllows(w, c, timesSelectedInRun);
   const s = sides(w, c.participants);
-  if (!s || timesSelectedInRun(s.cand.id) >= laneLimits("Hire").weeklyCapacity) return false;
+  if (!s || (w.get(s.cand.id)?.recentProactive ?? Infinity) + timesSelectedInRun(s.cand.id) >= laneLimits("Hire").weeklyCapacity) return false;
   return slateCap(w, s.job, timesSelectedInRun) > 0;
 }
 export const businessAllows = peonAllows;
