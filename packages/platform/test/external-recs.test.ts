@@ -29,6 +29,8 @@ import {
   SinglesCuratedEventsProvider,
   TaskRabbitThumbtackGigProvider,
   cleanExternalSnippet,
+
+  YcCofounderAndStartupProvider,
   createCareerExternalProviders,
   eventPassesRedLines,
   extractJsonLdEvents,
@@ -2446,6 +2448,9 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       return textResponse(liveHtml);
     };
     const ctx = {
+
+  test("structured annual salaries below $30k still convert to monthly priceCents (Adzuna + YC)", async () => {
+    const ctxBase = {
       clock: new SimClock(START_MS),
       allowLiveNetwork: true,
       timeoutMs: 5_000,
@@ -2521,5 +2526,43 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.url).toBe("https://www.indeed.com/viewjob?jk=jk_employer_1");
     expect(validateExternalUrl(res.candidates[0]!.url)).toBe(res.candidates[0]!.url);
+
+    };
+    const query = { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
+
+    // Adzuna salary_min/salary_max are annual dollars: $24k/yr is $2,000/mo, not $24,000/mo.
+    const adzRes = await new IndeedMcpJobsProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+      fetchImpl: async () => jsonResponse({
+        results: [
+          {
+            id: "491234568",
+            title: "Part-Time Operations Associate",
+            company: { display_name: "River Systems" },
+            description: "Part-time operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234568",
+            salary_min: 24_000,
+            salary_max: 24_000,
+          },
+        ],
+      }),
+    });
+    expect(adzRes.ok).toBe(true);
+    expect(adzRes.candidates[0]!.priceCents).toBe(200_000);
+
+    // YC salaryMaxCents is annual cents: 2_400_000 ($24k/yr) is 200_000 cents/mo.
+    const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      fetchImpl: async (input) => {
+        if (String(input).includes("/cofounders")) return jsonResponse({ cofounders: [] });
+        return jsonResponse({
+          jobs: [{ id: "waas-24k", title: "Operations Associate", company: "ScaleUp", description: "NYC role", location: "NYC", salaryMaxCents: 2_400_000 }],
+        });
+      },
+    });
+    expect(ycRes.ok).toBe(true);
+    expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
   });
 });
