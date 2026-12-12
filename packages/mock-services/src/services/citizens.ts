@@ -52,6 +52,9 @@ export const ALL_CITIZEN_ARCHETYPES: readonly CitizenArchetype[] = [
 
 export type CitizenEmailStatus = "verified" | "catch_all" | "invalid" | "bounce" | "unavailable";
 export type CitizenPhoneLineType = "mobile" | "voip" | "landline";
+
+const CITIZEN_EMAIL_STATUSES: readonly CitizenEmailStatus[] = ["verified", "catch_all", "invalid", "bounce", "unavailable"];
+const CITIZEN_PHONE_LINE_TYPES: readonly CitizenPhoneLineType[] = ["mobile", "voip", "landline"];
 export type CitizenLinkedInConnection =
   | "none"
   | "pending"
@@ -2195,6 +2198,14 @@ export async function handleCitizensControlRequest(
     const age = numField(body, "age", archetype === "underage_minor_13_17" ? 16 : 30);
     const meta = CITY_META[city];
     const phoneInfo = phoneForCitizen(city, archetype, reg.citizens.size + 1);
+    const emailStatusRaw = strField(body, "emailStatus").trim().toLowerCase();
+    const phoneLineTypeRaw = strField(body, "phoneLineType").trim().toLowerCase();
+    if (emailStatusRaw && !CITIZEN_EMAIL_STATUSES.includes(emailStatusRaw as CitizenEmailStatus)) {
+      return jsonResponse({ ok: false, error: "invalid_email_status" }, 400);
+    }
+    if (phoneLineTypeRaw && !CITIZEN_PHONE_LINE_TYPES.includes(phoneLineTypeRaw as CitizenPhoneLineType)) {
+      return jsonResponse({ ok: false, error: "invalid_phone_line_type" }, 400);
+    }
     const created: ExternalCitizen = {
       citizenId,
       id: citizenId,
@@ -2219,9 +2230,9 @@ export async function handleCitizensControlRequest(
       tags: Array.isArray(body.tags) ? body.tags.map(String) : [archetype, city],
       identities: {
         email: email.toLowerCase(),
-        emailStatus: (strField(body, "emailStatus") as CitizenEmailStatus) || emailStatusForArchetype(archetype, 0),
+        emailStatus: (emailStatusRaw as CitizenEmailStatus) || emailStatusForArchetype(archetype, 0),
         phone: strField(body, "phone") || phoneInfo.phone,
-        phoneLineType: (strField(body, "phoneLineType") as CitizenPhoneLineType) || phoneInfo.lineType,
+        phoneLineType: (phoneLineTypeRaw as CitizenPhoneLineType) || phoneInfo.lineType,
         linkedinHandle: normalizeHandle(liHandle),
         linkedinUrl: `https://www.linkedin.com/in/${normalizeHandle(liHandle)}`,
         apolloPersonId: strField(body, "apolloPersonId") || `ap_${citizenId}`,
