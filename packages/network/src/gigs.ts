@@ -288,8 +288,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const slotsHit = GIG_SLOTS.exec(t);
   if (slotsHit) d.slots = Number(slotsHit[1]);
 
-  if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
-    d.privateHome = true;
+  if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b|\bat\s+(?:a\s+|the\s+)?venue\b|\bvenue\s+only\b/i.test(t)) {
+    d.privateHome = !/\b(?:not|never|no)\s+(?:at\s+)?(?:my\s+(?:apartment|apt|home|house|place)|a\s+private\s+home|private\s+home|in[- ]home)\b|\bat\s+(?:a\s+|the\s+)?venue\b|\bvenue\s+only\b/i.test(t);
   }
 
   if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
