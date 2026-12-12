@@ -141,16 +141,35 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     const clustered = evo.clusterDemand({
       topic: "protected_age_patch",
       summary: "Update protected policy rule",
-      clusterSize: 20,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/policy.ts"],
     });
     expect(clustered.ok).toBe(true);
     if (!clustered.ok) return;
     const id = clustered.proposal.proposalId;
+    expect(
+      evo.approveHumanScope(id, {
+        threatModelComplete: true,
+        alternativeDesigns: ["alt_a", "alt_b"],
+        ceoCtoApprover: "founder_ceo",
+        complianceApprover: "compliance_officer",
+        priorHalfYearCount: 0,
+      }).ok,
+    ).toBe(true);
     expect(evo.synthesizeSpecPatch(id, "diff").ok).toBe(true);
     expect(evo.verifyGates(id, { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true }).ok).toBe(true);
     expect(evo.deployCanary(id).ok).toBe(true);
     for (let i = 0; i < 3; i += 1) evo.advanceCanary(id, { errorRate: 0, invariantViolations: 0 });
+    expect(
+      evo.recordBountiedAdultQa(id, {
+        adultTestersVerified: true,
+        testerIds: ["qa_adult_1"],
+        minorTesterCount: 0,
+        stripeUsdFiatOnly: true,
+        receiptsComplete: true,
+        criticalDefects: 0,
+      }).ok,
+    ).toBe(true);
 
     const minor = evo.mergeWithHumanSignOff(id, "reviewer_17", true, { personId: "fresh_id", statedAge: 30 });
     expect(minor.ok).toBe(false);
@@ -1942,11 +1961,20 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     const p1 = engine.clusterDemand({
       topic: "ics_calendar_summary",
       summary: "Improve meetup calendar invite notes.",
-      clusterSize: 15,
+      clusterSize: 28,
       changedPaths: ["packages/core/src/ics.ts"],
     });
     expect(p1.ok).toBe(true);
     if (!p1.ok) return;
+    expect(
+      engine.approveHumanScope(p1.proposal.proposalId, {
+        threatModelComplete: true,
+        alternativeDesigns: ["ics_notes_minimal", "ics_notes_template"],
+        ceoCtoApprover: "ceo_cto_steward",
+        complianceApprover: "compliance_steward",
+        priorHalfYearCount: 0,
+      }).ok,
+    ).toBe(true);
     expect(engine.synthesizeSpecPatch(p1.proposal.proposalId, "Format location line").ok).toBe(true);
 
     // Missing Dafny gate blocks transition
@@ -2262,7 +2290,7 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
           {
             topic: "ics_timezone_line",
             summary: "Clarify timezone label in ICS invite.",
-            clusterSize: 16,
+            clusterSize: 28,
             changedPaths: ["packages/core/src/ics.ts"],
             diffSummary: "Display local timezone abbreviation.",
             gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },

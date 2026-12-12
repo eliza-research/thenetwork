@@ -42,7 +42,7 @@ import type {
   MockSessionState,
 } from "../state.ts";
 
-const MIN_UNMET_WANT_K = 10;
+const MIN_UNMET_WANT_K = 25;
 const MAX_DP_EPSILON = 2.0;
 const CANARY_STAGES = [1, 10, 50, 100] as const;
 

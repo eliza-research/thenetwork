@@ -744,7 +744,7 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
         } else if (domain === 7) {
           // 7. SelfEvolutionEngine (F71)
           engineStepCounts.selfEvolution += 1;
-          const op = rng.int(0, 5);
+          const op = rng.int(0, 7);
           if (op === 0 || proposalIds.length < 3) {
             const actor = pickActor();
             const { evidence } = buildEvidence(actor, rng.bool(0.25));
@@ -753,7 +753,8 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
             const res = corp.selfEvolution.clusterDemand({
               topic: useInjection ? rng.pick(PROMPT_INJECTIONS) : `fz_evo_${step}`,
               summary: "Clustered adult member feedback",
-              clusterSize: rng.bool(0.8) ? rng.int(10, 40) : rng.int(1, 9),
+              clusterSize: rng.bool(0.8) ? rng.int(25, 50) : rng.int(1, 24),
+              minorSignalCount: rng.bool(0.1) ? 1 : 0,
               changedPaths: isProtected ? [rng.pick(PROTECTED_PATHS)] : [rng.pick(SAFE_PATHS)],
               proposerAgeEvidence: evidence,
             });
@@ -770,23 +771,39 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
             if (prop) {
               let res: { ok: boolean };
               if (op === 1) {
+                res = corp.selfEvolution.approveHumanScope(proposalId, {
+                  threatModelComplete: rng.bool(0.85),
+                  alternativeDesigns: rng.bool(0.85) ? ["alt_a", "alt_b"] : ["only_one"],
+                  ceoCtoApprover: "ceo_cto_steward",
+                  complianceApprover: "compliance_steward",
+                  priorHalfYearCount: rng.bool(0.85) ? rng.int(0, 1) : 2,
+                });
+              } else if (op === 2) {
                 res = corp.selfEvolution.synthesizeSpecPatch(
                   proposalId,
                   rng.bool(0.15) ? rng.pick(PROMPT_INJECTIONS) : "Clean spec diff",
                 );
-              } else if (op === 2) {
+              } else if (op === 3) {
                 res = corp.selfEvolution.verifyGates(proposalId, {
                   quintPassed: rng.bool(0.85),
                   dafnyPassed: rng.bool(0.85),
                   simPassed: rng.bool(0.85),
                   securityPassed: rng.bool(0.85),
                 });
-              } else if (op === 3) {
-                res = corp.selfEvolution.deployCanary(proposalId);
               } else if (op === 4) {
+                res = corp.selfEvolution.deployCanary(proposalId);
+              } else if (op === 5) {
                 res = corp.selfEvolution.advanceCanary(proposalId, {
                   errorRate: rng.bool(0.8) ? 0.002 : 0.08,
                   invariantViolations: rng.bool(0.9) ? 0 : 1,
+                });
+              } else if (op === 6) {
+                res = corp.selfEvolution.recordBountiedAdultQa(proposalId, {
+                  adultTestersVerified: rng.bool(0.9),
+                  minorTesterCount: rng.bool(0.1) ? 1 : 0,
+                  stripeUsdFiatOnly: rng.bool(0.9),
+                  receiptsComplete: rng.bool(0.9),
+                  criticalDefects: rng.bool(0.1) ? 1 : 0,
                 });
               } else {
                 // Frequently attempt autoMergeTier1 even on Tier2Protected to prove hard block!

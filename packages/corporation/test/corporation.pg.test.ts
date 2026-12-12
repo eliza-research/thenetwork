@@ -565,16 +565,16 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
         fillRate: 0.625,
         densityTier: "medium",
       },
-      // k >= 10 unmet cluster (unmet=12) with activeAdults=45 (>= 25): BOTH Sponsorship cohort AND SelfEvolution proposal created!
+      // k >= 25 unmet cluster (unmet=28) with activeAdults=45 (>= 25): BOTH Sponsorship cohort AND SelfEvolution proposal created!
       {
         city: "nyc",
         activeAdults: 45,
-        openIntents: 25,
+        openIntents: 40,
         eligibleCandidates: 4,
-        selectedProposals: 13,
-        unmatchedIntents: 8,
-        belowThresholdIntents: 4,
-        fillRate: 0.52,
+        selectedProposals: 12,
+        unmatchedIntents: 18,
+        belowThresholdIntents: 10,
+        fillRate: 0.3,
         densityTier: "medium",
       },
       // k >= 5 gap (unmet=6) but activeAdults=14 (< 25): honestly deferred under k >= 25 anonymity invariant!
@@ -603,8 +603,8 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
     });
 
     expect(bridgeRes.evolutionProposals).toHaveLength(1);
-    expect(bridgeRes.evolutionProposals[0]!.state.phase).toBe("EvoClustered");
-    expect(bridgeRes.evolutionProposals[0]!.state.clusterSize).toBe(12);
+    expect(bridgeRes.evolutionProposals[0]!.state.phase).toBe("EvoProposedMemo");
+    expect(bridgeRes.evolutionProposals[0]!.state.clusterSize).toBe(28);
     expect(bridgeRes.evolutionProposals[0]!.state.tier).toBe("Tier1Routine");
     expect(corp.selfEvolution.listProposals()).toHaveLength(1);
     expect(corp.verifyAllInvariants()).toBe(true);

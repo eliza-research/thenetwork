@@ -131,7 +131,7 @@ describe("AgeAuthority subject binding: caller evidence cannot rebind the adult 
     const corp = fundedCorp("subject-binding-signoff");
     corp.ageAuthority.resolve({ personId: "minor_reviewer", statedAge: 16 });
     const proposal = corp.selfEvolution.clusterDemand({
-      topic: "billing change", summary: "Protected change awaiting sign-off", clusterSize: 20,
+      topic: "billing change", summary: "Protected change awaiting sign-off", clusterSize: 28,
       changedPaths: ["packages/platform/src/billing.ts"],
     });
     expect(proposal.ok).toBe(true);
@@ -234,7 +234,7 @@ describe("caller-supplied ids cannot replace a settled record", () => {
     expect(deal()).toMatchObject({ ok: false, code: "DUPLICATE_DEAL_ID" });
 
     const proposal = () => corp.selfEvolution.clusterDemand({
-      proposalId: "evo_fixed", topic: "billing change", summary: "Protected change", clusterSize: 20,
+      proposalId: "evo_fixed", topic: "billing change", summary: "Protected change", clusterSize: 28,
       changedPaths: ["packages/platform/src/billing.ts"],
     });
     const p1 = proposal();
@@ -470,7 +470,7 @@ describe("generated ids never land on an occupied key", () => {
         name: "proposalId", prefix: "evo_pr", duplicateCode: "DUPLICATE_PROPOSAL_ID",
         make: (proposalId, n) => {
           const r = corp.selfEvolution.clusterDemand({
-            proposalId, topic: `topic ${n}`, summary: "Protected change", clusterSize: 20, changedPaths: ["packages/platform/src/billing.ts"],
+            proposalId, topic: `topic ${n}`, summary: "Protected change", clusterSize: 28, changedPaths: ["packages/platform/src/billing.ts"],
           });
           return r.ok ? { ok: true, id: r.proposal.proposalId } : fail(r);
         },

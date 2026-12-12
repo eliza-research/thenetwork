@@ -665,7 +665,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
         invariantsHold: true,
       });
       expect(body.domains.selfEvolution).toMatchObject({
-        minClusterWantK: 10,
+        minClusterWantK: 25,
         tier2PendingSignOffCount: 0,
         invariantsHold: true,
       });

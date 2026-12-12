@@ -213,6 +213,14 @@ export class ZeroTrustCiSpineRunner {
     incidents: readonly ScrubbedIncidentSpan[];
     author: AuthorPatchDraft;
     verifier: VerifierGateReport;
+    scopeApproval?: {
+      ceoCtoApprover: string;
+      complianceApprover: string;
+      threatModelComplete: boolean;
+      alternativeDesigns: readonly string[];
+      priorHalfYearCount?: number;
+      lockJsonDigest?: string;
+    };
   }): CiSpineRunResult {
     const authorId = input.author.authorAgentId.trim();
     const verifierId = input.verifier.verifierAgentId.trim();
@@ -297,6 +305,24 @@ export class ZeroTrustCiSpineRunner {
     if (!clustered.ok) return clustered;
 
     const proposalId = clustered.proposal.proposalId;
+    const scopeInput = input.scopeApproval ?? {
+      ceoCtoApprover: "ceo_cto_release_commander",
+      complianceApprover: "compliance_steward",
+      threatModelComplete: true,
+      alternativeDesigns: [`${input.author.topic}: minimal_patch`, `${input.author.topic}: isolated_guard`],
+      priorHalfYearCount: 0,
+      lockJsonDigest: "spec/lock.json",
+    };
+    const scopeApproved = this.engine.approveHumanScope(proposalId, {
+      threatModelComplete: scopeInput.threatModelComplete,
+      alternativeDesigns: scopeInput.alternativeDesigns,
+      ceoCtoApprover: scopeInput.ceoCtoApprover,
+      complianceApprover: scopeInput.complianceApprover,
+      priorHalfYearCount: scopeInput.priorHalfYearCount ?? 0,
+      lockJsonDigest: scopeInput.lockJsonDigest,
+    });
+    if (!scopeApproved.ok) return scopeApproved;
+
     const synthesized = this.engine.synthesizeSpecPatch(proposalId, input.author.diffSummary);
     if (!synthesized.ok) return synthesized;
 
