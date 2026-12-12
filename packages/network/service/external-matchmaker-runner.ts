@@ -11,6 +11,7 @@ import {
   DAY,
   DEFAULT_MATCHMAKER_REGISTRY,
   detectExternalPromptInjection,
+  devMockServicesBaseUrl,
   evaluateContactExternalProspect,
   ExternalProspectCache,
   getCity,
@@ -23,6 +24,7 @@ import {
   prospectConsentSingleOnly,
   RealClock,
   recruitingChannelToProspectPlatform,
+  resolvePublicHttpsUrl,
   scoreExternalProspect,
   transitionSourcingTicket,
   validateMatchmakerOutboundScript,
@@ -359,6 +361,17 @@ function stripTrailingSlashes(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
+function resolveCredentialBaseUrl(
+  override: string | undefined,
+  env: Record<string, string | undefined>,
+): string | undefined {
+  const validated = resolvePublicHttpsUrl(override, { allowDevLoopback: true, env });
+  if (!validated) return undefined;
+  const parsed = new URL(validated);
+  if (parsed.search || parsed.hash) return undefined;
+  return stripTrailingSlashes(validated);
+}
+
 function parsePositiveIntEnv(
   env: Record<string, string | undefined>,
   key: string,
@@ -409,7 +422,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
     if (this.explicitBaseUrl?.trim()) {
       return stripTrailingSlashes(this.explicitBaseUrl.trim());
     }
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/dating/${this.channel}/v1`;
     }
@@ -593,12 +606,10 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
   readonly supportedApps: readonly AppId[] = ["peon"];
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string {
-    if (env.UPWORK_API_BASE_URL?.trim()) {
-      return `${stripTrailingSlashes(env.UPWORK_API_BASE_URL.trim())}/v1`;
-    }
-    if (env.MOCK_SERVICES_URL?.trim()) {
-      return `${stripTrailingSlashes(env.MOCK_SERVICES_URL.trim())}/exchange/upwork/v1`;
-    }
+    const override = resolveCredentialBaseUrl(env.UPWORK_API_BASE_URL, env);
+    if (override) return `${override}/v1`;
+    const mockRoot = devMockServicesBaseUrl(env);
+    if (mockRoot) return `${mockRoot}/exchange/upwork/v1`;
     return "https://api.upwork.com/api/v1";
   }
 
@@ -720,12 +731,10 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
   readonly supportedApps: readonly AppId[] = ["peon"];
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string {
-    if (env.YC_API_BASE_URL?.trim()) {
-      return `${stripTrailingSlashes(env.YC_API_BASE_URL.trim())}/v1`;
-    }
-    if (env.MOCK_SERVICES_URL?.trim()) {
-      return `${stripTrailingSlashes(env.MOCK_SERVICES_URL.trim())}/jobs/yc/v1`;
-    }
+    const override = resolveCredentialBaseUrl(env.YC_API_BASE_URL, env);
+    if (override) return `${override}/v1`;
+    const mockRoot = devMockServicesBaseUrl(env);
+    if (mockRoot) return `${mockRoot}/jobs/yc/v1`;
     return "https://api.ycombinator.com/v1";
   }
 
@@ -850,7 +859,7 @@ export class ExchangeTwinAdapter implements ExternalPlatformAdapter {
   }
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string | null {
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/exchange`;
     }
@@ -1000,7 +1009,7 @@ export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
   readonly supportedApps: readonly AppId[] = ["peon", "friends", "ntwrk"];
 
   private resolveLinkedInBase(env: Record<string, string | undefined>): string {
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/social/linkedin`;
     }
@@ -1008,7 +1017,7 @@ export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
   }
 
   private resolveApolloBase(env: Record<string, string | undefined>): string {
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/apollo/api/v1`;
     }
