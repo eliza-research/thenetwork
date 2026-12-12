@@ -331,7 +331,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
   if (skills.length) d.skills = skills;
 
-  const titleHit = /(?:(?:post(?:ing)?|create)\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for|\s*:)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)\s*(?:an?\s+)?(?!(?:need|looking|seeking|hiring)\b)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t.replace(GIG_REFUSED_MODE, ","));
+  const titleHit = /(?:(?:post(?:ing)?|create)\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for|\s*:)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)\s*(?:an?\s+)?(?!(?:need|looking|seeking|hiring|in|at|near|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t.replace(GIG_REFUSED_MODE, ","));
   if (titleHit) {
     const raw = titleHit[1]!.trim();
     if (raw.length >= 2) d.title = raw.toLowerCase();
