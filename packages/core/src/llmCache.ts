@@ -1,4 +1,5 @@
 import type { Clock } from "./clock.ts";
+import { hasDeadline } from "./generated/chatRetry.ts";
 import { LLMError, type ChatMessage, type ChatOptions, type LLM } from "./llm.ts";
 
 const SHA256_K = new Uint32Array([
@@ -73,6 +74,7 @@ export type CachedLLM = LLM & {
 
 const DEFAULT_MAX_ENTRIES = 512;
 const DEFAULT_TTL_MS = 15 * 60_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: ChatOptions): string {
   const payload = JSON.stringify([
@@ -90,7 +92,8 @@ export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: Chat
 }
 
 function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal, deadlineMs?: number): Promise<T> {
-  if (!signal && deadlineMs === undefined) return promise;
+  const timed = deadlineMs !== undefined && Number.isFinite(deadlineMs) && hasDeadline(true, deadlineMs);
+  if (!signal && !timed) return promise;
   if (signal?.aborted) {
     return Promise.reject(new LLMError("aborted", "llm cache call aborted by caller"));
   }
@@ -104,19 +107,16 @@ function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal, deadlineM
       cleanup();
       reject(new LLMError("aborted", "llm cache call aborted by caller"));
     };
-    if (deadlineMs !== undefined) {
-      // A coalesced joiner's deadline is its own: the shared call carries the
-      // originator's options, so race the joiner's deadline here instead of
-      // waiting for the originator's call to settle.
-      timer = setTimeout(
-        () => {
-          cleanup();
-          reject(
-            new LLMError("deadline", `llm cache call exceeded its ${deadlineMs}ms deadline while coalesced`),
-          );
-        },
-        Math.max(0, deadlineMs),
-      );
+    if (timed) {
+      const expire = () => {
+        cleanup();
+        reject(new LLMError("deadline", `llm cache call exceeded its ${deadlineMs}ms deadline while coalesced`));
+      };
+      const schedule = (left: number) => {
+        const delay = Math.min(left, MAX_TIMER_DELAY_MS);
+        timer = setTimeout(left > delay ? () => schedule(left - delay) : expire, delay);
+      };
+      schedule(Math.ceil(deadlineMs));
     }
     signal?.addEventListener("abort", onAbort, { once: true });
     promise.then(
@@ -206,7 +206,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
         });
 
       inFlight.set(key, run);
-      return awaitWithSignal(run, chatOpts?.signal, chatOpts?.deadlineMs);
+      return awaitWithSignal(run, chatOpts?.signal);
     },
 
     cacheStats(): LLMCacheStats {
