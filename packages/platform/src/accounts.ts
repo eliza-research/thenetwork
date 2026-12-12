@@ -258,6 +258,7 @@ const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
 const attributionPiiLike = (value: string): boolean =>
   ATTRIBUTION_EMAIL_RE.test(value) || (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some(run => run.replace(/\D/g, "").length >= 10);
 const SAFE_LANDING_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,127}$/;
+const REFERRER_HOST_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*(?::(\d{1,5}))?$/;
 
 export function parseAttribution(raw: unknown): SignupAttribution | undefined | "invalid" {
   if (raw === undefined || raw === null) return undefined;
@@ -269,8 +270,12 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     if (typeof v !== "string") return "invalid";
     const trimmed = v.trim();
     if (!trimmed) continue;
-    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
+    if (trimmed.length > 128 || /[\u0000-\u001f\u007f]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
     if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes(".."))) return "invalid";
+    if (k === "referrerHost") {
+      const host = REFERRER_HOST_RE.exec(trimmed);
+      if (!host || (host[1] !== undefined && Number(host[1]) > 65535)) return "invalid";
+    }
     out[k as keyof SignupAttribution] = trimmed;
   }
   if (!out.qrCode && out.qrBatch) out.qrCode = out.qrBatch;
