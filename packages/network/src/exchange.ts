@@ -340,7 +340,7 @@ function inferCityAndNeighborhood(text: string, defaultCity: City): { city: City
 }
 
 export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): ExchangeParseResult {
-  const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
+  const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ").replace(/[‘’]/g, "'");
   if (!raw) return { kind: "none" };
 
   const command = raw
