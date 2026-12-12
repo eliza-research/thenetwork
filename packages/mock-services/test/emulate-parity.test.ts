@@ -62,16 +62,45 @@ function makeCanonicalCapture(
   };
 }
 
+function standaloneTarget(fleet: TwinFleet, service: string, route: string, capture: CapturedExchange) {
+  switch (service) {
+    case "public-events":
+      return { origin: fleet.publicEvents.server.origin, route: new URL(capture.request.url).pathname };
+    case "cf-access":
+      return { origin: fleet.cfAccess.server.origin, route: new URL(fleet.cfAccess.certsUrl).pathname };
+    case "surplus":
+      return { origin: fleet.llm.surplus.origin, route: "/v1/chat/completions", token: fleet.llm.surplusApiKey };
+    case "openai":
+      return { origin: fleet.llm.openai.origin, route: "/v1/models", token: fleet.llm.openaiApiKey };
+    case "turnstile": {
+      const body = capture.request.body;
+      if (!body || typeof body !== "object") throw new Error("Turnstile requires a request body");
+      return { origin: fleet.turnstile.server.origin, route, body: { ...body, secret: fleet.turnstile.defaultSecret } };
+    }
+    case "workers-ai":
+      return {
+        origin: fleet.workersAi.server.origin,
+        route: route.replace(/^\/cf\//, "/").replace(":accountId", fleet.workersAi.accountId),
+        token: fleet.workersAi.token,
+      };
+    default:
+      return { origin: fleet.externalRecs.server.origin, route };
+  }
+}
+
 describe("vibestack/emulate control plane, namespace isolation, bug fixes, and parity contracts", () => {
   let mock: MockServicesServer;
+  let standalone: TwinFleet;
   let clock: SimClock;
 
   beforeAll(async () => {
     clock = new SimClock(Date.UTC(2026, 11, 1, 12, 0, 0));
     mock = await startMockServices({ port: 0, clock, seed: 42 });
+    standalone = await TwinFleet.start({ clock });
   });
 
   afterAll(async () => {
+    await standalone?.stop();
     await mock?.stop(true);
   });
 
@@ -101,20 +130,32 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         const [method, route] = endpoint.split(" ");
         expect(method).toBe(capture.request.method);
         if (!route?.startsWith("/")) throw new Error(`Invalid saved route for ${entry.service}`);
-        const parity = await verifyEmulatorParity({
-          realCapture: capture,
-          emulatorOrigin: mock.url,
-          path: route.replace(":accountId", "test-account") + query,
-          headers: { authorization: "Bearer twin-local", "content-type": "application/json" },
-          fetchImpl: async (input, init) => {
-            const response = await fetch(input, { ...init, redirect: "manual" });
-            if (response.status !== 303 || method !== "GET") return response;
-            const target = new URL(response.headers.get("location")!, response.url);
-            expect(target.origin).toBe(new URL(mock.url).origin);
-            return fetch(target, { ...init, redirect: "error" });
-          },
-        });
-        expect.soft(parity.issues, endpoint).toEqual([]);
+        const targets = [
+          { origin: mock.url, route: route.replace(":accountId", "test-account") },
+          ...(entry.files.some(file => file.startsWith("test/twins/services/"))
+            ? [standaloneTarget(standalone, entry.service, route, capture)] : []),
+        ];
+        for (const target of targets) {
+          const token = "token" in target ? target.token : "twin-local";
+          const parity = await verifyEmulatorParity({
+            realCapture: capture,
+            emulatorOrigin: target.origin,
+            path: target.route + query,
+            ...("body" in target ? { body: target.body } : {}),
+            headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+            fetchImpl: async (input, init) => {
+              const response = await fetch(input, { ...init, redirect: "manual" });
+              if (response.status !== 303 || method !== "GET") return response;
+              const location = response.headers.get("location");
+              if (!location) throw new Error("Redirect without a location");
+              const next = new URL(location, response.url);
+              expect(next.origin).toBe(target.origin);
+              return fetch(next, { ...init, redirect: "error" });
+            },
+          });
+          const server = target.origin === mock.url ? "mounted" : "standalone";
+          expect.soft(parity.issues, `${server} ${endpoint}`).toEqual([]);
+        }
       }
     }
   });

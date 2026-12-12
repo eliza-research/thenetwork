@@ -622,7 +622,7 @@ const CITY_VENUES: Record<string, Array<{ name: string; neighborhood: string; ad
   ],
 };
 
-function buildCityOpenDataRows(
+export function buildCityOpenDataRows(
   city: string,
   limit: number,
   nowMs: number,
