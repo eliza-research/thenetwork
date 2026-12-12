@@ -340,7 +340,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (r.targetCity !== null && r.targetCity !== undefined) {
     if (typeof r.targetCity !== "string") throw new Error("bad_target_city");
     const cleaned = r.targetCity.trim();
-    if (cleaned.length > 60 || (cleaned.length > 0 && !/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(cleaned))) {
+    if (cleaned.length > 60 || (cleaned.length > 0 && !/^\p{L}[\p{L}\p{M} .'-]{1,59}$/u.test(cleaned))) {
       throw new Error("bad_target_city");
     }
     if (cleaned) targetCity = cleaned;
