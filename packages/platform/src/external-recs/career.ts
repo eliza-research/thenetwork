@@ -282,13 +282,31 @@ function parseDollarToken(raw: string, suffix: string | undefined): number | und
 }
 
 function compensationUnit(unit: string | undefined): string {
-  const u = (unit ?? "").toLowerCase();
-  return u === "hr" ? "hour" : u === "mo" ? "month" : u === "yr" ? "year" : u;
+  const u = (unit ?? "").toLowerCase().replace(/\s+/g, " ");
+  if (u === "hr" || u === "hourly") return "hour";
+  if (u === "daily") return "day";
+  if (u === "wk" || u === "weekly") return "week";
+  if (u === "every two weeks" || u === "every 2 weeks") return "biweekly";
+  if (u === "mo" || u === "monthly") return "month";
+  if (u === "yr" || u === "yearly" || u === "annually" || u === "annum") return "year";
+  return u;
+}
+
+// A pay period after an amount: "/week", "per week", "weekly", "every two weeks".
+const COMP_UNIT = String.raw`(?:\s*(?:\/|\bper\s+|\s+)(hr|hour|hourly|day|daily|wk|week|weekly|biweekly|every\s+(?:two|2)\s+weeks|mo|month|monthly|yr|year|yearly|annually|annum)\b)?`;
+
+/** Monthly cents for a salary-like amount: annual /12, weekly x52/12, biweekly x26/12. */
+function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
+  if (unit === "week") return Math.round((dollars * 100 * 52) / 12);
+  if (unit === "biweekly") return Math.round((dollars * 100 * 26) / 12);
+  const isAnnual = unit === "year"
+    || (unit !== "hour" && unit !== "day" && unit !== "month" && impliedAnnual);
+  return isAnnual ? Math.round((dollars * 100) / 12) : Math.round(dollars * 100);
 }
 
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+  const rangeRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
   const rangeMatch = rangeRe.exec(text);
   let midpointDollars: number | undefined;
   let unit = "";
@@ -306,25 +324,20 @@ export function parseCompensationCents(text: string): number | undefined {
       impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+    const singleRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
     const singleMatch = singleRe.exec(text);
     if (singleMatch) {
       const suffix = singleMatch[2]?.toLowerCase();
       const val = parseDollarToken(singleMatch[1]!, suffix);
       if (val !== undefined) {
         midpointDollars = val;
-        unit = (singleMatch[3] ?? "").toLowerCase();
+        unit = compensationUnit(singleMatch[3]);
         impliedK = Boolean(suffix);
       }
     }
   }
   if (midpointDollars === undefined || midpointDollars <= 0) return undefined;
-  const isHourlyOrDaily = unit === "hr" || unit === "hour" || unit === "day";
-  const isMonthly = unit === "mo" || unit === "month";
-  const isAnnual = unit === "yr" || unit === "year" || (!isHourlyOrDaily && !isMonthly && (impliedK || midpointDollars >= 30_000));
-  const rawCents = isAnnual
-    ? Math.round((midpointDollars * 100) / 12)
-    : Math.round(midpointDollars * 100);
+  const rawCents = monthlyCompCents(midpointDollars, unit, impliedK || midpointDollars >= 30_000);
   if (!Number.isFinite(rawCents) || rawCents <= 0 || rawCents > MAX_EXTERNAL_GIG_PRICE_CENTS) return undefined;
   return rawCents;
 }
@@ -353,6 +366,18 @@ function extractDepartmentName(job: Record<string, unknown>, categories?: { team
   return "";
 }
 
+/** Monthly cents for a structured salary interval ("1Y", "per-year-salary", "1W", "per-week-salary"). */
+function structuredCompCents(midDollars: number, interval: string): number {
+  const unit = /biweek|every\s+(?:two|2)\s+weeks?|(?:^|[^a-z])2w(?:[^a-z]|$)/.test(interval) ? "biweekly"
+    : /week|(?:^|[^a-z])1w(?:[^a-z]|$)/.test(interval) ? "week"
+    : /month|(?:^|[^a-z])1m(?:[^a-z]|$)/.test(interval) ? "month"
+    : /hour|(?:^|[^a-z])1h(?:[^a-z]|$)/.test(interval) ? "hour"
+    : /day|(?:^|[^a-z])1d(?:[^a-z]|$)/.test(interval) ? "day"
+    : /year|(?:^|[^a-z])1y(?:[^a-z]|$)/.test(interval) ? "year"
+    : "";
+  return monthlyCompCents(midDollars, unit, midDollars >= 30_000);
+}
+
 function extractAshbyCompCents(job: Record<string, unknown>, compSummary: string, bodyText: string): number | undefined {
   const fromSummary = parseCompensationCents(compSummary);
   if (fromSummary !== undefined) return fromSummary;
@@ -373,8 +398,7 @@ function extractAshbyCompCents(job: Record<string, unknown>, compSummary: string
     const maxVal = typeof item.maxValue === "number" && Number.isFinite(item.maxValue) ? item.maxValue : undefined;
     if (minVal === undefined && maxVal === undefined) continue;
     const mid = minVal !== undefined && maxVal !== undefined ? (minVal + maxVal) / 2 : (minVal ?? maxVal)!;
-    const isAnnual = interval.includes("year") || (!interval.includes("hour") && !interval.includes("month") && mid >= 30_000);
-    const cents = isAnnual ? Math.round((mid * 100) / 12) : Math.round(mid * 100);
+    const cents = structuredCompCents(mid, interval);
     if (cents > 0 && cents <= MAX_EXTERNAL_GIG_PRICE_CENTS) return cents;
   }
   return parseCompensationCents(bodyText);
@@ -392,8 +416,7 @@ function extractLeverSalaryCents(job: Record<string, unknown>, bodyText: string)
       if (minVal !== undefined || maxVal !== undefined) {
         const mid = minVal !== undefined && maxVal !== undefined ? (minVal + maxVal) / 2 : (minVal ?? maxVal)!;
         const interval = typeof sr.interval === "string" ? sr.interval.trim().toLowerCase() : "";
-        const isAnnual = interval.includes("year") || (!interval.includes("hour") && !interval.includes("month") && mid >= 30_000);
-        const cents = isAnnual ? Math.round((mid * 100) / 12) : Math.round(mid * 100);
+        const cents = structuredCompCents(mid, interval);
         if (cents > 0 && cents <= MAX_EXTERNAL_GIG_PRICE_CENTS) return cents;
       }
     }
