@@ -235,8 +235,11 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   };
   const firstUnit = toUnit(range[3] ?? range[4] ?? range[5]);
   const secondUnit = toUnit(range[8] ?? range[9] ?? range[10]);
+  // "hourly rate $50" states the unit before the amount, like "$50 hourly" after it.
+  const leadUnit = toUnit(/\b(hourly|daily|fixed|flat)\s+rate\s*(?:is\s*)?(?:of\s*)?:?\s*$/i.exec(text.slice(0, range.index))?.[1]);
   if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
-  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? "fixed";
+  if (leadUnit && (firstUnit ?? secondUnit) && leadUnit !== (firstUnit ?? secondUnit)) return { conflict: true };
+  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? leadUnit ?? "fixed";
   return { unit, minCents: lo, maxCents: hi };
 }
 
