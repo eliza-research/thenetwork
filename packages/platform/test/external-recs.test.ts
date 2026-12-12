@@ -2451,12 +2451,37 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
   test("structured annual salaries below $30k still convert to monthly priceCents (Adzuna + YC)", async () => {
     const ctxBase = {
+
+  test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
+    const liveEntries = {
+      entries: [
+        {
+          event: {
+            api_id: "evt-live-1",
+            name: "Rooftop Board Games",
+            url: "https://lu.ma/rooftop-board-games",
+            start_at: "2026-11-20T23:00:00Z",
+            geo_address_info: { city: "New York", full_address: "Williamsburg, New York" },
+          },
+        },
+      ],
+    };
+    const fetchImpl: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("cal-deleted")) return jsonResponse({ error: "not found" }, 404);
+      if (url.includes("cal-garbled")) return textResponse("<html>not json</html>");
+      if (url.includes("cal-empty")) return jsonResponse({ entries: [] });
+      return jsonResponse(liveEntries);
+    };
+    const ctx = {
       clock: new SimClock(START_MS),
       allowLiveNetwork: true,
       timeoutMs: 5_000,
       maxResponseBytes: 512 * 1024,
       userAgent: "TestAgent/1.0",
       env: {},
+
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-garbled,cal-live" },
       fetchImpl,
     };
     const query = {
@@ -2564,5 +2589,39 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
     expect(ycRes.ok).toBe(true);
     expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
+
+    const res = await new LumaEventsProvider().fetchCandidates(query, ctx);
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
+
+    // When every configured calendar fails, the failure is still reported,
+    // not hidden as an empty success.
+    const allDead = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted" },
+    });
+    expect(allDead.ok).toBe(false);
+    expect(allDead.candidates).toEqual([]);
+    expect(allDead.errorReason).toBe("luma_http_404");
+
+    // A dead calendar before a live-but-empty one is still a successful
+    // read, not the dead calendar's failure.
+    const deadThenEmpty = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-empty" },
+    });
+    expect(deadThenEmpty.ok).toBe(true);
+    expect(deadThenEmpty.candidates).toEqual([]);
+    expect(deadThenEmpty.status).toBe(200);
+
+    // A dead calendar after a live one keeps the live events and a
+    // success status, not the dead calendar's 404.
+    const liveThenDead = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-live,cal-deleted" },
+    });
+    expect(liveThenDead.ok).toBe(true);
+    expect(liveThenDead.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
+    expect(liveThenDead.status).toBe(200);
   });
 });
