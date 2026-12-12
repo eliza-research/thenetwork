@@ -848,10 +848,20 @@ export async function handleJobsRequest(
     }
     const body = await parseJsonBody(req);
     const next = strField(body, "status", "interview");
-    if (next === "applied" || next === "screening" || next === "interview" || next === "hired" || next === "rejected") {
-      rec.status = next;
-      rec.updatedAtMs = nowMs;
+    if (next !== "applied" && next !== "screening" && next !== "interview" && next !== "hired" && next !== "rejected") {
+      return { service: "jobs", response: jsonResponse({ ok: false, error: "invalid_status", status: next }, 400) };
     }
+    if ((rec.status === "hired" || rec.status === "rejected") && next !== rec.status) {
+      return {
+        service: "jobs",
+        response: jsonResponse(
+          { ok: false, error: "application_already_decided", status: rec.status, appId },
+          409,
+        ),
+      };
+    }
+    rec.status = next;
+    rec.updatedAtMs = nowMs;
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "application.stage_changed", {
       platform,
       application: rec,
