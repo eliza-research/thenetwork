@@ -446,6 +446,10 @@ test("a question, history or third-person estimate cannot trigger a named relay"
   world.clock.set(meetingAt - 10 * MINUTE);
   const mark = world.mark();
   for (const [index, body] of [
+    "Don't share my ETA 10 min",
+    'She said "ETA 10 min"',
+    "ETA 10 min, right?",
+    "Pizza ETA 10 min",
     "Don’t tell anyone I’m running a bit late",
     "She is running a bit late",
     "I was running a bit late",
