@@ -10,6 +10,9 @@ test("no rush reads as a flexible turnaround", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr, no rush").turnaround).toBe("flexible");
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr, whenever works").turnaround).toBe("flexible");
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr, not ASAP, no rush").turnaround).toBe("flexible");
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr, isn't ASAP, no rush").turnaround).toBe("flexible");
+  expect(parseGigPosting("need a mover, don't need it ASAP, no rush").turnaround).toBe("flexible");
+  expect(parseGigPosting("need a mover, do not need ASAP, no rush").turnaround).toBe("flexible");
 });
 
 test("existing turnarounds are unchanged", () => {

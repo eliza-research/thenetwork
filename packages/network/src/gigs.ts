@@ -328,7 +328,7 @@ function gigWorkTiming(text: string, timing: RegExp): boolean {
     const before = text.slice(0, hit.index)
       .replace(/\s+(?:\$|usd\s*)?[\d,.]+(?:\s+(?:usd|dollars?))?(?:\s*(?:\/\s*(?:hr|hour|day)|(?:per|an?)\s+(?:hr|hour|day)|daily|hourly|flat|total|fixed))?\s*$/i, "");
     const after = text.slice(hit.index + hit[0].length);
-    if (/\b(?:not|never|no|without|pay(?:s|ing|ment)?|paid|payout|deposit|reply|respond|confirm|call|email|text|rsvp|apply)(?:\s+(?:due|needed|required|is|will be|you|me|us|need for|to be)){0,2}\s*$/i.test(before)) continue;
+    if (/(?:\b(?:not|never|no|without|isn['’]?t|aren['’]?t|pay(?:s|ing|ment)?|paid|payout|deposit|reply|respond|confirm|call|email|text|rsvp|apply)(?:\s+(?:due|needed|required|is|will be|you|me|us|need for|to be)){0,2}|\b(?:don['’]?t|do not|doesn['’]?t|does not)\s+need(?:\s+(?:it|this|that))?)\s*$/i.test(before)) continue;
     if (/^\s+(?:(?:(?:on|for|with)\s+(?:the\s+)?)?(?:pay(?:ment)?|payout|deposit|reply|response|confirmation)|ago|weekly|(?:a|per|each) week|(?:(?:is )?not|isn't) (?:necessary|needed|required))\b/i.test(after)) continue;
     return true;
   }
