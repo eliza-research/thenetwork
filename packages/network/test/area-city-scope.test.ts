@@ -55,4 +55,8 @@ describe("extractTargetCity", () => {
     expect(extractTargetCity("I moved to Chicago")).toBeUndefined();
     expect(extractTargetCity("any events in Austin")).toBe("Austin");
   });
+  it("skips a city whose move is negated in its own clause", () => {
+    expect(extractTargetCity("I moved to Chicago, but I'm not moving to Austin.")).toBeUndefined();
+    expect(extractProfile("I moved to Chicago, but I'm not moving to Austin.").targetCity).toBeUndefined();
+  });
 });

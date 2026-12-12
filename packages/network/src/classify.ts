@@ -1232,8 +1232,10 @@ export function extractTargetCity(body: string): string | undefined {
     /\b(?:new\s+to|new\s+in|visiting)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
     /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
   ];
+  const lower = body.replace(/[\s\S]/gu, ch => { const l = ch.toLowerCase(); return l.length === ch.length ? l : ch; });
   for (const rx of patterns) {
     for (const m of body.matchAll(rx)) {
+      if (negatedAt(lower, m.index, m[0].length)) continue;
       const candidate = m[1]!.trim();
       const low = candidate.toLowerCase();
       if (TARGET_CITY_STOP.has(low)) continue;
