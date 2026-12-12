@@ -174,7 +174,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
       const pending = inFlight.get(key);
       if (pending) {
         coalesced += 1;
-        return awaitWithSignal(pending, chatOpts?.signal);
+        return awaitWithSignal(pending, chatOpts?.signal, chatOpts?.deadlineMs);
       }
 
       misses += 1;
@@ -206,7 +206,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
         });
 
       inFlight.set(key, run);
-      return awaitWithSignal(run, chatOpts?.signal);
+      return awaitWithSignal(run, chatOpts?.signal, chatOpts?.deadlineMs);
     },
 
     cacheStats(): LLMCacheStats {
