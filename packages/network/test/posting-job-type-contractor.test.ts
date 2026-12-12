@@ -12,6 +12,10 @@ test("existing job types and refusals are unchanged", () => {
   expect(parsePosting("We're hiring a data analyst, contract, $90k-$120k, remote").jobType).toBe("contract");
   expect(parsePosting("We're hiring a data analyst, full-time, $90k-$120k, remote").jobType).toBe("full_time");
   expect(parsePosting("We're hiring a data analyst, not a contractor, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, not an independent contractor, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, isn't a contractor, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring data analysts, aren't contractors, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, not a contractor, contract-to-hire, $90k-$120k, remote").jobType).toBe("contract");
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").jobType).toBeUndefined();
 });
 
@@ -28,4 +32,5 @@ test("declined contractors and colleagues are not the manager's advertised emplo
   }
   expect(parsePosting("Hiring an editor, contractor, not fulltime").jobType).toBe("contract");
   expect(postingReplyQualified("Yes, non-contractor", { jobType: "contract" })).toBe(true);
+  expect(postingReplyQualified("Yes, isn't a contractor", { jobType: "contract" })).toBe(true);
 });
