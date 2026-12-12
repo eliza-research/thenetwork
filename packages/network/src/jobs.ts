@@ -80,7 +80,7 @@ const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
 const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5], [new RegExp(String.raw`\b${NEW_GRAD}\b`, "i"), 1]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
 function refusedRole(role: string): RegExp {
-  return new RegExp(String.raw`\b(?:(?:no|not|never|non)[- ]+(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role}(?: (?:workers?|staff|employees?|people))? (?:(?:are|is) )?not (?:allowed|accepted|considered|eligible|wanted|needed))\b`, "gi");
+  return new RegExp(String.raw`\b(?:(?:(?:no|not|never|non)[- ]+|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role}(?: (?:workers?|staff|employees?|people))? (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|wanted|needed))\b`, "gi");
 }
 const CONTRACT_ROLE = "(?:(?:independent )?contract(?:[- ]to[- ]hire|ors?)?|freelanc(?:e|ers?)|temporary|fixed[- ]term)";
 const CONTRACT_TYPE = new RegExp(String.raw`\b${CONTRACT_ROLE}\b(?! (?:visa|housing|accommodation|relocation|work permit|sponsorship|schedule|office|location)\b)`, "i");
@@ -178,10 +178,19 @@ function updatePosting(t: string): RegExpExecArray | undefined {
   return hasJobField ? update : undefined;
 }
 
+const CLOSE_REFUSAL =
+  /\b(?:don'?t|do\s+not|never)(?:\s+(?:close|take\s+down|remove|cancel|delete)\b|(?:\s+do(?:\s+(?:it|that|this))?)?(?:[,\s]+(?:please|thanks|thank\s+you))?\s*[.!?]*\s*$)|\bnever\s*mind\b|\bkeep\s+(?:it|this|that|the\s+post)\s+open\b/i;
+
+function closePosting(t: string): RegExpExecArray | undefined {
+  const close = CLOSE_POSTING.exec(t);
+  if (!close || CLOSE_REFUSAL.test(t)) return undefined;
+  return close;
+}
+
 function filledPosting(t: string): RegExpExecArray | undefined {
   const filled = FILLED_POSTING.exec(t);
   if (!filled) return undefined;
-  if (/\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
+  if (CLOSE_REFUSAL.test(t) || /\?\s*$/.test(t.trim())
     || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
   return filled;
 }
@@ -200,7 +209,7 @@ function isBareHiringPost(t: string): boolean {
 /** A text that starts, updates or closes a job post (a posting command). */
 export function isPostingCommand(body: string): boolean {
   const t = commandText(body);
-  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || CLOSE_POSTING.test(t) || filledPosting(t) !== undefined;
+  return START_POSTING.test(t) || isBareHiringPost(t) || updatePosting(t) !== undefined || closePosting(t) !== undefined || filledPosting(t) !== undefined;
 }
 
 // The location immediately named for a work mode takes priority over unrelated places.
@@ -426,7 +435,7 @@ export function postingReplyQualified(body: string, draft: PostingDraft, open: r
   if (draft.jobType === "contract" && t.search(REFUSED_CONTRACT) >= 0) return true;
   if (draft.jobType === "internship" && t.search(REFUSED_INTERN) >= 0) return true;
   if (draft.seniority === 1 && t.search(REFUSED_NEW_GRAD) >= 0) return true;
-  if (draft.close && namedPostings(t, open).some(p => p.id !== draft.id)) return true;
+  if (draft.close && (CLOSE_REFUSAL.test(t) || namedPostings(t, open).some(p => p.id !== draft.id))) return true;
   let stripped = t.replace(BENIGN_POSTING_CONFIRM, " ");
   if (!draft.close) {
     stripped = stripped.replace(REFUSED_MODE, " ");
@@ -472,7 +481,7 @@ export function readPostingText(body: string, ctx: {
 }): IntakeStep | undefined {
   const t = commandText(body);
   const update = updatePosting(t);
-  const close = CLOSE_POSTING.exec(t);
+  const close = closePosting(t);
   let filled = filledPosting(t);
   if (filled && !close && !/^\s*we\s+/i.test(t)) {
     const open = ctx.postings.filter(p => p.active);
@@ -489,6 +498,7 @@ export function readPostingText(body: string, ctx: {
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
 
+  if (pending?.close && CLOSE_REFUSAL.test(t)) return { text: POSTING_COPY.dropped, ready: false };
   if (close || filled || pending?.close) {
     const open = ctx.postings.filter(p => p.active);
     if (!open.length) return { text: POSTING_COPY.nothingToClose, ready: false };
