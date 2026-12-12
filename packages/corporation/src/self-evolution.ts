@@ -565,7 +565,10 @@ export class SelfEvolutionEngine {
       };
     }
 
-    const minorSignalCount = Math.max(0, Math.trunc(input.minorSignalCount ?? 0));
+    // Math.max(0, NaN) is NaN and NaN > 0 is false, so a non-finite count read as "zero
+    // minor signals". An unknown count is not a clean count: fail closed.
+    const minorSignalCount = Number.isFinite(input.minorSignalCount ?? 0)
+      ? Math.max(0, Math.trunc(input.minorSignalCount ?? 0)) : 1;
     if (minorSignalCount > 0) {
       return {
         ok: false,
@@ -575,7 +578,8 @@ export class SelfEvolutionEngine {
     }
 
     const detectedPii = countSignalPiiMatches([input.topic, input.summary, ...(input.samples ?? [])]);
-    const piiFieldCount = Math.max(0, Math.trunc(input.piiFieldCount ?? 0)) + detectedPii;
+    const piiFieldCount = (Number.isFinite(input.piiFieldCount ?? 0)
+      ? Math.max(0, Math.trunc(input.piiFieldCount ?? 0)) : 1) + detectedPii;
     if (piiFieldCount > 0) {
       return {
         ok: false,
@@ -585,7 +589,7 @@ export class SelfEvolutionEngine {
     }
 
     const k = Math.trunc(input.clusterSize);
-    if (k < minClusterWantK) {
+    if (!Number.isSafeInteger(k) || k < minClusterWantK) {
       return {
         ok: false,
         code: "CLUSTER_K_TOO_SMALL",
