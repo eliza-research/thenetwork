@@ -388,10 +388,16 @@ export class ApprovedDocumentDataRoomCopilot {
 }
 
 function normalizeSuppressionKey(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9@+]+/g, "");
+  const trimmed = value.trim().toLowerCase();
+  // The same NANP number written +1 (212) 555-0101, 1-212-555-0101 and 212-555-0101 must
+  // land on one suppression key; punctuation stripping alone left three different keys,
+  // so an opt-out recorded in one form did not block outreach in another.
+  if (/^\+?[\d\s().-]+$/.test(trimmed)) {
+    const digits = trimmed.replace(/\D/g, "");
+    if (digits.length === 10) return `+1${digits}`;
+    if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  }
+  return trimmed.replace(/[^a-z0-9@+]+/g, "");
 }
 
 export interface VideoTranscriptEntry {
