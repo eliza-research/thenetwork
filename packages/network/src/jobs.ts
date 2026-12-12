@@ -257,7 +257,7 @@ export function parsePosting(body: string): PostingDraft {
   if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
   else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
-  else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
+  else if (/\bintern(?:ship)?s?\b/i.test(roleText.replace(/\b(?:no|not|never|non)[- ]+(?:an?\s+)?intern(?:ship)?s?\b/gi, " "))) d.jobType = "internship";
   const zoneText = t
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
     .replace(/\b(?:utc|gmt)\s*[+−-]\s*(\d+(?:[:.]\d+)?)/gi, (_, offset: string) => /^00?(?::?00)?$/.test(offset) ? "UTC" : " ");
