@@ -1,7 +1,7 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
 import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
-import { readOpeningCount, SPELLED_COUNT } from "./jobs.ts";
+import { SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
 import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
 import {
   GIG_CATEGORIES,
@@ -15,7 +15,6 @@ import {
   type GigTurnaround,
 } from "../../engine/src/packs/business/schema.ts";
 import { knownAreaTerms, resolveKnownArea } from "./extract.ts";
-import { readWorkMode } from "./jobs.ts";
 
 export interface GigPosting {
   id: string;
@@ -172,7 +171,7 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 }
 
 const GIG_SLOT_NOUN = `(?:spots?|slots?|people|helpers?|staff|${COUNTED_GIG_ROLE})`;
-const SPELLED_GIG_SLOTS = new RegExp(String.raw`\b(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
+const SPELLED_GIG_SLOTS = new RegExp(String.raw`(?<![\w.$/–—-])(?<!\b(?:several|few|many|some|multiple)\s+)(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
 const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,|\$\s*)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
 
 function normalizeGigSlots(text: string): string {
@@ -279,7 +278,7 @@ function gigPrivateHome(text: string): boolean | undefined {
 }
 
 export function parseGigPosting(body: string): GigPostingDraft {
-  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim());
+  const t = normalizeWorkMode(normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim()));
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
   if (rate && "conflict" in rate) {
@@ -332,7 +331,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   }
   if (skills.length) d.skills = skills;
 
-  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t);
+  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t.replace(GIG_REFUSED_MODE, ","));
   if (titleHit) {
     const raw = titleHit[1]!.trim();
     if (raw.length >= 2) d.title = raw.toLowerCase();

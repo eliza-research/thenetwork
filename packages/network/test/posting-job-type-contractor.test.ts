@@ -15,6 +15,10 @@ test("existing job types and refusals are unchanged", () => {
   expect(parsePosting("We're hiring a data analyst, not an independent contractor, $90k-$120k, remote").jobType).toBeUndefined();
   expect(parsePosting("We're hiring a data analyst, isn't a contractor, $90k-$120k, remote").jobType).toBeUndefined();
   expect(parsePosting("We're hiring data analysts, aren't contractors, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, don't want contractors, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, won't hire contractors, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, don't accept contractors, $90k-$120k, remote").jobType).toBeUndefined();
+  expect(parsePosting("We're hiring a data analyst, contractors not available, $90k-$120k, remote").jobType).toBeUndefined();
   expect(parsePosting("We're hiring a data analyst, not a contractor, contract-to-hire, $90k-$120k, remote").jobType).toBe("contract");
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote").jobType).toBeUndefined();
 });
