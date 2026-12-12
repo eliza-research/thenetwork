@@ -445,6 +445,16 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseGigPosting("post a gig for a mural $500000 fixed in Williamsburg").rateMinCents).toBe(50_000_000);
     expect(parseGigPosting("post a gig for a mural $100,000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
     expect(parseGigPosting("post a gig for a mural $50-$100 fixed in Williamsburg").rateMaxCents).toBe(10_000);
+});
+
+test("parseGigPosting does not invent slots or a rate from malformed numbers", () => {
+  expect(parseGigPosting("post a gig for movers in Brooklyn, 2.5 spots, $50/hr").slots).toBeUndefined();
+  expect(parseGigPosting("post a gig for movers in Brooklyn, 2 spots, $50/hr").slots).toBe(2);
+  expect(parseGigPosting("need a mover in Brooklyn, $50.999/hr").rateMinCents).toBeUndefined();
+  expect(parseGigPosting("need a mover in Brooklyn, $1,2345 fixed").rateMinCents).toBeUndefined();
+  expect(parseGigPosting("need a mover in Brooklyn, $50.99/hr"))
+    .toMatchObject({ rateUnit: "hourly", rateMinCents: 5099, rateMaxCents: 5099 });
+  expect(parseGigPosting("need a photographer in Brooklyn $1.5k fixed").rateMinCents).toBe(150_000);
   });
 
   test("an over-cap parsed gig rate is refused instead of posting at a truncated value", () => {
