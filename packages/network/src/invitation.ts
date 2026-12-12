@@ -58,7 +58,7 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
 // decade is a duration unit like a year ("a decade", "half a decade"): a long
 // friendship stated in words is the same evidence as its digits, and a compound
 // must read whole rather than as its unit ("twenty-five" is 25, never "five").
-const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
+const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
 const inviteDuration = new RegExp(
   String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?)(?:\s+and\s+(?:a\s+half|a\s+quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(day|week|month|year|decade)s?(\s+and\s+a\s+half)?\b`,
   "i",
@@ -115,9 +115,10 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const unitMonths = durationPerMonth[duration[2]!.toLowerCase()]!;
   const before = text.slice(0, duration.index!);
   const rest = text.slice(duration.index! + duration[0].length);
-  const lowered = /\b(?:less than|fewer than|under|below|almost|nearly|not quite|not even|not yet|just under|shy of|short of)\s*$/i.test(before)
+  const bound = /(?:(\bno|\bnot|n['’]t)\s+)?\b(?:(?:less|fewer)\s+than|(?:just\s+)?under|below|(?:shy|short)\s+of)(?:\s+a)?\s*$/i.exec(before);
+  const lowered = bound ? !bound[1] : /\b(?:almost|nearly|not\s+(?:quite|even|yet))(?:\s+a)?\s*$/i.test(before)
     || (/^\s+yet\b/i.test(rest) && /(?:\bnot\b|n['’]t\b)[^.!?;,]*$/i.test(before));
-  const wholeMonths = (total: number) => Math.floor(total - (lowered ? 1e-6 : 0));
+  const wholeMonths = (total: number) => lowered ? Math.max(0, Math.ceil(total) - 1) : Math.floor(total);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
   const secondBare = secondWithUnit === null
     ? (/^\s*,?\s*and\s+(a\s+quarter|three\s+quarters?|half)(?:\s+of)?(?:\s+an?)?(?:\s+(day|week|month|year|decade)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)

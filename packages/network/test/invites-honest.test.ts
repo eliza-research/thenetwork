@@ -49,6 +49,14 @@ test("inviteVouchEvidence reads a duration stated as under its amount below that
   expect(inviteVouchEvidence("almost a year, close")).toEqual({ durationMonths: 11, depth: "well" });
   expect(inviteVouchEvidence("a month, close")).toEqual({ durationMonths: 1, depth: "well" });
   expect(inviteVouchEvidence("more than a month, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("less than 0 months, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("less than zero months, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("not less than a month, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("no fewer than 30 days, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("it isn't under a year, close")).toEqual({ durationMonths: 12, depth: "well" });
+  expect(inviteVouchEvidence("less than a couple of months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("almost one and a quarter months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("less than 3 weeks and 9 days, close")).toEqual({ durationMonths: 0, depth: "well" });
 });
 
 test("a withheld join receipt rides the next real reply once, after restart and a fresh consent check", async () => {
