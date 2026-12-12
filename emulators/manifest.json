@@ -455,7 +455,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "fd8602ae6888c5d789275d083dc6a0a2730bf553398e6c77bab6b2daad0c6bd2"
+      "contractHash": "60f4c1dc41c0b4fa9329c21dedc321c3374a0fe1c25fff184f53f9ff0e0b3cba"
     },
     {
       "service": "dub",
@@ -843,7 +843,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "fd8602ae6888c5d789275d083dc6a0a2730bf553398e6c77bab6b2daad0c6bd2"
+      "contractHash": "60f4c1dc41c0b4fa9329c21dedc321c3374a0fe1c25fff184f53f9ff0e0b3cba"
     },
     {
       "service": "kling",
@@ -907,7 +907,7 @@
         "packages/mock-services/src/web/professional.ts"
       ],
       "status": "unverified",
-      "contractHash": "9fee4d45daed4c087130d4d34f61955f7bfe265aad142707ee2d12fd0b2156f3"
+      "contractHash": "aef24283718aa15ec907350fa79295a8a08efd0bbcedcab8820f30d426a0f805"
     },
     {
       "service": "lob",
@@ -1237,7 +1237,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "00412db57a3c38de5c0ba0b08ac28be1649df9b9ac4145f5a5c213e9d1457620"
+      "contractHash": "664864118c80a7adec26d4f066ce7d9311035c1d8408342a03ef1f9092187895"
     },
     {
       "service": "rentahuman",
@@ -1447,7 +1447,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "312c3fd75e20f661ff237d206f1820ec723af9cdd4a349e4e8ee9d44976bdc98"
+      "contractHash": "462db2bb15675b883dc5ac06d82a53de0ef15d0b089f00da6ab3402b643863fd"
     },
     {
       "service": "tremendous",
@@ -1669,7 +1669,7 @@
         "packages/mock-services/src/web/professional.ts"
       ],
       "status": "unverified",
-      "contractHash": "ed2fe0b13038146395b7751c1d8f02f05b4922df6d02ff8df8448ffb6b56cba9"
+      "contractHash": "a4f50cf6339124e83e0d0bc16653c08c044cc1a99f2b90176c9bb592529bc4d4"
     },
     {
       "service": "ycombinator",
@@ -1737,7 +1737,7 @@
         "packages/mock-services/src/services/social.ts"
       ],
       "status": "verified",
-      "contractHash": "fce7c3b47182f4ceab0cfb1ca12e79d1fc6b900242664af46cdaaf12278ef917",
+      "contractHash": "f022cd1509a879a47e57cd4c633204aa4427a6329eb50fca4d06c4b405e50c61",
       "verifiedAt": "2026-12-12T06:50:21.799Z",
       "verifiedEndpoints": [
         "GET /discovery/youtube-rss"
