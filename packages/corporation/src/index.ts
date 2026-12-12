@@ -2,6 +2,7 @@ import { DAY, RealClock, type Clock } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
 import type { TrajectoryKeyRing, TrajectorySpan } from "../../core/src/trajectory/types.ts";
+import type { CostApp, CostLedger, CostSink } from "../../network/service/cost.ts";
 import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import { ComputePoolEngine, computeProofOfWorkDigest, type ComputeTier } from "./compute-pool.ts";
 import { DemandExchangeEngine } from "./demand-exchange.ts";
@@ -56,6 +57,9 @@ export interface AutonomousCorporationOptions {
   carrierChecker?: PhoneCarrierChecker;
   keyRing?: TrajectoryKeyRing;
   flywheelMasterKey?: string;
+  costSink?: CostSink;
+  costLedger?: CostLedger;
+  costApp?: CostApp;
 }
 
 export interface DaySponsorshipEvent {
@@ -356,6 +360,9 @@ export class AutonomousCorporation {
       clock: this.clock,
       ageAuthority: this.ageAuthority,
       leakGuard: this.leakGuard,
+      costSink: opts.costSink,
+      costLedger: opts.costLedger,
+      costApp: opts.costApp,
     });
     this.selfEvolution = new SelfEvolutionEngine({
       clock: this.clock,

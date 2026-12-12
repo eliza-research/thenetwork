@@ -2211,23 +2211,28 @@
     },
     "spec/corpVideoOutreach.md": {
       "@document": [
-        "f338cda0e99a"
+        "b166e19224d1"
       ],
       "## Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates": [
-        "3e3edaff8f16"
+        "b5b241b309d8"
       ],
       "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates / Scheduling enforces adult B2B, sponsor, or opt-in consent, bars AI 506(b) outreach, and requires 506(c) accreditation": [
         "b4c000ab4db0",
-        "62dfdda92068",
+        "fb8945a152f9",
         "7c89a67a7dd8"
       ],
-      "## Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, gate recording pre-buffer on two-party consent, and cap call spend": [
-        "978e6f42f154"
+      "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates / Investor data-room copilot is strictly read-only over explicit approved documents and obeys 506(b) and 506(c) rules": [
+        "1dc266789cc8",
+        "075667ad85f8",
+        "27919d8e89c8"
       ],
-      "Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, gate recording pre-buffer on two-party consent, and cap call spend / Call connection requires verified upfront AI disclosure, recording buffer requires two-party consent, and spend stays within ceiling": [
-        "b393d102eb95",
-        "a78c71759e24",
-        "d4f54d8f1237"
+      "## Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, attach C2PA provenance, gate recording pre-buffer on two-party consent, and cap call spend": [
+        "32775a4f58a3"
+      ],
+      "Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, attach C2PA provenance, gate recording pre-buffer on two-party consent, and cap call spend / Call connection requires verified upfront AI disclosure and C2PA provenance, recording buffer requires two-party consent, and spend stays within ceiling": [
+        "2e8e40654275",
+        "5b6cf3b635f9",
+        "27919d8e89c8"
       ]
     },
     "spec/costLedger.md": {

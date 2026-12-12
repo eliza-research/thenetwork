@@ -13,6 +13,7 @@ const INITIAL_CALL: VideoCallSession = {
   recipientAdult: false,
   b2bOrOptIn: false,
   aiDisclosed: false,
+  c2paProvenanceAttached: false,
   twoPartyRecordingConsent: false,
   recordingBufferActive: false,
   spentCents: 0,
@@ -90,6 +91,7 @@ export const driver: Driver = {
         const res = engine.deliverDisclosure(
           slot.callId,
           event.disclosureNoticeValid ? DEFAULT_AI_DISCLOSURE_TEXT : "hi",
+          { disableC2pa: !event.c2paProvenanceValid },
         );
         return res.ok ? "accepted" : "refused";
       }
