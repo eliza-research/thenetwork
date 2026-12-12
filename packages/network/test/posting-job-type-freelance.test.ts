@@ -29,3 +29,11 @@ test("a collaborator, declined term or benefit never sets the job type", () => {
   expect(parsePosting("We're hiring temporary workers, $90k-$120k, remote").jobType).toBe("contract");
   expect(postingReplyQualified("Yes, not fixed term", { jobType: "contract" })).toBe(true);
 });
+
+test("bare contract-cue experience does not set the job type", () => {
+  for (const detail of ["freelance experience required", "temporary experience required",
+    "fixed-term experience required", "fixed term experience required", "freelancer experience required"]) {
+    expect(parsePosting("Hiring an editor, $90k-$120k, remote, " + detail).jobType, detail).toBeUndefined();
+  }
+  expect(parsePosting("Hiring a freelance editor, $90k-$120k, remote").jobType).toBe("contract");
+});
