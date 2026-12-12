@@ -79,7 +79,7 @@ const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
 function refusedRole(role: string): RegExp {
-  return new RegExp(String.raw`\b(?:(?:no|not|never|non)[- ]+(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:are|is) )?not (?:allowed|accepted|considered|eligible|wanted|needed))\b`, "gi");
+  return new RegExp(String.raw`\b(?:(?:(?:no|not|never|non)[- ]+|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|wanted|needed))\b`, "gi");
 }
 const REFUSED_CONTRACT = refusedRole("(?:independent )?contract(?:ors?)?");
 const REFUSED_INTERN = refusedRole("(?:(?:paid|unpaid|spring|summer|fall|winter) ){0,2}intern(?:ship)?s?");
