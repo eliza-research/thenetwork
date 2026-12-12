@@ -94,8 +94,8 @@ const UNAVAILABLE_MODES = new RegExp(
 
 export function normalizeWorkMode(text: string): string {
   return text
-    .replace(/\b(?:on site|office[- ]based|on[- ]premises)\b/gi, "onsite")
-    .replace(/\b(?:telecommut(?:e|ing)|work(?:ing)?[- ]from[- ]anywhere)\b/gi, "wfh")
+    .replace(/\b(?:on site|office[- ]based|on[- ]premises?|in[- ]person)\b/gi, "onsite")
+    .replace(/\b(?:telecommut(?:e|ing)|telework(?:ing)?|home[- ]based|work(?:ing)?[- ]from[- ]anywhere)\b/gi, "wfh")
     .replace(/\b(?:can['’]?t|can ?not|couldn['’]?t|won['’]?t|will not|not allowed to)(?: be able to)? (?:(?:work )?remotely|wfh)\b/gi, "not remote")
     .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote")
     .replace(UNAVAILABLE_MODES, "not $1");
