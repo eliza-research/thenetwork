@@ -3857,7 +3857,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               eventType === "invitation.accepted";
             const isInvitationAccepted = isConnectionAccepted;
             const isConnectionDeclined =
-              eventType === "connection_declined" || eventType === "connection.declined";
+              eventType === "connection_declined" ||
+              eventType === "connection.declined" ||
+              eventType === "invitation.declined";
             const isMinorSignal = classified.isMinor || (text.length > 0 && detectUnderageText(text).isMinor);
             const isOoo = classified.isOoo;
             const isHostile = classified.isHostileReport || isSpamReport;
@@ -3917,6 +3919,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   : "x";
 
             let breakerTripped = false;
+            let suppressedByHostileReport = false;
             if (isHostile) {
               const hostileOutcome = classified.hostileOutcome ?? "reported";
               await opts.store
@@ -3949,11 +3952,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                     platform,
                     email: senderEmail,
                     phoneE164: typeof payload.phone === "string" ? payload.phone : null,
-                    reason: isSpamReport ? "social_spam_report" : `social_${rawEvent || "reported"}`,
+                    reason: isMinorSignal
+                      ? "social_minor_signal"
+                      : isSpamReport
+                        ? "social_spam_report"
+                        : `social_${rawEvent || "reported"}`,
                     sourceChannel: platform,
-                    isMinor: false,
+                    isMinor: isMinorSignal,
                     markStopped: true,
                   });
+                }
+                if (isMinorSignal) {
+                  analytics.recordSafetyViolation("teen_violation");
                 }
                 await incrementBanditStopForCampaign({
                   campaignId,
@@ -3961,8 +3971,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   contactHashes: suppressHashes,
                 });
                 await compliance.persistState(opts.store).catch(() => undefined);
+                suppressedByHostileReport = true;
               }
-            } else if ((isStop || isMinorSignal || isSoftDecline) && hasValidHandle) {
+            }
+            if (!suppressedByHostileReport && (isStop || isMinorSignal || isSoftDecline) && hasValidHandle) {
               const reason = isMinorSignal
                 ? "social_minor_signal"
                 : isConnectionDeclined
@@ -3983,18 +3995,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 isMinor: isMinorSignal,
                 markStopped: true,
               });
-              await opts.store
-                .recordPlatformInteraction({
-                  campaignId,
-                  platform: storedSocialPlatform,
-                  channelAccountId: null,
-                  contactHash: interactionHash,
-                  direction: "inbound",
-                  interactionKind: isMinorSignal ? "minor_disclosure" : isSoftDecline ? "soft_decline" : "stop",
-                  reportRiskScore: isMinorSignal ? 100 : isStop ? 80 : 25,
-                  outcome: isSoftDecline ? "declined" : "stopped",
-                })
-                .catch(() => undefined);
+              if (!isHostile) {
+                await opts.store
+                  .recordPlatformInteraction({
+                    campaignId,
+                    platform: storedSocialPlatform,
+                    channelAccountId: null,
+                    contactHash: interactionHash,
+                    direction: "inbound",
+                    interactionKind: isMinorSignal ? "minor_disclosure" : isSoftDecline ? "soft_decline" : "stop",
+                    reportRiskScore: isMinorSignal ? 100 : isStop ? 80 : 25,
+                    outcome: isSoftDecline ? "declined" : "stopped",
+                  })
+                  .catch(() => undefined);
+              }
               if (isStop || isMinorSignal) {
                 compliance.recordHttpOutcome(`social:${platform}`, { ok: true, stopped: true });
               }
@@ -4009,7 +4023,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 });
               }
               await compliance.persistState(opts.store).catch(() => undefined);
-            } else if (isObjection) {
+            } else if (!isHostile && isObjection) {
               const rendered = renderSocialPlaybookReply("operator", "x", text);
               await opts.store
                 .recordPlatformInteraction({
@@ -4036,7 +4050,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   },
                 })
                 .catch(() => undefined);
-            } else if (!isOoo && (isPositive || text.length > 0)) {
+            } else if (!isHostile && !isOoo && (isPositive || text.length > 0)) {
               await opts.store
                 .recordPlatformInteraction({
                   campaignId,
