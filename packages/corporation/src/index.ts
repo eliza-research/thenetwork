@@ -329,6 +329,7 @@ export class AutonomousCorporation {
       rng: this.rng.fork("demand-exchange"),
       ageAuthority: this.ageAuthority,
       leakGuard: this.leakGuard,
+      treasury: this.treasury,
     });
     this.computePool = new ComputePoolEngine({
       clock: this.clock,

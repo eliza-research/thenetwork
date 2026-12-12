@@ -2068,6 +2068,23 @@
         "a1ef3c87cc9c",
         "1f1692dc23fc",
         "24b18d8cde59"
+      ],
+      "## Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability": [
+        "01a3093f1994"
+      ],
+      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties": [
+        "2a2f6940b78a",
+        "4c9eb3dc5da2"
+      ],
+      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails": [
+        "61abb6a66aaf",
+        "fa2e42c6651d",
+        "58984198c64d"
+      ],
+      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Rollout expansion requires holdout utility parity and bounded reliability calibration error": [
+        "bd8cfa6c6034",
+        "2bdeb1b70394",
+        "aa9286ff9477"
       ]
     },
     "spec/corpMissions.md": {

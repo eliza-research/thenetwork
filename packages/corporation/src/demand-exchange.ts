@@ -10,18 +10,33 @@ import {
   inHoldoutCohort,
   initial as initialDemandExchangeState,
   inv as demandExchangeInv,
+  maxAffiliateRateBps,
+  maxBookingCoverCents,
+  maxEscrowRateBps,
   maxMerchantDisputePct,
+  maxReliabilityCalibrationErrorPct,
   merchantBreachesQuality,
+  minAffiliateRateBps,
+  minBookingCoverCents,
+  minEscrowRateBps,
   minMerchantSatisfactionPct,
   minOrganicUtility,
+  minReliabilityHoldoutSamples,
   organicHoldoutPct,
+  passiveSettlementAllowed,
+  passiveSettlementFeeCents,
+  passiveSettlementRateValid,
+  rolloutExpansionAllowed,
   stage1DecisionWithBid,
   stage1OrganicAdmits,
+  stage2PrefersFirst,
+  stage2PrefersFirstWithCommission,
   step as stepDemandExchange,
   type DemandExchangeState,
   type Event as DemandExchangeEvent,
   type MerchantStatus,
   type OfferStage,
+  type PassiveSettlementRail,
 } from "../../core/src/generated/corpDemandExchange.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { Rng } from "../../core/src/rng.ts";
@@ -33,24 +48,164 @@ import {
   type CorpPaginationParams,
   type CorpRequestOptions,
 } from "./http.ts";
+import type { TreasuryEngine } from "./treasury.ts";
 
 export {
   absPercentDiff,
   demandExchangeInv,
   holdoutBucketValid,
   inHoldoutCohort,
+  maxAffiliateRateBps,
+  maxBookingCoverCents,
+  maxEscrowRateBps,
   maxMerchantDisputePct,
+  maxReliabilityCalibrationErrorPct,
   merchantBreachesQuality,
+  minAffiliateRateBps,
+  minBookingCoverCents,
+  minEscrowRateBps,
   minMerchantSatisfactionPct,
   minOrganicUtility,
+  minReliabilityHoldoutSamples,
   organicHoldoutPct,
+  passiveSettlementAllowed,
+  passiveSettlementFeeCents,
+  passiveSettlementRateValid,
+  rolloutExpansionAllowed,
   stage1DecisionWithBid,
   stage1OrganicAdmits,
+  stage2PrefersFirst,
+  stage2PrefersFirstWithCommission,
   type DemandExchangeEvent,
   type DemandExchangeState,
   type MerchantStatus,
   type OfferStage,
+  type PassiveSettlementRail,
 };
+
+export const DEFAULT_REFERRAL_DISCLOSURE_LABEL =
+  "Disclosed opt-in outcome-priced referral (ranked strictly on organic utility).";
+
+export type OrganicSourceKind = "public_venue" | "member_vouched_pro" | "municipal_open_catalog";
+
+export interface OrganicLocalIndexEntry {
+  candidateId: string;
+  city: string;
+  category: string;
+  name: string;
+  sourceKind: OrganicSourceKind;
+  summary: string;
+  /** Optional merchant link used only by passive post-selection settlement, never by Stage 1 or Stage 2. */
+  merchantId?: string;
+  organicQualityScore: number;
+  tags: readonly string[];
+  createdAtMs: number;
+}
+
+/** Payment-blind Stage 1/2 candidate DTO carrying zero bid, commission, or settlement terms. */
+export interface Stage1CandidateDto {
+  candidateId: string;
+  city: string;
+  category: string;
+  name: string;
+  sourceKind: OrganicSourceKind;
+  summary: string;
+  expectedUtility: number;
+  /** Used strictly so exact utility ties prefer unpaid organic (`false`) over monetized (`true`). */
+  isMonetized: boolean;
+}
+
+export interface CommercialSettlementContract {
+  candidateId: string;
+  merchantId: string;
+  rail: PassiveSettlementRail;
+  rateBps: number;
+  fixedCents: number;
+  antiBriberyTosAccepted: true;
+  updatedAtMs: number;
+}
+
+export interface RankedSelectionRecord {
+  selectionId: string;
+  city: string;
+  category?: string;
+  memberId?: string;
+  memberAge: number;
+  explicitAdultOptIn: boolean;
+  holdoutBucket: number;
+  holdoutCohort: boolean;
+  rankingCompleted: true;
+  stage1CandidateIds: readonly string[];
+  rankedCandidateIds: readonly string[];
+  selectedCandidate?: Stage1CandidateDto;
+  settled: boolean;
+  createdAtMs: number;
+}
+
+export interface PassiveSettlementRecord {
+  settlementId: string;
+  selectionId: string;
+  candidateId: string;
+  merchantId: string;
+  rail: PassiveSettlementRail;
+  rateBps: number;
+  fixedCents: number;
+  transactionAmountCents: number;
+  netRevenueCents: number;
+  disclosureLabel: string;
+  bookedToTreasury: boolean;
+  treasuryCashAfterCents?: number;
+  settledAtMs: number;
+}
+
+export interface ReliabilityObservationInput {
+  arm: "holdout" | "monetized";
+  predictedUtilityPct: number;
+  privateRatingPct: number;
+  repeatVisit?: boolean;
+  disputed?: boolean;
+  mutedOrBlocked?: boolean;
+  merchantId?: string;
+}
+
+export interface ReliabilityObservation {
+  arm: "holdout" | "monetized";
+  predictedUtilityPct: number;
+  privateRatingPct: number;
+  behavioralUtilityPct: number;
+  repeatVisit: boolean;
+  disputed: boolean;
+  mutedOrBlocked: boolean;
+  merchantId?: string;
+  atMs: number;
+}
+
+export interface ReliabilityDiagramBin {
+  label: string;
+  minUtilityPct: number;
+  maxUtilityPct: number;
+  holdoutCount: number;
+  holdoutMeanPredictedPct: number;
+  holdoutMeanActualPct: number;
+  holdoutCalibrationErrorPct: number;
+  monetizedCount: number;
+  monetizedMeanPredictedPct: number;
+  monetizedMeanActualPct: number;
+  monetizedCalibrationErrorPct: number;
+}
+
+export interface ReliabilityRolloutEvaluation {
+  rolloutExpansionAllowed: boolean;
+  blockReasons: readonly string[];
+  holdoutSamples: number;
+  monetizedSamples: number;
+  holdoutMeanUtilityPct: number;
+  monetizedMeanUtilityPct: number;
+  utilityDeltaPct: number;
+  maxBinCalibrationErrorPct: number;
+  bins: readonly ReliabilityDiagramBin[];
+  evaluatedAtMs: number;
+}
 
 export interface CalibrationSample {
   merchantId: string;
@@ -106,22 +261,33 @@ export interface DemandExchangeEngineOptions {
   rng?: Rng;
   ageAuthority?: AgeAuthority;
   leakGuard?: LeakGuard;
+  treasury?: TreasuryEngine;
 }
 
 export type DemandExchangeResult<T> =
   | ({ ok: true; state: DemandExchangeState } & T)
   | { ok: false; code: string; reason: string; state?: DemandExchangeState; leakReasons?: readonly string[] };
 
+export type DemandExchangeActionResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; code: string; reason: string; leakReasons?: readonly string[] };
+
 export class DemandExchangeEngine {
   private readonly clock: Clock;
   private readonly rng: Rng;
   private readonly ageAuthority: AgeAuthority;
   private readonly leakGuard: LeakGuard;
+  private readonly treasury?: TreasuryEngine;
   private readonly merchants = new Map<string, MerchantExchangeRecord>();
   private readonly offers = new Map<string, ManagedDemandOffer>();
   private readonly primaryOfferByMerchant = new Map<string, string>();
   private readonly pendingSettlements = new Map<string, PendingMerchantSettlement[]>();
   private readonly merchantCounts = new Map<string, { delivered: number; rated: number; satisfied: number; disputed: number }>();
+  private readonly organicIndex = new Map<string, OrganicLocalIndexEntry>();
+  private readonly settlementContracts = new Map<string, CommercialSettlementContract>();
+  private readonly selections = new Map<string, RankedSelectionRecord>();
+  private readonly passiveSettlements: PassiveSettlementRecord[] = [];
+  private readonly reliabilityObservations: ReliabilityObservation[] = [];
   private seq = 0;
 
   constructor(opts: DemandExchangeEngineOptions = {}) {
@@ -129,6 +295,7 @@ export class DemandExchangeEngine {
     this.rng = opts.rng ?? new Rng("corp-demand-exchange");
     this.ageAuthority = opts.ageAuthority ?? new AgeAuthority({ clock: this.clock });
     this.leakGuard = opts.leakGuard ?? new LeakGuard({ canaryShapes: true });
+    this.treasury = opts.treasury;
   }
 
   private nextId(prefix: string): string {
@@ -732,6 +899,665 @@ export class DemandExchangeEngine {
       sampleCount: samples.length,
       meanAbsDriftPct: Math.round((total / samples.length) * 100) / 100,
       maxDriftPct,
+    };
+  }
+
+  /**
+   * Indexes an unpaid organic local candidate (public venue, member-vouched pro, or open
+   * municipal catalog). Accepts zero commercial bid, commission, or settlement fields so Stage 1
+   * retrieval stays structurally free of paid-inclusion filters.
+   */
+  indexOrganicCandidate(input: {
+    candidateId?: string;
+    city: string;
+    category: string;
+    name: string;
+    sourceKind: OrganicSourceKind;
+    summary: string;
+    merchantId?: string;
+    organicQualityScore: number;
+    tags?: readonly string[];
+  }): DemandExchangeActionResult<{ entry: OrganicLocalIndexEntry }> {
+    const city = input.city.trim();
+    const category = input.category.trim();
+    const name = input.name.trim();
+    const summary = input.summary.trim();
+    if (!city || !category || !name || !summary) {
+      return {
+        ok: false,
+        code: "INVALID_ORGANIC_ENTRY",
+        reason: "Organic local index entries require non-empty city, category, name, and summary.",
+      };
+    }
+
+    const score = Math.trunc(input.organicQualityScore);
+    if (!Number.isSafeInteger(score) || score < 0 || score > 100) {
+      return {
+        ok: false,
+        code: "INVALID_ORGANIC_QUALITY",
+        reason: `Organic quality score (${input.organicQualityScore}) must be an integer in [0, 100].`,
+      };
+    }
+
+    const tags = (input.tags ?? []).map((t) => t.trim()).filter((t) => t.length > 0);
+    const leakText = [name, summary, ...tags].join(" | ");
+    const leakReasons = this.leakGuard.check(leakText);
+    if (leakReasons.length > 0) {
+      return {
+        ok: false,
+        code: "LEAK_BLOCKED",
+        reason: "Organic local index entry failed LeakGuard screening.",
+        leakReasons,
+      };
+    }
+
+    const explicitId = input.candidateId !== undefined ? input.candidateId.trim() : undefined;
+    if (explicitId !== undefined && explicitId.length === 0) {
+      return {
+        ok: false,
+        code: "INVALID_CANDIDATE_ID",
+        reason: "Candidate id must be non-empty when provided.",
+      };
+    }
+    if (explicitId !== undefined && this.organicIndex.has(explicitId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_CANDIDATE_ID",
+        reason: `Organic candidate '${explicitId}' is already indexed.`,
+      };
+    }
+
+    const candidateId = explicitId ?? this.nextFreeId("org_cand", (id) => this.organicIndex.has(id));
+    const entry: OrganicLocalIndexEntry = {
+      candidateId,
+      city,
+      category,
+      name,
+      sourceKind: input.sourceKind,
+      summary,
+      ...(input.merchantId?.trim() ? { merchantId: input.merchantId.trim() } : {}),
+      organicQualityScore: score,
+      tags,
+      createdAtMs: this.clock.now(),
+    };
+    this.organicIndex.set(candidateId, entry);
+    return { ok: true, entry: { ...entry, tags: [...entry.tags] } };
+  }
+
+  listOrganicIndex(filter?: { city?: string; category?: string }): OrganicLocalIndexEntry[] {
+    const cityNorm = filter?.city?.trim().toLowerCase();
+    const catNorm = filter?.category?.trim().toLowerCase();
+    return [...this.organicIndex.values()]
+      .filter((e) => {
+        if (cityNorm && e.city.toLowerCase() !== cityNorm) return false;
+        if (catNorm && e.category.toLowerCase() !== catNorm) return false;
+        return true;
+      })
+      .sort((a, b) => a.candidateId.localeCompare(b.candidateId))
+      .map((e) => ({ ...e, tags: [...e.tags] }));
+  }
+
+  /**
+   * Registers or updates passive post-selection settlement terms for a candidate that ALREADY
+   * exists in the unpaid organic local index. Paid merchants cannot buy inclusion into Stage 1,
+   * and changing commission rates never mutates Stage 1 retrieval or Stage 2 ranking.
+   */
+  registerSettlementContract(input: {
+    candidateId: string;
+    merchantId: string;
+    rail: PassiveSettlementRail;
+    rateBps?: number;
+    fixedCents?: number;
+    antiBriberyTosAccepted: boolean;
+  }): DemandExchangeActionResult<{ contract: CommercialSettlementContract }> {
+    const candidate = this.organicIndex.get(input.candidateId);
+    if (!candidate) {
+      return {
+        ok: false,
+        code: "CANDIDATE_NOT_IN_ORGANIC_INDEX",
+        reason: `Candidate '${input.candidateId}' is not in the unpaid organic local index; paid inclusion is prohibited.`,
+      };
+    }
+    const merchant = this.merchants.get(input.merchantId);
+    if (!merchant) {
+      return {
+        ok: false,
+        code: "MERCHANT_NOT_FOUND",
+        reason: `Unknown merchant '${input.merchantId}'.`,
+      };
+    }
+    if (!input.antiBriberyTosAccepted) {
+      return {
+        ok: false,
+        code: "ANTI_BRIBERY_TOS_REQUIRED",
+        reason: "Merchant must accept the anti-bribery TOS clause before registering passive settlement terms.",
+      };
+    }
+
+    const rateBps = Math.trunc(input.rateBps ?? 0);
+    const fixedCents = Math.trunc(input.fixedCents ?? 0);
+    if (
+      !Number.isSafeInteger(rateBps) ||
+      !Number.isSafeInteger(fixedCents) ||
+      !passiveSettlementRateValid(input.rail, rateBps, fixedCents)
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_SETTLEMENT_RATE",
+        reason: `Settlement terms (rail=${input.rail}, rateBps=${rateBps}, fixedCents=${fixedCents}) violate bounded rail limits.`,
+      };
+    }
+
+    const contract: CommercialSettlementContract = {
+      candidateId: candidate.candidateId,
+      merchantId: merchant.merchantId,
+      rail: input.rail,
+      rateBps,
+      fixedCents,
+      antiBriberyTosAccepted: true,
+      updatedAtMs: this.clock.now(),
+    };
+    this.settlementContracts.set(candidate.candidateId, contract);
+    return { ok: true, contract: { ...contract } };
+  }
+
+  getSettlementContract(candidateId: string): CommercialSettlementContract | undefined {
+    const c = this.settlementContracts.get(candidateId);
+    return c ? { ...c } : undefined;
+  }
+
+  /**
+   * Stage 1 organic-first bid-blind candidate retrieval.
+   * Pulls strictly from the unpaid organic local index with zero commercial filter or payment
+   * metadata; keeps only candidates clearing the bid-blind `stage1OrganicAdmits` floor (>= 78).
+   */
+  retrieveStage1Candidates(input: {
+    city: string;
+    category?: string;
+    utilityScorer?: (entry: Readonly<OrganicLocalIndexEntry>) => number;
+  }): Stage1CandidateDto[] {
+    const entries = this.listOrganicIndex({ city: input.city, category: input.category });
+    const admitted: Stage1CandidateDto[] = [];
+    for (const entry of entries) {
+      const frozenEntry = Object.freeze({ ...entry, tags: Object.freeze([...entry.tags]) });
+      const rawUtility = input.utilityScorer ? input.utilityScorer(frozenEntry) : entry.organicQualityScore;
+      const expectedUtility = Math.trunc(rawUtility);
+      if (!Number.isSafeInteger(expectedUtility) || !stage1OrganicAdmits(expectedUtility)) continue;
+      admitted.push({
+        candidateId: entry.candidateId,
+        city: entry.city,
+        category: entry.category,
+        name: entry.name,
+        sourceKind: entry.sourceKind,
+        summary: entry.summary,
+        expectedUtility,
+        // Payment-blind: Stage 1/2 NEVER reads commission rate, fixed fee, or rail.
+        isMonetized: this.settlementContracts.has(entry.candidateId),
+      });
+    }
+    return admitted;
+  }
+
+  /**
+   * Stage 2 bid-blind ranking with deterministic organic tie-breaking.
+   * Ranks Stage 1 candidates solely on predicted member utility via generated `stage2PrefersFirst`:
+   * commission rates are never read, and exact utility ties always select the unpaid organic option.
+   */
+  rankStage2Candidates(input: {
+    selectionId?: string;
+    city: string;
+    category?: string;
+    memberId?: string;
+    memberAge: number;
+    ageEvidence?: AgeEvidence;
+    explicitAdultOptIn?: boolean;
+    holdoutBucket?: number;
+    utilityScorer?: (entry: Readonly<OrganicLocalIndexEntry>) => number;
+  }): DemandExchangeActionResult<{
+    selection: RankedSelectionRecord;
+    stage1Candidates: Stage1CandidateDto[];
+    rankedCandidates: Stage1CandidateDto[];
+  }> {
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.memberId, statedAge: input.memberAge },
+      input.ageEvidence,
+      "Demand Exchange Stage 2 Ranking",
+    );
+    if (!ageCheck.ok) {
+      return { ok: false, code: ageCheck.code, reason: ageCheck.reason };
+    }
+
+    const holdoutBucket =
+      input.holdoutBucket !== undefined ? Math.trunc(input.holdoutBucket) : this.drawHoldoutBucket();
+    if (!holdoutBucketValid(holdoutBucket)) {
+      return {
+        ok: false,
+        code: "INVALID_HOLDOUT_BUCKET",
+        reason: `Holdout bucket (${holdoutBucket}) must be in [0, 99].`,
+      };
+    }
+
+    const explicitSelectionId = input.selectionId !== undefined ? input.selectionId.trim() : undefined;
+    if (explicitSelectionId !== undefined && explicitSelectionId.length === 0) {
+      return {
+        ok: false,
+        code: "INVALID_SELECTION_ID",
+        reason: "Selection id must be non-empty when provided.",
+      };
+    }
+    if (explicitSelectionId !== undefined && this.selections.has(explicitSelectionId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_SELECTION_ID",
+        reason: `Selection '${explicitSelectionId}' already exists.`,
+      };
+    }
+
+    const stage1Candidates = this.retrieveStage1Candidates({
+      city: input.city,
+      category: input.category,
+      utilityScorer: input.utilityScorer,
+    });
+
+    const rankedCandidates = [...stage1Candidates].sort((a, b) => {
+      if (stage2PrefersFirst(a.expectedUtility, a.isMonetized, b.expectedUtility, b.isMonetized)) {
+        return -1;
+      }
+      if (stage2PrefersFirst(b.expectedUtility, b.isMonetized, a.expectedUtility, a.isMonetized)) {
+        return 1;
+      }
+      return a.candidateId.localeCompare(b.candidateId);
+    });
+
+    const selectionId = explicitSelectionId ?? this.nextFreeId("dex_sel", (id) => this.selections.has(id));
+    const selectedCandidate = rankedCandidates[0] ? { ...rankedCandidates[0] } : undefined;
+    const selection: RankedSelectionRecord = {
+      selectionId,
+      city: input.city.trim(),
+      ...(input.category?.trim() ? { category: input.category.trim() } : {}),
+      ...(ageCheck.resolution.personId ? { memberId: ageCheck.resolution.personId } : {}),
+      memberAge: ageCheck.age,
+      explicitAdultOptIn: input.explicitAdultOptIn === true,
+      holdoutBucket,
+      holdoutCohort: inHoldoutCohort(holdoutBucket),
+      rankingCompleted: true,
+      stage1CandidateIds: stage1Candidates.map((c) => c.candidateId),
+      rankedCandidateIds: rankedCandidates.map((c) => c.candidateId),
+      ...(selectedCandidate ? { selectedCandidate } : {}),
+      settled: false,
+      createdAtMs: this.clock.now(),
+    };
+    this.selections.set(selectionId, selection);
+
+    return {
+      ok: true,
+      selection: {
+        ...selection,
+        stage1CandidateIds: [...selection.stage1CandidateIds],
+        rankedCandidateIds: [...selection.rankedCandidateIds],
+        ...(selection.selectedCandidate ? { selectedCandidate: { ...selection.selectedCandidate } } : {}),
+      },
+      stage1Candidates: stage1Candidates.map((c) => ({ ...c })),
+      rankedCandidates: rankedCandidates.map((c) => ({ ...c })),
+    };
+  }
+
+  getSelection(selectionId: string): RankedSelectionRecord | undefined {
+    const s = this.selections.get(selectionId);
+    if (!s) return undefined;
+    return {
+      ...s,
+      stage1CandidateIds: [...s.stage1CandidateIds],
+      rankedCandidateIds: [...s.rankedCandidateIds],
+      ...(s.selectedCandidate ? { selectedCandidate: { ...s.selectedCandidate } } : {}),
+    };
+  }
+
+  listPassiveSettlements(): readonly PassiveSettlementRecord[] {
+    return this.passiveSettlements.map((s) => ({ ...s }));
+  }
+
+  /**
+   * Passive post-selection settlement resolver.
+   * Executes ONLY after Stage 2 ranking completes (`selection.rankingCompleted === true`).
+   * Supports Stripe Connect escrow (3%-5%), partner booking covers ($1.00-$1.50), and disclosed
+   * affiliate referrals (4%-12%), booking net revenue directly into `TreasuryEngine`.
+   */
+  resolvePassiveSettlement(input: {
+    selectionId: string;
+    transactionAmountCents: number;
+    explicitAdultOptIn?: boolean;
+    memberAge?: number;
+    ageEvidence?: AgeEvidence;
+    disclosureLabel?: string;
+    activeMau?: number;
+    treasury?: TreasuryEngine;
+  }): DemandExchangeActionResult<{
+    settled: boolean;
+    reasonCode: string;
+    netRevenueCents: number;
+    disclosureLabel: string | null;
+    settlement?: PassiveSettlementRecord;
+  }> {
+    const selection = this.selections.get(input.selectionId);
+    if (!selection) {
+      return {
+        ok: false,
+        code: "RANKING_NOT_COMPLETED",
+        reason: `Selection '${input.selectionId}' does not exist; passive settlement runs only after Stage 2 ranking completes.`,
+      };
+    }
+    if (selection.settled) {
+      return {
+        ok: false,
+        code: "ALREADY_SETTLED",
+        reason: `Selection '${input.selectionId}' has already been settled.`,
+      };
+    }
+
+    const txCents = Math.trunc(input.transactionAmountCents);
+    if (!Number.isSafeInteger(txCents) || txCents < 0) {
+      return {
+        ok: false,
+        code: "INVALID_TRANSACTION_AMOUNT",
+        reason: "Transaction amount must be a non-negative whole number of cents.",
+      };
+    }
+
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: selection.memberId, statedAge: input.memberAge ?? selection.memberAge },
+      input.ageEvidence,
+      "Demand Exchange Passive Settlement",
+    );
+    if (!ageCheck.ok) {
+      return { ok: false, code: ageCheck.code, reason: ageCheck.reason };
+    }
+
+    if (!selection.selectedCandidate) {
+      return {
+        ok: true,
+        settled: false,
+        reasonCode: "NO_CANDIDATE_SELECTED",
+        netRevenueCents: 0,
+        disclosureLabel: null,
+      };
+    }
+
+    const contract = this.settlementContracts.get(selection.selectedCandidate.candidateId);
+    if (!contract) {
+      return {
+        ok: true,
+        settled: false,
+        reasonCode: "UNMONETIZED_ORGANIC_WINNER",
+        netRevenueCents: 0,
+        disclosureLabel: null,
+      };
+    }
+
+    if (selection.holdoutCohort) {
+      return {
+        ok: false,
+        code: "HOLDOUT_COHORT_BLOCKED",
+        reason: "10% permanent unmonetized holdout sessions never execute passive commercial settlement.",
+      };
+    }
+
+    const explicitOptIn = input.explicitAdultOptIn ?? selection.explicitAdultOptIn;
+    if (!explicitOptIn) {
+      return {
+        ok: false,
+        code: "OPT_IN_REQUIRED",
+        reason: "Explicit adult opt-in is required before passive referral settlement.",
+      };
+    }
+
+    const merchant = this.merchants.get(contract.merchantId);
+    if (!merchant) {
+      return {
+        ok: false,
+        code: "MERCHANT_NOT_FOUND",
+        reason: `Settlement merchant '${contract.merchantId}' is not registered.`,
+      };
+    }
+    if (merchant.state.merchantStatus === "MerchantQuarantined") {
+      return {
+        ok: false,
+        code: "MERCHANT_QUARANTINED",
+        reason: `Merchant '${contract.merchantId}' is quarantined and blocked from passive settlement.`,
+      };
+    }
+
+    const disclosureLabel = (input.disclosureLabel ?? DEFAULT_REFERRAL_DISCLOSURE_LABEL).trim();
+    const disclosureLower = disclosureLabel.toLowerCase();
+    const disclosedReferral =
+      disclosureLabel.length > 0 &&
+      disclosureLower.includes("disclosed") &&
+      disclosureLower.includes("opt-in") &&
+      disclosureLower.includes("referral");
+    if (!disclosedReferral) {
+      return {
+        ok: false,
+        code: "DISCLOSURE_REQUIRED",
+        reason: "Monetized passive settlement requires an explicit disclosed opt-in referral label.",
+      };
+    }
+    const leakReasons = this.leakGuard.check(disclosureLabel);
+    if (leakReasons.length > 0) {
+      return {
+        ok: false,
+        code: "LEAK_BLOCKED",
+        reason: "Referral disclosure label failed LeakGuard screening.",
+        leakReasons,
+      };
+    }
+
+    if (
+      !passiveSettlementAllowed(
+        ageCheck.age,
+        explicitOptIn,
+        selection.holdoutCohort,
+        selection.rankingCompleted,
+        merchant.state.merchantStatus,
+        disclosedReferral,
+        contract.rail,
+        contract.rateBps,
+        contract.fixedCents,
+      )
+    ) {
+      return {
+        ok: false,
+        code: "PASSIVE_SETTLEMENT_BLOCKED",
+        reason: "Passive settlement rejected by corpDemandExchange formal policy.",
+      };
+    }
+
+    const netRevenueCents = passiveSettlementFeeCents(contract.rail, txCents, contract.rateBps, contract.fixedCents);
+    const targetTreasury = input.treasury ?? this.treasury;
+    let bookedToTreasury = false;
+    let treasuryCashAfterCents: number | undefined;
+    if (targetTreasury && netRevenueCents > 0) {
+      const activeMau = Math.max(0, Math.trunc(input.activeMau ?? targetTreasury.getState().mauCount));
+      const booked = targetTreasury.meterCashflow(netRevenueCents, 0, activeMau);
+      if (!booked.ok) {
+        return {
+          ok: false,
+          code: "TREASURY_BOOKING_FAILED",
+          reason: `Treasury booking failed (${booked.code}): ${booked.reason}`,
+        };
+      }
+      bookedToTreasury = true;
+      treasuryCashAfterCents = booked.state.cashCents;
+    }
+
+    const settlement: PassiveSettlementRecord = {
+      settlementId: this.nextId("dex_set"),
+      selectionId: selection.selectionId,
+      candidateId: contract.candidateId,
+      merchantId: contract.merchantId,
+      rail: contract.rail,
+      rateBps: contract.rateBps,
+      fixedCents: contract.fixedCents,
+      transactionAmountCents: txCents,
+      netRevenueCents,
+      disclosureLabel,
+      bookedToTreasury,
+      ...(treasuryCashAfterCents !== undefined ? { treasuryCashAfterCents } : {}),
+      settledAtMs: this.clock.now(),
+    };
+    selection.settled = true;
+    this.passiveSettlements.push(settlement);
+
+    return {
+      ok: true,
+      settled: true,
+      reasonCode: "SETTLED",
+      netRevenueCents,
+      disclosureLabel,
+      settlement: { ...settlement },
+    };
+  }
+
+  /**
+   * Records a post-outcome observation for either the permanent 10% unmonetized holdout arm or
+   * the monetized arm, combining private post-outcome ratings with behavioral ground truth
+   * (repeat visits, disputes/refunds, mute/block actions) to defeat Goodhart gaming.
+   */
+  recordReliabilityObservation(
+    input: ReliabilityObservationInput,
+  ): DemandExchangeActionResult<{ observation: ReliabilityObservation }> {
+    const predicted = Math.trunc(input.predictedUtilityPct);
+    const rating = Math.trunc(input.privateRatingPct);
+    if (!Number.isSafeInteger(predicted) || predicted < 0 || predicted > 100) {
+      return {
+        ok: false,
+        code: "INVALID_PREDICTED_UTILITY",
+        reason: `Predicted utility (${input.predictedUtilityPct}) must be an integer in [0, 100].`,
+      };
+    }
+    if (!Number.isSafeInteger(rating) || rating < 0 || rating > 100) {
+      return {
+        ok: false,
+        code: "INVALID_PRIVATE_RATING",
+        reason: `Private rating (${input.privateRatingPct}) must be an integer in [0, 100].`,
+      };
+    }
+
+    const repeatVisit = input.repeatVisit === true;
+    const disputed = input.disputed === true;
+    const mutedOrBlocked = input.mutedOrBlocked === true;
+
+    let behavioralUtilityPct = rating;
+    if (disputed) {
+      behavioralUtilityPct = Math.min(behavioralUtilityPct, Math.max(0, behavioralUtilityPct - 40), 35);
+    }
+    if (mutedOrBlocked) {
+      behavioralUtilityPct = Math.max(0, behavioralUtilityPct - 30);
+    }
+    if (repeatVisit && !disputed && !mutedOrBlocked) {
+      behavioralUtilityPct = Math.min(100, behavioralUtilityPct + 5);
+    }
+
+    const observation: ReliabilityObservation = {
+      arm: input.arm,
+      predictedUtilityPct: predicted,
+      privateRatingPct: rating,
+      behavioralUtilityPct,
+      repeatVisit,
+      disputed,
+      mutedOrBlocked,
+      ...(input.merchantId ? { merchantId: input.merchantId } : {}),
+      atMs: this.clock.now(),
+    };
+    this.reliabilityObservations.push(observation);
+    return { ok: true, observation: { ...observation } };
+  }
+
+  /**
+   * Evaluates holdout-vs-monetized reliability diagrams and applies the formal
+   * `rolloutExpansionAllowed` gate, blocking rollout expansion whenever holdout shows utility
+   * degradation, sample counts are below floor, or calibration drift exceeds the ceiling.
+   */
+  evaluateReliabilityRolloutGate(): ReliabilityRolloutEvaluation {
+    const holdoutObs = this.reliabilityObservations.filter((o) => o.arm === "holdout");
+    const monetizedObs = this.reliabilityObservations.filter((o) => o.arm === "monetized");
+
+    const meanOf = (values: readonly number[]): number =>
+      values.length === 0 ? 0 : Math.round(values.reduce((acc, v) => acc + v, 0) / values.length);
+
+    const holdoutSamples = holdoutObs.length;
+    const monetizedSamples = monetizedObs.length;
+    const holdoutMeanUtilityPct = meanOf(holdoutObs.map((o) => o.behavioralUtilityPct));
+    const monetizedMeanUtilityPct = meanOf(monetizedObs.map((o) => o.behavioralUtilityPct));
+
+    const binDefs: ReadonlyArray<{ label: string; minUtilityPct: number; maxUtilityPct: number }> = [
+      { label: "78-84", minUtilityPct: 78, maxUtilityPct: 84 },
+      { label: "85-91", minUtilityPct: 85, maxUtilityPct: 91 },
+      { label: "92-100", minUtilityPct: 92, maxUtilityPct: 100 },
+    ];
+
+    let maxBinCalibrationErrorPct = 0;
+    const bins: ReliabilityDiagramBin[] = binDefs.map((def) => {
+      const hBin = holdoutObs.filter(
+        (o) => o.predictedUtilityPct >= def.minUtilityPct && o.predictedUtilityPct <= def.maxUtilityPct,
+      );
+      const mBin = monetizedObs.filter(
+        (o) => o.predictedUtilityPct >= def.minUtilityPct && o.predictedUtilityPct <= def.maxUtilityPct,
+      );
+      const hPred = meanOf(hBin.map((o) => o.predictedUtilityPct));
+      const hAct = meanOf(hBin.map((o) => o.behavioralUtilityPct));
+      const hErr = hBin.length > 0 ? absPercentDiff(hPred, hAct) : 0;
+
+      const mPred = meanOf(mBin.map((o) => o.predictedUtilityPct));
+      const mAct = meanOf(mBin.map((o) => o.behavioralUtilityPct));
+      const mErr = mBin.length > 0 ? absPercentDiff(mPred, mAct) : 0;
+
+      if (mBin.length > 0 && mErr > maxBinCalibrationErrorPct) {
+        maxBinCalibrationErrorPct = mErr;
+      }
+      return {
+        label: def.label,
+        minUtilityPct: def.minUtilityPct,
+        maxUtilityPct: def.maxUtilityPct,
+        holdoutCount: hBin.length,
+        holdoutMeanPredictedPct: hPred,
+        holdoutMeanActualPct: hAct,
+        holdoutCalibrationErrorPct: hErr,
+        monetizedCount: mBin.length,
+        monetizedMeanPredictedPct: mPred,
+        monetizedMeanActualPct: mAct,
+        monetizedCalibrationErrorPct: mErr,
+      };
+    });
+
+    const allowed = rolloutExpansionAllowed(
+      holdoutSamples,
+      monetizedSamples,
+      holdoutMeanUtilityPct,
+      monetizedMeanUtilityPct,
+      maxBinCalibrationErrorPct,
+    );
+
+    const blockReasons: string[] = [];
+    if (holdoutSamples < minReliabilityHoldoutSamples) blockReasons.push("INSUFFICIENT_HOLDOUT_SAMPLES");
+    if (monetizedSamples < minReliabilityHoldoutSamples) blockReasons.push("INSUFFICIENT_MONETIZED_SAMPLES");
+    if (holdoutSamples > 0 && monetizedSamples > 0 && monetizedMeanUtilityPct < holdoutMeanUtilityPct) {
+      blockReasons.push("HOLDOUT_UTILITY_DEGRADATION");
+    }
+    if (maxBinCalibrationErrorPct > maxReliabilityCalibrationErrorPct) {
+      blockReasons.push("CALIBRATION_ERROR_EXCEEDED");
+    }
+
+    return {
+      rolloutExpansionAllowed: allowed,
+      blockReasons,
+      holdoutSamples,
+      monetizedSamples,
+      holdoutMeanUtilityPct,
+      monetizedMeanUtilityPct,
+      utilityDeltaPct: monetizedMeanUtilityPct - holdoutMeanUtilityPct,
+      maxBinCalibrationErrorPct,
+      bins,
+      evaluatedAtMs: this.clock.now(),
     };
   }
 }

@@ -8,6 +8,8 @@ export type MerchantStatus = "MerchantActive" | "MerchantQuarantined";
 export type OfferStage = "OfferIdle" | "OfferStage1Passed" | "OfferDelivered";
 /** Story: Gate offers on bid-blind organic utility, protect the 10% holdout cohort, and exclude minors completely / Stage 1 organic admission is bid-blind at utility >= 78 for adults only, and 10% holdout members never receive commercial Stage-2 fills (spec/corpDemandExchange.md) */
 export interface DemandExchangeState { merchantStatus: MerchantStatus; stage: OfferStage; currentUtility: number; holdoutCohort: boolean; deliveredCount: number; ratedCount: number; satisfiedCount: number; disputedCount: number; simExpectedPct: number; actualResponsePct: number; calibrationDriftPct: number; minorDeliveries: number; holdoutDeliveries: number; holdoutSkippedCount: number }
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export type PassiveSettlementRail = "StripeConnectEscrow" | "PartnerBookingCover" | "DisclosedAffiliate";
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -26,6 +28,22 @@ export const maxMerchantDisputePct: number = 8;
 export const organicHoldoutPct: number = 10;
 /** Story: Gate offers on bid-blind organic utility, protect the 10% holdout cohort, and exclude minors completely / Stage 1 organic admission is bid-blind at utility >= 78 for adults only, and 10% holdout members never receive commercial Stage-2 fills (spec/corpDemandExchange.md) */
 export const initial: DemandExchangeState = { merchantStatus: "MerchantActive", stage: "OfferIdle", currentUtility: 0, holdoutCohort: false, deliveredCount: 0, ratedCount: 0, satisfiedCount: 0, disputedCount: 0, simExpectedPct: 0, actualResponsePct: 0, calibrationDriftPct: 0, minorDeliveries: 0, holdoutDeliveries: 0, holdoutSkippedCount: 0 };
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const minEscrowRateBps: number = 300;
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const maxEscrowRateBps: number = 500;
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const minBookingCoverCents: number = 100;
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const maxBookingCoverCents: number = 150;
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const minAffiliateRateBps: number = 400;
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const maxAffiliateRateBps: number = 1200;
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const minReliabilityHoldoutSamples: number = 10;
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) */
+export const maxReliabilityCalibrationErrorPct: number = 10;
 
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
@@ -240,6 +258,98 @@ export function sometimesMerchantQuarantined(ex: DemandExchangeState): boolean {
   return ex.merchantStatus === "MerchantQuarantined";
 }
 
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function stage2PrefersFirst(firstUtility: number, firstMonetized: boolean, secondUtility: number, secondMonetized: boolean): boolean {
+  return firstUtility > secondUtility || (firstUtility === secondUtility && !firstMonetized && secondMonetized);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function stage2PrefersFirstWithCommission(firstUtility: number, firstMonetized: boolean, firstCommissionBps: number, secondUtility: number, secondMonetized: boolean, secondCommissionBps: number): boolean {
+  return stage2PrefersFirst(firstUtility, firstMonetized, secondUtility, secondMonetized);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawStage2OrderCommissionInvariant(firstUtility: number, firstMonetized: boolean, firstCommissionBps: number, altFirstCommissionBps: number, secondUtility: number, secondMonetized: boolean, secondCommissionBps: number, altSecondCommissionBps: number): boolean {
+  //@ ensures \result === true
+  return stage2PrefersFirstWithCommission(firstUtility, firstMonetized, firstCommissionBps, secondUtility, secondMonetized, secondCommissionBps) === stage2PrefersFirstWithCommission(firstUtility, firstMonetized, altFirstCommissionBps, secondUtility, secondMonetized, altSecondCommissionBps);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawExactTiePrefersOrganic(tiedUtility: number): boolean {
+  //@ ensures \result === true
+  return stage2PrefersFirst(tiedUtility, false, tiedUtility, true) && !stage2PrefersFirst(tiedUtility, true, tiedUtility, false);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawHigherUtilityAlwaysPreferred(firstUtility: number, firstMonetized: boolean, secondUtility: number, secondMonetized: boolean): boolean {
+  //@ ensures \result === true
+  return !(firstUtility > secondUtility) || stage2PrefersFirst(firstUtility, firstMonetized, secondUtility, secondMonetized);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function passiveSettlementRateValid(rail: PassiveSettlementRail, rateBps: number, fixedCents: number): boolean {
+  return rail === "StripeConnectEscrow" ? rateBps >= minEscrowRateBps && rateBps <= maxEscrowRateBps && fixedCents === 0 : (rail === "PartnerBookingCover" ? rateBps === 0 && fixedCents >= minBookingCoverCents && fixedCents <= maxBookingCoverCents : rateBps >= minAffiliateRateBps && rateBps <= maxAffiliateRateBps && fixedCents === 0);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function passiveSettlementFeeCents(rail: PassiveSettlementRail, transactionAmountCents: number, rateBps: number, fixedCents: number): number {
+  return !passiveSettlementRateValid(rail, rateBps, fixedCents) || transactionAmountCents < 0 ? 0 : (rail === "PartnerBookingCover" ? fixedCents : quotient_corpDemandExchange(exact_corpDemandExchange(transactionAmountCents * rateBps), 10000));
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function passiveSettlementAllowed(memberAge: number, explicitOptIn: boolean, holdoutCohort: boolean, rankingCompleted: boolean, merchantStatus: MerchantStatus, disclosedReferral: boolean, rail: PassiveSettlementRail, rateBps: number, fixedCents: number): boolean {
+  return memberAge_matchableAge(memberAge) && explicitOptIn && !holdoutCohort && rankingCompleted && merchantStatus === "MerchantActive" && disclosedReferral && passiveSettlementRateValid(rail, rateBps, fixedCents);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawPassiveSettlementBlocksMinorsAndHoldout(memberAge: number, explicitOptIn: boolean, holdoutCohort: boolean, rankingCompleted: boolean, merchantStatus: MerchantStatus, disclosedReferral: boolean, rail: PassiveSettlementRail, rateBps: number, fixedCents: number): boolean {
+  //@ ensures \result === true
+  return !(memberAge < memberAge_adultAge || !explicitOptIn || holdoutCohort || !rankingCompleted || merchantStatus !== "MerchantActive" || !disclosedReferral) || !passiveSettlementAllowed(memberAge, explicitOptIn, holdoutCohort, rankingCompleted, merchantStatus, disclosedReferral, rail, rateBps, fixedCents);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawPassiveSettlementFeeNonNegative(rail: PassiveSettlementRail, transactionAmountCents: number, rateBps: number, fixedCents: number): boolean {
+  //@ ensures \result === true
+  return passiveSettlementFeeCents(rail, transactionAmountCents, rateBps, fixedCents) >= 0;
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Rollout expansion requires holdout utility parity and bounded reliability calibration error (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function rolloutExpansionAllowed(holdoutSamples: number, monetizedSamples: number, holdoutMeanUtilityPct: number, monetizedMeanUtilityPct: number, maxBinCalibrationErrorPct: number): boolean {
+  return holdoutSamples >= minReliabilityHoldoutSamples && monetizedSamples >= minReliabilityHoldoutSamples && holdoutMeanUtilityPct >= 0 && holdoutMeanUtilityPct <= 100 && monetizedMeanUtilityPct >= 0 && monetizedMeanUtilityPct <= 100 && monetizedMeanUtilityPct >= holdoutMeanUtilityPct && maxBinCalibrationErrorPct >= 0 && maxBinCalibrationErrorPct <= maxReliabilityCalibrationErrorPct;
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Rollout expansion requires holdout utility parity and bounded reliability calibration error (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawHoldoutUtilityDegradationBlocksRollout(holdoutSamples: number, monetizedSamples: number, holdoutMeanUtilityPct: number, monetizedMeanUtilityPct: number, maxBinCalibrationErrorPct: number): boolean {
+  //@ ensures \result === true
+  return !(monetizedMeanUtilityPct < holdoutMeanUtilityPct) || !rolloutExpansionAllowed(holdoutSamples, monetizedSamples, holdoutMeanUtilityPct, monetizedMeanUtilityPct, maxBinCalibrationErrorPct);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Rollout expansion requires holdout utility parity and bounded reliability calibration error (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawCalibrationErrorBlocksRollout(holdoutSamples: number, monetizedSamples: number, holdoutMeanUtilityPct: number, monetizedMeanUtilityPct: number, maxBinCalibrationErrorPct: number): boolean {
+  //@ ensures \result === true
+  return !(maxBinCalibrationErrorPct > maxReliabilityCalibrationErrorPct) || !rolloutExpansionAllowed(holdoutSamples, monetizedSamples, holdoutMeanUtilityPct, monetizedMeanUtilityPct, maxBinCalibrationErrorPct);
+}
+
+/** Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Rollout expansion requires holdout utility parity and bounded reliability calibration error (spec/corpDemandExchange.md) @throws {never} */
+//@ pure
+export function lawMinimumHoldoutSamplesRequired(holdoutSamples: number, monetizedSamples: number, holdoutMeanUtilityPct: number, monetizedMeanUtilityPct: number, maxBinCalibrationErrorPct: number): boolean {
+  //@ ensures \result === true
+  return !(holdoutSamples < minReliabilityHoldoutSamples || monetizedSamples < minReliabilityHoldoutSamples) || !rolloutExpansionAllowed(holdoutSamples, monetizedSamples, holdoutMeanUtilityPct, monetizedMeanUtilityPct, maxBinCalibrationErrorPct);
+}
+
 /** Do the rules allow this event in this state? @throws {never} */
 //@ pure
 export function enabled(current: DemandExchangeState, event: Event): boolean {
@@ -310,4 +420,12 @@ export function initialHolds(): DemandExchangeState {
 export function exact_corpDemandExchange(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);
   return n === 0 ? 0 : n;
+}
+
+/** Whole-number division as Quint does it: towards zero. */
+//@ pure
+export function quotient_corpDemandExchange(a: number, b: number): number {
+  //@ requires b !== 0
+  if (b === 0) throw new RangeError(`${a} cannot be divided by zero`);
+  return (a < 0 === b < 0 ? 1 : -1) * Math.floor(Math.abs(a) / Math.abs(b)) + 0;
 }
