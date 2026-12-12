@@ -236,9 +236,6 @@ function hasHousingOfferingCue(raw: string): boolean {
   return false;
 }
 
-// The $0 alternative sits outside the \b group: "$" is a non-word character,
-// so \b before it never matches after a space and "$0" listings read as paid.
-// The cents guard keeps sub-dollar prices ("$0.50") paid.
 const FREE_RE = /(?:\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b)|giving\s+away|curb\s+alert|no\s+charge)|\$\s*0(?:\.0{1,2})?(?!\.\d)\b)/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;

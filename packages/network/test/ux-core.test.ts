@@ -137,19 +137,21 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
     for (const text of ["list couch $0", "list couch $0.00", "list couch $ 0"]) {
       const result = parseExchangeCommand(text, ctx);
-      expect(result.kind).toBe("command");
-      if (result.kind === "command" && result.command.kind === "create") {
-        expect(result.command.draft.mode).toBe("free");
-        expect(result.command.draft.subCategory).toBe("items_free");
-        expect(result.command.draft.priceCents).toBe(0);
-      }
+      expect(result.kind, text).toBe("command");
+      if (result.kind !== "command") throw new Error(text);
+      expect(result.command.kind, text).toBe("create");
+      if (result.command.kind !== "create") throw new Error(text);
+      expect(result.command.draft.mode, text).toBe("free");
+      expect(result.command.draft.subCategory, text).toBe("items_free");
+      expect(result.command.draft.priceCents, text).toBe(0);
     }
     const stickers = parseExchangeCommand("sell stickers $0.50", ctx);
     expect(stickers.kind).toBe("command");
-    if (stickers.kind === "command" && stickers.command.kind === "create") {
-      expect(stickers.command.draft.mode).toBe("paid_in_person");
-      expect(stickers.command.draft.priceCents).toBe(50);
-    }
+    if (stickers.kind !== "command") throw new Error("sell stickers $0.50");
+    expect(stickers.command.kind).toBe("create");
+    if (stickers.command.kind !== "create") throw new Error("sell stickers $0.50");
+    expect(stickers.command.draft.mode).toBe("paid_in_person");
+    expect(stickers.command.draft.priceCents).toBe(50);
   });
 
   test("parseExchangeCommand reads selling gear as an item sale, not a rental", () => {
