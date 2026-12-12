@@ -118,7 +118,10 @@ export function cofounderFactTags(f: CofounderFacts): Pick<EntityTags, "offers" 
   if (rated(f.commitmentImportance) && f.commitment !== "CommitmentUnstated") seeks.push(`cofounder_commitment:${COMMITMENT_TAG[f.commitment]}`);
   if (rated(f.ideaImportance) && f.idea === "HasIdea") seeks.push("cofounder_idea:open");
   if (rated(f.ideaImportance) && f.idea === "OpenToIdea") seeks.push("cofounder_idea:has_idea");
+  if (rated(f.ideaImportance) && f.idea === "IdeaEither") seeks.push("cofounder_idea:has_idea", "cofounder_idea:open");
   if (rated(f.stageImportance) && f.stage !== "StageUnstated") seeks.push(`cofounder_stage:${STAGE_TAG[f.stage]}`);
-  if (rated(f.riskImportance) && f.risk !== "RiskUnstated") seeks.push(`cofounder_risk:${RISK_TAG[f.risk]}`);
+  if (rated(f.riskImportance) && f.risk === "BootstrappedRisk") seeks.push("cofounder_risk:bootstrapped", "cofounder_risk:either");
+  if (rated(f.riskImportance) && f.risk === "VentureScaleRisk") seeks.push("cofounder_risk:venture", "cofounder_risk:either");
+  if (rated(f.riskImportance) && f.risk === "EitherRisk") seeks.push("cofounder_risk:bootstrapped", "cofounder_risk:venture", "cofounder_risk:either");
   return { offers, seeks };
 }
