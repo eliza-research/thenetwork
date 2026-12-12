@@ -155,6 +155,18 @@ describe("slice query filter normalization", () => {
     expect(all.ok && all.query.filter).toEqual({ appId: "ntwrk" });
   });
 
+  it("refuses unsupported, duplicate, non-string and excess groupBy dimensions instead of silently changing the slice", () => {
+    for (const groupBy of [["planet"], ["city", "city"], ["city", "channel", "ageBand"], [42], "planet", 42]) {
+      expect(normalizeSliceQuery({ metric: "verified_signups", groupBy }, "ntwrk").ok).toBe(false);
+    }
+    const one = normalizeSliceQuery({ metric: "verified_signups", groupBy: " city " }, "ntwrk");
+    expect(one.ok && one.query.groupBy).toEqual(["city"]);
+    const none = normalizeSliceQuery({ metric: "verified_signups", groupBy: " none " }, "ntwrk");
+    expect(none.ok && none.query.groupBy).toEqual([]);
+    const two = normalizeSliceQuery({ metric: "verified_signups", groupBy: ["city", "entrySurface"] }, "ntwrk");
+    expect(two.ok && two.query.groupBy).toEqual(["city", "entrySurface"]);
+  });
+
   it("filters the requested surface and age band before suppressing a small group", () => {
     const engine = new AnalyticsEngine({ clock: new SimClock(DAY) });
     const events: FunnelEvent[] = [];

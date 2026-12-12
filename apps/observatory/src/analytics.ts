@@ -230,16 +230,27 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
   if (!VALID_METRICS.has(metricRaw as SliceMetric)) {
     return { ok: false, error: `unsupported metric "${metricRaw}"` };
   }
+  if (raw.groupBy !== undefined && !Array.isArray(raw.groupBy) && typeof raw.groupBy !== "string") {
+    return { ok: false, error: "unsupported groupBy" };
+  }
   const groupByRaw = Array.isArray(raw.groupBy)
     ? raw.groupBy
-    : typeof raw.groupBy === "string" && raw.groupBy.trim() && raw.groupBy !== "none"
+    : typeof raw.groupBy === "string" && raw.groupBy.trim() && raw.groupBy.trim() !== "none"
       ? [raw.groupBy.trim()]
       : [];
+  if (groupByRaw.length > 2) {
+    return { ok: false, error: "groupBy supports at most two dimensions" };
+  }
   const groupBy: SliceDimension[] = [];
   for (const item of groupByRaw) {
-    if (typeof item === "string" && VALID_DIMENSIONS.has(item as SliceDimension)) {
-      groupBy.push(item as SliceDimension);
+    const dimension = typeof item === "string" ? item.trim() : "";
+    if (!VALID_DIMENSIONS.has(dimension as SliceDimension)) {
+      return { ok: false, error: `unsupported groupBy dimension ${JSON.stringify(item)}` };
     }
+    if (groupBy.includes(dimension as SliceDimension)) {
+      return { ok: false, error: `duplicate groupBy dimension "${dimension}"` };
+    }
+    groupBy.push(dimension as SliceDimension);
   }
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
   const filter = analyticsDimensions(appId, key => rawFilter[key]);
@@ -249,7 +260,7 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
     ok: true,
     query: {
       metric: metricRaw as SliceMetric,
-      groupBy: groupBy.slice(0, 2),
+      groupBy,
       granularity: normalizeSliceGranularity(raw.granularity),
       filter,
     },
