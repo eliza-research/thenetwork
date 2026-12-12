@@ -168,11 +168,19 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
   }
   const q = cmd.query?.trim().toLowerCase() ?? "";
   if (!q) return { ok: false, reason: "not_found" };
-  const tokens = q.split(/\s+/).filter(t => t.length >= 2);
+  const tokens = q.split(/[^a-z0-9]+/).filter(t => t.length >= 2);
   if (!tokens.length) return { ok: false, reason: "not_found" };
+  // Whole words only (a trailing plural s/es aside): a substring match lets
+  // "close my car listing" close a "Cardboard boxes" listing, or "art" a
+  // "Party supplies" one, when it is the member's only listing.
   const matches = items.filter(item => {
-    const hay = `${item.title} ${item.subCategory.replace(/_/g, " ")}`.toLowerCase();
-    return tokens.every(tok => hay.includes(tok));
+    const words = new Set(
+      `${item.title} ${item.subCategory.replace(/_/g, " ")}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),
+    );
+    return tokens.every(tok =>
+      words.has(tok) || words.has(`${tok}s`) || words.has(`${tok}es`)
+      || (tok.endsWith("es") && words.has(tok.slice(0, -2)))
+      || (tok.endsWith("s") && words.has(tok.slice(0, -1))));
   });
   if (matches.length === 1) return { ok: true, item: matches[0]! };
   if (matches.length > 1) return { ok: false, reason: "ambiguous", matches };
