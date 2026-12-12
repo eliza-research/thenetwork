@@ -10,7 +10,7 @@
  * - GET  /mock/corp/compute-pool/ledger              Inspect payout ledger & contributor totals (supports limit/cursor pagination)
  */
 
-import { ADULT_AGE } from "@thenetwork/core";
+import { ADULT_AGE, MAX_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
   emitCorpWebhook,
@@ -179,6 +179,19 @@ export async function handleCorpComputePoolRequest(
         service: "corp_compute_pool",
         response: jsonResponse(errBody, 403),
         responseSummary: { code: "MINOR_WORKLOAD_PROHIBITED" },
+      };
+    }
+
+    // spec/corpComputePool.md: contributor aged 18 through 120.
+    if (typeof body.contributorAge === "number" && body.contributorAge > MAX_AGE) {
+      const reason = `Distributed compute pool requires a contributor age of ${MAX_AGE} or less.`;
+      st.rejectedAttempts.push({ code: "INVALID_CONTRIBUTOR_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_CONTRIBUTOR_AGE", error: reason };
+      idem.save(403, errBody);
+      return {
+        service: "corp_compute_pool",
+        response: jsonResponse(errBody, 403),
+        responseSummary: { code: "INVALID_CONTRIBUTOR_AGE" },
       };
     }
 
