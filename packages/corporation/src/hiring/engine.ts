@@ -84,6 +84,7 @@ const FORBIDDEN_DATING_SENDER_RE = /\b(slop\.date|brandslop|chadwick|sloane)\b/i
  * Uses pure deterministic UTC arithmetic from Clock timestamps.
  */
 export function countUtcBusinessDays(startMs: number, endMs: number): number {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 0;
   if (endMs <= startMs) return 0;
   const startDay = Math.floor(startMs / DAY);
   const endDay = Math.floor(endMs / DAY);
@@ -662,9 +663,11 @@ export class HiringComplianceEngine {
     }
 
     const businessDaysElapsed =
-      opts?.explicitBusinessDaysElapsed !== undefined
+      opts?.explicitBusinessDaysElapsed !== undefined && Number.isFinite(opts.explicitBusinessDaysElapsed)
         ? Math.trunc(opts.explicitBusinessDaysElapsed)
-        : countUtcBusinessDays(rec.noticeDeliveredAtMs, this.clock.now());
+        : opts?.explicitBusinessDaysElapsed !== undefined
+          ? 0
+          : countUtcBusinessDays(rec.noticeDeliveredAtMs, this.clock.now());
 
     if (businessDaysElapsed < minAedtNoticeBusinessDays) {
       return {
