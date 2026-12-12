@@ -27,6 +27,13 @@ describe("posting openings stated as a dozen", () => {
     }
   });
 
+  test("a couple dozen reads whole and an unsupported quantifier invents no count", () => {
+    expect(parsePosting("Hiring designers, a couple dozen openings").openings).toBe(24);
+    expect(parsePosting("We're hiring a couple dozen designers, $90k-$120k, remote")).toMatchObject({ openings: 24, title: "designers" });
+    expect(parsePosting("Hiring designers, several dozen openings").openings).toBeUndefined();
+    expect(parsePosting("Hiring designers, a few dozen openings").openings).toBeUndefined();
+  });
+
   test("digit and spelled opening controls are unchanged", () => {
     expect(parsePosting("We're hiring a data analyst, 2 openings, $90k-$120k, remote").openings).toBe(2);
     expect(parsePosting("We're hiring two data analysts, $90k-$120k, remote")).toMatchObject({ openings: 2, title: "data analysts" });
