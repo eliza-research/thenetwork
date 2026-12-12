@@ -35,7 +35,16 @@ const personalRelationships = {
   "flat mate": "roommate", workmate: "coworker", "work mate": "coworker", "work-mate": "coworker",
 } as const satisfies Record<string, InviteRelationship>;
 
-const namedVouch = /\b[Mm]y (?:(?:(?:older|younger|elder|little|big|baby|twin)[- ]|(?:step|half)[- ]?)(?=(?:sister|brother) ))?(best friend|close friend|old friend|childhood friend|good friend|dear friend|longtime friend|long-time friend|long time friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister-in-law|brother-in-law|mother-in-law|father-in-law|daughter-in-law|son-in-law|stepmother|stepfather|stepdaughter|stepson|granddaughter|grandson|grandparent|grandchild|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse|partner|girlfriend|boyfriend|fiancé|fiancée|fiance|fiancee) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
+const namedVouch = /\b[Mm]y (?:(?:(?:older|younger|elder|little|big|baby|twin)[- ]|(?:step|half)[- ]?)(?=(?:sister|brother) ))?(best friend|close friend|old friend|childhood friend|good friend|dear friend|longtime friend|long-time friend|long time friend|friend|buddy|pal|coworker|co-worker|colleague|roommate|housemate|house-mate|flat mate|flatmate|flat-mate|work mate|workmate|work-mate|cousin|sister-in-law|brother-in-law|mother-in-law|father-in-law|daughter-in-law|son-in-law|stepmother|stepfather|stepdaughter|stepson|granddaughter|grandson|grandparent|grandchild|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse|partner|girlfriend|boyfriend|fiancé|fiancée|fiance|fiancee) (\p{L}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/iu;
+const NON_NAME_WORDS = new Set([
+  "tomorrow", "today", "tonight", "please", "thanks", "thank", "to", "the", "a", "an", "now", "later",
+  "soon", "again", "here", "there", "home", "back", "out", "in", "on", "for", "with", "me", "us", "him",
+  "her", "them", "my", "your", "our", "this", "that", "it", "one", "first", "next", "last", "sometime",
+  "over", "works", "wants", "lives", "said", "says", "is", "was", "has", "can", "could", "would",
+  "should", "needs", "likes", "loves", "asked", "told", "just", "really", "also", "too", "and", "but",
+  "or", "if", "when", "who", "from", "at", "join", "monday", "tuesday", "wednesday", "thursday",
+  "friday", "saturday", "sunday",
+]);
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
 const restOfRequest = /^(?:to (?:the network|join)\b)?(?:\s*(,\s*)?please)?$/i;
@@ -47,12 +56,16 @@ export function directInviteVouch(body: string, purpose: "request" | "privacy" =
     const vouch = namedVouch.exec(trimmed);
     if (!vouch) continue;
     const [whole, relationship, firstName] = vouch;
+    // A lowercase name is still a name ("invite my friend sarah"), but the word after the
+    // relationship is not always one ("invite my friend tomorrow"): reject non-names.
+    if (NON_NAME_WORDS.has(firstName!.toLowerCase())) continue;
     const before = trimmed.slice(0, vouch.index);
     const after = trimmed.slice(vouch.index + whole.length);
     const suffix = restOfRequest.exec(after.trim());
     const direct = requestBeforeVouch.test(before) && suffix && (!suffix[1] || clauses.length === 1 || purpose === "privacy");
     if (direct || (vouch.index === 0 && requestAfterVouch.test(after))) {
-      return { firstName: firstName!, relationship: personalRelationships[relationship as keyof typeof personalRelationships] };
+      const named = firstName!.charAt(0).toUpperCase() + firstName!.slice(1);
+      return { firstName: named, relationship: personalRelationships[relationship!.toLowerCase() as keyof typeof personalRelationships] };
     }
   }
   return undefined;
