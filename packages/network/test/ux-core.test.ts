@@ -152,6 +152,12 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     if (stickers.command.kind !== "create") throw new Error("sell stickers $0.50");
     expect(stickers.command.draft.mode).toBe("paid_in_person");
     expect(stickers.command.draft.priceCents).toBe(50);
+    expect(parseExchangeCommand("sell bike $300, $0 delivery", ctx)).toMatchObject({
+      command: { kind: "create", draft: { mode: "paid_in_person", priceCents: 30000 } },
+    });
+    expect(parseExchangeCommand("sell bike $0,500", ctx)).toMatchObject({
+      command: { kind: "create", draft: { mode: "paid_in_person", priceCents: 50000 } },
+    });
   });
 
   test("parseExchangeCommand reads selling gear as an item sale, not a rental", () => {
