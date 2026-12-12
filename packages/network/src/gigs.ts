@@ -214,7 +214,17 @@ const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
   const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
-  if (!range) return undefined;
+  if (!range) {
+    const dollars = /\b(\d+(?:[.,]+\d+)*)(?:\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+dollars?\s+(?:(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))\b/i.exec(text);
+    if (!dollars) return undefined;
+    if (!GIG_AMOUNT.test(dollars[1]!) || (dollars[2] !== undefined && !GIG_AMOUNT.test(dollars[2]))) return { conflict: true };
+    const lo = Math.round(Number(dollars[1]!.replaceAll(",", "")) * 100);
+    const hi = dollars[2] === undefined ? lo : Math.round(Number(dollars[2]!.replaceAll(",", "")) * 100);
+    if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
+    const token = (dollars[3] ?? dollars[4] ?? "").toLowerCase();
+    const unit: GigRateUnitSlug = token === "hr" || token === "hour" || token === "hourly" ? "hourly" : token === "day" || token === "daily" ? "daily" : "fixed";
+    return { unit, minCents: lo, maxCents: hi };
+  }
   if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
   const hi = range[6] === undefined ? lo
