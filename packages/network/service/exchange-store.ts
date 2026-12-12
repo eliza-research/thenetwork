@@ -5,6 +5,7 @@ import {
   checkFhaCompliance,
   earliestDayKeyOf,
   exchangeAgeAllowed,
+  exchangeCategoryMatchesSubCategory,
   exchangeGenderPrefAllowed,
   exchangeListingAllowedForTier,
   exchangePriceAllowed,
@@ -146,6 +147,9 @@ export async function createExchangeItem(
   }
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(draft.subCategory))) {
     return { ok: false, reason: "sub_category_refused" };
+  }
+  if (!exchangeCategoryMatchesSubCategory(draft.category, draft.subCategory)) {
+    return { ok: false, reason: "category_sub_category_mismatch" };
   }
   const boundary = checkChildcareOrRideshareBoundary(`${draft.title}\n${draft.summary}`, draft.city);
   if (boundary.blocked) {
@@ -527,6 +531,9 @@ export async function publishExchangeDraft(
   }
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(existing.subCategory))) {
     return { ok: false, reason: "sub_category_refused" };
+  }
+  if (!exchangeCategoryMatchesSubCategory(existing.category, existing.subCategory)) {
+    return { ok: false, reason: "category_sub_category_mismatch" };
   }
   const boundary = checkChildcareOrRideshareBoundary(`${existing.title}\n${existing.summary}`, existing.city);
   if (boundary.blocked) {
@@ -962,7 +969,7 @@ export async function handleExchangeStaff(
     const subCategory: ExchangeSubCategory =
       typeof body.subCategory === "string" && VALID_EXCHANGE_SUB_CATEGORIES.has(body.subCategory)
         ? (body.subCategory as ExchangeSubCategory)
-        : category === "rentals"
+        : category === "housing" ? "housing_apt" : category === "rentals"
           ? "rentals_gear"
           : category === "items"
             ? "items_general"

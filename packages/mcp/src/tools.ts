@@ -18,7 +18,7 @@ import { profileSubmissionAccepted } from "../../core/src/generated/mcpProfileSu
 import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
 import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
-import { checkChildcareOrRideshareBoundary, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
+import { checkChildcareOrRideshareBoundary, exchangeCategoryMatchesSubCategory, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
 import { validateExternalUrl, type ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
 import { detectExternalPromptInjection } from "../../core/src/externalEvents.ts";
 import { CONTACT_PATTERNS, contactVariants } from "../../core/src/guard.ts";
@@ -562,6 +562,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if (l.subCategory !== undefined) {
         const sc = typeof l.subCategory === "string" ? l.subCategory.trim() : "";
         if (!sc || !allowedSubCategories.has(sc as ExchangeSubCategory)) return { ok: false, message: "listing.subCategory must be an allowed canonical slug." };
+        if (!exchangeCategoryMatchesSubCategory(l.category, sc)) return { ok: false, message: "listing.subCategory must belong to listing.category." };
         subCategory = sc;
       }
       let neighborhood: string | undefined;
