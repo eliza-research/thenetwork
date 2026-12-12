@@ -71,10 +71,13 @@ export function bridgeSupplyDemandToCorporation(
   corp: Pick<AutonomousCorporation, "sponsorship" | "selfEvolution">,
   opts: SupplyDemandBridgeOptions = {},
 ): SupplyDemandBridgeResult {
-  const sponsorshipMinGapK = Math.max(1, Math.trunc(opts.sponsorshipMinGapK ?? DEFAULT_SPONSORSHIP_GAP_MIN_K));
+  // A non-finite threshold made every `unmetGap >= threshold` comparison false, silently
+  // disabling the bridge; fall back to the documented defaults instead.
+  const sponsorshipMinGapK = Math.max(1, Math.trunc(
+    Number.isFinite(opts.sponsorshipMinGapK) ? opts.sponsorshipMinGapK! : DEFAULT_SPONSORSHIP_GAP_MIN_K));
   const evolutionMinClusterK = Math.max(
     minClusterWantK,
-    Math.trunc(opts.evolutionMinClusterK ?? DEFAULT_EVOLUTION_CLUSTER_MIN_K),
+    Math.trunc(Number.isFinite(opts.evolutionMinClusterK) ? opts.evolutionMinClusterK! : DEFAULT_EVOLUTION_CLUSTER_MIN_K),
   );
   const category: SponsorCategory = opts.sponsorshipCategory ?? "SponsorAdultGeneral";
   const venueTier: SponsorVenueTier = opts.sponsorshipVenueTier ?? "VenueAdult18";
@@ -88,11 +91,40 @@ export function bridgeSupplyDemandToCorporation(
   const evolutionProposals: ManagedEvolutionProposal[] = [];
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
+  // Signals are per-city, but a replayed/merged feed can carry a city twice: split rows
+  // (3 + 3 unmet) each missed a threshold of 5, and full duplicates created two cohorts and
+  // two evolution proposals for one city. Aggregate by city first (counts sum, the adult
+  // pool is the same people so it takes the max, density/fill come from the largest row).
+  // Non-finite counts are not evidence of demand and count as zero.
+  const count = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0);
+  const byCity = new Map<string, CitySupplyDemandSignal>();
   for (const signal of supplyDemand) {
-    const unmatched = Math.max(0, Math.trunc(signal.unmatchedIntents));
-    const belowThreshold = Math.max(0, Math.trunc(signal.belowThresholdIntents));
+    const prev = byCity.get(signal.city);
+    if (!prev) {
+      byCity.set(signal.city, {
+        ...signal,
+        unmatchedIntents: count(signal.unmatchedIntents),
+        belowThresholdIntents: count(signal.belowThresholdIntents),
+        activeAdults: count(signal.activeAdults),
+      });
+      continue;
+    }
+    const prevGap = prev.unmatchedIntents + prev.belowThresholdIntents;
+    const gap = count(signal.unmatchedIntents) + count(signal.belowThresholdIntents);
+    byCity.set(signal.city, {
+      ...(gap > prevGap ? signal : prev),
+      unmatchedIntents: prev.unmatchedIntents + count(signal.unmatchedIntents),
+      belowThresholdIntents: prev.belowThresholdIntents + count(signal.belowThresholdIntents),
+      activeAdults: Math.max(prev.activeAdults, count(signal.activeAdults)),
+    });
+  }
+  const aggregated = [...byCity.values()];
+
+  for (const signal of aggregated) {
+    const unmatched = signal.unmatchedIntents;
+    const belowThreshold = signal.belowThresholdIntents;
     const unmetGap = unmatched + belowThreshold;
-    const activeAdults = Math.max(0, Math.trunc(signal.activeAdults));
+    const activeAdults = signal.activeAdults;
 
     if (unmetGap >= sponsorshipMinGapK) {
       const cohortRes = corp.sponsorship.createCohortCard({
@@ -152,7 +184,7 @@ export function bridgeSupplyDemandToCorporation(
   }
 
   return {
-    processedCities: supplyDemand.length,
+    processedCities: aggregated.length,
     sponsorshipCohorts,
     sponsorshipOpportunities,
     skippedSponsorshipGaps,
