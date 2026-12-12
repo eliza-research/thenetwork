@@ -44,10 +44,9 @@ function durationDaysOf(text: string | undefined): number | undefined {
   if (!m) return undefined;
   const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
   const n = words[m[1]!] ?? Number(m[1]);
-  if (!Number.isSafeInteger(n) || n < 1 || n > 90) return undefined;
+  if (!Number.isSafeInteger(n) || n < 1) return undefined;
   const unit = m[2]!;
-  const days = unit.startsWith("week") ? n * 7 : unit.startsWith("month") ? n * 30 : n;
-  return days <= 180 ? days : undefined;
+  return unit.startsWith("week") ? n * 7 : unit.startsWith("month") ? n * 30 : n;
 }
 
 export function participationCommand(text: string): ParticipationCommand | undefined {
@@ -59,7 +58,10 @@ export function participationCommand(text: string): ParticipationCommand | undef
   if (mode) return { kind: "mode", pause: mode[1] === "pause" };
   const naturalPause = /^(?:(?:pause(?: me| my matching| matching| my matches| matches| my introductions| introductions)?|put me on pause)(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?|pause(?: my texts| texts| my messages| messages) until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:i need to |let me )?take a break(?: (?:(for (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) (?:days?|weeks?|months?))|until (?:next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)))?)$/.exec(line);
   if (naturalPause) {
-    const durationDays = durationDaysOf(naturalPause[1] ?? naturalPause[4]);
+    const durationText = naturalPause[1] ?? naturalPause[4];
+    const durationDays = durationDaysOf(durationText);
+    // A stated duration that does not parse is not an indefinite pause.
+    if (durationText && durationDays === undefined) return undefined;
     const untilWord = naturalPause[2] ?? naturalPause[3] ?? naturalPause[5];
     return { kind: "mode", pause: true,
       ...(durationDays !== undefined ? { durationDays } : {}),
