@@ -285,7 +285,12 @@ export function parsePosting(body: string): PostingDraft {
   }
   const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x)
     && !/^\$?\d[\d,.]*k?(?:\s*[-–—]\s*\$?\d[\d,.]*k?)?$/.test(x)
-    && !/^(?:remote|hybrid|on-?site|in[- ]office|in person|wfh)(?:\s+in\s+.+)?$/.test(x));
+    && !/^(?:remote|hybrid|on-?site|in[- ]office|in person|wfh)(?:\s+in\s+.+)?$/.test(x)
+    && !/^\d+\s+(?:openings?|positions?|roles?|seats?)$/.test(x)
+    && !/^(?:eastern|central|mountain|pacific)(?:\s+time)?$/.test(x)
+    && !/^(?:(?:full|part)[- ]time|contract(?:[- ]to[- ]hire)?|internship)$/.test(x)
+    && !/^(?:no\s+)?sponsorship(?:\s+(?:available|unavailable|provided|offered))?$/.test(x)
+    && !AREAS.includes(x));
   const labels = [...t.matchAll(/\b(?:(must(?:[- ]haves?|\s+have|\s+know)?\b\s*:?|(?:requirements?|qualifications?)\s*:)|nice[- ]to[- ]haves?\b\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*/gi)];
   let roleText = t;
   for (const [i, label] of labels.entries()) {

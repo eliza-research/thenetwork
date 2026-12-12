@@ -16,3 +16,10 @@ test("stated skills are unchanged", () => {
   ]);
   expect(parsePosting("hiring a data analyst, nice to have Python, Tableau, $70k-$90k, hybrid in Brooklyn").nice).toEqual(["python", "tableau"]);
 });
+
+test("openings, timezone, job type, sponsorship and area after a skill list are not skills", () => {
+  const must = [{ skill: "sql", level: 2 }];
+  for (const tail of ["2 openings", "Eastern time", "full-time", "sponsorship available", "Brooklyn"]) {
+    expect(parsePosting(`hiring a data analyst, $90k-$120k, remote, must have SQL, ${tail}`).must, tail).toEqual(must);
+  }
+});
