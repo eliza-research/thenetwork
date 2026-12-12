@@ -289,27 +289,26 @@ export class SponsorshipEngine {
     return c ? { ...c, tags: [...c.tags] } : undefined;
   }
 
-  getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
-    const d = this.deals.get(dealId);
-    return d
-      ? {
-          ...d,
-          state: { ...d.state },
-          ...(d.coi ? { coi: { ...d.coi } } : {}),
-          ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-          messages: [...d.messages],
-        }
-      : undefined;
-  }
-
-  listDeals(): ManagedSponsorshipDeal[] {
-    return [...this.deals.values()].map((d) => ({
+  private cloneDeal(d: ManagedSponsorshipDeal): ManagedSponsorshipDeal {
+    return {
       ...d,
       state: { ...d.state },
       ...(d.coi ? { coi: { ...d.coi } } : {}),
       ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
-      messages: [...d.messages],
-    }));
+      // Message and proof objects were shared: editing a returned message amount or the
+      // proof attendance/hashes rewrote the stored deal settlement reads from.
+      messages: d.messages.map((m) => ({ ...m })),
+      ...(d.proof ? { proof: { ...d.proof, mediaHashes: [...d.proof.mediaHashes] } } : {}),
+    };
+  }
+
+  getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
+    const d = this.deals.get(dealId);
+    return d ? this.cloneDeal(d) : undefined;
+  }
+
+  listDeals(): ManagedSponsorshipDeal[] {
+    return [...this.deals.values()].map((d) => this.cloneDeal(d));
   }
 
   createCohortCard(input: CreateCohortCardInput): SponsorshipResult<{ cohort: SponsorCohortCard }> {
