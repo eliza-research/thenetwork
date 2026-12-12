@@ -1785,12 +1785,32 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
       expect(typeof exp.exportRecord.aggregates.noisyRecordCount).toBe("number");
     }
 
-    // Strict > 60,000 MAU crossover & permanent frontier lock for minor review judge
-    expect(engine.updateRouting({ mauCount: 60_000, targetGeneralRoute: "SelfHostedOpenRoute" }).ok).toBe(false);
-    expect(engine.updateRouting({ mauCount: 60_001, targetGeneralRoute: "SelfHostedOpenRoute" }).ok).toBe(true);
+    // Strict > 60,000 MAU AND >= $25,000/mo API spend crossover & permanent frontier lock for minor review judge
+    expect(
+      engine.updateRouting({
+        mauCount: 60_000,
+        monthlyApiSpendCents: 2_500_000,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(false);
+    expect(
+      engine.updateRouting({
+        mauCount: 60_001,
+        monthlyApiSpendCents: 2_499_999,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(false);
+    expect(
+      engine.updateRouting({
+        mauCount: 60_001,
+        monthlyApiSpendCents: 2_500_000,
+        targetGeneralRoute: "SelfHostedOpenRoute",
+      }).ok,
+    ).toBe(true);
     expect(
       engine.updateRouting({
         mauCount: 100_000,
+        monthlyApiSpendCents: 4_000_000,
         targetGeneralRoute: "SelfHostedOpenRoute",
         targetMinorJudgeRoute: "SelfHostedOpenRoute",
       }).ok,
