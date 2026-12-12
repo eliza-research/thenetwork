@@ -77,7 +77,7 @@ function resolveFiatBaseUrl(
   const trimmed = override?.trim();
   if (!trimmed) return undefined;
   const cleaned = trimmed.replace(/\/+$/, "");
-  let parsed: URL | null = null;
+  let parsed: URL | null;
   try {
     parsed = new URL(cleaned);
   } catch {
