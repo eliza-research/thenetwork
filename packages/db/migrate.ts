@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL, lockDatabaseMigrations } from "../core/src/runtime/postgres.ts";
+import { databaseUrlHosts, isLocalDatabaseUrl } from "./local-database-url.ts";
 
 const REPO = resolve(import.meta.dirname, "../..");
 export const MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
@@ -171,26 +172,19 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
 async function runCli(): Promise<void> {
   const { parseArgs } = await import("node:util");
   const { values: a } = parseArgs({ options: { url: { type: "string" }, reset: { type: "boolean", default: false } } });
-  const parseHost = (u: string): string | null => {
-    try {
-      return new URL(u).hostname;
-    } catch {
-      return null;
-    }
-  };
-  let url = a.url?.trim() || process.env.NETWORK_DATABASE_URL?.trim();
+    let url = a.url?.trim() || process.env.NETWORK_DATABASE_URL?.trim();
   if (!url) {
     const { DEV_PG_URL, devPgUp } = await import("./dev-pg.ts");
     await devPgUp();
     url = DEV_PG_URL;
   }
-  const host = parseHost(url);
-  if (!host) {
+  const hosts = databaseUrlHosts(url);
+  if (hosts.length === 0) {
     console.error("refusing to migrate malformed database URL");
     process.exit(1);
   }
-  if (!LOOPBACK.has(host)) {
-    console.error(`refusing to migrate non-local database ${host}`);
+  if (!isLocalDatabaseUrl(url)) {
+    console.error(`refusing to migrate non-local database ${hosts.join(", ")}`);
     process.exit(1);
   }
   const r = await migrate(url, { reset: a.reset, log: s => console.log(s) });
