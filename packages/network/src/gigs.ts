@@ -348,8 +348,9 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const area = KNOWN_AREA_TERMS.flatMap(a => {
     const hits: { a: string; at: number }[] = [];
-    for (let at = lower.indexOf(` ${a} `); at >= 0; at = lower.indexOf(` ${a} `, at + 1)) {
-      if (!/\b(?:not|no|never)(?:\s+(?:in|at|near))?\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+    for (const hit of lower.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
+      const at = hit.index;
+      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
     }
     return hits;
   }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
