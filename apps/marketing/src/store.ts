@@ -4267,16 +4267,24 @@ export class MemoryMarketingStore implements MarketingStore {
     let coldTouches30d = 0;
     let unansweredColdStreak = 0;
     let streakBroken = false;
+    let lastRepliedAt: string | null = null;
+    const unansweredColdTouchesAt: string[] = [];
     let opTouchesToday = 0;
 
     for (const tp of matching) {
       const ts = Date.parse(tp.touchedAt);
       if (!Number.isFinite(ts)) continue;
-      if (tp.replied) streakBroken = true;
+      if (tp.replied) {
+        lastRepliedAt ??= tp.touchedAt;
+        streakBroken = true;
+      }
       if (tp.isCold) {
         if (lastColdMs === null) lastColdMs = ts;
         if (ts >= cutoff30d && ts <= nowMs) coldTouches30d += 1;
-        if (!streakBroken) unansweredColdStreak += 1;
+        if (!streakBroken) {
+          unansweredColdStreak += 1;
+          unansweredColdTouchesAt.push(tp.touchedAt);
+        }
       } else if (ts >= dayStartMs && ts <= nowMs) {
         opTouchesToday += 1;
       }
@@ -4292,6 +4300,8 @@ export class MemoryMarketingStore implements MarketingStore {
       unansweredColdStreak,
       opTouchesToday,
       lastTouchedAt: matching[0]?.touchedAt ?? null,
+      lastRepliedAt,
+      unansweredColdTouchesAt,
     });
   }
 
@@ -9434,6 +9444,8 @@ export class PgMarketingStore implements MarketingStore {
     let coldTouches30d = 0;
     let unansweredColdStreak = 0;
     let streakBroken = false;
+    let lastRepliedAt: string | null = null;
+    const unansweredColdTouchesAt: string[] = [];
     let opTouchesToday = 0;
 
     for (const row of list) {
@@ -9441,11 +9453,17 @@ export class PgMarketingStore implements MarketingStore {
       const ts = Date.parse(iso);
       if (!Number.isFinite(ts)) continue;
       const isCold = asBool(row.is_cold);
-      if (asBool(row.replied)) streakBroken = true;
+      if (asBool(row.replied)) {
+        lastRepliedAt ??= iso;
+        streakBroken = true;
+      }
       if (isCold) {
         if (lastColdMs === null) lastColdMs = ts;
         if (ts >= cutoff30d && ts <= nowMs) coldTouches30d += 1;
-        if (!streakBroken) unansweredColdStreak += 1;
+        if (!streakBroken) {
+          unansweredColdStreak += 1;
+          unansweredColdTouchesAt.push(iso);
+        }
       } else if (ts >= dayStartMs && ts <= nowMs) {
         opTouchesToday += 1;
       }
@@ -9461,6 +9479,8 @@ export class PgMarketingStore implements MarketingStore {
       unansweredColdStreak,
       opTouchesToday,
       lastTouchedAt: list[0] ? toIso(list[0].touched_at) : null,
+      lastRepliedAt,
+      unansweredColdTouchesAt,
     };
   }
 

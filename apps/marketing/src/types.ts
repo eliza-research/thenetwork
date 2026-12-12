@@ -707,6 +707,8 @@ export interface ContactTouchpointStats {
   unansweredColdStreak: number;
   opTouchesToday: number;
   lastTouchedAt: string | null;
+  lastRepliedAt?: string | null;
+  unansweredColdTouchesAt?: readonly string[];
 }
 
 export interface ContactFenceVerdict {

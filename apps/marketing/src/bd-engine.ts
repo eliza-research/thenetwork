@@ -1095,6 +1095,19 @@ export async function gateBdOutreach(input: BdOutreachGateInput): Promise<BdOutr
       opTouchesToday: 0,
     },
   );
+  if (statsList.length > 1 && statsList.every((s) => Array.isArray(s.unansweredColdTouchesAt))) {
+    let combinedStreak = 0;
+    for (const s of statsList) {
+      for (const iso of s.unansweredColdTouchesAt ?? []) {
+        const ts = Date.parse(iso);
+        const brokenByOther = statsList.some(
+          (o) => o !== s && o.lastRepliedAt != null && Date.parse(o.lastRepliedAt) >= ts,
+        );
+        if (!brokenByOther) combinedStreak += 1;
+      }
+    }
+    stats.unansweredColdStreak = combinedStreak;
+  }
 
   const quietHours =
     input.isQuietHours !== undefined
