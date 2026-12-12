@@ -20,7 +20,7 @@ const CATEGORY_NAMES = new Map<string, Category>([
   ["social", "social"], ["friend", "social"], ["friends", "social"], ["friendship", "social"],
   ["professional", "professional"], ["work", "professional"], ["jobs", "professional"], ["career", "professional"], ["networking", "professional"],
   ["romance", "romance"], ["dating", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
-  ["help", "help"], ["events", "events"], ["growth", "growth"], ["invitations", "growth"],
+  ["help", "help"], ["event", "events"], ["events", "events"], ["growth", "growth"], ["invitations", "growth"],
 ]);
 const CATEGORY_LABELS: Record<Category, string> = {
   social: "Friendship", professional: "Work", romance: "Dating", hobby: "Hobby", help: "Help", events: "Event", growth: "Growth",
