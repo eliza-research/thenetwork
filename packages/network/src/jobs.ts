@@ -69,12 +69,15 @@ const WORDS: Record<string, number> = {
 };
 const COUNT_UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)";
 const COUNT_UNDER_HUNDRED = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:(?:-|\\s+)${COUNT_UNIT})?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|${COUNT_UNIT})`;
-export const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
+const CARDINAL_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
-const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|${SPELLED_COUNT})`;
-const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
+export const MULTIPLIER_COUNT = String.raw`${OPENING_NUMBER}\s*[x×]`;
+const DOZEN_COUNT = String.raw`(?:(?:half(?:[-\s]+a)?|(?:a\s+)?couple|a|zero|${MULTIPLIER_COUNT}|${OPENING_NUMBER}|${CARDINAL_COUNT}(?:\s+and\s+a\s+half)?)[-\s]+)?dozen`;
+export const SPELLED_COUNT = `(?:${DOZEN_COUNT}|${CARDINAL_COUNT})`;
+const OPENING_COUNT = `(?:${OPENING_NUMBER}|${MULTIPLIER_COUNT}|zero|no|${SPELLED_COUNT})`;
+const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-]|\\$\\s*)(?<!\\b(?:several|few|many|some|multiple)\\s+)(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
-const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(\\d+|${SPELLED_COUNT})\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
+const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(${SPELLED_COUNT}|${MULTIPLIER_COUNT}|\\d+)\\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\\b)(?=[a-z][a-z /&+.-]*?(?:\\s*(?:[,.;(]|$|\\$)|\\s+(?:(?:in|at|for|with|between(?=\\s+[$\\d])|paying|pay|remote|hybrid|on-?site|in-office)\\b|x\\s?\\d)))`, "i");
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
@@ -193,7 +196,7 @@ function filledPosting(t: string): RegExpExecArray | undefined {
   return filled;
 }
 
-const BARE_HIRING = /^\s*hiring\s+(?:an?\s+|\d+\s+)?[a-z]/i;
+const BARE_HIRING = new RegExp(String.raw`^\s*hiring\s+(?:an?\s+|(?:${SPELLED_COUNT}|${MULTIPLIER_COUNT}|\d+)\s+)?[a-z]`, "i");
 
 function isBareHiringPost(t: string): boolean {
   if (!BARE_HIRING.test(t) || /\?\s*$/.test(t.trim()) || /\bhiring\s+freezes?\b/i.test(t)) return false;
@@ -201,7 +204,7 @@ function isBareHiringPost(t: string): boolean {
   if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
   const titleAt = t.toLowerCase().indexOf(d.title);
   const afterTitle = titleAt >= 0 ? t.slice(titleAt + d.title.length) : "";
-  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|\b(?:in|at|for|with|remote|wfh|hybrid|on-?site|in[- ]office)\b)/i.test(normalizeWorkMode(afterTitle).replace(REFUSED_MODE, ","));
+  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|x\s?\d|\b(?:in|at|for|with|between(?=\s+[$\d])|remote|wfh|hybrid|on-?site|in[- ]office)\b)/i.test(normalizeWorkMode(afterTitle).replace(REFUSED_MODE, ","));
 }
 
 /** A text that starts, updates or closes a job post (a posting command). */
@@ -216,11 +219,17 @@ const SITE_CLAUSE_END = /\b(?:but|where|between(?=\s+[$\d])|paying|must have|nic
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
 export function readOpeningCount(text: string): number {
-  const words = text.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
+  const dozen = /\bdozen$/i.test(text);
+  if (dozen && /^half\b/i.test(text)) return 6;
+  if (dozen && /^(?:a\s+)?couple\b/i.test(text)) return 24;
+  const extraHalf = dozen && /\band\s+a\s+half\s+dozen$/i.test(text);
+  const quantity = (dozen ? text.replace(/(?:\s+and\s+a\s+half)?[-\s]*dozen$/i, "") || "1" : text).replace(/(\d)\s*[x×]$/i, "$1");
+  const words = quantity.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
   const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)
-    : Number(text);
-  return Number.isSafeInteger(count) ? count : 0;
+    : Number(quantity);
+  const openings = dozen ? count * 12 + (extraHalf ? 6 : 0) : count;
+  return Number.isSafeInteger(openings) && openings > 0 ? openings : 0;
 }
 
 /** Read job-post fields from one text (rules only). Fields not in the text stay undefined. */
@@ -447,9 +456,20 @@ export function postingReplyQualified(body: string, draft: PostingDraft, open: r
   return POSTING_REPLY_QUALIFIER.test(stripped) || /\b(?:not|no|neither|nor)\b/i.test(stripped);
 }
 
+const MULTIPLIER_REPLY = new RegExp(String.raw`^(?:(?:yes|yeah|yep)[,\s]+)?(${MULTIPLIER_COUNT})\s+(.+?)[.!]?$`, "i");
+
+function postingEdit(body: string, draft?: PostingDraft): PostingDraft {
+  const parsed = parsePosting(body);
+  if (draft?.title && parsed.openings === undefined) {
+    const reply = MULTIPLIER_REPLY.exec(body.trim());
+    if (reply && [draft.title, draft.title + "s"].includes(reply[2]!.toLowerCase())) parsed.openings = readOpeningCount(reply[1]!);
+  }
+  return parsed;
+}
+
 export function postingDetailsChanged(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
   if (draft.close) return namedPostings(commandText(body), open).some(p => p.id !== draft.id);
-  const parsed = parsePosting(body);
+  const parsed = postingEdit(body, draft);
   if (parsed.area === undefined) {
     const place = bareReplyPlace(body);
     if (place !== undefined) parsed.area = place;
@@ -518,7 +538,7 @@ export function readPostingText(body: string, ctx: {
   }
 
   let base: PostingDraft = newPost ? { id: ctx.newId } : { ...pending };
-  let read = parsePosting(update ? t.slice(update[0].length) : pending?.chooseUpdate ? "" : t);
+  let read = postingEdit(update ? t.slice(update[0].length) : pending?.chooseUpdate ? "" : t, pending);
   if (update || pending?.chooseUpdate) {
     // "Update my data analyst post: 3 openings": the named (or only) open post, read back from its stored fields.
     const open = ctx.postings.filter(p => p.active);
