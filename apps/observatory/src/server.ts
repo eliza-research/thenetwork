@@ -1061,6 +1061,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             reviewerAge?: number;
             reviewerBirthDate?: string;
             reviewerAgeEvidence?: AgeEvidence;
+            coApprover?: string;
+            coApproverAge?: number;
+            coApproverBirthDate?: string;
+            coApproverAgeEvidence?: AgeEvidence;
           }>(req, {});
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
@@ -1098,7 +1102,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
                   ...(b.reviewerBirthDate !== undefined ? { birthDate: b.reviewerBirthDate } : {}),
                 }
               : undefined;
-          const result = corpRuntime.signoffEvolution({ proposalId, decision, reason, reviewer, reviewerAgeEvidence });
+          const coApprover = typeof b.coApprover === "string" && b.coApprover.trim() ? b.coApprover.trim() : undefined;
+          const coApproverAgeEvidence: AgeEvidence | undefined =
+            coApprover && (b.coApproverAgeEvidence || b.coApproverAge !== undefined || b.coApproverBirthDate !== undefined)
+              ? {
+                  ...b.coApproverAgeEvidence,
+                  personId: b.coApproverAgeEvidence?.personId ?? coApprover,
+                  ...(b.coApproverAge !== undefined ? { statedAge: b.coApproverAge } : {}),
+                  ...(b.coApproverBirthDate !== undefined ? { birthDate: b.coApproverBirthDate } : {}),
+                }
+              : undefined;
+          const result = corpRuntime.signoffEvolution({
+            proposalId,
+            decision,
+            reason,
+            reviewer,
+            reviewerAgeEvidence,
+            coApprover,
+            coApproverAgeEvidence,
+          });
           if (!result.ok) {
             await record(u, undefined, {
               action: "corporation_evolution_signoff",

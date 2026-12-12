@@ -160,7 +160,17 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     if (!barred.ok) expect(["PERSON_BARRED", "AGE_EVIDENCE_SUBJECT_MISMATCH"]).toContain(barred.code);
     expect(evo.getProposal(id)?.state.humanSignedOff).toBe(false);
 
-    const adult = evo.mergeWithHumanSignOff(id, "adult_reviewer", true, { personId: "adult_reviewer", statedAge: 30 });
+    const adult = evo.mergeWithHumanSignOff(
+      id,
+      "adult_reviewer",
+      true,
+      { personId: "adult_reviewer", statedAge: 30 },
+      {
+        reviewer: "ts_officer_pat",
+        role: "ts_compliance_officer",
+        reviewerAgeEvidence: { personId: "ts_officer_pat", statedAge: 34 },
+      },
+    );
     expect(adult.ok).toBe(true);
   });
 
@@ -1959,11 +1969,37 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     ).toBe(true);
     expect(engine.deployCanary(p1.proposal.proposalId).ok).toBe(true);
 
-    clock.advance(5 * MINUTE);
+    // 3-window hysteresis (#1686): single transient 429 / error spike MUST NOT flap/rollback
+    clock.advance(20_000);
+    const transient1 = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0, http429Rate: 0.25 });
+    expect(transient1.ok).toBe(true);
+    if (transient1.ok) {
+      expect(transient1.rolledBack).toBe(false);
+      expect(transient1.proposal.state.phase).toBe("EvoCanaryRunning");
+      expect(transient1.proposal.state.breachStreak).toBe(1);
+    }
+
+    // Healthy window resets breachStreak to 0 without rollback
+    clock.advance(20_000);
+    const recovered = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.001, invariantViolations: 0, soakComplete: false });
+    expect(recovered.ok).toBe(true);
+    if (recovered.ok) {
+      expect(recovered.rolledBack).toBe(false);
+      expect(recovered.proposal.state.breachStreak).toBe(0);
+    }
+
+    // 3 consecutive breach windows roll back with honest unclamped Clock latency (5 minutes > 2 min SLA -> reports true 300_000ms!)
+    const b1 = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0 });
+    expect(b1.ok && !b1.rolledBack).toBe(true);
+    clock.advance(2 * MINUTE);
+    const b2 = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0 });
+    expect(b2.ok && !b2.rolledBack).toBe(true);
+    clock.advance(3 * MINUTE);
     const rb = engine.advanceCanary(p1.proposal.proposalId, { errorRate: 0.09, invariantViolations: 0 });
     expect(rb.ok).toBe(true);
     if (rb.ok) {
       expect(rb.rolledBack).toBe(true);
+      expect(rb.proposal.state.phase).toBe("EvoRolledBack");
       expect(rb.proposal.rollbackLatencyMs).toBe(5 * MINUTE);
       expect(rb.proposal.rollbackLatencyMs).toBeGreaterThan(MAX_ROLLBACK_LATENCY_MS);
       expect(rb.proposal.rollbackSlaMet).toBe(false);
@@ -2232,6 +2268,8 @@ describe("Autonomous Corporation Package — Multi-Day Deterministic Orchestrato
             gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
             canaryErrorRate: 0.001,
             canaryInvariantViolations: 0,
+            humanReviewer: "maintainer_alice",
+            reviewerAgeEvidence: { personId: "maintainer_alice", birthDate: "1990-05-12" },
           },
         ],
         flywheelSpans: [

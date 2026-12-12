@@ -302,6 +302,8 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                 gates: { quintPassed: true, dafnyPassed: true, simPassed: true, securityPassed: true },
                 canaryErrorRate: 0.002,
                 canaryInvariantViolations: 0,
+                humanReviewer: `eng_reviewer_${day}`,
+                reviewerAgeEvidence: { personId: `eng_reviewer_${day}`, birthDate: "1991-04-10" },
               },
             ]
           : day % 15 === 10
@@ -332,6 +334,8 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
                     canaryInvariantViolations: 0,
                     humanReviewer: `maintainer_alice_${day}`,
                     reviewerAgeEvidence: { personId: `maintainer_alice_${day}`, birthDate: "1990-05-12" },
+                    tsOfficerReviewer: `ts_officer_${day}`,
+                    tsOfficerAgeEvidence: { personId: `ts_officer_${day}`, birthDate: "1988-09-20" },
                   },
                 ]
               : [],

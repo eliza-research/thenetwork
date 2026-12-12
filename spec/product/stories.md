@@ -1028,19 +1028,19 @@ Acceptance:
 
 Models: [AI video outreach](../corpVideoOutreach.md), [member age rules](../memberAge.md).
 
-## Story F71 — Run self-evolving demand discovery and self-healing auto-fix pipelines with immutable Tier-2 protection
+## Story F71 — Run self-evolving demand discovery and zero-trust self-healing CI spine with immutable Tier-2 protection
 
-> As a platform and safety engineer, I want self-evolving proposals to synthesize only from prompt-fenced `k >= 10` unmet-demand clusters, pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) before canary, protect all 6 `Tier2Protected` immutable categories from auto-merge, and roll back failing canaries immediately.
+> As a platform and safety engineer, I want self-evolving proposals to synthesize only from prompt-fenced unmet-demand clusters, pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) and open verified Draft PRs only (zero unsupervised production auto-merge), protect all 6 `Tier2Protected` immutable categories with 2-of-N Maintainer + T&S/Compliance Officer sign-off, and roll back failing canaries after 3 consecutive breach windows (`<120s` SLA) without flapping on transient 429s.
 
-### Self-evolution requires k >= 10 clustering, injection fencing, all 4 mandatory gates, Tier-2 human sign-off across 6 protected categories, and immediate canary rollback
+### Self-evolution enforces zero unsupervised auto-merge, injection fencing, all 4 mandatory gates, Tier-2 dual sign-off across 6 protected categories, and 3-window hysteresis canary rollback
 
-Demand clustering requires at least 10 unmet wants and prompt-injection fencing before spec synthesis. Every change must pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) before canary deployment. Every `Tier2Protected` immutable category (`AgePolicy`, `ConsentOrLeak`, `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`) never auto-merges without explicit human sign-off. Any unhealthy canary rolls back immediately.
+Demand clustering requires prompt-injection fencing before spec synthesis. Every change must pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) and open a verified Draft PR before canary deployment. Production merges always require human approval (1-of-N for Tier 0/1; 2-of-N Maintainer + T&S/Compliance Officer for all 6 `Tier2Protected` immutable categories: `AgePolicy`, `ConsentOrLeak`, `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`). Canary evaluation uses 3-window hysteresis so a single transient breach window does not flap while 3 consecutive breach windows roll back traffic automatically.
 
 Acceptance:
 
-- Unfenced inputs and clusters smaller than 10 cannot start synthesis.
-- None of the 6 `Tier2Protected` categories (`AgePolicy`, `ConsentOrLeak`, `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`) can ever transition to auto-merged state.
-- An unhealthy canary evaluation transitions immediately to rolled-back state.
+- Unfenced inputs and sub-threshold clusters cannot start synthesis.
+- Zero unsupervised production auto-merge holds across every tier; none of the 6 `Tier2Protected` categories can merge without 2-of-N Maintainer + T&S/Compliance Officer sign-off.
+- A single transient canary breach window does not roll back; 3 consecutive unhealthy windows transition to rolled-back state.
 
 Models: [self-evolution pipeline](../corpSelfEvolution.md), [automated review](../automatedReview.md).
 
