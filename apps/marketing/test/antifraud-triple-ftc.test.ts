@@ -193,7 +193,7 @@ describe("AntiFraudEngine Triple-FTC quarantine & Lookup risk gating", () => {
     expect(lint?.data.pass).toBe(false);
     expect(lint?.data.errors).toContain("missing_ftc_disclosure");
 
-    const firstScript = STARTER_COMEDY_SCRIPTS[0]!;
+    const firstScript = STARTER_COMEDY_SCRIPTS[0];
     const negatedScript = lintVideoScript({
       ...firstScript,
       sponsored: true,
