@@ -20,4 +20,13 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Minimum age is 3 books for the reading list." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Saturday Park Run", description: "All-ages 5k along the river" })).toBe(0);
   });
+
+  it("does not read a count after 'N+' as an age", () => {
+    expect(listedEventMinimumAge({ title: "Community Dinner — 30+ tickets left" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Craft Market — 50+ items for sale" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "25+ dollars at the door." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Charity gala", description: "50+ % of proceeds to charity." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Rooftop Jazz (21+)" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "21+ guests only." })).toBe(21);
+  });
 });
