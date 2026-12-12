@@ -69,7 +69,7 @@ const WORDS: Record<string, number> = {
 };
 const COUNT_UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)";
 const COUNT_UNDER_HUNDRED = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:(?:-|\\s+)${COUNT_UNIT})?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|${COUNT_UNIT})`;
-const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
+export const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
@@ -183,7 +183,7 @@ const POSTING_SITE = /\b(?:hybrid|on-?site)\s+(?:in|at|near)\s+([^,.;!?]+)|\b(?:
 const SITE_CLAUSE_END = /\b(?:but|where|paying|must have|nice to have|and (?:i|we|you|must))\b|\$/i;
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
-function readOpeningCount(text: string): number {
+export function readOpeningCount(text: string): number {
   const words = text.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
   const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)

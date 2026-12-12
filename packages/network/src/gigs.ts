@@ -1,6 +1,7 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
 import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { readOpeningCount, SPELLED_COUNT } from "./jobs.ts";
 import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
 import {
   GIG_CATEGORIES,
@@ -169,8 +170,16 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
   };
 }
 
+const GIG_SLOT_NOUN = "(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)";
+const SPELLED_GIG_SLOTS = new RegExp(String.raw`\b(?:zero|${SPELLED_COUNT})(?=\s+${GIG_SLOT_NOUN}\b)`, "i");
+const GIG_SLOTS = new RegExp(String.raw`\b(?<!\.|\d,)(\d+)\s+${GIG_SLOT_NOUN}\b`, "i");
+
+function normalizeGigSlots(text: string): string {
+  return text.replace(SPELLED_GIG_SLOTS, count => String(readOpeningCount(count)));
+}
+
 export function isGigCommand(body: string): boolean {
-  const t = body.replace(/[‘’]/g, "'");
+  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'"));
   return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;
 }
 
@@ -241,7 +250,7 @@ const GIG_REFUSED_MODE = new RegExp(
 );
 
 export function parseGigPosting(body: string): GigPostingDraft {
-  const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const t = normalizeGigSlots(body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim());
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
   if (rate && "conflict" in rate) {
@@ -276,7 +285,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  const slotsHit = /\b(?<!\.|\d,)(\d{1,2})\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
+  const slotsHit = GIG_SLOTS.exec(t);
   if (slotsHit) d.slots = Number(slotsHit[1]);
 
   if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
