@@ -29,6 +29,36 @@ function world() {
 }
 
 describe("gig location edits", () => {
+  test.each([
+    ["in Brooklyn", "yes, remote", "remote", "remote"],
+    ["remote", "yes, onsite in Brooklyn", "onsite in brooklyn", "onsite"],
+    ["in Brooklyn", "yes, hybrid", "hybrid in brooklyn", "hybrid"],
+    ["in Brooklyn", "no, remote", "remote", "remote"],
+    ["in Brooklyn", "yes, in Williamsburg", "onsite in williamsburg", "onsite"],
+  ])("reads back a workplace edit from %s before saving: %s", async (initial, reply, shown, mode) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer " + initial + " $50/hr");
+    expect(last()).toMatch(/Ready to post gig: designer/);
+    await w.say("mgr", reply);
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain(shown);
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ mode }]);
+  });
+
+  test("a refusal of the current work mode cannot confirm it", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer in Brooklyn $50/hr");
+    await w.say("mgr", "yes, not onsite");
+    expect(gigs).toHaveLength(0);
+    await w.say("mgr", "remote");
+    expect(last()).toContain("remote");
+    await w.say("mgr", "yes, remote");
+    expect(gigs).toMatchObject([{ mode: "remote" }]);
+  });
+
   test("a refusal clears the home flag in the saved posting", async () => {
     const { w, gigs, last } = world();
     await w.onboard("mgr");
