@@ -4,10 +4,9 @@
 
 import { RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } from "@thenetwork/core";
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt, type SendRequest, type Transport } from "../types.ts";
+import { readCappedText } from "../../../platform/src/body.ts";
 
 export const BLOOIO_API_BASE = "https://api.blooio.com/v4";
-// Provider replies are small JSON; cap the buffered body so an oversized or
-// hostile reply cannot grow unbounded in the shared backend.
 export const BLOOIO_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REAL_CLOCK = new RealClock();
@@ -101,34 +100,10 @@ export function classifyFailure(status: number, code: string | undefined, retryA
   return "invalid"; // 400, 404, 409 (idempotency key reused with a different body), 422
 }
 
-async function readBodyCapped(res: Response): Promise<string> {
-  const reader = res.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    total += value.byteLength;
-    if (total > BLOOIO_MAX_RESPONSE_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw new Error(`Blooio response body exceeded ${BLOOIO_MAX_RESPONSE_BYTES} bytes`);
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 async function readErrorBody(res: Response): Promise<{ code?: string; message?: string }> {
   let text = "";
-  try { text = await readBodyCapped(res); } catch { return {}; }
+  try { const capped = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
+    text = capped === "too_large" ? "" : capped; } catch { return {}; }
   try {
     const body = JSON.parse(text) as Record<string, unknown>;
     // v4: { error: { code, message } }   v2: { error: "code", message, code? }
@@ -222,7 +197,8 @@ export class BlooioClient {
       throw new BlooioApiError(`Blooio GET ${path} -> ${res.status}${code ? ` ${code}` : ""}${message ? `: ${message}` : ""}`, res.status, code);
     }
     try {
-      return JSON.parse(await readBodyCapped(res)) as T;
+      const capped = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
+      return JSON.parse(capped === "too_large" ? "" : capped) as T;
     } catch {
       throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, res.status);
     }
@@ -284,7 +260,8 @@ export class BlooioClient {
     }
     let receipt: unknown;
     try {
-      receipt = JSON.parse(await readBodyCapped(res));
+      const capped = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
+      receipt = JSON.parse(capped === "too_large" ? "" : capped);
     } catch {
       // Accepted without a parseable receipt: treat as retryable; the idempotency key prevents a double send.
       throw new ChannelSendError("Blooio accepted send without a JSON receipt", "retryable", res.status);
