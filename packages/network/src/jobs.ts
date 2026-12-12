@@ -86,23 +86,12 @@ const REFUSED_WFH =
   /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
 const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in person)\b/i;
 
-export function readWorkMode(text: string, extraOnsiteTerms: readonly string[] = []): PeonMode | undefined {
-  const extra = extraOnsiteTerms
-    .map(term => term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/-/g, "[- ]").replace(/\s+/g, "\\s+"))
-    .filter(Boolean);
-  const refusedMode = extra.length
-    ? new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:${MODE}|${extra.join("|")})\\b(?:\\s+(?:or|nor)\\s+(?:${MODE}|${extra.join("|")})\\b)*`, "gi")
-    : REFUSED_MODE;
-  const refusedOnsite = extra.length
-    ? new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:on-?site|in[- ]office|in person|${extra.join("|")})\\b`, "i")
-    : REFUSED_ONSITE;
-  const modeText = text.replace(refusedMode, " ").replace(REFUSED_WFH, " ");
+export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
   if (/\bremote\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
-  if (new RegExp(`\\b(?:on-?site|in[- ]office|in person${extra.length ? `|${extra.join("|")}` : ""})\\b`, "i").test(modeText)) return "onsite";
+  if (onsite.test(modeText)) return "onsite";
   if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
-  if (REFUSED_REMOTE.test(text) && !refusedOnsite.test(text)) return "onsite";
-  return undefined;
+  return fallbackOnsite ? "onsite" : undefined;
 }
 
 const NO_SPONSORSHIP = /\bno (?:visa )?sponsorship(?:\s+available)?\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/gi;
@@ -219,7 +208,7 @@ export function parsePosting(body: string): PostingDraft {
   if (pay) [d.payMin, d.payMax] = pay;
   // A refused work mode ("not remote") is removed before the mode is read.
   const modeText = t.replace(REFUSED_MODE, " ").replace(REFUSED_WFH, " ");
-  const mode = readWorkMode(t);
+  const mode = readWorkMode(modeText, REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t));
   if (mode) d.mode = mode;
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const site = POSTING_SITE.exec(modeText);

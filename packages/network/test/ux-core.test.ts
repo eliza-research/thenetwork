@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { HOUR, SimClock, canonicalizeTagInput, directedTagAffinityPm, extractTagsDeterministic, type ExchangeItem, type MemberId } from "@thenetwork/core";
 import { parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { gigProblem, parseGigPosting, type GigPosting } from "../src/gigs.ts";
+import { parsePosting } from "../src/jobs.ts";
 import {
   ExternalFallbackOrchestrator,
   FALLBACK_SMS_SESSION_TTL_MS,
@@ -454,6 +455,11 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseGigPosting("need a developer, onsite unavailable, WFH, $75/hr").mode).toBe("remote");
     expect(parseGigPosting("need a developer, not remote or onsite, $75/hr").mode).toBeUndefined();
     expect(parseGigPosting("need a developer, onsite or WFH not available, $75/hr").mode).toBeUndefined();
+    expect(parseGigPosting("need a photographer at the venue, $75/hr").mode).toBe("onsite");
+    expect(parsePosting("Hiring a photographer at the venue, $75k").mode).toBeUndefined();
+    expect(parsePosting("Hiring a photographer, not remote, hybrid in Brooklyn, $75k")).toMatchObject({
+      mode: "hybrid", area: "brooklyn",
+    });
   });
 
   test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
