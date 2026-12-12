@@ -53,6 +53,35 @@ function parseIpv4Octets(host: string): [number, number, number, number] | null 
   return [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
 }
 
+/**
+ * The dotted numeric forms a URL parser canonicalises before a hostname check
+ * (0x7f.0.0.1, 127.1, 0177.0.0.1, 192.168.257): hex/octal parts and a short
+ * final part filling the remaining bytes, per inet_aton/WHATWG IPv4 parsing.
+ * Returns "invalid" for an all-numeric dotted host that does not parse, so the
+ * caller fails closed instead of reading it as a public name.
+ */
+function parseRawIpv4(host: string): [number, number, number, number] | "invalid" | null {
+  const parts = host.split(".");
+  if (parts.length < 2 || parts.length > 4) return parts.length > 4 && parts.every(p => /^(?:0x[0-9a-f]+|\d+)$/.test(p)) ? "invalid" : null;
+  if (!parts.every(p => /^(?:0x[0-9a-f]+|\d+)$/.test(p))) return null;
+  const nums: number[] = [];
+  for (const part of parts) {
+    let n: number;
+    if (part.startsWith("0x")) n = Number.parseInt(part, 16);
+    else if (part.length > 1 && part.startsWith("0")) {
+      if (!/^0[0-7]+$/.test(part)) return "invalid";
+      n = Number.parseInt(part, 8);
+    } else n = Number(part);
+    if (!Number.isSafeInteger(n) || n < 0) return "invalid";
+    nums.push(n);
+  }
+  const last = nums[nums.length - 1]!;
+  if (nums.slice(0, -1).some(n => n > 255) || last >= 256 ** (5 - nums.length)) return "invalid";
+  const octets = nums.slice(0, -1);
+  for (let shift = 5 - nums.length - 1; shift >= 0; shift--) octets.push(Math.floor(last / 256 ** shift) % 256);
+  return octets as [number, number, number, number];
+}
+
 function isPrivateIpv4Octets([a, b, c]: readonly [number, number, number, number]): boolean {
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
@@ -131,6 +160,8 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
 
   const v4 = parseIpv4Octets(stripped);
   if (v4) return isPrivateIpv4Octets(v4);
+  const rawV4 = parseRawIpv4(stripped);
+  if (rawV4) return rawV4 === "invalid" ? true : isPrivateIpv4Octets(rawV4);
   if (/^(?:0x[0-9a-f]+|\d+)$/i.test(stripped)) return true;
 
   if (unbracketed.includes(":")) {
