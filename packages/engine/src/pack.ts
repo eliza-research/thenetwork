@@ -283,10 +283,17 @@ export function judgePackOf(w: World): JudgePack {
 
 export function validatePack(p: AppPack): AppPack {
   const errs: string[] = [];
-  if (!(p.eligibility.minMatchAge >= 18)) errs.push(`minMatchAge ${p.eligibility.minMatchAge} < 18 (core invariant)`);
+  // Infinity satisfied `>= 18` and a fractional floor is not an age; both are config errors
+  // a validator exists to catch, not silently unmatchable/oddly-gated packs.
+  if (!Number.isSafeInteger(p.eligibility.minMatchAge) || p.eligibility.minMatchAge < 18) {
+    errs.push(`minMatchAge ${p.eligibility.minMatchAge} < 18 (core invariant)`);
+  }
   for (const t of p.eligibility.accountTiers) {
     if ((t as { matchable: boolean }).matchable !== false) errs.push(`account tier ${t.label} must not be matchable`);
-    if (t.maxAge >= 18 && t.minAge < 18) errs.push(`account tier ${t.label} straddles 18`);
+    // NaN bounds made the straddle check false, and an inverted tier (17..13) passed too.
+    if (!Number.isSafeInteger(t.minAge) || !Number.isSafeInteger(t.maxAge) || t.minAge < 0 || t.minAge > t.maxAge) {
+      errs.push(`account tier ${t.label} has invalid age bounds ${t.minAge}..${t.maxAge}`);
+    } else if (t.maxAge >= 18 && t.minAge < 18) errs.push(`account tier ${t.label} straddles 18`);
   }
   const packApp = isDatingDomain(p.id) ? "slop" : isBusinessDomain(p.id) ? "peon" : isFriendshipDomain(p.id) ? "friends" : p.id;
   for (const l of p.ontology.lanes) {
@@ -299,6 +306,7 @@ export function validatePack(p: AppPack): AppPack {
   dup(p.eligibility.pairRules.map(r => r.id), "pair rule");
   dup([...p.eligibility.candidatePreRules, ...p.eligibility.candidatePostRules].map(r => r.id), "candidate rule");
   dup(p.ontology.lanes.map(l => l.id), "lane");
+  dup(p.ontology.objectives.map(o => o.id), "objective");
   if (errs.length) throw new Error(`invalid pack ${p.id}: ${errs.join("; ")}`);
   return p;
 }
