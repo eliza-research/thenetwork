@@ -733,6 +733,14 @@ export class DemandExchangeEngine {
     }
 
     const bidCents = Math.trunc(input.bidCents);
+    if (!Number.isSafeInteger(bidCents)) {
+      return {
+        ok: false,
+        code: "STAGE2_DELIVERY_BLOCKED",
+        reason: "Stage 2 bid must be a finite whole number of cents.",
+        state: { ...targetState },
+      };
+    }
     const ev: DemandExchangeEvent = { type: "deliverOffer", memberAge: ageCheck.age, bidCents };
     if (!canDeliverOffer(targetState, ageCheck.age, bidCents) || !demandExchangeEnabled(targetState, ev)) {
       return {
