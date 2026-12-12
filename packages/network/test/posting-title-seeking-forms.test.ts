@@ -22,3 +22,11 @@ test("existing title forms and non-title seeking are unchanged", () => {
   expect(parsePosting("Looking for help, $90k, remote").title).toBeUndefined();
   expect(parsePosting("Looking for a help desk analyst" + tail).title).toBe("help desk analyst");
 });
+
+test("a start clause after the role is not part of the seeking title", () => {
+  expect(parsePosting("Seeking a data analyst starting Monday" + tail).title).toBe("data analyst");
+  expect(parsePosting("Seeking a data analyst beginning January" + tail).title).toBe("data analyst");
+  expect(parsePosting("Seeking a data analyst immediately" + tail).title).toBe("data analyst");
+  expect(parsePosting("We need a data analyst now" + tail).title).toBe("data analyst");
+  expect(parsePosting("We need a data analyst today" + tail).title).toBe("data analyst");
+});
