@@ -101,24 +101,27 @@ export function cofounderFactTags(f: CofounderFacts): Pick<EntityTags, "offers" 
   const offers: string[] = [], seeks: string[] = [];
   const rated = (i: CofounderImportance) => i !== "DoNotMind";
   if (f.role === "TechnicalCofounder" || f.role === "BothRoles") offers.push("cofounder_role:technical");
-  if (f.role === "BusinessCofounder" || f.role === "ProductDesignCofounder" || f.role === "GtmOpsCofounder" || f.role === "BothRoles") {
-    offers.push("cofounder_role:business");
-  }
-  if (f.role === "ProductDesignCofounder") offers.push("cofounder_role:product_design");
-  if (f.role === "GtmOpsCofounder") offers.push("cofounder_role:gtm_ops");
+  if (f.role === "BusinessCofounder" || f.role === "BothRoles") offers.push("cofounder_role:business");
+  if (f.role === "ProductDesignCofounder" || f.role === "BothRoles") offers.push("cofounder_role:product_design");
+  if (f.role === "GtmOpsCofounder" || f.role === "BothRoles") offers.push("cofounder_role:gtm_ops");
   if (f.commitment !== "CommitmentUnstated") offers.push(`cofounder_commitment:${COMMITMENT_TAG[f.commitment]}`);
   if (f.idea === "HasIdea" || f.idea === "IdeaEither") offers.push("cofounder_idea:has_idea");
   if (f.idea === "OpenToIdea" || f.idea === "IdeaEither") offers.push("cofounder_idea:open");
   if (f.stage !== "StageUnstated") offers.push(`cofounder_stage:${STAGE_TAG[f.stage]}`);
   if (f.risk !== "RiskUnstated") offers.push(`cofounder_risk:${RISK_TAG[f.risk]}`);
   if (rated(f.roleImportance)) {
-    if (f.role === "TechnicalCofounder") seeks.push("cofounder_role:business");
-    else if (f.role === "BusinessCofounder" || f.role === "GtmOpsCofounder" || f.role === "ProductDesignCofounder") seeks.push("cofounder_role:technical");
+    if (f.role === "TechnicalCofounder") seeks.push("cofounder_role:business", "cofounder_role:product_design", "cofounder_role:gtm_ops");
+    else if (f.role === "BusinessCofounder" || f.role === "GtmOpsCofounder") seeks.push("cofounder_role:technical", "cofounder_role:product_design");
+    else if (f.role === "ProductDesignCofounder") seeks.push("cofounder_role:technical", "cofounder_role:gtm_ops", "cofounder_role:business");
+    else if (f.role === "BothRoles") seeks.push("cofounder_role:technical", "cofounder_role:business", "cofounder_role:product_design", "cofounder_role:gtm_ops");
   }
   if (rated(f.commitmentImportance) && f.commitment !== "CommitmentUnstated") seeks.push(`cofounder_commitment:${COMMITMENT_TAG[f.commitment]}`);
   if (rated(f.ideaImportance) && f.idea === "HasIdea") seeks.push("cofounder_idea:open");
   if (rated(f.ideaImportance) && f.idea === "OpenToIdea") seeks.push("cofounder_idea:has_idea");
+  if (rated(f.ideaImportance) && f.idea === "IdeaEither") seeks.push("cofounder_idea:has_idea", "cofounder_idea:open");
   if (rated(f.stageImportance) && f.stage !== "StageUnstated") seeks.push(`cofounder_stage:${STAGE_TAG[f.stage]}`);
-  if (rated(f.riskImportance) && f.risk !== "RiskUnstated") seeks.push(`cofounder_risk:${RISK_TAG[f.risk]}`);
+  if (rated(f.riskImportance) && f.risk === "BootstrappedRisk") seeks.push("cofounder_risk:bootstrapped", "cofounder_risk:either");
+  if (rated(f.riskImportance) && f.risk === "VentureScaleRisk") seeks.push("cofounder_risk:venture", "cofounder_risk:either");
+  if (rated(f.riskImportance) && f.risk === "EitherRisk") seeks.push("cofounder_risk:bootstrapped", "cofounder_risk:venture", "cofounder_risk:either");
   return { offers, seeks };
 }

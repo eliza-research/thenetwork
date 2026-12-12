@@ -206,6 +206,12 @@
 {"kind": "lookingFor", "text": "everything, no committed partner", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
 {"kind": "lookingFor", "text": "everything, no partner", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
 {"kind": "lookingFor", "text": "everything except partner", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
+{"kind": "lookingFor", "text": "everything apart from dating", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
+{"kind": "lookingFor", "text": "all of them aside from dating", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
+{"kind": "lookingFor", "text": "everything aside from work", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionRefused", "everything": true}, "decision": {"apps": ["friends", "slop"]}}
+{"kind": "lookingFor", "text": "everything apart from work", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionRefused", "everything": true}, "decision": {"apps": ["friends", "slop"]}}
+{"kind": "lookingFor", "text": "everything apart from partner", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
+{"kind": "lookingFor", "text": "everything aside from partner", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
 {"kind": "lookingFor", "text": "everything but partner", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
 {"kind": "lookingFor", "text": "friends and partner", "reading": {"friends": "MentionWanted", "dating": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends", "slop"]}}
 {"kind": "lookingFor", "text": "friends or partner", "reading": {"friends": "MentionWanted", "dating": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friends", "slop"]}}
@@ -223,3 +229,5 @@
 {"kind": "join", "text": "Tay, 19, my brother is 12", "reading": {"age": null, "name": "Tay"}, "decision": {"outcome": "join_asked"}}
 {"kind": "join", "text": "Jo, 16, slop", "reading": {"age": 16, "name": "Jo"}, "decision": {"outcome": "joined"}}
 {"kind": "join", "text": "STOP", "reading": {"age": null}, "decision": {"outcome": "stopped"}}
+{"kind": "lookingFor", "text": "anything apart from dating", "reading": {"friends": "MentionAbsent", "dating": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friends", "peon"]}}
+{"kind": "lookingFor", "text": "anything aside from work", "reading": {"friends": "MentionAbsent", "dating": "MentionAbsent", "work": "MentionRefused", "everything": true}, "decision": {"apps": ["friends", "slop"]}}

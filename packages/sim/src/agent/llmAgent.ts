@@ -236,8 +236,9 @@ export class LLMPersonaAgent implements PersonaAgent {
         { role: "system", content: `${INITIATIVE_SYSTEM_PREFIX}\n\nPersona profile:\n${personaCard(ctx.persona)}` },
         { role: "user", content: `Rewrite this text message to the Network agent in your own voice, same meaning, as an SMS: "${ini.text}"` },
       ], anyJson<{ text?: string }>, { attempts: 2, maxTokens: this.opts.maxTokens ?? DEFAULT_AGENT_MAX_TOKENS, temperature: 0.8, grow: SIM_JSON_GROW });
-      const text = String(j.text ?? "").trim();
-      return text ? { ...ini, text } : ini;
+      const text = String(j?.text ?? "").trim();
+      if (!text) throw new Error("empty text");
+      return { ...ini, text };
     } catch { this.failures++; return ini; }
   }
 

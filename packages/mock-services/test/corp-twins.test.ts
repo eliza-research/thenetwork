@@ -361,13 +361,19 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     // P0 FIX: Wrong TOPLOC hash returns 422 WITHOUT leaking expectedToplocHash AND permanently blocks retries!
     const badBatchRes = await jsonPost(`${base}/batches`, {
       contributorId: "contrib_probe",
+      expectedToplocHash: "expected_bad_hash",
       tier: "byok_local",
       tokensProcessed: 20_000,
       rewardCents: 100,
     });
     const badBatch = badBatchRes.json.batch as Record<string, unknown>;
     const badBatchId = String(badBatch.id);
-    const leakedSecretHash = String(badBatch.expectedToplocHash);
+    expect(badBatch.expectedToplocHash).toBeUndefined();
+    const listedBatches = await jsonGet(`${base}/batches`);
+    expect(JSON.stringify(listedBatches.json)).not.toContain("expected_bad_hash");
+    const fetchedBatch = await jsonGet(`${base}/batches/${badBatchId}`);
+    expect((fetchedBatch.json.batch as Record<string, unknown>).expectedToplocHash).toBeUndefined();
+    const leakedSecretHash = "expected_bad_hash";
 
     const failedVerify = await jsonPost(`${base}/batches/${badBatchId}/verify`, { toplocHash: "tampered_hash" });
     expect(failedVerify.status).toBe(422);
@@ -383,6 +389,7 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     // Happy path: fresh compliant batch verifies cleanly and credits payout ledger
     const goodBatchRes = await jsonPost(`${base}/batches`, {
       contributorId: "contrib_m4",
+      expectedToplocHash: "expected_good_hash",
       tier: "cloud_gpu_fiat",
       modelName: "qwen3-32b-q4",
       tokensProcessed: 40_000,
@@ -390,7 +397,8 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     });
     const goodBatch = goodBatchRes.json.batch as Record<string, unknown>;
     const goodId = String(goodBatch.id);
-    const expectedHash = String(goodBatch.expectedToplocHash);
+    expect(goodBatch.expectedToplocHash).toBeUndefined();
+    const expectedHash = "expected_good_hash";
 
     const okVerify = await jsonPost(`${base}/batches/${goodId}/verify`, { toplocHash: expectedHash });
     expect(okVerify.status).toBe(200);
@@ -410,6 +418,8 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
 
     expect((await jsonPost(`${base}/campaigns`, { title: "5-star Blitz", requirePositiveSentiment: true })).json.code).toBe("FTC_PART_465");
     expect((await jsonPost(`${base}/campaigns`, { title: "Instant Cash", tier1_payout_cents: 200 })).json.code).toBe("TIER1_PAYOUT_MUST_BE_ZERO");
+    expect((await jsonPost(`${base}/campaigns`, { title: "Crypto Payout", city: "nyc", payoutRail: "slop_cash" })).json.code).toBe("SLOP_CASH_FORBIDDEN");
+    expect((await jsonPost(`${base}/campaigns`, { title: "SF Gig Drop", city: "sf", w2AgencyRouted: false })).json.code).toBe("CA_AB5_W2_AGENCY_REQUIRED");
 
     const cmpRes = await jsonPost(`${base}/campaigns`, {
       title: "Lower East Side Poster Drop",
@@ -423,9 +433,13 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(cmpRes.status).toBe(201);
     const campaignId = String((cmpRes.json.campaign as Record<string, unknown>).id);
 
-    // VoIP rejected & FTC rejected
+    // VoIP rejected, FTC rejected, and photo-only $0 rejected
     expect((await jsonPost(`${base}/proofs`, { campaignId, phoneLineType: "voip", qrCode: "Q1", nonce: "N1", mediaHash: "M1" })).json.code).toBe("VOIP_PHONE_REJECTED");
     expect((await jsonPost(`${base}/proofs`, { campaignId, sentimentCondition: "positive_only", qrCode: "Q2", nonce: "N2", mediaHash: "M2" })).json.code).toBe("FTC_PART_465");
+    const photoOnlyRes = await jsonPost(`${base}/proofs`, { campaignId, proofKind: "photo_only", qrCode: "Q3", nonce: "N3", mediaHash: "M3" });
+    expect(photoOnlyRes.status).toBe(400);
+    expect(photoOnlyRes.json.code).toBe("PHOTO_ONLY_ZERO_PAYOUT");
+    expect(photoOnlyRes.json.payoutCents).toBe(0);
 
     // Valid proof + dedup + 4-tier vesting
     const proofRes = await jsonPost(`${base}/proofs`, {
@@ -506,6 +520,28 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     const protProposal = protRes.json.proposal as Record<string, unknown>;
     expect(protProposal.touchesProtectedPaths).toEqual(protectedSamples);
     const protId = String(protProposal.id);
+
+    const obfuscatedProtected = [
+      "./.github/workflows/ci.yml",
+      "docs/../.github/workflows/deploy.yml",
+      "./AGENTS.md",
+      "docs/../CLAUDE.md",
+      "spec//corpMissions.md",
+      "./emulators/manifest.json",
+      "../outside.ts",
+    ];
+    const obfRes = await jsonPost(`${base}/proposals`, {
+      title: "Obfuscated protected paths",
+      changedPaths: obfuscatedProtected,
+    });
+    expect(obfRes.status).toBe(201);
+    const obfProposal = obfRes.json.proposal as Record<string, unknown>;
+    expect(obfProposal.touchesProtectedPaths).toEqual(obfuscatedProtected);
+    const obfId = String(obfProposal.id);
+    await jsonPost(`${base}/proposals/${obfId}/gates`, { quint: true, dafny: true, sim: true, security: true });
+    const obfAutoMerge = await jsonPost(`${base}/proposals/${obfId}/merge`, { autoMerge: true });
+    expect(obfAutoMerge.status).toBe(403);
+    expect(obfAutoMerge.json.code).toBe("HUMAN_SIGNOFF_REQUIRED");
 
     await jsonPost(`${base}/proposals/${protId}/gates`, { quint: true, dafny: true, sim: true, security: true });
     // Auto-merge blocked
@@ -666,7 +702,7 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     // Admitted Stage 1 slot (E[U]=84)
     const adm = await jsonPost(`${base}/admissions`, { slotKey: "coffee_soho", expectedUtility: 84 });
     expect(adm.status).toBe(201);
-    const admissionId = String((adm.json.admission as Record<string, unknown>).id);
+    let admissionId = String((adm.json.admission as Record<string, unknown>).id);
 
     // Stage 2 blocks minors
     expect((await jsonPost(`${base}/fills`, { admissionId, sponsorId: "sp_good", memberAge: ADULT_AGE - 1, bidCents: 200 })).json.code).toBe("MINOR_COMMERCIAL_PROHIBITED");
@@ -683,6 +719,10 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect((holdoutFill.json.fill as Record<string, unknown>).outcome).toBe("holdout_organic");
     expect((holdoutFill.json.fill as Record<string, unknown>).commercialBilledCents).toBe(0);
 
+    // Commercial fill uses a fresh admission; the holdout fill consumed the first.
+    const commAdm = await jsonPost(base + "/admissions", { slotKey: "coffee_soho_comm", expectedUtility: 84 });
+    expect(commAdm.status).toBe(201);
+    admissionId = String((commAdm.json.admission as Record<string, unknown>).id);
     // Commercial fill (bucket 42 >= 10)
     const commFill = await jsonPost(`${base}/fills`, {
       admissionId,
@@ -694,6 +734,17 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(commFill.status).toBe(201);
     const fillId = String((commFill.json.fill as Record<string, unknown>).id);
     expect((commFill.json.fill as Record<string, unknown>).commercialBilledCents).toBe(250);
+    // Repeat fill of the same admission (new Idempotency-Key) is refused, not billed again.
+    const repeatFill = await jsonPost(base + "/fills", { admissionId, sponsorId: "sp_bad", memberId: "m_adult_repeat", holdoutBucket: 42, bidCents: 250 }, { "Idempotency-Key": "demand-exchange-repeat-fill" });
+    expect(repeatFill.status).toBe(409);
+    expect(repeatFill.json.code).toBe("ADMISSION_ALREADY_FILLED");
+    // A fresh admission still fills and bills once.
+    const freshAdm = await jsonPost(base + "/admissions", { slotKey: "coffee_soho_fresh", expectedUtility: 84 });
+    expect(freshAdm.status).toBe(201);
+    const freshAdmissionId = String((freshAdm.json.admission as Record<string, unknown>).id);
+    const freshFill = await jsonPost(base + "/fills", { admissionId: freshAdmissionId, sponsorId: "sp_good", memberId: "m_adult_fresh", holdoutBucket: 42, bidCents: 250 });
+    expect(freshFill.status).toBe(201);
+    expect((freshFill.json.fill as Record<string, unknown>).commercialBilledCents).toBe(250);
 
     // Low satisfaction (<75%) & dispute (>8%) triggers auto-quarantine
     const badOutcome = await jsonPost(`${base}/outcomes`, {
@@ -705,7 +756,11 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
     expect(badOutcome.status).toBe(201);
     expect((badOutcome.json.sponsorHealth as Record<string, unknown>).quarantined).toBe(true);
 
-    // Subsequent fill for quarantined sponsor is hard-blocked
+    // Subsequent fill for quarantined sponsor is hard-blocked (fresh admission, so the
+    // already-filled guard does not mask the quarantine check).
+    const blockedAdm = await jsonPost(base + "/admissions", { slotKey: "coffee_soho_blocked", expectedUtility: 84 });
+    expect(blockedAdm.status).toBe(201);
+    admissionId = String((blockedAdm.json.admission as Record<string, unknown>).id);
     const blockedFill = await jsonPost(`${base}/fills`, {
       admissionId,
       sponsorId: "sp_bad",

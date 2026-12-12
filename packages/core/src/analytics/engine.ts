@@ -36,8 +36,24 @@ import {
 
 const STOP_RATE_GUARDRAIL = 0.02;
 
+const SLICE_DIMENSIONS: ReadonlySet<SliceDimension> = new Set<SliceDimension>([
+  "appId",
+  "city",
+  "desireLane",
+  "channel",
+  "campaignId",
+  "ageBand",
+  "entrySurface",
+  "tag",
+  "workMode",
+  "externalProvider",
+  "exchangeCategory",
+]);
+
 function effectiveKFloor(requested?: number): number {
-  return Math.max(K_ANONYMITY_FLOOR, requested ?? K_ANONYMITY_FLOOR);
+  if (typeof requested !== "number" || Number.isNaN(requested)) return K_ANONYMITY_FLOOR;
+  if (!Number.isFinite(requested)) return requested > 0 ? Number.MAX_SAFE_INTEGER : K_ANONYMITY_FLOOR;
+  return Math.max(K_ANONYMITY_FLOOR, Math.ceil(requested));
 }
 
 function suppressedCount(sensitiveSlice: boolean, raw: number, kFloor: number): boolean {
@@ -397,7 +413,7 @@ export class AnalyticsEngine {
       if (existing === undefined || e.occurredAt < existing) {
         stageMap.set(e.stage, e.occurredAt);
       }
-      if (e.churnReason) {
+      if (e.churnReason && e.churnReason !== "retained_core_value") {
         dropOffCounts.set(e.churnReason, (dropOffCounts.get(e.churnReason) ?? 0) + 1);
       }
     }
@@ -408,6 +424,10 @@ export class AnalyticsEngine {
     );
     for (const member of filteredMembers) {
       const reason = classifyChurnReason(member, nowMs);
+      // Drop-off shares are "% of drop-offs": retained members are not drop-offs, and a
+      // member inside the 7-day cold-start gate has not churned yet.
+      if (reason === "retained_core_value") continue;
+      if (reason === "churn_cold_start_no_match" && nowMs - member.joinedAt < 7 * DAY) continue;
       dropOffCounts.set(reason, (dropOffCounts.get(reason) ?? 0) + 1);
     }
 
@@ -633,7 +653,7 @@ export class AnalyticsEngine {
   computeAttribution(filter: AnalyticsFilter = {}, model: AttributionModel = "last_touch"): AttributionRow[] {
     const filtered = this.events.filter(e => matchesFilter(e, filter));
     const byActor = new Map<string, FunnelEvent[]>();
-    const spendByKey = new Map<string, number>();
+    const spendByKey = new Map<string, { channel: string; campaignId: string; desireLane: string; cents: number }>();
 
     const keyOf = (channel: string, campaignId: string, desireLane: string) => `${channel}|${campaignId}|${desireLane}`;
 
@@ -642,8 +662,12 @@ export class AnalyticsEngine {
       list.push(e);
       byActor.set(e.actorKey, list);
       if ((e.spendCents ?? 0) > 0) {
-        const k = keyOf(e.channel ?? "direct", e.campaignId ?? "organic", e.desireLane ?? "unknown");
-        spendByKey.set(k, (spendByKey.get(k) ?? 0) + (e.spendCents ?? 0));
+        const channel = e.channel ?? "direct";
+        const campaignId = e.campaignId ?? "organic";
+        const desireLane = e.desireLane ?? "unknown";
+        const k = keyOf(channel, campaignId, desireLane);
+        const prev = spendByKey.get(k);
+        spendByKey.set(k, { channel, campaignId, desireLane, cents: (prev?.cents ?? 0) + (e.spendCents ?? 0) });
       }
     }
 
@@ -717,14 +741,13 @@ export class AnalyticsEngine {
       }
     }
 
-    for (const k of spendByKey.keys()) {
-      const [channel, campaignId, desireLane] = k.split("|");
-      ensure(channel!, campaignId!, desireLane!);
+    for (const spend of spendByKey.values()) {
+      ensure(spend.channel, spend.campaignId, spend.desireLane);
     }
 
     return [...rows.entries()]
       .map(([k, acc]) => {
-        const spendCents = spendByKey.get(k) ?? 0;
+        const spendCents = spendByKey.get(k)?.cents ?? 0;
         const signups = round4(acc.verifiedAdultSignups);
         const meetings = round4(acc.firstMeetings);
         const retained = round4(acc.retainedD30);
@@ -840,7 +863,13 @@ export class AnalyticsEngine {
     const filter = query.filter ?? {};
     const kFloor = effectiveKFloor(filter.kFloor ?? this.defaultKFloor);
     const granularity: SliceGranularity = query.granularity ?? "day";
-    const groupBy: SliceDimension[] = (query.groupBy ?? []).slice(0, 2);
+    const groupBy: SliceDimension[] = [];
+    for (const dim of query.groupBy ?? []) {
+      if (SLICE_DIMENSIONS.has(dim) && !groupBy.includes(dim)) {
+        groupBy.push(dim);
+        if (groupBy.length === 2) break;
+      }
+    }
 
     const getDim = (
       item: {
@@ -857,28 +886,40 @@ export class AnalyticsEngine {
         exchangeCategory?: string;
       },
       dim: SliceDimension,
-    ): string => item[dim] ?? "unknown";
+    ): string => (Object.hasOwn(item, dim) && typeof item[dim] === "string" ? item[dim]! : "unknown");
 
-    const accs = new Map<string, { bucket: string; dimensions: Record<string, string>; value: number; denom: number; sampleCount: number }>();
-    const add = (bucket: string, dimensions: Record<string, string>, value: number, sampleCount: number, denom = 0) => {
-      const dimKey = groupBy.map(d => `${d}=${dimensions[d] ?? "unknown"}`).join("|");
-      const key = `${bucket}||${dimKey}`;
-      const existing = accs.get(key) ?? { bucket, dimensions, value: 0, denom: 0, sampleCount: 0 };
-      existing.value += value;
-      existing.denom += denom;
-      existing.sampleCount += sampleCount;
-      accs.set(key, existing);
+    const isOutreachMetric = query.metric === "outreach_sent" || query.metric === "stop_rate";
+    const accs = new Map<
+      string,
+      {
+        bucket: string;
+        dimensions: Record<string, string>;
+        value: number;
+        sent: number;
+        delivered: number;
+        sampleCount: number;
+        actors: Set<string>;
+      }
+    >();
+    const ensureAcc = (bucket: string, dimensions: Record<string, string>) => {
+      const key = JSON.stringify([bucket, ...groupBy.map(d => dimensions[d] ?? "unknown")]);
+      let existing = accs.get(key);
+      if (!existing) {
+        existing = { bucket, dimensions, value: 0, sent: 0, delivered: 0, sampleCount: 0, actors: new Set() };
+        accs.set(key, existing);
+      }
+      return existing;
     };
 
-    if (query.metric === "outreach_sent" || query.metric === "stop_rate") {
+    if (isOutreachMetric) {
       for (const r of this.outreach.filter(x => matchesFilter(x, filter))) {
         const bucket = timeBucket(r.occurredAt, granularity);
         const dimensions = Object.fromEntries(groupBy.map(d => [d, getDim(r, d)]));
-        if (query.metric === "outreach_sent") {
-          add(bucket, dimensions, r.sent, r.sent);
-        } else {
-          add(bucket, dimensions, r.stopped, r.sent, Math.max(1, r.delivered || r.sent));
-        }
+        const acc = ensureAcc(bucket, dimensions);
+        acc.sent += r.sent;
+        acc.delivered += r.delivered;
+        acc.sampleCount += r.sent;
+        acc.value += query.metric === "outreach_sent" ? r.sent : r.stopped;
       }
     } else {
       const stageForMetric: Partial<Record<SliceQuery["metric"], FunnelStage>> = {
@@ -893,16 +934,19 @@ export class AnalyticsEngine {
         if (targetStage && e.stage !== targetStage) continue;
         const bucket = timeBucket(e.occurredAt, granularity);
         const dimensions = Object.fromEntries(groupBy.map(d => [d, getDim(e, d)]));
-        const delta = query.metric === "spend_cents" ? (e.spendCents ?? 0) : 1;
-        add(bucket, dimensions, delta, 1);
+        const acc = ensureAcc(bucket, dimensions);
+        acc.value += query.metric === "spend_cents" ? (e.spendCents ?? 0) : 1;
+        acc.sampleCount += 1;
+        acc.actors.add(e.actorKey);
       }
     }
 
     const sensitiveSlice = groupBy.includes("ageBand") || Boolean(filter.ageBand) || groupBy.length >= 2;
     const rows: SliceRow[] = [...accs.values()]
       .map(acc => {
-        const suppressed = sensitiveSlice && acc.sampleCount > 0 && acc.sampleCount < kFloor;
-        const value = query.metric === "stop_rate" ? (acc.denom > 0 ? round4(acc.value / acc.denom) : 0) : acc.value;
+        const suppressed = sensitiveSlice && (isOutreachMetric ? acc.sampleCount < kFloor : acc.actors.size < kFloor);
+        const denom = acc.delivered > 0 ? acc.delivered : acc.sent;
+        const value = query.metric === "stop_rate" ? (acc.sent > 0 && denom > 0 ? round4(acc.value / denom) : 0) : acc.value;
         return {
           bucket: acc.bucket,
           dimensions: acc.dimensions,

@@ -317,6 +317,29 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
     expect(reEnable.body.error).toBe("domain_not_allowed");
     expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
   });
+  test("leaving the app that hosts lanesPreferences keeps tags and Local Exchange in the remaining app", async () => {
+    const c = make(store);
+    const phone = newPhone();
+    const friendsCookie = await c.login("friends", phone);
+    expect((await c.call("friends", "POST", "/api/join", {
+      firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.friends.consent.text },
+    }, { cookie: friendsCookie })).status).toBe(200);
+    const saved = await c.call("friends", "POST", "/api/me/domains", {
+      exchangeEnabled: true, tags: ["interest:climbing"],
+    }, { cookie: friendsCookie });
+    expect(saved.status).toBe(200);
+    const slopCookie = await c.login("slop", phone);
+    expect((await c.call("slop", "POST", "/api/join", {
+      firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.slop.consent.text },
+    }, { cookie: slopCookie })).status).toBe(200);
+    const before = await c.call("slop", "GET", "/api/me/domains?details=1", undefined, { cookie: slopCookie });
+    expect(before.body.exchangeEnabled).toBe(true);
+    expect(before.body.tags).toEqual(["interest:climbing"]);
+    expect((await c.call("friends", "POST", "/api/me/delete", { scope: "app" }, { cookie: friendsCookie })).status).toBe(200);
+    const after = await c.call("slop", "GET", "/api/me/domains?details=1", undefined, { cookie: slopCookie });
+    expect(after.body.exchangeEnabled).toBe(true);
+    expect(after.body.tags).toEqual(["interest:climbing"]);
+  });
 });
 
 describe("production host map", () => {
@@ -805,4 +828,5 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
     expect(setCookies.some(h => h.includes("Max-Age=0") && (h.startsWith("__Host-sid=") || h.startsWith("sid_ntwrk=")))).toBe(true);
     expect(setCookies.some(h => h.includes("Max-Age=0") && (h.startsWith("__Host-cloud_identity=") || h.startsWith("cloud_identity_ntwrk=")))).toBe(true);
   });
+
 });

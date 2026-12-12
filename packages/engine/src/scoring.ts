@@ -5,7 +5,7 @@ import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAnd
 import { isMinor, memberReliabilityMultiplier, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
 import { mfhgGeometricNsw } from "./group.ts";
 import { slopHorizontalCompatibility } from "./packs/slop/score.ts";
-import { worldStatusPairMultipliers } from "./status.ts";
+import { statusFirewalledLane, worldStatusPairMultipliers } from "./status.ts";
 import type { Candidate, JudgeVerdict } from "./types.ts";
 import { pairKey, provenanceWeight, type World } from "./world.ts";
 
@@ -18,24 +18,26 @@ export interface Scored {
 const clamp = (x: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(x) ? x : lo));
 
 const SLOT_DAYS: Readonly<Record<string, readonly number[]>> = {
-  sun: [0], sunday: [0],
-  mon: [1], monday: [1],
-  tue: [2], tues: [2], tuesday: [2],
-  wed: [3], wednesday: [3],
-  thu: [4], thur: [4], thurs: [4], thursday: [4],
-  fri: [5], friday: [5],
-  sat: [6], saturday: [6],
+  sun: [0], sunday: [0], sundays: [0],
+  mon: [1], monday: [1], mondays: [1],
+  tue: [2], tues: [2], tuesday: [2], tuesdays: [2],
+  wed: [3], wednesday: [3], wednesdays: [3],
+  thu: [4], thur: [4], thurs: [4], thursday: [4], thursdays: [4],
+  fri: [5], friday: [5], fridays: [5],
+  sat: [6], saturday: [6], saturdays: [6],
   weekday: [1, 2, 3, 4, 5], weekdays: [1, 2, 3, 4, 5],
   weekend: [0, 6], weekends: [0, 6],
 };
 
 const SLOT_PARTS: Readonly<Record<string, readonly number[]>> = {
-  am: [0], morning: [0],
-  pm: [1], afternoon: [1],
+  am: [0], morning: [0], mornings: [0],
+  pm: [1], afternoon: [1], afternoons: [1],
   day: [0, 1], daytime: [0, 1],
-  eve: [2], evening: [2], night: [2],
+  eve: [2], evening: [2], evenings: [2], night: [2], nights: [2],
   any: [0, 1, 2], all: [0, 1, 2],
 };
+
+const SLOT_LEADING_PARTS = new Set(["am", "morning", "mornings", "pm", "afternoon", "afternoons", "eve", "evening", "evenings", "night", "nights"]);
 
 function parseSlotTokenMask(raw: string): number {
   let token = raw.trim().toLowerCase();
@@ -46,15 +48,31 @@ function parseSlotTokenMask(raw: string): number {
       break;
     }
   }
-  const parts = token.split(/[\s_:,-]+/).filter(Boolean);
+  const parts = token.split(/[\s_:,\/-]+/).filter(Boolean);
   let mask = 0;
+  let leading: readonly number[] | undefined;
   for (let i = 0; i < parts.length; i++) {
-    const days = SLOT_DAYS[parts[i]!];
-    if (!days) continue;
-    const nextPart = parts[i + 1] ? SLOT_PARTS[parts[i + 1]!] : undefined;
-    const dayParts = nextPart ?? [0, 1, 2];
-    for (const d of days) for (const p of dayParts) mask |= 1 << (d * 3 + p);
-    if (nextPart) i++;
+    const word = parts[i]!;
+    if (SLOT_LEADING_PARTS.has(word) && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
+      leading = SLOT_PARTS[word];
+      continue;
+    }
+    if (!SLOT_DAYS[word]) continue;
+    const run: number[] = [];
+    while (i < parts.length) {
+      const days = SLOT_DAYS[parts[i]!];
+      if (days) {
+        run.push(...days);
+        i++;
+      } else if (parts[i] === "and" && parts[i + 1] && SLOT_DAYS[parts[i + 1]!]) {
+        i++;
+      } else break;
+    }
+    const trailing = parts[i] ? SLOT_PARTS[parts[i]!] : undefined;
+    const dayParts = trailing ?? leading ?? [0, 1, 2];
+    for (const d of run) for (const p of dayParts) mask |= 1 << (d * 3 + p);
+    leading = undefined;
+    if (!trailing) i--;
   }
   return mask;
 }
@@ -144,7 +162,11 @@ function recentThemesFor(w: World, id: MemberId): readonly RecentThemeEntry[] {
   let cache = recentThemeCache.get(w);
   if (!cache) {
     cache = new Map();
+    // Same rule as World recentPairs: a proposal never sent to the
+    // member does not count as a theme they have seen.
+    const unsent = new Set(w.cfg.dispatch.billOnlySent ? w.input.unsentProposalIds ?? [] : []);
     for (const p of w.input.recentProposals) {
+      if (unsent.has(p.id)) continue;
       if (p.createdAt > w.now || w.now - p.createdAt >= 14 * DAY) continue;
       const obj = p.objective.trim().toLowerCase();
       if (!obj) continue;
@@ -208,7 +230,7 @@ function pairTerms(w: World, c: Candidate): { fit: number; mutualBenefit: number
     for (let i = 0; i < m; i++) us.push(sumOther[i]! / denom);
     mb = clamp(0.5 * mb + 0.5 * mfhgGeometricNsw(us));
   } else if (m === 2 && !w.minors.has(ids[0]!) && !w.minors.has(ids[1]!) && !isMinor(w, ids[0]!) && !isMinor(w, ids[1]!)) {
-    const firewalledLane = c.lane === "Hire" || c.lane === "Gig" || c.lane === "Exchange";
+    const firewalledLane = statusFirewalledLane(c.lane);
     const { ab, ba } = firewalledLane ? { ab: 1, ba: 1 } : worldStatusPairMultipliers(w, ids[0]!, ids[1]!);
     const hMult = (2 * ab * ba) / Math.max(1e-6, ab + ba);
     const horMult = isDatingDomain(w.pack.id) ? slopHorizontalCompatibility(w, ids[0]!, ids[1]!) : 1;

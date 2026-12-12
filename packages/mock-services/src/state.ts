@@ -74,7 +74,8 @@ export type MockServiceName =
   | "corp_treasury"
   | "corp_demand_exchange"
   | "corp_channels"
-  | "corp_gpu_github";
+  | "corp_gpu_github"
+  | "age_assurance";
 
 export type MockServiceGroupName = "social" | "email" | "ads" | "corp";
 
@@ -672,6 +673,7 @@ export interface CapturedMockRequest {
 
 export interface TwilioVerificationRecord {
   sid: string;
+  sends: Array<{ attempt_sid: string; channel: string; time: string }>;
   serviceSid: string;
   accountSid: string;
   to: string;
@@ -691,6 +693,7 @@ export interface TwilioVerifyState {
   authToken?: string;
   serviceSid?: string;
   rejectCustomFriendlyName: boolean;
+  verifyTtlMs?: number;
   records: TwilioVerificationRecord[];
   bySid: Map<string, TwilioVerificationRecord>;
 }
@@ -700,6 +703,27 @@ export interface WebhooksSinkState {
   opsHeartbeats: Array<{ receivedAtMs: number; method: string; path: string; query: string }>;
   backupHeartbeats: Array<{ receivedAtMs: number; method: string; path: string; query: string }>;
   attributions: Array<{ receivedAtMs: number; body: Record<string, unknown> }>;
+}
+
+export interface AgeAssuranceTwinState {
+  attestations: Map<
+    string,
+    {
+      tokenId: string;
+      provider: string;
+      method: string;
+      subjectHash: string;
+      ageBand: "under_13" | "minor_13_17" | "adult_18_plus";
+      assuranceLevel: "high" | "medium";
+      issuedAtMs: number;
+      expiresAtMs: number;
+      nonce: string;
+      birthDateExact?: string;
+      signature: string;
+    }
+  >;
+  consumedNonces: Set<string>;
+  rejectedBiometricPayloads: number;
 }
 
 export interface MockSessionState {
@@ -754,6 +778,7 @@ export interface MockSessionState {
   webhooksSink: WebhooksSinkState;
   workComms: WorkCommsState;
   corp: CorpTwinsState;
+  ageAssurance: AgeAssuranceTwinState;
   livingWorld: LivingWorldEngine;
 }
 
@@ -1065,7 +1090,7 @@ export interface CorpDemandAdmissionRecord {
   category: string;
   expectedUtility: number;
   bidBlindVerified: true;
-  status: "admitted";
+  status: "admitted" | "filled";
   createdAtMs: number;
 }
 
@@ -1567,6 +1592,11 @@ export function createSessionState(
         deployments: new Map(),
         rejectedAttempts: [],
       },
+    },
+    ageAssurance: {
+      attestations: new Map(),
+      consumedNonces: new Set(),
+      rejectedBiometricPayloads: 0,
     },
     livingWorld: createLivingWorldEngine({
       seed,

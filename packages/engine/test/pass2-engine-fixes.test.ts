@@ -232,6 +232,39 @@ describe("Pass 2 engine fixes", () => {
     expect(bornLater.age?.value).toBe(17);
   });
 
+  test("slop/extract does not read a sought gender-word age as the member's own age", () => {
+    // A gender word + age after a seeking phrase describes the match, not
+    // the member (spec/slopOnboarding.md: "Keep a match preference separate
+    // from self-description"). The sought age must not set the member's own
+    // age — and never flag them a minor.
+    for (const text of [
+      "looking for woman 29",
+      "looking for a woman 29",
+      "seeking a man 30",
+      "seeking a woman 29",
+      "looking for a girl 25",
+    ]) {
+      const p = extractSlopProfile([text]);
+      expect(p.age, text).toBeUndefined();
+      expect(p.minor, text).toBe(false);
+    }
+    const sought17 = extractSlopProfile(["looking for woman 17"]);
+    expect(sought17.age).toBeUndefined();
+    expect(sought17.minor).toBe(false);
+
+    // The sought age must not steal the minimum from a stated self age.
+    const stated30 = extractSlopProfile(["i'm 30, looking for woman 29"]);
+    expect(stated30.age?.value).toBe(30);
+
+    // Standalone self-descriptions keep working.
+    expect(extractSlopProfile(["woman, 29, looking for men"]).age?.value).toBe(29);
+    expect(extractSlopProfile(["i'm a woman, 29, looking for men"]).age?.value).toBe(29);
+    expect(extractSlopProfile(["i'm a woman, 29"]).age?.value).toBe(29);
+    expect(extractSlopProfile(["straight guy here, 34"]).age?.value).toBe(34);
+    expect(extractSlopProfile(["woman, 29"]).age?.value).toBe(29);
+    expect(extractSlopProfile(["m4w 31"]).age?.value).toBe(31);
+  });
+
   test("clef.ts passes AbortSignal.timeout and parallelizes features() while preserving deterministic photo order", async () => {
     const signals: (AbortSignal | undefined)[] = [];
     const started: string[] = [];

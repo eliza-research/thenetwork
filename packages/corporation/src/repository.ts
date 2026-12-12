@@ -239,8 +239,20 @@ function assertCheck(cond: boolean, message: string): void {
   }
 }
 
+function isFiniteTruncAtLeast(value: number, min: number): boolean {
+  return Number.isFinite(value) && value >= min && Math.trunc(value) >= min;
+}
+
+function isFiniteEpsilonScaled(value: number): boolean {
+  return isFiniteTruncAtLeast(value, 1) && value <= 200 && Math.trunc(value) <= 200;
+}
+
+function assemblyVoteKey(proposalId: string, voterId: string): string {
+  return JSON.stringify([proposalId, voterId]);
+}
+
 function costPerMauKey(r: Pick<CostPerMauDailyRow, "day" | "appId" | "city" | "costCategory">): string {
-  return `${r.day}|${r.appId}|${r.city}|${r.costCategory}`;
+  return JSON.stringify([r.day, r.appId, r.city, r.costCategory]);
 }
 
 export class MemoryCorpRepository implements CorpRepository {
@@ -259,12 +271,16 @@ export class MemoryCorpRepository implements CorpRepository {
   private costPerMauDaily = new Map<string, CostPerMauDailyRow>();
 
   async insertTreasuryLedger(row: TreasuryLedgerRow): Promise<void> {
-    assertCheck(row.balanceAfterCents >= 0, "treasury_ledger.balance_after_cents must be >= 0");
+    assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
+    assertCheck(
+      isFiniteTruncAtLeast(row.balanceAfterCents, 0),
+      "treasury_ledger.balance_after_cents must be >= 0",
+    );
     if (this.treasuryLedger.has(row.id)) return;
-    if (row.idempotencyKey && this.treasuryIdempotency.has(row.idempotencyKey)) {
+    if (row.idempotencyKey != null && this.treasuryIdempotency.has(row.idempotencyKey)) {
       return;
     }
-    if (row.idempotencyKey) {
+    if (row.idempotencyKey != null) {
       this.treasuryIdempotency.add(row.idempotencyKey);
     }
     this.treasuryLedger.set(row.id, { ...row, metadata: { ...row.metadata } });
@@ -276,8 +292,13 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async upsertOwnershipUnit(row: OwnershipUnitRow): Promise<void> {
-    assertCheck(row.units > 0, "ownership_units.units must be > 0");
-    assertCheck(row.vestedUnits >= 0 && row.vestedUnits <= row.units, "ownership_units.vested_units out of range");
+    assertCheck(isFiniteTruncAtLeast(row.units, 1), "ownership_units.units must be > 0");
+    assertCheck(
+      isFiniteTruncAtLeast(row.vestedUnits, 0) &&
+        row.vestedUnits <= row.units &&
+        Math.trunc(row.vestedUnits) <= Math.trunc(row.units),
+      "ownership_units.vested_units out of range",
+    );
     assertCheck(row.minorExcluded === true, "ownership_units.minor_excluded must be true");
     this.ownershipUnits.set(row.id, { ...row });
   }
@@ -288,10 +309,11 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async insertAssemblyVote(row: MemberAssemblyVoteRow): Promise<void> {
-    assertCheck(row.weightUnits >= 1, "member_assembly_votes.weight_units must be >= 1");
+    assertCheck(isFiniteTruncAtLeast(row.weightUnits, 1), "member_assembly_votes.weight_units must be >= 1");
     assertCheck(row.minorExcluded === true, "member_assembly_votes.minor_excluded must be true");
-    const uniqueKey = `${row.proposalId}::${row.voterId}`;
+    const uniqueKey = assemblyVoteKey(row.proposalId, row.voterId);
     assertCheck(!this.voteKeys.has(uniqueKey), `duplicate vote for (${row.proposalId}, ${row.voterId})`);
+    assertCheck(!this.memberAssemblyVotes.has(row.id), `duplicate vote id '${row.id}'`);
     this.voteKeys.add(uniqueKey);
     this.memberAssemblyVotes.set(row.id, { ...row });
   }
@@ -302,8 +324,13 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async upsertSponsorshipDeal(row: SponsorshipDealRow): Promise<void> {
-    assertCheck(row.budgetCents > 0, "sponsorship_deals.budget_cents must be > 0");
-    assertCheck(row.spentCents >= 0 && row.spentCents <= row.budgetCents, "sponsorship_deals.spent_cents out of range");
+    assertCheck(isFiniteTruncAtLeast(row.budgetCents, 1), "sponsorship_deals.budget_cents must be > 0");
+    assertCheck(
+      isFiniteTruncAtLeast(row.spentCents, 0) &&
+        row.spentCents <= row.budgetCents &&
+        Math.trunc(row.spentCents) <= Math.trunc(row.budgetCents),
+      "sponsorship_deals.spent_cents out of range",
+    );
     assertCheck(row.disclosureRequired === true, "sponsorship_deals.disclosure_required must be true");
     assertCheck(row.minorExcluded === true, "sponsorship_deals.minor_excluded must be true");
     this.sponsorshipDeals.set(row.id, { ...row });
@@ -315,10 +342,10 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async upsertDemandOffer(row: DemandOfferRow): Promise<void> {
-    assertCheck(row.kSize >= 25, "demand_offers.k_size must be >= 25");
-    assertCheck(row.epsilonScaled > 0 && row.epsilonScaled <= 200, "demand_offers.epsilon_scaled must be in (0, 200]");
+    assertCheck(isFiniteTruncAtLeast(row.kSize, 25), "demand_offers.k_size must be >= 25");
+    assertCheck(isFiniteEpsilonScaled(row.epsilonScaled), "demand_offers.epsilon_scaled must be in (0, 200]");
     assertCheck(row.minorExcluded === true, "demand_offers.minor_excluded must be true");
-    assertCheck(row.offerCents >= 0, "demand_offers.offer_cents must be >= 0");
+    assertCheck(isFiniteTruncAtLeast(row.offerCents, 0), "demand_offers.offer_cents must be >= 0");
     this.demandOffers.set(row.id, { ...row, topTags: [...row.topTags] });
   }
 
@@ -328,8 +355,8 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async upsertComputeBatch(row: ComputeBatchRow): Promise<void> {
-    assertCheck(row.tokenCount > 0, "compute_batches.token_count must be > 0");
-    assertCheck(row.payoutCents >= 0, "compute_batches.payout_cents must be >= 0");
+    assertCheck(isFiniteTruncAtLeast(row.tokenCount, 1), "compute_batches.token_count must be > 0");
+    assertCheck(isFiniteTruncAtLeast(row.payoutCents, 0), "compute_batches.payout_cents must be >= 0");
     assertCheck(row.minorSafetyRoutingProhibited === true, "compute_batches.minor_safety_routing_prohibited must be true");
     assertCheck(row.minorExcluded === true, "compute_batches.minor_excluded must be true");
     this.computeBatches.set(row.id, { ...row });
@@ -344,7 +371,14 @@ export class MemoryCorpRepository implements CorpRepository {
 
   async upsertMission(row: MissionRow): Promise<void> {
     assertCheck(row.tier1PayoutCents === 0, "missions.tier1_payout_cents must be 0");
-    assertCheck(row.d7VestPayoutCents >= 0 && row.d14VestPayoutCents >= 0, "missions vest payouts must be >= 0");
+    assertCheck(
+      isFiniteTruncAtLeast(row.d7VestPayoutCents, 0) && isFiniteTruncAtLeast(row.d14VestPayoutCents, 0),
+      "missions vest payouts must be >= 0",
+    );
+    assertCheck(
+      isFiniteTruncAtLeast(row.dailyBoostCapCents, 0),
+      "missions.daily_boost_cap_cents must be >= 0",
+    );
     assertCheck(row.ftcDisclosureRequired === true, "missions.ftc_disclosure_required must be true");
     assertCheck(row.minorExcluded === true, "missions.minor_excluded must be true");
     this.missions.set(row.id, { ...row });
@@ -356,7 +390,10 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async upsertVideoSession(row: VideoSessionRow): Promise<void> {
-    assertCheck(row.durationSeconds >= 0 && row.costCents >= 0, "video_sessions duration/cost must be >= 0");
+    assertCheck(
+      isFiniteTruncAtLeast(row.durationSeconds, 0) && isFiniteTruncAtLeast(row.costCents, 0),
+      "video_sessions duration/cost must be >= 0",
+    );
     assertCheck(row.aiDisclosureShown === true, "video_sessions.ai_disclosure_shown must be true");
     assertCheck(row.minorExcluded === true, "video_sessions.minor_excluded must be true");
     this.videoSessions.set(row.id, { ...row });
@@ -378,11 +415,12 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async insertFlywheelExport(row: FlywheelExportRow): Promise<void> {
-    assertCheck(row.kSize >= 25, "flywheel_exports.k_size must be >= 25");
-    assertCheck(row.epsilonScaled > 0 && row.epsilonScaled <= 200, "flywheel_exports.epsilon_scaled must be in (0, 200]");
-    assertCheck(row.rowCount >= 0, "flywheel_exports.row_count must be >= 0");
+    assertCheck(isFiniteTruncAtLeast(row.kSize, 25), "flywheel_exports.k_size must be >= 25");
+    assertCheck(isFiniteEpsilonScaled(row.epsilonScaled), "flywheel_exports.epsilon_scaled must be in (0, 200]");
+    assertCheck(isFiniteTruncAtLeast(row.rowCount, 0), "flywheel_exports.row_count must be >= 0");
     assertCheck(row.piiScrubbed === true, "flywheel_exports.pii_scrubbed must be true");
     assertCheck(row.minorExcluded === true, "flywheel_exports.minor_excluded must be true");
+    if (this.flywheelExports.has(row.id)) return;
     this.flywheelExports.set(row.id, { ...row });
   }
 
@@ -391,8 +429,11 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async upsertCostPerMauDaily(row: CostPerMauDailyRow): Promise<void> {
-    assertCheck(row.activeMau >= 1, "cost_per_mau_daily.active_mau must be >= 1");
-    assertCheck(row.totalCostMicros >= 0 && row.costPerMauMicros >= 0, "cost_per_mau_daily micros must be >= 0");
+    assertCheck(isFiniteTruncAtLeast(row.activeMau, 1), "cost_per_mau_daily.active_mau must be >= 1");
+    assertCheck(
+      isFiniteTruncAtLeast(row.totalCostMicros, 0) && isFiniteTruncAtLeast(row.costPerMauMicros, 0),
+      "cost_per_mau_daily micros must be >= 0",
+    );
     this.costPerMauDaily.set(costPerMauKey(row), { ...row });
   }
 
@@ -419,31 +460,32 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async restore(snap: CorpRepositorySnapshot): Promise<void> {
-    this.treasuryLedger.clear();
-    this.treasuryIdempotency.clear();
-    this.ownershipUnits.clear();
-    this.memberAssemblyVotes.clear();
-    this.voteKeys.clear();
-    this.sponsorshipDeals.clear();
-    this.demandOffers.clear();
-    this.computeBatches.clear();
-    this.missions.clear();
-    this.videoSessions.clear();
-    this.evolutionProposals.clear();
-    this.flywheelExports.clear();
-    this.costPerMauDaily.clear();
+    const staged = new MemoryCorpRepository();
+    for (const r of snap.treasuryLedger) await staged.insertTreasuryLedger(r);
+    for (const r of snap.ownershipUnits) await staged.upsertOwnershipUnit(r);
+    for (const r of snap.memberAssemblyVotes) await staged.insertAssemblyVote(r);
+    for (const r of snap.sponsorshipDeals) await staged.upsertSponsorshipDeal(r);
+    for (const r of snap.demandOffers) await staged.upsertDemandOffer(r);
+    for (const r of snap.computeBatches) await staged.upsertComputeBatch(r);
+    for (const r of snap.missions) await staged.upsertMission(r);
+    for (const r of snap.videoSessions) await staged.upsertVideoSession(r);
+    for (const r of snap.evolutionProposals) await staged.upsertEvolutionProposal(r);
+    for (const r of snap.flywheelExports) await staged.insertFlywheelExport(r);
+    for (const r of snap.costPerMauDaily) await staged.upsertCostPerMauDaily(r);
 
-    for (const r of snap.treasuryLedger) await this.insertTreasuryLedger(r);
-    for (const r of snap.ownershipUnits) await this.upsertOwnershipUnit(r);
-    for (const r of snap.memberAssemblyVotes) await this.insertAssemblyVote(r);
-    for (const r of snap.sponsorshipDeals) await this.upsertSponsorshipDeal(r);
-    for (const r of snap.demandOffers) await this.upsertDemandOffer(r);
-    for (const r of snap.computeBatches) await this.upsertComputeBatch(r);
-    for (const r of snap.missions) await this.upsertMission(r);
-    for (const r of snap.videoSessions) await this.upsertVideoSession(r);
-    for (const r of snap.evolutionProposals) await this.upsertEvolutionProposal(r);
-    for (const r of snap.flywheelExports) await this.insertFlywheelExport(r);
-    for (const r of snap.costPerMauDaily) await this.upsertCostPerMauDaily(r);
+    this.treasuryLedger = staged.treasuryLedger;
+    this.treasuryIdempotency = staged.treasuryIdempotency;
+    this.ownershipUnits = staged.ownershipUnits;
+    this.memberAssemblyVotes = staged.memberAssemblyVotes;
+    this.voteKeys = staged.voteKeys;
+    this.sponsorshipDeals = staged.sponsorshipDeals;
+    this.demandOffers = staged.demandOffers;
+    this.computeBatches = staged.computeBatches;
+    this.missions = staged.missions;
+    this.videoSessions = staged.videoSessions;
+    this.evolutionProposals = staged.evolutionProposals;
+    this.flywheelExports = staged.flywheelExports;
+    this.costPerMauDaily = staged.costPerMauDaily;
   }
 }
 
@@ -474,7 +516,8 @@ function formatDayValue(value: unknown): string {
 export function createPgCorpRepository(sql: SQL): CorpRepository {
   const repo: CorpRepository = {
     async insertTreasuryLedger(row) {
-      assertCheck(row.balanceAfterCents >= 0, "treasury_ledger.balance_after_cents must be >= 0");
+      assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
+      assertCheck(isFiniteTruncAtLeast(row.balanceAfterCents, 0), "treasury_ledger.balance_after_cents must be >= 0");
       await sql`
         insert into corp.treasury_ledger (
           id, city, app_id, entry_type, amount_cents, balance_after_cents,
@@ -623,7 +666,7 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
     },
 
     async upsertDemandOffer(row) {
-      assertCheck(row.kSize >= 25 && row.minorExcluded === true, "demand_offers invariants");
+      assertCheck(isFiniteTruncAtLeast(row.kSize, 25) && row.minorExcluded === true, "demand_offers invariants");
       await sql`
         insert into corp.demand_offers (
           id, city, app_id, desire_lane, k_size, epsilon_scaled, minor_excluded,
@@ -831,7 +874,7 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
     },
 
     async insertFlywheelExport(row) {
-      assertCheck(row.kSize >= 25 && row.piiScrubbed === true && row.minorExcluded === true, "flywheel_exports invariants");
+      assertCheck(isFiniteTruncAtLeast(row.kSize, 25) && row.piiScrubbed === true && row.minorExcluded === true, "flywheel_exports invariants");
       await sql`
         insert into corp.flywheel_exports (
           id, city, app_id, dataset_kind, k_size, epsilon_scaled, row_count,
@@ -864,7 +907,12 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
     },
 
     async upsertCostPerMauDaily(row) {
-      assertCheck(row.activeMau >= 1 && row.totalCostMicros >= 0 && row.costPerMauMicros >= 0, "cost_per_mau_daily invariants");
+      assertCheck(
+        isFiniteTruncAtLeast(row.activeMau, 1) &&
+          isFiniteTruncAtLeast(row.totalCostMicros, 0) &&
+          isFiniteTruncAtLeast(row.costPerMauMicros, 0),
+        "cost_per_mau_daily invariants",
+      );
       await sql`
         insert into corp.cost_per_mau_daily (
           day, app_id, city, cost_category, active_mau, total_cost_micros,

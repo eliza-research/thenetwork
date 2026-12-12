@@ -32,6 +32,7 @@ import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
 import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { copy, whenPhrase } from "./copy.ts";
+import { isLateArrivalReport } from "./group-late-arrival.ts";
 import { tzForCity } from "./outreach.ts";
 import type { VenueManager } from "./venue-manager.ts";
 
@@ -189,8 +190,8 @@ export interface MeetupCoordState {
 
 const PII_PHONE_RX = /(?:\+?\d[\d\s().-]{6,}\d)/g;
 const PII_EMAIL_RX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const PII_HANDLE_RX = /(?:^|\s)@[A-Za-z0-9_.]{2,}/g;
-const PII_URL_RX = /https?:\/\/\S+|www\.\S+/gi;
+const PII_HANDLE_RX = /(?<![A-Za-z0-9_])@[A-Za-z0-9_.][A-Za-z0-9_.-]*[A-Za-z0-9_]/g;
+const PII_URL_RX = /https?:\/\/\S+|www\.\S+|(?<![A-Za-z0-9@._-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}(?![A-Za-z0-9_-]|\.[A-Za-z0-9-])(?::\d+)?[/?#][^\s)\]}"']*|(?<![A-Za-z0-9@._-])(?:[A-Za-z0-9-]+\.)+(?:com|net|org|edu|gov|mil|io|co|me|app|dev|gg|xyz|link|site|online|info|biz|ee|tv|fm|ai|so|to|ly|be|gl|id|us|uk|ca|au|de|fr|jp|in|social|chat|world|life|club|live|page|space|tech|store|shop|blog|news|today|fun|pro|name)(?![A-Za-z0-9_-]|\.[A-Za-z0-9-])(?::\d+)?(?:[/?#][^\s)\]}"']*)?/gi;
 
 const OUTFIT_COLORS =
   "red|blue|green|black|white|grey|gray|yellow|orange|purple|pink|brown|tan|beige|navy|olive|maroon|burgundy|cream|denim|plaid|striped";
@@ -232,8 +233,43 @@ function hasCurrentFirstPersonArrival(text: string): boolean {
   return false;
 }
 
-const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s*-\s*(\d{1,3}))?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
+const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3}(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?|half\s+an?|an?)(?:\s*-\s*(\d{1,3}))?\s*(min|mins|minutes?|hours?|hrs?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
+const COUPLE_ETA_RX = /\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi;
+const STANDALONE_ETA_RX = /^\s*(?:in\s+)?(?:about\s+|like\s+)?(?:\d{1,3}\s*(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)(?:\s+(?:out|away))?[.!]*\s*$/;
 const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
+const ETA_HALF_TAIL_RX = /^\s+and\s+(?:a\s+)?half\b/i;
+const ETA_QUARTER_TAIL_RX = /^\s+and\s+(?:a\s+)?quarter\b/i;
+
+/** Spelled-out amounts ("ten minutes") read as their digits, so the existing arrival grammar applies unchanged. Only a word directly before a time unit (or "and a half") is rewritten. */
+const ARRIVAL_WORD_NUMBERS: Record<string, number> = (() => {
+  const units = [
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+  ];
+  const tens: Record<string, number> = {
+    twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  };
+  const numbers: Record<string, number> = {};
+  units.forEach((word, index) => {
+    numbers[word] = index + 1;
+  });
+  for (const [word, value] of Object.entries(tens)) {
+    numbers[word] = value;
+    units.slice(0, 9).forEach((unit, index) => {
+      numbers[`${word}-${unit}`] = value + index + 1;
+      numbers[`${word} ${unit}`] = value + index + 1;
+    });
+  }
+  return numbers;
+})();
+// Compounds match whole ("twenty-one" is 21, never the suffix "one" alone), and a
+// unit after "hundred (and)" is left unparsed rather than read as the bare unit.
+const ARRIVAL_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?(?:half|quarter)))/gi;
+
+function normalizeArrivalWords(text: string): string {
+  return text.replace(COUPLE_ETA_RX, "2")
+    .replace(ARRIVAL_WORD_NUMBER_RX, word => String(ARRIVAL_WORD_NUMBERS[word.toLowerCase()] ?? word));
+}
 
 function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | undefined {
   const durations = [...text.matchAll(ETA_RX)];
@@ -244,8 +280,16 @@ function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | 
     linked = durations.find(match =>
       match.index !== undefined && match.index <= joinedEnd && match.index + match[0].length > cue.index);
   }
-  const eta = linked ?? durations.find(([, minutes, rangeEnd]) => minutes.length <= 2 && (!rangeEnd || rangeEnd.length <= 2));
-  return eta ? Math.min(90, Math.max(1, Number(eta[1]))) : undefined;
+  const eta = linked ?? durations.find(([, amount, rangeEnd, unit]) => /^\d+$/.test(amount!) && amount!.length <= 2 && (!rangeEnd || rangeEnd.length <= 2) && !/^h/i.test(unit!));
+  if (!eta) return undefined;
+  const stated = eta[1]!.toLowerCase();
+  const digitFraction = /^(\d+(?:\.\d+)?)\s+and\s+(?:a\s+)?(half|quarter)$/.exec(stated);
+  const amount = stated.startsWith("half") ? 0.5 : stated === "a" || stated === "an" ? 1 : digitFraction ? Number(digitFraction[1]) + (digitFraction[2] === "quarter" ? 0.25 : 0.5) : Number(stated);
+  let minutes = /^h/i.test(eta[3]!) ? amount * 60 : amount;
+  // "an hour and a half" / "an hour and a quarter": the fraction after the unit is part of the ETA.
+  if (/^h/i.test(eta[3]!) && eta.index !== undefined && ETA_HALF_TAIL_RX.test(text.slice(eta.index + eta[0].length))) minutes += 30;
+  if (/^h/i.test(eta[3]!) && eta.index !== undefined && ETA_QUARTER_TAIL_RX.test(text.slice(eta.index + eta[0].length))) minutes += 15;
+  return Math.min(90, Math.max(1, Math.round(minutes)));
 }
 
 const GROUP_LOCATE_AFTER_PARTIAL_MET_RX =
@@ -320,7 +364,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
-  const t = normalizeArrivalText(raw);
+  const t = normalizeArrivalWords(normalizeArrivalText(raw));
 
   let state: ArrivalState | undefined;
   let etaCue: RegExpExecArray | null = null;
@@ -353,9 +397,26 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   ) {
     state = "arrived";
   } else {
-    const late = arrivalCueMatch(t, /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+)?late|late\s+by\s+\d+|\d+\s*(?:min|mins|minutes?|m)\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/);
-    etaCue = late ?? /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,3}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.exec(t) ??
-      arrivalCueMatch(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/);
+    const late = arrivalCueMatch(t, /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?\s+)?late|late\s+by\s+(?:\d+|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)|(?:\d+\s*(?:min|mins|minutes?|m)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/);
+    etaCue = late ?? STANDALONE_ETA_RX.exec(t) ??
+      arrivalCueMatch(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|(?:\d+\s*(?:min|mins|minutes?|m)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?(?:\d{1,3}\s*(?:min|mins|minutes?)|(?:half\s+an?|an?|\d+(?:\.\d+)?(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)\s*(?:hours?|hrs?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/);
+    if (etaCue && (
+      /\b(?:are|were|will|would|can|could)\s+you\b[^.!?,;\n]*$/.test(t.slice(0, etaCue.index)) ||
+      /^[^.!?,;\n]*\?/.test(t.slice(etaCue.index))
+    )) return undefined;
+    if (late && /\bdelayed$/.test(late[0]) && !isLateArrivalReport(raw)) return undefined;
+    if (etaCue && (/\band\s+(?:a\s+)?quarter\b/.test(t) || raw.search(COUPLE_ETA_RX) >= 0)) {
+      if (late && !isLateArrivalReport(raw)) return undefined;
+      if (!late) {
+        const before = t.slice(0, etaCue.index);
+        const after = t.slice(etaCue.index + etaCue[0].length).replace(/(?:,\s*|\s+)thanks[.!]*$/, "");
+        if (!/^(?:sorry[,!\s]+)?(?:(?:i'm|im|i am|i'll|i will)\s+)?$/.test(before)) return undefined;
+        const direct = etaCue[0].search(ETA_RX) >= 0
+          ? /^[.!]*$/.test(after)
+          : STANDALONE_ETA_RX.test(after.replace(/^[\s,.;:!-]*/, ""));
+        if (!direct) return undefined;
+      }
+    }
     if (etaCue) state = late ? "late" : "en_route";
   }
 
@@ -1213,6 +1274,7 @@ export class MeetupCoordinator {
   removeMember(memberId: MemberId, meetupId?: string): void {
     for (const m of this.meetups.values()) {
       if (meetupId !== undefined && m.meetupId !== meetupId && m.oppId !== meetupId) continue;
+      m.participants = m.participants.filter(id => id !== memberId);
       m.confirmed = m.confirmed.filter(id => id !== memberId);
       m.arrivedIds = m.arrivedIds.filter(id => id !== memberId);
       m.checkedInIds = m.checkedInIds.filter(id => id !== memberId);
@@ -1234,7 +1296,8 @@ export class MeetupCoordinator {
   forgetMembers(memberIds: ReadonlySet<MemberId>, keptOpps: ReadonlySet<string> = new Set()): void {
     if (memberIds.size === 0) return;
     for (const [id, meetup] of this.meetups) {
-      if (!meetup.participants.some(memberId => memberIds.has(memberId))) continue;
+      const roster = [...meetup.participants, ...meetup.confirmed, ...meetup.arrivedIds, ...meetup.checkedInIds, ...meetup.updates.map(update => update.memberId)];
+      if (!roster.some(memberId => memberIds.has(memberId))) continue;
       if (!meetup.oppId || !keptOpps.has(meetup.oppId)) { this.meetups.delete(id); continue; }
       for (const memberId of memberIds) this.removeMember(memberId, id);
       meetup.participants = meetup.participants.filter(memberId => !memberIds.has(memberId));

@@ -144,7 +144,7 @@ function scoreMunicipalCandidate(
       continue;
     }
     const slug = qTag.split(":").pop()!.replace(/_/g, " ").trim().toLowerCase();
-    if (slug.length >= 3 && haystack.includes(slug)) {
+    if (slug.length >= 3 && new RegExp(`\\b${slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(haystack)) {
       tagScore += 45;
     }
   }

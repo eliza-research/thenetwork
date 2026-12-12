@@ -8,8 +8,8 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
 import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity,
+  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, DEFAULT_MODEL, getCity, HOUR, isDevLoopbackAllowed, listCities, LLMBudget, localParts, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, OpenAILLM, resolveDevLoopbackUrl, Rng, seedVenuesForCity, timeZoneOf,
   type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
   type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
 } from "@thenetwork/core";
@@ -33,6 +33,8 @@ import { friendFactory, SCENARIOS, ScriptedJoinAgent } from "@thenetwork/network
 import { describe, eventOf, onTimeline, requestLabel, toMs } from "../events.ts";
 import { memberFacets } from "../appProfile.ts";
 import { welcomeMissionRecentAttendee } from "../../../../packages/core/src/generated/simulatedWelcomeMission.ts";
+import { safetyHoldKillTripped } from "../../../../packages/core/src/generated/automatedReview.ts";
+import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, safetyInfo, scorecard } from "../health.ts";
 import { Projector } from "../projector.ts";
 import { evaluateMissions, POINTS, scoreboard } from "../scoring.ts";
@@ -495,9 +497,9 @@ export class GameSource implements DataSource {
             ...(ev.costCents !== undefined ? { spendCents: ev.costCents } : {}),
           });
         }
-        const dt = new Date(ev.ts);
-        const dow = (dt.getUTCDay() + 6) % 7;
-        const hour = dt.getUTCHours();
+        const local = localParts(ev.ts, timeZoneOf(ev.city));
+        const dow = local.weekday;
+        const hour = local.hour;
         if (ev.stage === "outreach_sent" || ev.stage === "prospect_reply" || ev.stage === "link_click" || ev.stage === "opt_out_stop" || ev.stage === "signup_verified_adult") {
           this.unifiedOutreach.push({
             occurredAt: ev.ts,
@@ -1012,8 +1014,28 @@ export class GameSource implements DataSource {
   private reviewJudgeCounts(n: ConsentNetwork): NonNullable<ConfigInfo["reviewJudge"]> {
     const now = this.world.clock.now();
     const held = n.reviewQueue().filter(x => x.exception);
-    return { awaiting: [...n.opps.values()].filter(o => reviewStateOf(o).phase === "AwaitingJudge").length, exceptions: held.length,
-      exceptionsOverdue: held.filter(x => now >= x.deadline).length };
+    let safetyHolds = 0;
+    let capacityHolds = 0;
+    for (const item of held) {
+      const cat = classifyReviewHoldCategory(item.exception?.verdict, item.exception?.reason);
+      if (cat === "CapacityHold") capacityHolds += 1;
+      else if (cat === "SafetyHold") safetyHolds += 1;
+    }
+    const allOpps = [...n.opps.values()];
+    const totalJudged = allOpps.filter(o => {
+      const p = reviewStateOf(o).phase;
+      return p === "ReviewApproved" || p === "HeldForStaff";
+    }).length;
+    const safetyEscalationRateBps = totalJudged > 0 ? Math.round((safetyHolds * 10_000) / totalJudged) : 0;
+    return {
+      awaiting: allOpps.filter(o => reviewStateOf(o).phase === "AwaitingJudge").length,
+      exceptions: held.length,
+      exceptionsOverdue: held.filter(x => now >= x.deadline).length,
+      safetyHolds,
+      capacityHolds,
+      safetyEscalationRateBps,
+      safetyKillTripped: safetyHoldKillTripped(safetyHolds, totalJudged),
+    };
   }
 
   private recordConfig(actor: string, key: ConfigChange["key"], from: ConfigChange["from"], to: ConfigChange["to"]) {

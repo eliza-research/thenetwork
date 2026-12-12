@@ -1,7 +1,8 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -368,6 +369,23 @@ describe("logs", () => {
     expect(routeLabel("/cal/eyJhIjoic2xvcCJ9.secret-sig.ics")).toBe("/cal/:token.ics");
     expect(routeLabel("/review/opp_123")).toBe("/review/:id");
     expect(routeLabel("/webhooks/blooio/slop")).toBe("/webhooks/blooio/slop");
+    expect(routeLabel("/members/m_123456/photos")).toBe("/members/:id/photos");
+    expect(routeLabel("/members/m_123456/verify")).toBe("/members/:id/verify");
+    expect(routeLabel("/venues/v_789/status")).toBe("/venues/:id/status");
+    expect(routeLabel("/external-events/ev_42/review")).toBe("/external-events/:id/review");
+    expect(routeLabel("/gatherings/123e4567-e89b-12d3-a456-426614174000/roster")).toBe("/gatherings/:id/roster");
+    expect(routeLabel("/apps/ntwrk/gatherings/123e4567-e89b-12d3-a456-426614174000/priority")).toBe("/apps/ntwrk/gatherings/:id/priority");
+    expect(routeLabel("/relay/pri_abc123/photo")).toBe("/relay/:id/photo");
+    expect(routeLabel("/staff/relay/held")).toBe("/staff/relay/held");
+    expect(routeLabel("/matchmakers/tickets/t_55/scout")).toBe("/matchmakers/tickets/:id/scout");
+    expect(routeLabel("/matchmakers/mk_9/status")).toBe("/matchmakers/:id/status");
+    expect(routeLabel("/postings/p_123/close")).toBe("/postings/:id/close");
+    expect(routeLabel("/employers/e_123/verify")).toBe("/employers/:id/verify");
+    expect(routeLabel("/signals/s_123")).toBe("/signals/:id");
+    expect(routeLabel("/privacy/requests/r_123/confirm")).toBe("/privacy/requests/:id/confirm");
+    expect(routeLabel("/privacy/requests")).toBe("/privacy/requests");
+    expect(routeLabel("/safety/home-help/h_123")).toBe("/safety/home-help/:id");
+    expect(routeLabel("/safety/home-help")).toBe("/safety/home-help");
   });
 
   test("nested fields are recursively redacted and circular objects or BigInt never crash logging", () => {
@@ -959,8 +977,19 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     return "data:text/javascript," + encodeURIComponent(hook);
   }
 
+  async function shutdownPorts() {
+    await using publicProbe = createServer(socket => socket.destroy());
+    await using staffProbe = createServer(socket => socket.destroy());
+    await once(publicProbe.listen(0), "listening");
+    await once(staffProbe.listen(0), "listening");
+    const pub = publicProbe.address();
+    const staff = staffProbe.address();
+    if (!pub || typeof pub === "string" || !staff || typeof staff === "string") throw new Error("Expected two TCP ports for the backend");
+    return { port: pub.port, staff: staff.port };
+  }
+
   async function exerciseShutdown(closeFault: keyof typeof closeFaults | undefined, annotate: TestContext["annotate"]) {
-    const port = 20000 + (process.pid % 20000), staff = port + 1;
+    const { port, staff } = await shutdownPorts();
     const graceMs = 25_000;
     const svcUrl = Object.assign(new URL(url), { username: role }).toString();
     const eventsUrl = Object.assign(new URL(url), { username: `${role}_events` }).toString();

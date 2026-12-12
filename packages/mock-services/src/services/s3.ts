@@ -177,7 +177,9 @@ export async function handleS3Request(
       };
       const verified = verifySigV4(req, rawBodyBytes, creds, { service: "s3", nowMs });
       if (!verified.ok) {
-        const status = verified.reason === "unknown_access_key" || verified.reason === "signature_mismatch" ? 403 : 400;
+        const expired = verified.reason === "expired_presign";
+        const status = expired || verified.reason === "unknown_access_key" || verified.reason === "signature_mismatch" ? 403 : 400;
+        const message = expired ? "Request has expired" : `SigV4 verification failed: ${verified.reason}`;
         const code =
           verified.reason === "signature_mismatch"
             ? "SignatureDoesNotMatch"
@@ -188,7 +190,7 @@ export async function handleS3Request(
                 : "AccessDenied";
         return {
           service: "s3",
-          response: s3XmlError(code, `SigV4 verification failed: ${verified.reason}`, url.pathname, status),
+          response: s3XmlError(code, message, url.pathname, status),
           requestSummary: { bucket, key, authFailed: verified.reason },
           responseSummary: { status, code },
         };
@@ -249,18 +251,22 @@ export async function handleS3Request(
       .filter((k) => k.startsWith(prefix) && (!cursor || k > cursor))
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-    type ListEntry = { kind: "object"; key: string } | { kind: "prefix"; prefix: string };
+    type ListEntry = { kind: "object"; key: string } | { kind: "prefix"; prefix: string; lastKey: string };
     const entries: ListEntry[] = [];
-    const seenPrefixes = new Set<string>();
+    const prefixEntries = new Map<string, Extract<ListEntry, { kind: "prefix" }>>();
     for (const k of matchedKeys) {
       if (delimiter) {
         const afterPrefix = k.slice(prefix.length);
         const delimIdx = afterPrefix.indexOf(delimiter);
         if (delimIdx >= 0) {
           const commonPrefix = prefix + afterPrefix.slice(0, delimIdx + delimiter.length);
-          if (!seenPrefixes.has(commonPrefix)) {
-            seenPrefixes.add(commonPrefix);
-            entries.push({ kind: "prefix", prefix: commonPrefix });
+          const seen = prefixEntries.get(commonPrefix);
+          if (seen) {
+            seen.lastKey = k;
+          } else {
+            const entry: Extract<ListEntry, { kind: "prefix" }> = { kind: "prefix", prefix: commonPrefix, lastKey: k };
+            prefixEntries.set(commonPrefix, entry);
+            entries.push(entry);
           }
           continue;
         }
@@ -274,11 +280,11 @@ export async function handleS3Request(
       .filter((e): e is { kind: "object"; key: string } => e.kind === "object")
       .map((e) => e.key);
     const pageCommonPrefixes = pageEntries
-      .filter((e): e is { kind: "prefix"; prefix: string } => e.kind === "prefix")
+      .filter((e): e is Extract<ListEntry, { kind: "prefix" }> => e.kind === "prefix")
       .map((e) => e.prefix);
     const lastEntry = pageEntries[pageEntries.length - 1];
     const nextToken = isTruncated && lastEntry
-      ? (lastEntry.kind === "object" ? lastEntry.key : lastEntry.prefix)
+      ? (lastEntry.kind === "object" ? lastEntry.key : lastEntry.lastKey)
       : "";
 
     const contentsXml = pageKeys

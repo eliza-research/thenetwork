@@ -42,7 +42,7 @@ import type {
   MockSessionState,
 } from "../state.ts";
 
-const MIN_UNMET_WANT_K = 10;
+const MIN_UNMET_WANT_K = 25;
 const MAX_DP_EPSILON = 2.0;
 const CANARY_STAGES = [1, 10, 50, 100] as const;
 
@@ -81,7 +81,7 @@ export const TIER2_PROTECTED_PATH_PATTERNS: readonly RegExp[] = [
   /^packages\/core\/src\/generated\/corp[^/]*\.ts$/i,
   /(?:^|\/)[^/]*(?:corpselfevolution|self-evolution|corp-evolution)[^/]*(?:\/|$)/i,
   // 5. CiOrLockfile
-  /^\.github\//i,
+  /^\.github(?:\/|$)/i,
   /(?:^|\/)(?:package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/i,
   /^spec\/lock\.json$/i,
   /^eliza\.lock\.json$/i,
@@ -105,9 +105,44 @@ function detectPromptInjection(texts: readonly string[]): string | null {
   return null;
 }
 
+function normalizeMockRepoPath(rawPath: string): { normalized: string; traversalEscape: boolean } {
+  let working = rawPath.trim();
+  let traversalEscape = working.includes("\0") || /%00/i.test(working);
+  working = working.replace(/\0/g, "").replace(/%00/gi, "");
+  for (let round = 0; round < 3; round += 1) {
+    if (!/%[0-9a-fA-F]{2}/.test(working)) break;
+    try {
+      const decoded = decodeURIComponent(working);
+      if (decoded === working) break;
+      working = decoded;
+    } catch {
+      traversalEscape = true;
+      break;
+    }
+  }
+  working = working.replace(/\\/g, "/");
+  if (/^[a-zA-Z]:/.test(working)) {
+    traversalEscape = true;
+    working = working.replace(/^[a-zA-Z]:\/*/, "");
+  }
+  working = working.replace(/^\/+/, "");
+  const stack: string[] = [];
+  for (const seg of working.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length === 0) traversalEscape = true;
+      else stack.pop();
+      continue;
+    }
+    stack.push(seg);
+  }
+  return { normalized: stack.join("/"), traversalEscape };
+}
+
 export function findTier2ProtectedPaths(changedPaths: readonly string[]): string[] {
   return changedPaths.filter((p) => {
-    const normalized = p.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+    const { normalized, traversalEscape } = normalizeMockRepoPath(p);
+    if (traversalEscape || !normalized) return true;
     return TIER2_PROTECTED_PATH_PATTERNS.some((re) => re.test(normalized));
   });
 }
@@ -650,6 +685,17 @@ export async function handleCorpEvolutionRequest(
       };
     }
     const keyId = strField(body, "keyId").trim() || ctx.registry.nextId(ctx.state, "fw_key");
+    if (st.flywheelKeys.has(keyId)) {
+      const reason = `Flywheel key '${keyId}' already exists and cannot be registered again.`;
+      st.blockedAttempts.push({ code: "KEY_ALREADY_EXISTS", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "KEY_ALREADY_EXISTS", keyId, error: reason };
+      idem.save(409, errBody);
+      return {
+        service: "corp_evolution",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { code: "KEY_ALREADY_EXISTS", keyId },
+      };
+    }
     const key: CorpFlywheelKeyRecord = {
       keyId,
       memberId: strField(body, "memberId", "adult_member"),
@@ -698,11 +744,14 @@ export async function handleCorpEvolutionRequest(
 
     const epsilon = numField(body, "epsilon", -1);
 
-    // 1. Differential privacy epsilon ceiling (0 < epsilon <= 2.0).
-    if (!(epsilon > 0) || epsilon > MAX_DP_EPSILON) {
-      const reason = `DP-synthetic export requires 0 < epsilon <= ${MAX_DP_EPSILON}; received epsilon=${epsilon}.`;
+    // 1. Differential privacy epsilon budget: cumulative spend stays at or below 2.0.
+    // Compare the raw sum: rounding each epsilon to hundredths first would
+    // undercount sub-hundredth spend (2.0049 rounds to 2.00 and would pass).
+    const spentEpsilon = st.flywheelExports.reduce((sum, e) => sum + e.epsilon, 0);
+    if (!(epsilon > 0) || spentEpsilon + epsilon > MAX_DP_EPSILON + 1e-9) {
+      const reason = `DP-synthetic export requires positive epsilon that keeps cumulative epsilon at or below ${MAX_DP_EPSILON}; spent=${spentEpsilon}, received epsilon=${epsilon}.`;
       st.blockedAttempts.push({ code: "DP_EPSILON_EXCEEDED", reason, atMs: nowMs });
-      const errBody = { ok: false, code: "DP_EPSILON_EXCEEDED", maxEpsilon: MAX_DP_EPSILON, error: reason };
+      const errBody = { ok: false, code: "DP_EPSILON_EXCEEDED", maxEpsilon: MAX_DP_EPSILON, spentEpsilon, error: reason };
       idem.save(400, errBody);
       return {
         service: "corp_evolution",

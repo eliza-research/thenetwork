@@ -707,6 +707,19 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     expect(rahErr.reason).toMatch(/refusal|rejected/i);
   });
 
+  test("Partiful discovery skips unknown links and keeps the event that matches the submitted URL", async () => {
+    const known = "https://partiful.com/e/nyc-vinyl-tea-2";
+    const unknown = "https://partiful.com/e/unlisted-supper";
+    const result = await discoverCityLeads({
+      city: "nyc", clock,
+      env: { MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mockServer.url },
+      includeSources: ["partiful"],
+      partifulUrls: [unknown, known],
+    });
+    expect(result.errors).toEqual([expect.objectContaining({ source: "partiful", url: unknown })]);
+    expect(result.leads).toMatchObject([{ source: "partiful", sourceUrl: known, title: "Williamsburg Rooftop Vinyl & Tea Hang" }]);
+  });
+
   test("7-City Discovery twins cover all cities and sources with ChaosEngine 429 resilience", async () => {
     const env = { MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mockServer.url };
 
@@ -717,7 +730,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
       limitPerSource: 2,
       includeSources: ["nyc_open_data", "nys_sla", "github", "luma", "eventbrite", "meetup", "partiful", "youtube_rss"],
       youtubeChannelIds: ["UCmockstreet01"],
-      partifulUrls: ["https://partiful.com/e/soho-coffee"],
+      partifulUrls: ["https://partiful.com/e/nyc-supper-1"],
     });
     expect(nyc.errors).toEqual([]);
     expect(nyc.sourceCounts.nyc_open_data).toBeGreaterThanOrEqual(1);
@@ -1428,7 +1441,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     });
     const task = await store.createTask({
       campaignId: camp.id,
-      tier: 2,
+      tier: 4,
       taskKind: "creator_video",
       vendorChannel: "rentahuman",
       city: "nyc",

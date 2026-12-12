@@ -37,12 +37,16 @@ function migrationFingerprint(): string {
 }
 
 function pgBin(name: string): string {
-  for (const v of ["16", "17", "18"]) {
-    const p = `/opt/homebrew/opt/postgresql@${v}/bin/${name}`;
+  const dirs = [
+    process.env.PG_BIN_DIR?.trim(),
+    ...["16", "17", "18"].map(v => `/opt/homebrew/opt/postgresql@${v}/bin`),
+  ].filter(Boolean);
+  for (const dir of dirs) {
+    const p = `${dir}/${name}`;
     if (existsSync(p)) return p;
   }
   const which = findExecutable(name);
-  if (!which) throw new Error(`${name} not found: install Postgres (brew install postgresql@16)`);
+  if (!which) throw new Error(`${name} not found: install Postgres (brew install postgresql@16) or set PG_BIN_DIR`);
   return which;
 }
 

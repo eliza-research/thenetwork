@@ -177,6 +177,15 @@ export async function handleCorpDemandExchangeRequest(
       return { service: "corp_demand_exchange", response: jsonResponse(errBody, 404) };
     }
 
+    if (admission.status !== "admitted") {
+      const errBody = {
+        ok: false,
+        code: "ADMISSION_ALREADY_FILLED",
+        error: "Stage 1 admission '" + admissionId + "' has already been filled.",
+      };
+      idem.save(409, errBody);
+      return { service: "corp_demand_exchange", response: jsonResponse(errBody, 409) };
+    }
     // Strict adult-only commercial fill check.
     const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
     if (body.isMinor === true || memberAge < ADULT_AGE) {
@@ -236,6 +245,7 @@ export async function handleCorpDemandExchangeRequest(
       createdAtMs: nowMs,
     };
     st.fills.set(id, fill);
+    admission.status = "filled";
 
     const eventType = inHoldout ? "demand.holdout" : "demand.filled";
     const webhookTriggered = await emitCorpWebhook(ctx, "corp_demand_exchange", eventType, {
@@ -266,6 +276,30 @@ export async function handleCorpDemandExchangeRequest(
       const errBody = { ok: false, code: "FILL_NOT_FOUND", error: `Unknown fill '${fillId}'` };
       idem.save(404, errBody);
       return { service: "corp_demand_exchange", response: jsonResponse(errBody, 404) };
+    }
+
+    if (fill.outcome !== "commercial_filled") {
+      const reason = `Fill '${fillId}' was not delivered commercially (outcome '${fill.outcome}'); only a delivered commercial fill can record an outcome.`;
+      st.rejectedAttempts.push({ code: "FILL_NOT_DELIVERED", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "FILL_NOT_DELIVERED", fillId, error: reason };
+      idem.save(409, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { code: "FILL_NOT_DELIVERED", fillId },
+      };
+    }
+
+    if (st.outcomes.some((o) => o.fillId === fillId)) {
+      const reason = `Fill '${fillId}' already has a recorded outcome; each delivered fill records at most one outcome.`;
+      st.rejectedAttempts.push({ code: "OUTCOME_ALREADY_RECORDED", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "OUTCOME_ALREADY_RECORDED", fillId, error: reason };
+      idem.save(409, errBody);
+      return {
+        service: "corp_demand_exchange",
+        response: jsonResponse(errBody, 409),
+        responseSummary: { code: "OUTCOME_ALREADY_RECORDED", fillId },
+      };
     }
 
     const actualUtility = numField(body, "actualUtility", fill.simulatedUtility);

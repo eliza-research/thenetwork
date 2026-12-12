@@ -14,10 +14,12 @@ const PHONE_OR_EMAIL = new Set(["phone", "email", "email_spelled"]);
  * Internal identifiers across network, meetup, OAuth, notify, and platform records
  * (member, opportunity, activity, recipient, grant, proposal, decision, venue visit,
  * meetup action, RSVP, external event/plan, notification delivery, OAuth client/grant/token,
- * venue, external prospect, matchmaker, ticket, inbox item, profile fact).
+ * venue, external prospect, matchmaker, ticket, inbox item, profile fact, photo and photo-relay
+ * draft/offer/item/consent/review, invitation review/challenge, seed invitation batch, ban,
+ * home-help plan).
  */
 export const INTERNAL_ID =
-  /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex)_[a-z0-9_-]+/i;
+  /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|ban|hh)_[a-z0-9_-]+/i;
 
 /** An ISO timestamp in prose ("2026-10-08T19:30"): machine data, never model-visible text. */
 export const ISO_TIMESTAMP = /\b\d{4}-\d{2}-\d{2}t\d{2}:\d{2}/i;

@@ -12,6 +12,11 @@ import type { Candidate, EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
 import { gigBasePackValue, gigRateOk, toHourlyEquivalentCents, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
+import { chooseTimeOptions } from "../src/attention.ts";
+import { partnerPlanFor, type Plan } from "../src/plans.ts";
+import { statusFirewalledLane } from "../src/status.ts";
+import { memberReliabilityMultiplier } from "../src/filters.ts";
+import { networkGrowth } from "../src/packs/network/generators.ts";
 import { businessVectors } from "../src/packs/business/match.ts";
 import { businessPack } from "../src/packs/business/index.ts";
 import { JOB_INTENT, SEARCH_INTENT, T, type BusinessJobType } from "../src/packs/business/schema.ts";
@@ -534,4 +539,121 @@ describe("friendship, network circle, and dating pack upgrades", () => {
     expect(dateDistanceDecayPermille(a, far, SLOP_DEFAULT_OPTIONS)).toBeLessThan(1000);
     expect(datePackValue(a, near, SLOP_DEFAULT_OPTIONS)).toBeGreaterThan(datePackValue(a, far, SLOP_DEFAULT_OPTIONS));
   });
+
+test("completed interviews count as employer answers and candidate silence does not count as sent", () => {
+  const build = (interactions: EngineInput["interactions"]) => {
+    const input = emptyInput(NOW);
+    input.members.push(
+      baseMember("j1", { homeCity: "nyc", apps: ["peon"] }),
+      baseMember("c1", { homeCity: "nyc", apps: ["peon"] }),
+      baseMember("c2", { homeCity: "nyc", apps: ["peon"] }),
+    );
+    input.facets.push(
+      facet("j1", 0, "fact", "Job", [`${T.entity}job`, `${T.company}acme`, T.verified, `${T.family}eng`, `${T.seniority}3`, `${T.pay}120-160`, `${T.mode}remote`, `${T.openings}2`, `${T.must}python:3`]),
+      facet("c1", 0, "fact", "Cand", [`${T.entity}candidate`, `${T.family}eng`, `${T.seniority}3`, `${T.floor}155`, `${T.mode}remote`, `${T.auth}yes`, `${T.skill}python:4`]),
+      facet("c2", 0, "fact", "Cand2", [`${T.entity}candidate`, `${T.family}eng`, `${T.seniority}3`, `${T.floor}110`, `${T.mode}remote`, `${T.auth}yes`, `${T.skill}python:4`]),
+    );
+    input.intents.push(
+      { id: "ij1", memberId: "j1", app: "peon", category: "professional", objective: "Hire: Eng", details: JOB_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+      { id: "ic1", memberId: "c1", app: "peon", category: "professional", objective: "Find role", details: SEARCH_INTENT, status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 },
+    );
+    input.interactions = interactions;
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, businessPack);
+    return businessVectors.packValue!(w, w.match.profileIn("c1", "Hire")!, w.match.profileIn("j1", "Hire")!);
+  };
+  const rec = (idx: number, outcome: "completed" | "expired", acceptedBy?: string[]) => ({
+    id: `int_${idx}`, kind: "intro" as const, category: "professional" as const,
+    participants: ["j1", "c2"], at: NOW - (idx + 2) * DAY, outcome, acceptedBy,
+  });
+  // Production feedback records: completed, no acceptedBy.
+  const completed = build([0, 1, 2, 3].map(i => rec(i, "completed")));
+  // Candidate never answered the probe: expired, nobody accepted.
+  const candidateSilence = build([0, 1, 2, 3].map(i => rec(i, "expired")));
+  // Candidate said yes, employer never answered.
+  const ghosted = build([0, 1, 2, 3].map(i => rec(i, "expired", ["c2"])));
+  expect(completed).toBeGreaterThan(ghosted);
+  expect(candidateSilence).toBeGreaterThan(ghosted);
+  expect(completed).toBeGreaterThan(candidateSilence);
+});
+
+  test("an unsent proposal does not count toward theme repetition", () => {
+    const build = (unsent: boolean) => {
+      const input = emptyInput(NOW);
+      input.members.push(baseMember("u1", { homeCity: "nyc" }), baseMember("u2", { homeCity: "nyc" }), baseMember("u3", { homeCity: "nyc" }));
+      input.recentProposals.push({
+        id: "prev_pottery", kind: "intro", participants: ["u1", "u3"], alternates: [],
+        objective: "Coffee chat around pottery", category: "hobby", city: "nyc", score: 0.6,
+        components: { fit: 0.6, mutualBenefit: 0.6, warmPath: 0, novelty: 0.8, timingFit: 0.8, activationCost: 0.1, interruptionCost: 0.1, load: 0, repetition: 0, socialRisk: 0, confidence: 0.8 },
+        exploration: false, explanations: {}, generator: "intent_to_capability", createdAt: NOW - 3 * DAY,
+      });
+      if (unsent) input.unsentProposalIds = ["prev_pottery"];
+      const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+      const cand: Candidate = { ...makeScored("z", ["u1", "u2"], 0.6).c, evidence: {}, objective: "Coffee chat around pottery", anchor: { type: "interest", id: "nyc:pottery", label: "pottery" } };
+      const fresh: Candidate = { ...cand, objective: "Chess in the park", anchor: undefined };
+      return computeComponents(w, cand).repetition - computeComponents(w, fresh).repetition;
+    };
+    expect(build(false)).toBeGreaterThanOrEqual(0.08);
+    expect(build(true)).toBeLessThan(0.01);
+  });
+
+  test("a fixed event slot is checked at its own time only, not extended", () => {
+    const start = fromLocal(2026, 11, 17, 19, "America/New_York");
+    const window = { start, end: start + HOUR };
+    const member = {
+      memberId: "u1", tz: "America/New_York",
+      away: [{ start: start + 1.5 * HOUR, end: start + 4 * HOUR }],
+    };
+    const out = chooseTimeOptions([member], NOW, { tz: "America/New_York", window, fixed: true });
+    expect(out.slots).toHaveLength(1);
+    expect(out.slots[0]!.slot).toEqual(window);
+  });
+
+  test("a repeat plan shrunk to two becomes a fresh partner plan, not a repeat", () => {
+    const plan: Plan = {
+      id: "plan-1", city: "nyc", activityId: "pottery", place: { name: "Studio", area: "Williamsburg" },
+      window: { start: NOW + 3 * DAY, end: NOW + 3 * DAY + 2 * HOUR },
+      invited: ["a", "b", "c", "d"], alternates: [], hostId: "a", crewId: "crew-1", repeatOf: "plan-0",
+      partner: false, size: { min: 3, target: 4, max: 6 }, quorum: 3,
+      probeDeadline: NOW + DAY, score: 1, u: { a: 1, b: 1 }, familiar: { a: ["b"], b: ["a"] },
+      createdAt: NOW, category: "hobby",
+    };
+    const partner = partnerPlanFor(plan, ["a", "b"], NOW);
+    expect(partner.partner).toBe(true);
+    expect(partner.repeatOf).toBeUndefined();
+    expect(partner.hostId).toBeUndefined();
+    expect(partner.crewId).toBeUndefined();
+  });
+
+  test("status firewall covers Hire, Gig and Exchange lanes", () => {
+    expect(statusFirewalledLane("Exchange")).toBe(true);
+    expect(statusFirewalledLane("Hire")).toBe(true);
+    expect(statusFirewalledLane("Gig")).toBe(true);
+    expect(statusFirewalledLane("Friend")).toBe(false);
+    expect(statusFirewalledLane(undefined)).toBe(false);
+  });
+
+  test("clean streak still recovers the reliability multiplier when completed90d is stored as 0", () => {
+    const input = emptyInput(NOW);
+    input.members.push(baseMember("u1", { homeCity: "nyc" }));
+    input.reliability = { u1: { noShows: 1, strikes: 2, completedSinceLastNoShow: 10, completed90d: 0 } };
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+    expect(memberReliabilityMultiplier(w, "u1")).toBeGreaterThan(0.9);
+  });
+
+  test("network growth gap fit counts only coverable need tags, not pool tags", () => {
+    const input = emptyInput(NOW);
+    input.members.push(baseMember("owner", { homeCity: "nyc" }), baseMember("conn", { homeCity: "nyc", joinedAt: NOW - 90 * DAY }));
+    input.intents.push({ id: "i1", memberId: "owner", app: "ntwrk", category: "hobby", objective: "start a band", status: "active", createdAt: NOW - 10 * DAY, horizonDays: 60 });
+    input.facets.push({ id: "f1", memberId: "conn", kind: "skill", value: "band", tags: ["guitar", "drums", "bass", "vocals"], scope: "shareable", confidence: 1, provenance: "said" });
+    input.presence.push(
+      { memberId: "owner", city: "nyc", type: "home", areas: ["Williamsburg"] },
+      { memberId: "conn", city: "nyc", type: "home", areas: ["Williamsburg"] },
+    );
+    const w = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed);
+    const out = networkGrowth({ w, memberExclusions: {}, rng: new EngineRng(1), unmatchedIntents: new Set(["i1"]) });
+    const growth = out.find(c => c.participants.includes("conn"));
+    expect(growth).toBeDefined();
+    expect(growth!.fit).toBe(1);
+  });
+
 });

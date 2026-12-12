@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { businessSeats } from "@thenetwork/engine";
-import { POSTING_COPY, postingFacts, readPostingText, type JobPosting } from "../src/jobs.ts";
+import { POSTING_COPY, parsePosting, postingFacts, postingFromDraft, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { Mini } from "./mini.ts";
 
 const stored: JobPosting = {
@@ -42,6 +42,7 @@ describe("posting close command", () => {
       "we filled it",
       "I filled the data analyst role",
       "I filled it",
+      "filled my data analyst role please",
       "Filled the data analyst role",
       "I hired someone for the data analyst role",
       "we hired for the data analyst role",
@@ -50,6 +51,53 @@ describe("posting close command", () => {
       expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
       expect(step?.ready, text).toBe(true);
       expect(step?.draft, text).toMatchObject({ close: true, closeReason: "filled", id: "job-1" });
+    }
+  });
+
+  test("an unnamed filled text reads back the close for the only open posting", () => {
+    for (const text of [
+      "filled my job posting",
+      "filled my job",
+      "filled my posting",
+      "filled our role",
+      "filled the post",
+      "filled my role",
+    ]) {
+      const step = readPostingText(text, ctx);
+      expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
+      expect(step?.ready, text).toBe(true);
+      expect(step?.draft, text).toMatchObject({ close: true, closeReason: "filled", id: "job-1" });
+    }
+  });
+
+  test("an unnamed filled text with a polite tail reads back the close for the only open posting", () => {
+    for (const text of [
+      "filled my job posting please",
+      "filled my role thank you",
+      "filled my job posting, thanks!",
+      "filled my job please",
+      "filled my posting thank you",
+    ]) {
+      const step = readPostingText(text, ctx);
+      expect(step?.text, text).toBe(POSTING_COPY.readBackClose("data analyst"));
+      expect(step?.ready, text).toBe(true);
+      expect(step?.draft, text).toMatchObject({ close: true, closeReason: "filled", id: "job-1" });
+    }
+  });
+
+  test("an unnamed filled text asks which post when several are open", () => {
+    const two = {
+      ...ctx,
+      postings: [
+        ...ctx.postings,
+        { id: "job-2", seat: "seat-2", title: "product manager", active: true, openings: 1 },
+      ],
+    };
+    for (const text of ["filled my job posting", "filled my job posting please", "filled it", "I filled it"]) {
+      const step = readPostingText(text, two);
+      expect(step?.text, text).toBe(POSTING_COPY.whichToClose(["data analyst", "product manager"]));
+      expect(step?.ready, text).toBe(false);
+      expect(step?.draft, text).toMatchObject({ close: true, closeReason: "filled" });
     }
   });
 
@@ -73,6 +121,7 @@ describe("posting close command", () => {
     const noPost = { ...ctx, postings: [] };
     for (const text of [
       "filled it",
+      "filled my job posting",
       "I filled the data analyst role",
       "filled my calendar this week",
       "Hired for the summer, can't do more",
@@ -136,5 +185,12 @@ describe("posting close command", () => {
     ]) {
       expect(readPostingText(text, ctx), text).toBeUndefined();
     }
+  });
+  test("a posting with no stated seniority still saves a level the matcher can use", () => {
+    const draft = { ...parsePosting("We're hiring a data analyst, 2 openings, $90k-$120k, hybrid in Brooklyn, must have SQL"), id: "job-2" };
+    const posting = postingFromDraft(draft, "mgr", 2);
+    expect(posting?.seniority).toBeDefined();
+    const tags = postingFacts(posting!).facets.flatMap(f => f.tags);
+    expect(tags.some(t => t.includes("seniority"))).toBe(true);
   });
 });

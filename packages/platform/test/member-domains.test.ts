@@ -189,6 +189,21 @@ for (const s of stores) {
       expect(ntwrkMe.body.enabledDomains).toEqual(["dating", "friendship", "business"]);
     });
 
+    test("a STOP member's refused lanes save returns the stored domains, not empty arrays", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "friends", phone);
+      expect((await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Ruth", age: 27, consent: consentOf("friends"),
+      }, cookie)).status).toBe(200);
+      expect((await callApi(c, "friends", "POST", "/api/me/stop", {}, cookie)).status).toBe(200);
+      const refused = await callApi(c, "friends", "POST", "/api/me/domains", { enable: ["dating"] }, cookie);
+      expect(refused.status).toBe(403);
+      expect(refused.body.error).toBe("stopped");
+      expect(refused.body.enabledDomains).toEqual(["friendship"]);
+      expect(refused.body.availableDomains).toEqual(["dating", "friendship", "business"]);
+    });
+
     test("mid-lifecycle domain expansion and disabling via POST /api/me/domains provisions/pauses backing memberships", async () => {
       const c = makeCtx(store);
       const phone = newPhone();
@@ -222,6 +237,29 @@ for (const s of stores) {
       });
       expect((await store.getMembership(person.id, "slop"))?.state).toBe("paused");
       expect((await store.getMembership(person.id, "peon"))?.state).toBe("active");
+    });
+
+    test("START does not reactivate a membership paused by disabling its domain", async () => {
+      if (!(store instanceof PgPeopleStore)) return;
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "friends", phone);
+      expect((await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Sam", age: 29, consent: consentOf("friends"),
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      expect((await callApi(c, "friends", "POST", "/api/me/domains", { enable: ["dating"] }, cookie)).status).toBe(200);
+      expect((await store.getMembership(person.id, "slop"))?.state).toBe("active");
+      expect((await callApi(c, "friends", "POST", "/api/me/domains", { disable: ["dating"] }, cookie)).status).toBe(200);
+      expect((await store.getMembership(person.id, "slop"))?.state).toBe("paused");
+
+      const start = await store.recordCarrierStart({
+        e164: phone, app: "slop", line: null, state: "opted_in",
+        source: "keyword:start", wording: "START keyword", ref: "test-start", at: c.clock.t,
+      }, c.api.accounts.phoneHash(phone));
+      expect(start).toBe("recorded");
+      expect((await store.getMembership(person.id, "slop"))?.state).toBe("paused");
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
     });
 
     test("minors are hard-refused on dating/business expansion and ageLowered immediately revokes dating & business", async () => {
@@ -402,6 +440,30 @@ for (const s of stores) {
       const datingRow = rows.find(r => r.domain === "dating");
       expect(datingRow).toMatchObject({ enabled: false, source: "age_lowered" });
       expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual([]);
+    });
+
+    test("legacy member joining another app keeps the fallback-enabled domain", async () => {
+      const c = makeCtx(store);
+      const legacyPhone = newPhone();
+      const legacy = await c.api.accounts.createPerson(legacyPhone, "otp_sms", 26);
+      await store.putMembership({
+        app: "slop",
+        personId: legacy.id,
+        memberId: `legacy_slop_${legacy.id}`,
+        state: "active",
+        review: null,
+        firstName: "Legacy",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["dating"]);
+      const friendsCookie = await login(c, "friends", legacyPhone);
+      const joined = await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Legacy", age: 26, consent: consentOf("friends"), domains: ["friendship"],
+      }, friendsCookie);
+      expect(joined.status).toBe(200);
+      expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["dating", "friendship"]);
     });
 
     test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {

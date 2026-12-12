@@ -1217,6 +1217,9 @@ export async function handleSocialRequest(
       if (!inv) {
         return { service: "linkedin", response: jsonResponse({ error: "invitation_not_found", id: invId }, 404, rateHeaders), rateLimit: rateMeta };
       }
+      if (inv.status !== "pending") {
+        return { service: "linkedin", response: jsonResponse({ error: "invitation_not_pending", id: inv.id, status: inv.status, invitation: inv }, 409, rateHeaders), rateLimit: rateMeta };
+      }
       inv.status = "withdrawn";
       inv.updatedAtMs = nowMs;
       if (inv.toCitizenId) {
@@ -1238,6 +1241,9 @@ export async function handleSocialRequest(
       const inv = ctx.state.linkedinInvitations.get(invId);
       if (!inv) {
         return { service: "linkedin", response: jsonResponse({ error: "invitation_not_found", id: invId }, 404, rateHeaders), rateLimit: rateMeta };
+      }
+      if (inv.status !== "pending") {
+        return { service: "linkedin", response: jsonResponse({ error: "invitation_not_pending", id: inv.id, status: inv.status, invitation: inv }, 409, rateHeaders), rateLimit: rateMeta };
       }
       if (verb === "withdraw") {
         inv.status = "withdrawn";

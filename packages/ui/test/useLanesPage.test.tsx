@@ -7,6 +7,7 @@ import { signInStart } from "../../core/src/generated/oneStepPage.ts";
 import { TimeSeriesChart } from "../src/components/console/TimeSeriesChart.tsx";
 import { LanesPageView } from "../src/components/LanesPageView.tsx";
 import { type LanesController, useLanesPage } from "../src/hooks/useLanesPage.ts";
+import { takeCloudReturn } from "../src/lib/stepLink.ts";
 
 function installDom(): () => void {
   const win = new Window({ url: "https://ntwrk.party/lanes" });
@@ -290,5 +291,13 @@ describe("useLanesPage, LanesPageView tag filter, and TimeSeriesChart non-finite
       expect(svgHtml, `variant=${variant}`).not.toContain("NaN");
       expect(svgHtml, `variant=${variant}`).not.toContain("Infinity");
     }
+  });
+  it("treats inherited Object member names in the Cloud return error as no return", () => {
+    window.history.replaceState(null, "", "/lanes?error=constructor");
+    expect(takeCloudReturn()).toBe("CloudReturnNone");
+    expect(window.location.search).toBe("");
+    window.history.replaceState(null, "", "/lanes?error=sign_in_expired");
+    expect(takeCloudReturn()).toBe("CloudReturnExpired");
+    expect(window.location.search).toBe("");
   });
 });

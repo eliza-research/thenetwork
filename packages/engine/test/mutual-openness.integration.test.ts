@@ -114,6 +114,23 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(orientTag("I'm openly an ace pilot")).toBeUndefined();
   });
 
+  it("reads a stated gender only when the gender word ends the phrase", () => {
+    const genderTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("romance:is:"))?.tag;
+    expect(genderTag("I'm a girl dad looking for women")).toBeUndefined();
+    expect(genderTag("I'm a boy mom, 34, looking for a man")).toBeUndefined();
+    expect(genderTag("I'm a girl-dad")).toBeUndefined();
+    expect(genderTag("I'm a girl scout dad")).toBeUndefined();
+    expect(genderTag("I'm a boy band fan")).toBeUndefined();
+    expect(genderTag("I'm a boy soccer coach")).toBeUndefined();
+    expect(genderTag("I'm a female engineer looking for men")).toBe("romance:is:woman");
+    expect(genderTag("I'm a male nurse")).toBe("romance:is:man");
+    expect(genderTag("I'm a woman looking for men")).toBe("romance:is:woman");
+    expect(genderTag("I'm a gay man living in Bushwick")).toBe("romance:is:man");
+    expect(genderTag("I'm a mom to two boys")).toBe("romance:is:woman");
+    expect(genderTag("I'm a woman, mother of two")).toBe("romance:is:woman");
+    expect(genderTag("I'm a man")).toBe("romance:is:man");
+  });
+
   it("reads stated trans status from plain person wording", () => {
     const transTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("romance:trans:"))?.tag;
     expect(transTag("I'm a trans person")).toBe("romance:trans:yes");
@@ -129,6 +146,25 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(transTag("I'm a trans person's partner")).toBeUndefined();
     expect(transTag("I'm a cis person's partner")).toBeUndefined();
     expect(transTag("I'm a trans human's partner")).toBeUndefined();
+  });
+
+  it.each([
+    ["No preference", true],
+    ["It doesn't matter", true],
+    ["Honestly, it doesn't matter", true],
+    ["I have no preference", true],
+    ["I don't have a preference", true],
+    ["No pref", true],
+    ["I don't mind", true],
+    ["It does matter", false],
+    ["I don't mind, but only cis", false],
+  ] as const)("answers %j to the trans question: open to a trans woman %s", (answer, expected) => {
+    const p = extractSlopProfile([{ text: "I'm a guy looking for women" }, { text: answer, asked: "transOpenness" }]);
+    const input = emptyInput();
+    dater(input, "answerer", slopOnboardTags(p).tags.map(t => t.tag));
+    dater(input, "transWoman", DATERS.transWoman!);
+    const w = new World(input, SLOP_ENGINE_DEFAULTS, localEmbed, slopPack);
+    expect(pairReason(w, "answerer", "transWoman", "romance", "Date") !== "orientation_mismatch").toBe(expected);
   });
 });
 

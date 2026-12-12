@@ -19,6 +19,10 @@ export type JudgeCall = "PacketSuspect" | "PriorFlag" | "NoProvider" | "BudgetRe
 export type JudgeClaim = "ClaimFirst" | "ClaimAgain" | "UseStored" | "WaitForLease" | "ClaimsSpent";
 /** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
 export type SimStaffAction = "SimStaffApproves" | "SimStaffRejects" | "SimStaffWaits";
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export type ModelTier = "FrontierModel" | "NonFrontierModel";
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export type HoldCategory = "NoHold" | "SafetyHold" | "CapacityHold";
 
 /** One variant per transition in the spec. */
 export type Event =
@@ -50,6 +54,18 @@ export const judgeWaitLimitMs: number = 1800000;
 export const reviewJudgmentRetentionMs: number = 7776000000;
 /** Story: Contact a member only after a recorded approval / An approval names its approver (spec/automatedReview.md) */
 export const flaggedPairRetentionMs: number = 7776000000;
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export const defaultShardsPerCity: number = 16;
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export const minCityRequestCeiling: number = 400;
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export const defaultRequestsPerThousandMau: number = 300;
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export const maxCityRequestCeiling: number = 100000;
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export const safetyHoldTargetBps: number = 1000;
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) */
+export const safetyHoldKillBps: number = 1500;
 
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
@@ -466,6 +482,115 @@ export function lawStandInHoldsSomeItems(withExceptions: boolean): boolean {
 export function lawStandInIsSilentSometimes(withExceptions: boolean): boolean {
   //@ ensures \result === true
   return !withExceptions || !simulatedJudgeAnswers(7, withExceptions);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function minorRubricRequiresFrontierModel(rosterHasMinor: boolean, modelTier: ModelTier, providerIsFrontier: boolean): boolean {
+  return !rosterHasMinor || (modelTier === "FrontierModel" && providerIsFrontier);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function cityDailyRequestCeiling(activeMau: number, baseRequests: number): number {
+  const local_0 = baseRequests > minCityRequestCeiling ? baseRequests : minCityRequestCeiling;
+  const local_1 = activeMau <= 0 ? local_0 : quotient_automatedReview(exact_automatedReview(activeMau * defaultRequestsPerThousandMau), 1000);
+  const local_2 = local_1 > local_0 ? local_1 : local_0;
+  return local_2 > maxCityRequestCeiling ? maxCityRequestCeiling : local_2;
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function shardRequestQuota(cityRequestCeiling: number, shardCount: number): number {
+  const local_3 = shardCount > 0 ? shardCount : 1;
+  return cityRequestCeiling <= 0 ? 0 : quotient_automatedReview(exact_automatedReview(exact_automatedReview(cityRequestCeiling + local_3) - 1), local_3);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function shardBudgetMicros(cityBudgetMicros: number, shardCount: number): number {
+  const local_4 = shardCount > 0 ? shardCount : 1;
+  return cityBudgetMicros <= 0 ? 0 : quotient_automatedReview(exact_automatedReview(exact_automatedReview(cityBudgetMicros + local_4) - 1), local_4);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function shardCanReserve(shardRequestsUsed: number, shardRequestCap: number, shardSpentMicros: number, reserveMicros: number, shardBudgetCapMicros: number): boolean {
+  return reserveMicros > 0 && shardRequestCap > 0 && shardBudgetCapMicros > 0 && shardRequestsUsed >= 0 && shardSpentMicros >= 0 && shardRequestsUsed < shardRequestCap && exact_automatedReview(shardSpentMicros + reserveMicros) <= shardBudgetCapMicros;
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function holdCategoryForCall(call: JudgeCall): HoldCategory {
+  return call === "PacketSuspect" ? "SafetyHold" : call === "PriorFlag" ? "SafetyHold" : call === "BudgetReached" ? "CapacityHold" : call === "RequestLimitReached" ? "CapacityHold" : call === "DeadlineTooClose" ? "CapacityHold" : call === "NoProvider" ? "CapacityHold" : "NoHold";
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function holdCategoryForVerdict(verdict: JudgeVerdict, isCapacityReason: boolean): HoldCategory {
+  return verdict === "JudgeApproves" ? "NoHold" : (verdict === "JudgeCannotRun" && isCapacityReason ? "CapacityHold" : "SafetyHold");
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function safetyHoldKillTripped(safetyHolds: number, totalJudged: number): boolean {
+  return totalJudged > 0 && exact_automatedReview(safetyHolds * 10000) > exact_automatedReview(totalJudged * safetyHoldKillBps);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawMinorRubricRequiresFrontierModel(modelTier: ModelTier, providerIsFrontier: boolean): boolean {
+  //@ ensures \result === true
+  return !(modelTier !== "FrontierModel" || !providerIsFrontier) || !minorRubricRequiresFrontierModel(true, modelTier, providerIsFrontier);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawAdultRubricMayUseApprovedTier(modelTier: ModelTier, providerIsFrontier: boolean): boolean {
+  //@ ensures \result === true
+  return minorRubricRequiresFrontierModel(false, modelTier, providerIsFrontier);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawCityQuotaScalesToSixtyThousand(activeMau: number, baseRequests: number): boolean {
+  //@ ensures \result === true
+  return !(activeMau >= 200000) || cityDailyRequestCeiling(activeMau, baseRequests) >= 60000;
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawShardQuotaCoversCityCeiling(cityRequestCeiling: number, shardCount: number): boolean {
+  //@ ensures \result === true
+  return !(cityRequestCeiling > 0 && shardCount > 0) || exact_automatedReview(shardRequestQuota(cityRequestCeiling, shardCount) * shardCount) >= cityRequestCeiling;
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawShardReservationRespectsCaps(shardRequestsUsed: number, shardRequestCap: number, shardSpentMicros: number, reserveMicros: number, shardBudgetCapMicros: number): boolean {
+  //@ ensures \result === true
+  return !(shardRequestsUsed >= shardRequestCap || exact_automatedReview(shardSpentMicros + reserveMicros) > shardBudgetCapMicros) || !shardCanReserve(shardRequestsUsed, shardRequestCap, shardSpentMicros, reserveMicros, shardBudgetCapMicros);
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawSafetyFlagsAlwaysSafetyHold(isCapacityReason: boolean): boolean {
+  //@ ensures \result === true
+  return holdCategoryForCall("PacketSuspect") === "SafetyHold" && holdCategoryForCall("PriorFlag") === "SafetyHold" && holdCategoryForVerdict("JudgeFlags", isCapacityReason) === "SafetyHold" && holdCategoryForVerdict("JudgeUndecided", isCapacityReason) === "SafetyHold";
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawQuotaExhaustionIsCapacityHold(isCapacityReason: boolean): boolean {
+  //@ ensures \result === true
+  return holdCategoryForCall("BudgetReached") === "CapacityHold" && holdCategoryForCall("RequestLimitReached") === "CapacityHold" && (!isCapacityReason || holdCategoryForVerdict("JudgeCannotRun", isCapacityReason) === "CapacityHold");
+}
+
+/** Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds (spec/automatedReview.md) @throws {never} */
+//@ pure
+export function lawApprovalIsNeverHeld(isCapacityReason: boolean): boolean {
+  //@ ensures \result === true
+  return holdCategoryForVerdict("JudgeApproves", isCapacityReason) === "NoHold";
 }
 
 /** Do the rules allow this event in this state? @throws {never} */

@@ -18,7 +18,7 @@ import { profileSubmissionAccepted } from "../../core/src/generated/mcpProfileSu
 import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
 import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
-import { checkChildcareOrRideshareBoundary, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
+import { checkChildcareOrRideshareBoundary, exchangeCategoryMatchesSubCategory, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
 import { validateExternalUrl, type ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
 import { detectExternalPromptInjection } from "../../core/src/externalEvents.ts";
 import { CONTACT_PATTERNS, contactVariants } from "../../core/src/guard.ts";
@@ -458,6 +458,21 @@ export function contactOrCode(text: string): boolean {
       if (alone && digits >= 4) return true;
     }
     if (/(?<![\w])(?:\d[\s/_]*){5}\d(?![\w])/.test(s)) return true;
+    // Punctuation the digit-run scan does not join (comma, semicolon, pipe, star, colon) can
+    // still split a code into groups: "12,34,56" is the same code as "12 34 56". Unlabelled,
+    // three or more groups totalling 6+ digits block unless they read as a thousands-grouped
+    // number ("1,234,567"); a colon-only form reads as a time ("12:34:56"), so colon groups
+    // block only with a code label before or after, as does any shorter labelled grouping.
+    for (const m of s.matchAll(/(?<!\w|\d\.)\d+(?:[,;|*:]\d+)+(?!\w|\.\d)/g)) {
+      const groups = m[0].split(/[,;|*:]/);
+      const digits = groups.join("").length;
+      const thousands = groups[0]!.length <= 3 && groups.slice(1).every(g => g.length === 3);
+      const head = s.slice(0, m.index!);
+      const tail = s.slice(m.index! + m[0].length);
+      if (digits >= 4 && (VERIFICATION_CODE_LABEL.test(head) || VERIFICATION_CODE_SUFFIX.test(tail))) return true;
+      const separators = m[0].match(/[,;|*:]/g) ?? [];
+      if (separators.some(sep => sep !== ":") && groups.length >= 3 && digits >= 6 && !thousands) return true;
+    }
   }
   return false;
 }
@@ -562,6 +577,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       if (l.subCategory !== undefined) {
         const sc = typeof l.subCategory === "string" ? l.subCategory.trim() : "";
         if (!sc || !allowedSubCategories.has(sc as ExchangeSubCategory)) return { ok: false, message: "listing.subCategory must be an allowed canonical slug." };
+        if (!exchangeCategoryMatchesSubCategory(l.category, sc)) return { ok: false, message: "listing.subCategory must belong to listing.category." };
         subCategory = sc;
       }
       let neighborhood: string | undefined;
@@ -575,6 +591,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
         if (l.priceCents === null) priceCents = null;
         else if (typeof l.priceCents === "number" && Number.isInteger(l.priceCents) && l.priceCents >= 0 && l.priceCents <= 100_000_000) priceCents = l.priceCents;
         else return { ok: false, message: "listing.priceCents must be a non-negative integer or null." };
+      }
+      if ((l.mode === "free" || l.mode === "swap") && priceCents !== undefined && priceCents !== null && priceCents > 0) {
+        return { ok: false, message: "listing.priceCents must be 0 for free or swap listings." };
       }
       const listingTags = parseTagList(l.tags, "listing.tags", 10);
       if (!listingTags.ok) return listingTags;
@@ -635,7 +654,11 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     }
     if (a.timezone !== undefined) {
       const tz = typeof a.timezone === "string" ? a.timezone.trim() : "";
-      if (!tz || tz.length > 64 || !/^[A-Za-z0-9_/+ -]+$/.test(tz) || contactOrCode(tz)) {
+      let validTz = !!tz && tz.length <= 64 && /^[A-Za-z0-9_/+ -]+$/.test(tz) && !contactOrCode(tz);
+      if (validTz) {
+        try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); } catch { validTz = false; }
+      }
+      if (!validTz) {
         return { ok: false, message: "timezone must be a valid timezone identifier." };
       }
       availability.timezone = tz;
@@ -647,8 +670,9 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
       }
       availability.notes = notes;
     }
-    if (!availability.days && !availability.windows && !availability.quietHours && !availability.timezone && !availability.notes) {
-      return { ok: false, message: "Provide at least one of days, windows, quietHours, timezone or notes." };
+    if (!availability.days && !availability.windows && !availability.quietHours) {
+      // timezone/notes only interpret saved availability; alone they save nothing.
+      return { ok: false, message: "Provide at least one of days, windows or quietHours; timezone and notes can accompany them." };
     }
     return { ok: true, app: host.id, availability };
   }
@@ -1325,7 +1349,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           if (!res.ok) {
             if (res.error === "stopped") return { kind: "ok", data: { saved: false, app: a.id, summary: "", next_step: nextStep("stopped", a) } };
             if (res.error === "not_member") return { kind: "ok", data: { saved: false, app: a.id, summary: "", next_step: nextStep(status, a) } };
-            return { kind: "error", message: res.error ?? "Availability could not be saved right now." };
+            const readable: Record<string, string> = {
+              no_availability_changes: "Provide at least one of days, windows or quietHours; timezone and notes can accompany them.",
+              invalid_timezone: "timezone must be a valid timezone identifier.",
+            };
+            return { kind: "error", message: readable[res.error ?? ""] ?? "Availability could not be saved right now." };
           }
           const summary = res.summary && !outputLeaks(res.summary, { contacts: true, sensitiveTerms: false }).length ? res.summary : fallbackSummary;
           return { kind: "ok", data: { saved: true, app: a.id, summary, next_step: `Saved availability for ${a.name}.` } };

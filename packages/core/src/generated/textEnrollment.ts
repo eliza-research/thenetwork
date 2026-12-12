@@ -12,7 +12,7 @@ export interface TextRoute { phase: RoutePhase }
 /** Story: Text the Network to join an app / Dedicated lines and explicit app choices take priority (spec/textEnrollment.md) */
 export interface ExplicitFacts { dedicated: boolean; profileApp: boolean; surveyApp: boolean; pendingEnrollmentAnswer: boolean; appKeyword: boolean }
 /** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) */
-export interface FallbackFacts { safetyClaim: boolean; hasPendingJoin: boolean; alreadyInPendingApp: boolean; hasMembership: boolean; answerHasAge: boolean; hasOpenItem: boolean }
+export interface FallbackFacts { safetyClaim: boolean; hasPendingJoin: boolean; alreadyInPendingApp: boolean; hasMembership: boolean; answerHasAge: boolean; answerCompletesPendingJoin: boolean; hasOpenItem: boolean }
 /** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
 export type JoinPhase = "AwaitingBan" | "JoinHeld" | "AwaitingInvite" | "InviteRequired" | "AwaitingAnswer" | "AskForAge" | "AskForHome" | "AwaitingJoinAge" | "RefuseAge" | "AskForName" | "AwaitingMember" | "AwaitingWelcome" | "JoinedWaitlist" | "JoinedWithShare" | "JoinedWithLookingFor" | "JoinedWithoutFollowUp" | "AwaitingAgeRecord" | "AwaitingInviteAgeRecord";
 /** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) */
@@ -120,7 +120,7 @@ export function shouldReadPendingAnswer(hasPendingJoin: boolean, alreadyInPendin
 /** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function checkFallbackRoute(routing: TextRoute, fallbackFacts: FallbackFacts): TextRoute {
-  return routing.phase !== "AwaitingFallbackRoute" ? routing : (fallbackFacts.safetyClaim ? ({ phase: "SafetyRoute" } as TextRoute) : (fallbackFacts.hasPendingJoin && !fallbackFacts.alreadyInPendingApp && (!fallbackFacts.hasMembership || fallbackFacts.answerHasAge) ? ({ phase: "PendingJoinRoute" } as TextRoute) : (fallbackFacts.hasOpenItem ? ({ phase: "OpenItemRoute" } as TextRoute) : (fallbackFacts.hasMembership ? ({ phase: "RecentAppRoute" } as TextRoute) : ({ phase: "DefaultNetworkRoute" } as TextRoute)))));
+  return routing.phase !== "AwaitingFallbackRoute" ? routing : (fallbackFacts.safetyClaim ? ({ phase: "SafetyRoute" } as TextRoute) : (fallbackFacts.hasPendingJoin && !fallbackFacts.alreadyInPendingApp && (!fallbackFacts.hasMembership || fallbackFacts.answerHasAge || fallbackFacts.answerCompletesPendingJoin) ? ({ phase: "PendingJoinRoute" } as TextRoute) : (fallbackFacts.hasOpenItem ? ({ phase: "OpenItemRoute" } as TextRoute) : (fallbackFacts.hasMembership ? ({ phase: "RecentAppRoute" } as TextRoute) : ({ phase: "DefaultNetworkRoute" } as TextRoute)))));
 }
 
 /** Story: Text the Network to join an app / A pending join routes only a possible join answer (spec/textEnrollment.md) @throws {never} */
@@ -131,16 +131,16 @@ export function pendingMatchesApp(pendingApp: string, routedApp: string): boolea
 
 /** Story: Text the Network to join an app / A safety claim routes before every other fallback (spec/textEnrollment.md) @throws {never} */
 //@ pure
-export function lawSafetyClaimRoutesFirst(hasPendingJoin: boolean, alreadyInPendingApp: boolean, hasMembership: boolean, answerHasAge: boolean, hasOpenItem: boolean): boolean {
+export function lawSafetyClaimRoutesFirst(hasPendingJoin: boolean, alreadyInPendingApp: boolean, hasMembership: boolean, answerHasAge: boolean, answerCompletesPendingJoin: boolean, hasOpenItem: boolean): boolean {
   //@ ensures \result === true
-  return checkFallbackRoute(({ phase: "AwaitingFallbackRoute" } as TextRoute), ({ safetyClaim: true, hasPendingJoin: hasPendingJoin, alreadyInPendingApp: alreadyInPendingApp, hasMembership: hasMembership, answerHasAge: answerHasAge, hasOpenItem: hasOpenItem } as FallbackFacts)).phase === "SafetyRoute";
+  return checkFallbackRoute(({ phase: "AwaitingFallbackRoute" } as TextRoute), ({ safetyClaim: true, hasPendingJoin: hasPendingJoin, alreadyInPendingApp: alreadyInPendingApp, hasMembership: hasMembership, answerHasAge: answerHasAge, answerCompletesPendingJoin: answerCompletesPendingJoin, hasOpenItem: hasOpenItem } as FallbackFacts)).phase === "SafetyRoute";
 }
 
 /** Story: Text the Network to join an app / A safety claim routes before every other fallback (spec/textEnrollment.md) @throws {never} */
 //@ pure
 export function lawExplicitRouteKeepsSafetyClaimOut(dedicated: boolean, profileApp: boolean, surveyApp: boolean, pendingEnrollmentAnswer: boolean, appKeyword: boolean): boolean {
   //@ ensures \result === true
-  return !(dedicated || profileApp || surveyApp || pendingEnrollmentAnswer || appKeyword) || checkFallbackRoute(checkExplicitRoute(initialRoute, ({ dedicated: dedicated, profileApp: profileApp, surveyApp: surveyApp, pendingEnrollmentAnswer: pendingEnrollmentAnswer, appKeyword: appKeyword } as ExplicitFacts)), ({ safetyClaim: true, hasPendingJoin: false, alreadyInPendingApp: false, hasMembership: true, answerHasAge: false, hasOpenItem: false } as FallbackFacts)).phase !== "SafetyRoute";
+  return !(dedicated || profileApp || surveyApp || pendingEnrollmentAnswer || appKeyword) || checkFallbackRoute(checkExplicitRoute(initialRoute, ({ dedicated: dedicated, profileApp: profileApp, surveyApp: surveyApp, pendingEnrollmentAnswer: pendingEnrollmentAnswer, appKeyword: appKeyword } as ExplicitFacts)), ({ safetyClaim: true, hasPendingJoin: false, alreadyInPendingApp: false, hasMembership: true, answerHasAge: false, answerCompletesPendingJoin: false, hasOpenItem: false } as FallbackFacts)).phase !== "SafetyRoute";
 }
 
 /** Story: Text the Network to join an app / A join needs permission to enter this app (spec/textEnrollment.md) @throws {never} */

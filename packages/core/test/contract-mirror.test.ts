@@ -123,6 +123,204 @@ test("svc-auth enforces UTF-8 byte secret length and rejects empty or CR/LF requ
   }
 });
 
+test("svcVerify returns missing instead of stale for absent, empty, or whitespace x-ntwrk-svc-ts", async () => {
+  const secret = "network-local-fixture-secret-32-bytes";
+  const nowS = 1_700_000_000;
+  const signed = await svcSign(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    id: "msg_missing_ts",
+    body: "{}",
+    nowS,
+  });
+
+  const withoutTs = new Headers(signed);
+  withoutTs.delete(SVC_TS_HEADER);
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: withoutTs,
+    body: "{}",
+    nowS,
+  })).toEqual({ ok: false, reason: "missing" });
+
+  for (const blankTs of ["", "   ", "\t"]) {
+    const map = new Map<string, string>([
+      [SVC_TS_HEADER, blankTs],
+      [SVC_ID_HEADER, signed[SVC_ID_HEADER]!],
+      [SVC_SIG_HEADER, signed[SVC_SIG_HEADER]!],
+    ]);
+    expect(await svcVerify(secret, {
+      method: "POST",
+      path: RELAY_PATH,
+      headers: { get: (name) => map.get(name.toLowerCase()) ?? null },
+      body: "{}",
+      nowS,
+    })).toEqual({ ok: false, reason: "missing" });
+  }
+});
+
+test("svcVerify rejects absent, empty, or whitespace x-ntwrk-svc-ts at epoch 0 while accepting explicit 0", async () => {
+  const secret = "network-local-fixture-secret-32-bytes";
+  // At epoch 0, Number(null) / Number("") / Number("   ") === 0 must NOT bypass missing-header rejection.
+  const signedAtZero = await svcSign(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    id: "msg_epoch0",
+    body: "{}",
+    nowS: 0,
+  });
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(signedAtZero),
+    body: "{}",
+    nowS: 0,
+  })).toEqual({ ok: true, id: "msg_epoch0" });
+
+  const zeroWithoutTs = new Headers(signedAtZero);
+  zeroWithoutTs.delete(SVC_TS_HEADER);
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: zeroWithoutTs,
+    body: "{}",
+    nowS: 0,
+  })).toEqual({ ok: false, reason: "missing" });
+
+  for (const blankTs of ["", "   "]) {
+    const map = new Map<string, string>([
+      [SVC_TS_HEADER, blankTs],
+      [SVC_ID_HEADER, signedAtZero[SVC_ID_HEADER]!],
+      [SVC_SIG_HEADER, signedAtZero[SVC_SIG_HEADER]!],
+    ]);
+    expect(await svcVerify(secret, {
+      method: "POST",
+      path: RELAY_PATH,
+      headers: { get: (name) => map.get(name.toLowerCase()) ?? null },
+      body: "{}",
+      nowS: 0,
+    })).toEqual({ ok: false, reason: "missing" });
+  }
+});
+
+test("svcVerify rejects non-canonical x-ntwrk-svc-ts formats and accepts canonical 1-12 digit unix seconds", async () => {
+  const secret = "network-local-fixture-secret-32-bytes";
+  const nowS = 1_700_000_000;
+  const signed = await svcSign(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    id: "msg_ts_fmt",
+    body: "{}",
+    nowS,
+  });
+
+  const nonCanonical = [
+    "0x6553f100",
+    "0o14524770400",
+    "0b1100101010100111111000100000000",
+    "1700000000.0",
+    "1700000000.5",
+    "1.7e9",
+    "17e8",
+    "+1700000000",
+    "01700000000",
+    "00",
+    " 1700000000",
+    "1700000000 ",
+    "-1",
+    "-0",
+    "1700000000000",
+    "1700000000abc",
+  ];
+
+  for (const badTs of nonCanonical) {
+    const map = new Map<string, string>([
+      [SVC_TS_HEADER, badTs],
+      [SVC_ID_HEADER, signed[SVC_ID_HEADER]!],
+      [SVC_SIG_HEADER, signed[SVC_SIG_HEADER]!],
+    ]);
+    expect(
+      await svcVerify(secret, {
+        method: "POST",
+        path: RELAY_PATH,
+        headers: { get: (name) => map.get(name.toLowerCase()) ?? null },
+        body: "{}",
+        nowS,
+      }),
+      `expected missing for ${JSON.stringify(badTs)}`,
+    ).toEqual({ ok: false, reason: "missing" });
+  }
+
+  // Canonical 12-digit boundary still verifies, and exact ±SVC_MAX_SKEW_S window is preserved.
+  const max12 = 999_999_999_999;
+  const signedMax = await svcSign(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    id: "msg_max12",
+    body: "{}",
+    nowS: max12,
+  });
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(signedMax),
+    body: "{}",
+    nowS: max12,
+  })).toEqual({ ok: true, id: "msg_max12" });
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(signed),
+    body: "{}",
+    nowS: nowS + SVC_MAX_SKEW_S,
+  })).toEqual({ ok: true, id: "msg_ts_fmt" });
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(signed),
+    body: "{}",
+    nowS: nowS - SVC_MAX_SKEW_S,
+  })).toEqual({ ok: true, id: "msg_ts_fmt" });
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(signed),
+    body: "{}",
+    nowS: nowS - SVC_MAX_SKEW_S - 1,
+  })).toEqual({ ok: false, reason: "stale" });
+});
+
+test("svcVerify fails closed as stale when nowS or clock produces a non-finite timestamp", async () => {
+  const secret = "network-local-fixture-secret-32-bytes";
+  const nowS = 1_700_000_000;
+  const signed = await svcSign(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    id: "msg_bad_now",
+    body: "{}",
+    nowS,
+  });
+
+  for (const badNow of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    expect(await svcVerify(secret, {
+      method: "POST",
+      path: RELAY_PATH,
+      headers: new Headers(signed),
+      body: "{}",
+      nowS: badNow,
+    })).toEqual({ ok: false, reason: "stale" });
+  }
+
+  expect(await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(signed),
+    body: "{}",
+    clock: { now: () => Number.NaN },
+  })).toEqual({ ok: false, reason: "stale" });
+});
+
 test("parseNetworkRouteAuthorityV1 validates exact Eliza v4 route authority tuples", () => {
   const valid = {
     version: 1,

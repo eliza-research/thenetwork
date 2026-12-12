@@ -202,6 +202,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   },
   inviteVouchConfirm: "Reply CONFIRM INVITE to request the link, or CANCEL INVITE to stop.",
   inviteCancelled: "I cleared your invitation request.",
+  inviteNothingPending: "There's no pending invitation request to clear.",
   inviteInReview: (reference?: string) => reference ? `Your invite is waiting for review. To check it, reply CHECK INVITE ${reference}.` : "Your invite is waiting for review.",
   inviteUnavailable: "I couldn't make an invite link right now.",
   inviteeJoined: (friend: string) => `${friend} just joined. Thanks for bringing them in.`,

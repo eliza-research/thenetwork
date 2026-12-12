@@ -306,7 +306,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
       const reveal = (await inbox(p.memberId)).find(m => m.opp === item.oppId && /You're both in/.test(m.body))!.body;
       expect(reveal).toMatch(new RegExp(`(^|\\. )${template}(\\n\\S+)?$`));
     }
-    const firstProbe = async (id: string) => (await inbox(id)).find(m => m.opp === item.oppId)?.body ?? "";
+    const firstProbe = async (id: string) => (await inbox(id)).find(m => m.opp === item.oppId && m.type === "probe")?.body ?? "";
     const withoutTimes = (t: string | null) => t?.replace(/: coffee, [^.]+\./, ": coffee, <times>.");
     const delivered = await Promise.all(previewed.preview.probes.map(async p => ({ p, got: await firstProbe(p.memberId) })));
     for (const { p, got } of delivered) expect(withoutTimes(got)).toBe(withoutTimes(p.text));

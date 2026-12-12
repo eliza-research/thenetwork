@@ -22,6 +22,7 @@ interface EngineSlot {
   ageAuthority: any;
   activeKeys: string[];
   revokedKeyId?: string;
+  activeSoakId?: string;
 }
 
 let runtimePromise: Promise<{ SimClock: any; Rng: any; AgeAuthority: any; ModelFlywheelEngine: any }> | undefined;
@@ -143,10 +144,95 @@ export const driver: Driver<ObservedFlywheel> = {
       case "updateMauAndRoute": {
         const res = engine.updateRouting({
           mauCount: event.newMauCount,
+          monthlyApiSpendCents: event.newMonthlyApiSpendCents,
           targetGeneralRoute: event.targetGeneralRoute,
           targetMinorJudgeRoute: event.targetMinorJudgeRoute,
         });
         return res.ok ? "accepted" : "refused";
+      }
+
+      case "startShadowSoak": {
+        const id = ++seq;
+        const sha = `${String(id).padStart(8, "0")}`.repeat(8);
+        const licenseStr =
+          event.license === "LicenseApache2" ? "Apache-2.0" : event.license === "LicenseMit" ? "MIT" : "Llama-Community";
+        const formatStr = event.format === "FormatSafetensors" ? "weights.safetensors" : "weights.pt";
+        const reg = engine.registerModelCheckpoint({
+          checkpointId: `drv_ckpt_${key}_${id}`,
+          modelName: `vertical-model-${id}`,
+          baseLicense: licenseStr,
+          artifactFormat: formatStr,
+          sha256Digest: event.sha256Verified ? sha : "not-a-sha256",
+          sigstoreBundle: event.sigstoreVerified
+            ? {
+                rekorLogId: `rekor_drv_${id}_log`,
+                certificateIssuer: "https://token.actions.githubusercontent.com",
+                signature: "sigstore_driver_verified_signature_blob",
+                subjectDigestSha256: sha,
+              }
+            : undefined,
+          ab2013Manifest: event.ab2013ManifestAttached
+            ? {
+                schemaVersion: "ca-ab-2013-v1",
+                manifestId: `drv_ab2013_${id}`,
+                datasetName: "adult-coordination-cleanroom",
+                generatedAtIso: "2026-11-01T14:00:00.000Z",
+                sources: ["OptInFirstPartyAdult:ApprovedAdultCoordinationOutcome"],
+                intendedPurpose: "Adult scheduling and tool-use ranking",
+                dataPointCount: 100,
+                containsPersonalInformation: false,
+                containsMinorData: false,
+                containsPrivateDmData: false,
+                containsClosedLabCot: false,
+                piiScrubbed: true,
+                syntheticDataUsed: false,
+                dpEpsilonSpent: 0,
+                collectionStartIso: "2026-10-01T00:00:00.000Z",
+                collectionEndIso: "2026-11-01T14:00:00.000Z",
+                copyrightAndLicensingNote: "Apache-2.0 adult opt-in clean-room only",
+                manifestSha256: sha,
+              }
+            : undefined,
+        });
+        if (!reg.ok) return "refused";
+        const started = engine.startShadowSoak({
+          soakId: `drv_soak_${key}_${id}`,
+          checkpointId: reg.checkpoint.checkpointId,
+          targetTaskKind: event.targetTaskKind,
+        });
+        if (!started.ok) return "refused";
+        slot.activeSoakId = started.soak.soakId;
+        return "accepted";
+      }
+
+      case "graduateShadowSoak": {
+        if (!slot.activeSoakId) return "refused";
+        if (event.safetyRegressions !== 0 || event.leakRegressions !== 0) return "refused";
+        const grad = engine.graduateShadowSoak({
+          soakId: slot.activeSoakId,
+          adultEvalScoreBps: event.beatsFrontierEval ? 9100 : 8400,
+          frontierBaselineBps: 8500,
+          safetyRegressions: event.safetyRegressions,
+          leakRegressions: event.leakRegressions,
+          explicitElapsedHours: event.elapsedHours,
+          targetTaskKind: event.targetTaskKind,
+        });
+        if (!grad.ok) return "refused";
+        slot.activeSoakId = undefined;
+        return "accepted";
+      }
+
+      case "failShadowSoak": {
+        if (!slot.activeSoakId) return "refused";
+        const failed = engine.recordShadowSoakRegression({
+          soakId: slot.activeSoakId,
+          safetyRegressions: event.safetyRegressions,
+          leakRegressions: event.leakRegressions,
+          explicitElapsedHours: event.elapsedHours,
+        });
+        if (!failed.ok) return "refused";
+        slot.activeSoakId = undefined;
+        return "accepted";
       }
     }
   },

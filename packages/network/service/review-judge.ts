@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { isFrontierProvider, isFrontierReviewModel, LLMError, type Clock, type LLMErrorCode, type MemberId } from "@thenetwork/core";
 import {
-  judgeCallDeadlineMs, judgeCallDecision, judgeCallsPerRun, judgeClaimDecision, judgeLeaseMs, judgeMinLeadMs, judgmentRetained, reviewJudgmentRetentionMs, type JudgeCall,
+  cityDailyRequestCeiling, defaultShardsPerCity, holdCategoryForCall, holdCategoryForVerdict, judgeCallDeadlineMs,
+  judgeCallDecision, judgeCallsPerRun, judgeClaimDecision, judgeLeaseMs, judgeMinLeadMs, judgmentRetained,
+  maxCityRequestCeiling, minorRubricRequiresFrontierModel, reviewJudgmentRetentionMs, safetyHoldKillTripped,
+  shardBudgetMicros, shardRequestQuota, type HoldCategory, type JudgeCall, type JudgeVerdict,
 } from "../../core/src/generated/automatedReview.ts";
 import { sha256, stableStringify } from "../../engine/src/hash.ts";
 import {
@@ -24,17 +27,208 @@ export interface ReviewJudgeLimits {
   requestLimitExplicit?: boolean;
   cityBudgetMicros?: number;
   cityRequestLimit?: number;
+  activeMau?: number;
+  shardCount?: number;
 }
 interface EngineJudgeLimits { maxCostMicro: number; maxRequests: number }
 type JudgeCostPurpose = "review_judge" | "engine_judge";
 
-const MAX_CITY_BUDGET_SCALE = 10;
-const MAX_SCALED_BUDGET_MICROS = 50_000_000;
-const MAX_SCALED_REQUEST_LIMIT = 4_000;
+const MAX_CITY_BUDGET_SCALE = 50;
+const MAX_SCALED_BUDGET_MICROS = 5_000_000_000;
+const DEFAULT_CITY_REQUEST_CEILING = 400;
+const MAX_SHARDS_PER_CITY = 64;
+
+export const CAPACITY_HOLD_REASONS: ReadonlySet<string> = new Set<JudgeReasonCode>([
+  "budget_reached",
+  "request_limit_reached",
+  "deadline_too_close",
+  "no_provider",
+]);
+
+function toSpecVerdict(verdict: JudgeVerdictName): JudgeVerdict {
+  if (verdict === "approve") return "JudgeApproves";
+  if (verdict === "flag") return "JudgeFlags";
+  if (verdict === "undecided") return "JudgeUndecided";
+  return "JudgeCannotRun";
+}
+
+/**
+ * Classify a review judgment or held reason into `NoHold`, `SafetyHold`, or `CapacityHold`
+ * using the generated `spec/automatedReview.md` rules.
+ */
+export function classifyReviewHoldCategory(
+  verdict: JudgeVerdictName | null | undefined,
+  reason: string | null | undefined,
+): HoldCategory {
+  if (!verdict) {
+    if (!reason) return "NoHold";
+    return CAPACITY_HOLD_REASONS.has(reason) ? "CapacityHold" : "SafetyHold";
+  }
+  return holdCategoryForVerdict(toSpecVerdict(verdict), Boolean(reason && CAPACITY_HOLD_REASONS.has(reason)));
+}
+
+export function cityIdFromNetworkId(networkId: string): string {
+  const parts = networkId.split(":");
+  const raw = parts.length > 1 ? parts.slice(1).join(":") : networkId;
+  return raw.trim().toLowerCase() || "global";
+}
+
+/** Deterministic shard id in `[0, shardCount)` using sha256 (never `Math.random()`). */
+export function pickReviewJudgeShard(oppId: string, revision: number, shardCount = defaultShardsPerCity): number {
+  const safeShards = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, Math.floor(shardCount)));
+  if (safeShards === 1) return 0;
+  const hex = sha256(`${oppId}:${revision}`).slice(0, 8);
+  return parseInt(hex, 16) % safeShards;
+}
+
+export function effectiveReviewShardCount(
+  requestLimit: number,
+  budgetMicros: number,
+  reservePerCall: number,
+  requestedShards = defaultShardsPerCity,
+): number {
+  const safeRequested = Math.max(1, Math.min(MAX_SHARDS_PER_CITY, Math.floor(requestedShards)));
+  const maxByReqs = Math.max(1, Math.floor(requestLimit));
+  const maxByBudget = Math.max(1, Math.floor(budgetMicros / Math.max(1, reservePerCall)));
+  return Math.max(1, Math.min(safeRequested, maxByReqs, maxByBudget));
+}
+
+export interface ShardReservationInput {
+  appId: AppId;
+  cityId: string;
+  bucketDate: string;
+  oppId: string;
+  revision: number;
+  cityRequestLimit: number;
+  cityBudgetMicros: number;
+  reserveMicros: number;
+  nowMs: number;
+  shardCount?: number;
+}
+
+export interface ShardReservationResult {
+  reserved: boolean;
+  shardId: number;
+  requestsUsed: number;
+  spentMicros: number;
+  holdCategory: HoldCategory;
+  reason?: "budget_reached" | "request_limit_reached";
+}
+
+/**
+ * Horizontally sharded atomic reservation against `network.review_judge_shard_buckets`
+ * keyed by `(app_id, city_id, bucket_date, shard_id)`. Uses single-statement tuple-level
+ * upsert with zero coarse per-app `pg_advisory_xact_lock`.
+ */
+export async function reserveReviewJudgeShard(
+  tx: SQL,
+  input: ShardReservationInput,
+): Promise<ShardReservationResult> {
+  const safeReserve = Math.max(1, Math.trunc(input.reserveMicros));
+  const shardCount = effectiveReviewShardCount(
+    input.cityRequestLimit,
+    input.cityBudgetMicros,
+    safeReserve,
+    input.shardCount ?? defaultShardsPerCity,
+  );
+  const perShardReqCap = Math.max(1, shardRequestQuota(input.cityRequestLimit, shardCount));
+  const perShardBudgetCap = Math.max(safeReserve, shardBudgetMicros(input.cityBudgetMicros, shardCount));
+  const primaryShard = pickReviewJudgeShard(input.oppId, input.revision, shardCount);
+  const probeCount = Math.min(shardCount, 4);
+  const nowDate = new Date(input.nowMs);
+
+  let lastShardId = primaryShard;
+  let lastReqs = 0;
+  let lastMicros = 0;
+
+  for (let offset = 0; offset < probeCount; offset += 1) {
+    const shardId = (primaryShard + offset) % shardCount;
+    lastShardId = shardId;
+    const rows = await tx<{ shard_id: number; requests_used: number; spent_micros: string }[]>`
+      insert into network.review_judge_shard_buckets (app_id, city_id, bucket_date, shard_id, requests_used, spent_micros, updated_at)
+      values (${input.appId}, ${input.cityId}, ${input.bucketDate}::date, ${shardId}, 1, ${safeReserve}, ${nowDate})
+      on conflict (app_id, city_id, bucket_date, shard_id) do update
+        set requests_used = network.review_judge_shard_buckets.requests_used + 1,
+            spent_micros = network.review_judge_shard_buckets.spent_micros + ${safeReserve},
+            updated_at = ${nowDate}
+        where network.review_judge_shard_buckets.requests_used < ${perShardReqCap}
+          and network.review_judge_shard_buckets.spent_micros + ${safeReserve} <= ${perShardBudgetCap}
+      returning shard_id, requests_used, spent_micros::text as spent_micros`;
+    if (rows.length) {
+      const hit = rows[0]!;
+      return {
+        reserved: true,
+        shardId: Number(hit.shard_id),
+        requestsUsed: Number(hit.requests_used),
+        spentMicros: Number(hit.spent_micros),
+        holdCategory: "NoHold",
+      };
+    }
+    const [cur] = await tx<{ requests_used: number; spent_micros: string }[]>`
+      select requests_used, spent_micros::text as spent_micros
+      from network.review_judge_shard_buckets
+      where app_id = ${input.appId} and city_id = ${input.cityId}
+        and bucket_date = ${input.bucketDate}::date and shard_id = ${shardId}`;
+    lastReqs = Number(cur?.requests_used ?? perShardReqCap);
+    lastMicros = Number(cur?.spent_micros ?? perShardBudgetCap);
+  }
+
+  const budgetFull = lastMicros + safeReserve > perShardBudgetCap;
+  return {
+    reserved: false,
+    shardId: lastShardId,
+    requestsUsed: lastReqs,
+    spentMicros: lastMicros,
+    holdCategory: holdCategoryForCall(budgetFull ? "BudgetReached" : "RequestLimitReached"),
+    reason: budgetFull ? "budget_reached" : "request_limit_reached",
+  };
+}
+
+export async function reconcileReviewJudgeShardSpend(
+  tx: SQL,
+  input: {
+    appId: AppId;
+    cityId: string;
+    bucketDate: string;
+    shardId: number;
+    reservedMicros: number;
+    actualMicros: number;
+    nowMs: number;
+  },
+): Promise<void> {
+  const delta = Math.trunc(input.actualMicros) - Math.trunc(input.reservedMicros);
+  if (delta === 0) return;
+  await tx`
+    update network.review_judge_shard_buckets
+    set spent_micros = greatest(0, spent_micros + ${delta}),
+        updated_at = ${new Date(input.nowMs)}
+    where app_id = ${input.appId} and city_id = ${input.cityId}
+      and bucket_date = ${input.bucketDate}::date and shard_id = ${input.shardId}`;
+}
+
+export async function queryReviewJudgeShardUsage(
+  sql: SQL,
+  appId: AppId,
+  cityId: string,
+  bucketDate: string,
+): Promise<{ requestsUsed: number; spentMicros: number; activeShards: number }> {
+  const [row] = await sql<{ reqs: number; micros: string; shards: number }[]>`
+    select coalesce(sum(requests_used), 0)::int as reqs,
+           coalesce(sum(spent_micros), 0)::text as micros,
+           count(*)::int as shards
+    from network.review_judge_shard_buckets
+    where app_id = ${appId} and city_id = ${cityId} and bucket_date = ${bucketDate}::date`;
+  return {
+    requestsUsed: Number(row?.reqs ?? 0),
+    spentMicros: Number(row?.micros ?? 0),
+    activeShards: Number(row?.shards ?? 0),
+  };
+}
 
 /**
  * Immutable frontier-model safety lock for minor-safety review judgments:
- * a `rubric === "minor"` packet can NEVER be judged by a self-hosted provider or non-frontier model.
+ * delegates to generated `minorRubricRequiresFrontierModel` from `spec/automatedReview.md`.
+ * A `rubric === "minor"` packet can NEVER be judged by a self-hosted provider or non-frontier model.
  * Simulated stand-in judges (`SIM_REVIEW_JUDGE`) are only permitted in test/sim harnesses.
  */
 export function isMinorRubricJudgeAllowed(
@@ -42,11 +236,13 @@ export function isMinorRubricJudgeAllowed(
   meta: { reviewer?: string; model?: string | null; provider?: string | null },
 ): boolean {
   if (rubric !== "minor") return true;
-  if (meta.provider && !isFrontierProvider(meta.provider)) return false;
   if (meta.reviewer === SIM_REVIEW_JUDGE && !meta.provider) {
-    return meta.model === undefined || meta.model === null || meta.model === "scripted" || isFrontierReviewModel(meta.model);
+    const simOk = meta.model === undefined || meta.model === null || meta.model === "scripted" || meta.model === "simulated" || isFrontierReviewModel(meta.model);
+    return minorRubricRequiresFrontierModel(true, simOk ? "FrontierModel" : "NonFrontierModel", simOk);
   }
-  return isFrontierReviewModel(meta.model);
+  const providerIsFrontier = meta.provider ? isFrontierProvider(meta.provider) : true;
+  const modelTier = isFrontierReviewModel(meta.model) ? "FrontierModel" : "NonFrontierModel";
+  return minorRubricRequiresFrontierModel(true, modelTier, providerIsFrontier);
 }
 
 function hasEnvValue(env: Env, name: string): boolean {
@@ -77,38 +273,65 @@ function positiveCount(env: Env, name: string, fallback: number): number {
 export function reviewJudgeLimitsFromEnv(env: Env): ReviewJudgeLimits {
   const cityBudgetExplicit = hasEnvValue(env, "NETWORK_REVIEW_JUDGE_CITY_BUDGET_USD");
   const cityRequestLimitExplicit = hasEnvValue(env, "NETWORK_REVIEW_JUDGE_CITY_MAX_REQUESTS");
+  const activeMauExplicit = hasEnvValue(env, "NETWORK_REVIEW_JUDGE_ACTIVE_MAU");
+  const shardCountExplicit = hasEnvValue(env, "NETWORK_REVIEW_JUDGE_SHARDS");
   return {
     budgetMicros: positiveMicros(env, "NETWORK_REVIEW_JUDGE_BUDGET_USD", 5),
-    requestLimit: positiveCount(env, "NETWORK_REVIEW_JUDGE_MAX_REQUESTS", 400),
+    requestLimit: positiveCount(env, "NETWORK_REVIEW_JUDGE_MAX_REQUESTS", DEFAULT_CITY_REQUEST_CEILING),
     budgetExplicit: hasEnvValue(env, "NETWORK_REVIEW_JUDGE_BUDGET_USD"),
     requestLimitExplicit: hasEnvValue(env, "NETWORK_REVIEW_JUDGE_MAX_REQUESTS"),
     ...(cityBudgetExplicit ? { cityBudgetMicros: positiveMicros(env, "NETWORK_REVIEW_JUDGE_CITY_BUDGET_USD", 5) } : {}),
-    ...(cityRequestLimitExplicit ? { cityRequestLimit: positiveCount(env, "NETWORK_REVIEW_JUDGE_CITY_MAX_REQUESTS", 400) } : {}),
+    ...(cityRequestLimitExplicit ? { cityRequestLimit: positiveCount(env, "NETWORK_REVIEW_JUDGE_CITY_MAX_REQUESTS", DEFAULT_CITY_REQUEST_CEILING) } : {}),
+    ...(activeMauExplicit ? { activeMau: positiveCount(env, "NETWORK_REVIEW_JUDGE_ACTIVE_MAU", 1) } : {}),
+    ...(shardCountExplicit ? { shardCount: Math.min(MAX_SHARDS_PER_CITY, positiveCount(env, "NETWORK_REVIEW_JUDGE_SHARDS", defaultShardsPerCity)) } : {}),
   };
 }
 
-export function scaledReviewJudgeLimits(limits: ReviewJudgeLimits, activeCities: number): {
+export function scaledReviewJudgeLimits(limits: ReviewJudgeLimits, activeCities: number, activeMauOverride?: number): {
   budgetMicros: number;
   requestLimit: number;
   cityRequestLimit: number;
+  cityBudgetMicros: number;
+  shardCount: number;
 } {
   const cities = Math.max(1, Math.min(MAX_CITY_BUDGET_SCALE, Math.floor(activeCities)));
-  const perCityBudget = limits.cityBudgetMicros ?? limits.budgetMicros;
-  const budgetMicros = limits.budgetExplicit
-    ? limits.budgetMicros
-    : Math.min(MAX_SCALED_BUDGET_MICROS, perCityBudget * cities);
-  const perCityRequests = limits.cityRequestLimit ?? limits.requestLimit;
+  const activeMau = Math.max(0, Math.floor(activeMauOverride ?? limits.activeMau ?? 0));
+  const baseCityRequests = limits.cityRequestLimit ?? limits.requestLimit;
+  const elasticCityRequests = activeMau > 0
+    ? cityDailyRequestCeiling(activeMau, baseCityRequests)
+    : baseCityRequests;
+  const maxAppRequestCeiling = maxCityRequestCeiling * cities;
   const requestLimit = limits.requestLimitExplicit
     ? limits.requestLimit
-    : Math.min(MAX_SCALED_REQUEST_LIMIT, perCityRequests * cities);
+    : Math.min(maxAppRequestCeiling, elasticCityRequests * cities);
+
+  const perCityBudgetBase = limits.cityBudgetMicros ?? limits.budgetMicros;
+  const budgetScaleFactor = baseCityRequests > 0 ? Math.max(1, Math.ceil(elasticCityRequests / baseCityRequests)) : 1;
+  const elasticCityBudget = Math.min(MAX_SCALED_BUDGET_MICROS, perCityBudgetBase * budgetScaleFactor);
+  const budgetMicros = limits.budgetExplicit
+    ? limits.budgetMicros
+    : Math.min(MAX_SCALED_BUDGET_MICROS, elasticCityBudget * cities);
+
   // Preserve explicit per-city caps without dividing them down by city count; when only an explicit
   // app-wide cap is set, avoid collapsing a busy city to requestLimit / cities while other cities sit idle.
   const cityRequestLimit = limits.cityRequestLimit !== undefined
-    ? Math.max(1, Math.min(requestLimit, limits.cityRequestLimit))
+    ? Math.max(1, Math.min(requestLimit, elasticCityRequests))
     : limits.requestLimitExplicit
       ? Math.max(1, requestLimit)
-      : Math.max(1, Math.min(requestLimit, Math.max(limits.requestLimit, Math.ceil(requestLimit / cities))));
-  return { budgetMicros, requestLimit, cityRequestLimit };
+      : Math.max(1, Math.min(requestLimit, Math.max(elasticCityRequests, Math.ceil(requestLimit / cities))));
+  const cityBudgetMicros = limits.cityBudgetMicros !== undefined
+    ? Math.max(1, Math.min(budgetMicros, elasticCityBudget))
+    : limits.budgetExplicit
+      ? Math.max(1, budgetMicros)
+      : Math.max(1, Math.min(budgetMicros, Math.max(elasticCityBudget, Math.ceil(budgetMicros / cities))));
+  const reservePerCall = Math.max(1, Math.ceil(cityBudgetMicros / Math.max(1, cityRequestLimit)));
+  const shardCount = effectiveReviewShardCount(
+    cityRequestLimit,
+    cityBudgetMicros,
+    reservePerCall,
+    limits.shardCount ?? defaultShardsPerCity,
+  );
+  return { budgetMicros, requestLimit, cityRequestLimit, cityBudgetMicros, shardCount };
 }
 
 export function engineJudgeLimitsFromEnv(env: Env): EngineJudgeLimits {
@@ -123,10 +346,6 @@ export async function llmUsageForDay(sql: SQL, app: AppId, day: string, purpose:
       coalesce(count(*), 0)::int as requests from network.cost_ledger
     where app_id = ${app} and day = ${day} and kind = 'llm' and detail->>'purpose' = ${purpose}`;
   return { spentMicros: Math.round(Number(row?.usd ?? 0) * 1e6), requests: Number(row?.requests ?? 0) };
-}
-
-function lockReviewSpend(tx: SQL, app: AppId, day: string) {
-  return tx`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:${app}:${day}`}))`;
 }
 
 function boundReceiptTransaction(tx: SQL) {
@@ -158,11 +377,35 @@ const ERROR_OUTCOME = {
   aborted: { verdict: "cannot_run", reason: "model_error" },
 } as const satisfies Record<LLMErrorCode, { verdict: JudgeVerdictName; reason: JudgeReasonCode }>;
 
-interface Decided { verdict: JudgeVerdictName; reason: JudgeReasonCode; explanation: string | null; model: string | null; promptVersion: string; reviewer: string }
+interface FrontierLockBlockAudit {
+  attemptedProvider: string;
+  attemptedModel: string;
+  phase: "pre_call" | "post_reply";
+}
+
+interface Decided {
+  verdict: JudgeVerdictName;
+  reason: JudgeReasonCode;
+  explanation: string | null;
+  model: string | null;
+  promptVersion: string;
+  reviewer: string;
+  frontierLockBlocked?: FrontierLockBlockAudit;
+}
 interface Item { work: JudgeWork; packet: ReviewPacket }
-interface Reservation { id: string; day: string }
+interface Reservation { id: string; day: string; cityId: string; shardId: number; reservedMicros: number }
 interface Claimed extends Item { claims: number; reservation: Reservation }
 interface StoredRow { opportunity_id: string; revision: number; packet_hash: string; base_packet_hash: string; rubric: string; verdict: string; reason: string; reviewer: string }
+
+export interface ReviewHoldTelemetry {
+  approved: number;
+  safetyHolds: number;
+  capacityHolds: number;
+  minorFrontierLockBlocks: number;
+  totalJudged: number;
+  safetyEscalationRateBps: number;
+  safetyKillTripped: boolean;
+}
 
 interface ReviewJudgeWorkerOptions {
   clock: Clock;
@@ -173,13 +416,42 @@ interface ReviewJudgeWorkerOptions {
   limits: ReviewJudgeLimits;
   log: (line: string) => void;
   activeCitiesFor?: (app: AppId) => number;
+  activeMauFor?: (app: AppId, cityId: string) => number;
 }
 
 export class ReviewJudgeWorker {
   private readonly transferring = new Set<AppId>();
   private readonly waitingReceipts = new Map<string, { app: AppId; reservation: Reservation; receipts: readonly CostRow[] }>();
+  private approvedCount = 0;
+  private safetyHoldCount = 0;
+  private capacityHoldCount = 0;
+  private minorFrontierLockBlocks = 0;
 
   constructor(private readonly o: ReviewJudgeWorkerOptions) {}
+
+  getHoldTelemetry(): ReviewHoldTelemetry {
+    const totalJudged = this.approvedCount + this.safetyHoldCount + this.capacityHoldCount;
+    const safetyEscalationRateBps = totalJudged > 0
+      ? Math.round((this.safetyHoldCount * 10_000) / totalJudged)
+      : 0;
+    return {
+      approved: this.approvedCount,
+      safetyHolds: this.safetyHoldCount,
+      capacityHolds: this.capacityHoldCount,
+      minorFrontierLockBlocks: this.minorFrontierLockBlocks,
+      totalJudged,
+      safetyEscalationRateBps,
+      safetyKillTripped: safetyHoldKillTripped(this.safetyHoldCount, totalJudged),
+    };
+  }
+
+  private recordHoldMetric(verdict: JudgeVerdictName, reason: JudgeReasonCode, frontierBlocked = false): void {
+    if (frontierBlocked) this.minorFrontierLockBlocks += 1;
+    const category = classifyReviewHoldCategory(verdict, reason);
+    if (category === "NoHold") this.approvedCount += 1;
+    else if (category === "CapacityHold") this.capacityHoldCount += 1;
+    else this.safetyHoldCount += 1;
+  }
 
   async run(rt: NetworkRuntime, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
@@ -200,19 +472,23 @@ export class ReviewJudgeWorker {
     const batch = work.slice(0, judgeCallsPerRun);
     const items = await Promise.all(batch.map(w => this.enrich(rt, w)));
     if (items.length) {
+      const cityId = cityIdFromNetworkId(rt.id);
       const activeCities = Math.max(1, this.o.activeCitiesFor ? this.o.activeCitiesFor(rt.app.id) : 1);
-      const limits = scaledReviewJudgeLimits(this.o.limits, activeCities);
+      const activeMau = this.o.activeMauFor ? this.o.activeMauFor(rt.app.id, cityId) : undefined;
+      const limits = scaledReviewJudgeLimits(this.o.limits, activeCities, activeMau);
       const reservePerCall = Math.max(1, Math.ceil(limits.budgetMicros / Math.max(1, limits.requestLimit)));
       const calls: Claimed[] = [];
       for (const item of items) {
         if (calls.length >= judgeCallsPerRun) break;
-        const activeJudge = item.packet.rubric === "minor" ? minorJudge : judge;
+        const isMinor = item.packet.rubric === "minor" || item.packet.ageFacts.rosterHasMinor;
+        const activeJudge = isMinor ? minorJudge : judge;
         const claimed = await rt.scoped(tx => this.claim(tx, rt, item, activeJudge !== undefined, limits, activeCities, reservePerCall, reviewer));
         if (claimed) calls.push(claimed);
       }
       if (calls.length) {
         await Promise.all(calls.map(c => {
-          const activeJudge = c.packet.rubric === "minor" ? minorJudge : judge;
+          const isMinor = c.packet.rubric === "minor" || c.packet.ageFacts.rosterHasMinor;
+          const activeJudge = isMinor ? minorJudge : judge;
           return activeJudge ? this.callAndStore(rt, activeJudge, c, signal) : Promise.resolve();
         }));
       }
@@ -237,7 +513,7 @@ export class ReviewJudgeWorker {
     rt: NetworkRuntime,
     item: Item,
     providerReady: boolean,
-    limits: { budgetMicros: number; requestLimit: number; cityRequestLimit: number },
+    limits: { budgetMicros: number; requestLimit: number; cityRequestLimit: number; cityBudgetMicros: number; shardCount: number },
     activeCities: number,
     reservePerCall: number,
     reviewer: string,
@@ -257,7 +533,7 @@ export class ReviewJudgeWorker {
       return undefined;
     }
     const day = dayOf(readAt);
-    await lockReviewSpend(tx, rt.app.id, day);
+    const cityId = cityIdFromNetworkId(rt.id);
     const now = this.o.clock.now();
     if (dayOf(now) !== day) return undefined;
     const spentMicros = await reviewSpentMicros(tx, rt.app.id, day);
@@ -286,6 +562,10 @@ export class ReviewJudgeWorker {
           }
           if (claim === "ClaimFirst") await this.insertDecided(tx, rt, item, uncalled("DeadlineTooClose"), now);
           else await this.writeDecided(tx, rt, packet, claims, uncalled("DeadlineTooClose"), now);
+        } else if (staleBudgetRow) {
+          await tx`delete from network.review_judgments
+            where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
+              and revision = ${packet.revision} and packet_hash = ${packet.packetHash}`;
         } else if (claim === "ClaimAgain") {
           await tx`delete from network.review_judgments
             where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
@@ -308,6 +588,37 @@ export class ReviewJudgeWorker {
         where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId}
           and revision = ${packet.revision} and packet_hash = ${packet.packetHash}`;
     }
+    const shard = await reserveReviewJudgeShard(tx, {
+      appId: rt.app.id,
+      cityId,
+      bucketDate: day,
+      oppId: packet.oppId,
+      revision: packet.revision,
+      cityRequestLimit: limits.cityRequestLimit,
+      cityBudgetMicros: limits.cityBudgetMicros,
+      reserveMicros: reservePerCall,
+      nowMs: now,
+      shardCount: limits.shardCount,
+    });
+    if (!shard.reserved) {
+      if (shard.reason === "budget_reached" && packet.deadline - now >= judgeMinLeadMs) {
+        return undefined;
+      }
+      const capCall: Exclude<JudgeCall, "CallJudge"> = shard.reason === "budget_reached" ? "DeadlineTooClose" : "RequestLimitReached";
+      if (claim === "ClaimFirst") await this.insertDecided(tx, rt, item, uncalled(capCall), now);
+      else await this.writeDecided(tx, rt, packet, claims, uncalled(capCall), now);
+      return undefined;
+    }
+    if (dayOf(this.o.clock.now()) !== day) {
+      await tx`
+        update network.review_judge_shard_buckets
+        set requests_used = greatest(0, requests_used - 1),
+            spent_micros = greatest(0, spent_micros - ${reservePerCall}),
+            updated_at = ${new Date(this.o.clock.now())}
+        where app_id = ${rt.app.id} and city_id = ${cityId}
+          and bucket_date = ${day}::date and shard_id = ${shard.shardId}`;
+      return undefined;
+    }
     const leaseUntil = new Date(now + judgeLeaseMs);
     const taken = claim === "ClaimFirst"
       ? await tx`insert into network.review_judgments (app_id, network_id, opportunity_id, revision, packet_hash, base_packet_hash, packet, member_ids, rubric,
@@ -319,16 +630,26 @@ export class ReviewJudgeWorker {
         where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId} and revision = ${packet.revision}
           and packet_hash = ${packet.packetHash} and status = 'running' and claims = ${claims}
         returning 1 as taken`;
-    if (!taken.length) return undefined;
+    if (!taken.length) {
+      await reconcileReviewJudgeShardSpend(tx, {
+        appId: rt.app.id, cityId, bucketDate: day, shardId: shard.shardId,
+        reservedMicros: reservePerCall, actualMicros: 0, nowMs: now,
+      });
+      return undefined;
+    }
     const slot = await tx`insert into network.review_judge_requests (app_id, day, n) values (${rt.app.id}, ${day}, 1)
       on conflict (app_id, day) do update set n = network.review_judge_requests.n + 1 where network.review_judge_requests.n < ${limits.requestLimit}
       returning n`;
     if (!slot.length) {
+      await reconcileReviewJudgeShardSpend(tx, {
+        appId: rt.app.id, cityId, bucketDate: day, shardId: shard.shardId,
+        reservedMicros: reservePerCall, actualMicros: 0, nowMs: now,
+      });
       const full = decide(limits.requestLimit);
       if (full !== "CallJudge") await this.writeDecided(tx, rt, packet, claims + 1, uncalled(full), now);
       return undefined;
     }
-    const reservation = { id: randomUUID(), day };
+    const reservation: Reservation = { id: randomUUID(), day, cityId, shardId: shard.shardId, reservedMicros: reservePerCall };
     await tx`insert into network.review_judge_reservations (app_id, day, id, micros)
       values (${rt.app.id}, ${day}, ${reservation.id}, ${reservePerCall})`;
     return { ...item, claims: claims + 1, reservation };
@@ -364,19 +685,28 @@ export class ReviewJudgeWorker {
 
   private async recordReceipts(rt: NetworkRuntime, reservation: Reservation, receipts: readonly CostRow[]): Promise<void> {
     const byDay = new Map<string, CostRow[]>();
+    let actualTotalMicros = 0;
     for (const receipt of receipts) {
       if (receipt.app !== rt.app.id) throw new Error("Review charge belongs to a different app");
+      actualTotalMicros += Math.round(receipt.costUsd * 1_000_000);
       const group = byDay.get(receipt.day) ?? [];
       group.push(receipt);
       byDay.set(receipt.day, group);
     }
-    const days = [...new Set([reservation.day, ...byDay.keys()])].sort();
     await rt.scoped(async tx => {
       await boundReceiptTransaction(tx);
-      for (const day of days) await lockReviewSpend(tx, rt.app.id, day);
       const estimate = await tx`delete from network.review_judge_reservations where app_id = ${rt.app.id}
         and id = ${reservation.id} and day = ${reservation.day} and receipts is null returning id`;
       if (!estimate.length) return;
+      await reconcileReviewJudgeShardSpend(tx, {
+        appId: rt.app.id,
+        cityId: reservation.cityId,
+        bucketDate: reservation.day,
+        shardId: reservation.shardId,
+        reservedMicros: reservation.reservedMicros,
+        actualMicros: actualTotalMicros,
+        nowMs: this.o.clock.now(),
+      });
       for (const [day, rows] of byDay) {
         await tx`insert into network.review_judge_reservations (app_id, day, id, micros, receipts)
           select ${rt.app.id}, ${day}, ${reservation.id}, sum((receipt->>'costUsd')::numeric) * 1000000, ${rows}::jsonb
@@ -416,17 +746,38 @@ export class ReviewJudgeWorker {
   }
 
   private async call(judge: ReviewJudge, packet: ReviewPacket, signal: AbortSignal): Promise<Decided | undefined> {
-    if (packet.rubric === "minor" && (judge.model !== undefined || judge.provider !== undefined)) {
-      if (!isMinorRubricJudgeAllowed(packet.rubric, { reviewer: judge.reviewer, model: judge.model, provider: judge.provider })) {
-        this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: refused non-frontier judge (${judge.provider ?? "unknown"}/${judge.model ?? "unknown"}) for minor rubric`);
-        return { verdict: "cannot_run", reason: "model_error", explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer: judge.reviewer };
+    const isMinorRoster = packet.rubric === "minor" || packet.ageFacts.rosterHasMinor;
+    if (isMinorRoster && (judge.model !== undefined || judge.provider !== undefined)) {
+      if (!isMinorRubricJudgeAllowed("minor", { reviewer: judge.reviewer, model: judge.model, provider: judge.provider })) {
+        const attemptedProvider = judge.provider ?? "unknown";
+        const attemptedModel = judge.model ?? "unknown";
+        this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: refused non-frontier judge (${attemptedProvider}/${attemptedModel}) for minor rubric`);
+        return {
+          verdict: "cannot_run",
+          reason: "model_error",
+          explanation: null,
+          model: null,
+          promptVersion: REVIEW_JUDGE_PROMPT_VERSION,
+          reviewer: judge.reviewer,
+          frontierLockBlocked: { attemptedProvider, attemptedModel, phase: "pre_call" },
+        };
       }
     }
     try {
       const reply = await judge.judge(packet, { signal, deadlineMs: judgeCallDeadlineMs });
-      if (packet.rubric === "minor" && !isMinorRubricJudgeAllowed(packet.rubric, { reviewer: judge.reviewer, model: reply.model, provider: judge.provider })) {
-        this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: rejected non-frontier reply model (${reply.model}) for minor rubric`);
-        return { verdict: "cannot_run", reason: "model_error", explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer: judge.reviewer };
+      if (isMinorRoster && !isMinorRubricJudgeAllowed("minor", { reviewer: judge.reviewer, model: reply.model, provider: judge.provider })) {
+        const attemptedProvider = judge.provider ?? "unknown";
+        const attemptedModel = reply.model ?? "unknown";
+        this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: rejected non-frontier reply model (${attemptedModel}) for minor rubric`);
+        return {
+          verdict: "cannot_run",
+          reason: "model_error",
+          explanation: null,
+          model: null,
+          promptVersion: REVIEW_JUDGE_PROMPT_VERSION,
+          reviewer: judge.reviewer,
+          frontierLockBlocked: { attemptedProvider, attemptedModel, phase: "post_reply" },
+        };
       }
       return { verdict: reply.verdict, reason: reply.reason, explanation: reply.explanation, model: reply.model, promptVersion: reply.promptVersion, reviewer: judge.reviewer };
     } catch (e) {
@@ -447,7 +798,10 @@ export class ReviewJudgeWorker {
         ${tx.array(Object.values(item.work.members), "TEXT")}, ${packet.rubric}, 'decided', 0, ${at}, ${at}, ${d.verdict}, ${d.reason}, ${d.explanation}, ${d.model},
         ${d.promptVersion}, ${at}, ${d.reviewer})
       on conflict do nothing returning 1 as written`;
-    if (written.length) await this.auditJudgment(tx, rt, packet, d, now);
+    if (written.length) {
+      this.recordHoldMetric(d.verdict, d.reason, Boolean(d.frontierLockBlocked));
+      await this.auditJudgment(tx, rt, packet, d, now);
+    }
   }
 
   private async writeDecided(tx: SQL, rt: NetworkRuntime, packet: ReviewPacket, claims: number, d: Decided, now: number): Promise<void> {
@@ -456,13 +810,29 @@ export class ReviewJudgeWorker {
       where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId} and revision = ${packet.revision}
         and packet_hash = ${packet.packetHash} and status = 'running' and claims = ${claims}
       returning 1 as written`;
-    if (written.length) await this.auditJudgment(tx, rt, packet, d, now);
+    if (written.length) {
+      this.recordHoldMetric(d.verdict, d.reason, Boolean(d.frontierLockBlocked));
+      await this.auditJudgment(tx, rt, packet, d, now);
+    }
   }
 
   private async auditJudgment(tx: SQL, rt: NetworkRuntime, packet: ReviewPacket, d: Decided, now: number): Promise<void> {
     await tx`insert into network.staff_audit (at, actor, action, target_type, target_id, mode, ok, detail, app_id)
       values (${new Date(now)}, 'review_judge', 'review_judgment', 'opportunity', ${packet.oppId}, 'real', true,
         ${{ revision: packet.revision, verdict: d.verdict, reason: d.reason, rubric: packet.rubric, packetHash: packet.packetHash }}::jsonb, ${rt.app.id})`;
+    if (d.frontierLockBlocked) {
+      await tx`insert into network.staff_audit (at, actor, action, target_type, target_id, mode, ok, detail, app_id)
+        values (${new Date(now)}, 'review_judge', 'minor_frontier_lock_blocked', 'opportunity', ${packet.oppId}, 'real', false,
+          ${{
+            revision: packet.revision,
+            rubric: packet.rubric,
+            rosterHasMinor: packet.ageFacts.rosterHasMinor,
+            attemptedProvider: d.frontierLockBlocked.attemptedProvider,
+            attemptedModel: d.frontierLockBlocked.attemptedModel,
+            phase: d.frontierLockBlocked.phase,
+            holdCategory: "SafetyHold",
+          }}::jsonb, ${rt.app.id})`;
+    }
   }
 
   private async apply(rt: NetworkRuntime, items: readonly Item[]): Promise<void> {

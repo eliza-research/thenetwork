@@ -939,7 +939,7 @@ export function computeFollowupTimestamp(eventEndMs: number, tz: string, isWorkI
       localHour,
       localMinute: 0,
       nextDay,
-      reminderAt: scheduledAt + 36 * HOUR,
+      reminderAt: clampTimestampToSafeLocalHours(scheduledAt + 36 * HOUR, tz),
       maxReminders: maxFollowupReminders,
     };
   }
