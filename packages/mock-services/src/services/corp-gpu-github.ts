@@ -192,11 +192,13 @@ export async function handleCorpGpuGithubRequest(
       };
     }
 
-    const gpuGetMatch = /^\/jobs\/([^/]+)$/.exec(sub) ?? /^\/v2\/[^/]+\/status\/([^/]+)$/.exec(sub);
+    const gpuGetJobsMatch = /^\/jobs\/([^/]+)$/.exec(sub);
+    const gpuGetV2Match = /^\/v2\/([^/]+)\/status\/([^/]+)$/.exec(sub);
+    const gpuGetMatch = gpuGetJobsMatch ?? gpuGetV2Match;
     if (gpuGetMatch && method === "GET") {
-      const id = decodeURIComponent(gpuGetMatch[1]!);
+      const id = decodeURIComponent(gpuGetMatch[gpuGetV2Match ? 2 : 1]!);
       const job = st.gpuJobs.get(id);
-      if (!job) {
+      if (!job || (gpuGetV2Match && job.endpointId !== decodeURIComponent(gpuGetV2Match[1]!))) {
         return {
           service: "corp_gpu_github",
           response: jsonResponse({ ok: false, code: "JOB_NOT_FOUND", error: `Unknown GPU job ${id}` }, 404),
@@ -220,11 +222,13 @@ export async function handleCorpGpuGithubRequest(
       };
     }
 
-    const gpuCancelMatch = /^\/jobs\/([^/]+)\/cancel$/.exec(sub) ?? /^\/v2\/[^/]+\/cancel\/([^/]+)$/.exec(sub);
+    const gpuCancelJobsMatch = /^\/jobs\/([^/]+)\/cancel$/.exec(sub);
+    const gpuCancelV2Match = /^\/v2\/([^/]+)\/cancel\/([^/]+)$/.exec(sub);
+    const gpuCancelMatch = gpuCancelJobsMatch ?? gpuCancelV2Match;
     if (gpuCancelMatch && method === "POST") {
-      const id = decodeURIComponent(gpuCancelMatch[1]!);
+      const id = decodeURIComponent(gpuCancelMatch[gpuCancelV2Match ? 2 : 1]!);
       const job = st.gpuJobs.get(id);
-      if (!job) {
+      if (!job || (gpuCancelV2Match && job.endpointId !== decodeURIComponent(gpuCancelV2Match[1]!))) {
         return {
           service: "corp_gpu_github",
           response: jsonResponse({ ok: false, code: "JOB_NOT_FOUND", error: `Unknown GPU job ${id}` }, 404),
