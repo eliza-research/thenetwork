@@ -184,6 +184,12 @@ test("present-tense late statements reach the booked group", async () => {
     "I’m very late",
     "I’m a bit late",
     "I’m a little late",
+    "I’m delayed",
+    "sorry, I’m delayed",
+    "I’m delayed by 10 minutes",
+    "delayed ten minutes",
+    "my train is delayed",
+    "train delayed by an hour",
   ]) {
     const { world, oppId, meetingAt } = await booked();
     const mark = world.mark();
@@ -199,8 +205,14 @@ test("present-tense late statements reach the booked group", async () => {
   const { world, meetingAt } = await booked();
   const mark = world.mark();
   world.clock.set(meetingAt - HOUR);
+  expect(parseLateArrivalReport("I’m delayed by 10 minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("delayed ten minutes")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("train delayed by an hour")).toEqual({ isLate: true, etaMinutes: 60 });
+  expect(parseLateArrivalReport("I’m delayed on rent")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("train was delayed yesterday")).toEqual({ isLate: false });
   for (const ignored of [
     "I’m not late",
+    "I’m not delayed",
     "I was late yesterday",
     "if I’m late, start without me",
   ]) {
@@ -355,6 +367,33 @@ test("an exact signed report reaches only the other booked person", async () => 
   world.restart();
   await expect(report(world, "signed:a:pair-repeat")).resolves.toBe("handled");
   expect(world.sent.slice(mark).filter(message => message.body === pairNotice).map(message => message.to)).toEqual(["b"]);
+});
+
+test("only a direct, signed delay report reaches the other booked person", async () => {
+  const { world, meetingAt } = await booked(["a", "b"]);
+  world.clock.set(meetingAt - 10 * MINUTE);
+  const mark = world.mark();
+  const received = () => world.sent.slice(mark).filter(message => message.to === "b").map(message => message.body);
+  for (const [index, body] of [
+    "Are you delayed?",
+    "train was delayed yesterday",
+    "I’m delayed on rent",
+    "If my bus is delayed, start without me",
+    "Her bus is delayed",
+    "I might be delayed",
+    "I’m delayed, call me @private_handle",
+  ].entries()) {
+    await report(world, `unsigned:a:delay:${index}`, body);
+    await report(world, `signed:a:delay:${index}`, body);
+    expect(received(), body).toEqual([]);
+  }
+  const body = "I’ll be delayed by 15 minutes";
+  await report(world, "unsigned:a:delay", body);
+  expect(received()).toEqual([]);
+  await report(world, "signed:a:delay", body);
+  expect(received()).toEqual([pairNotice]);
+  expect(parseLateArrivalReport(body)).toEqual({ isLate: true, etaMinutes: 15 });
+  expect(parseLateArrivalReport("I will be delayed")).toEqual({ isLate: true });
 });
 
 test.each([
