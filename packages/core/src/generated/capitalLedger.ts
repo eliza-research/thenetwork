@@ -154,8 +154,8 @@ export function mayReverseCapitalEntry(sameOwner: boolean, alreadyReversed: bool
 
 /** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) @throws {never} */
 //@ pure
-export function isCapitalFraudCandidate(positiveSign: boolean, positiveAmount: boolean, alreadyReversed: boolean): boolean {
-  return positiveSign && positiveAmount && !alreadyReversed;
+export function isCapitalFraudCandidate(positiveSign: boolean, alreadyReversed: boolean): boolean {
+  return positiveSign && !alreadyReversed;
 }
 
 /** Story: Count what I contributed once and preserve its history / A reversal adds a new entry for the original owner (spec/capitalLedger.md) @throws {never} */
