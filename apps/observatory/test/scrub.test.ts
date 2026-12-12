@@ -28,6 +28,12 @@ describe("scrubText defanged contact details", () => {
     expect(scrubText("ssn 123\n45\n6789 here", true)).toBe("ssn 123\n45\n6789 here");
   });
 
+  test("masks card and SSN groupings split by tabs", () => {
+    // Member text pasted from a spreadsheet or table separates groups with tabs;
+    // the space/line-break separators must not leave those digits whole.
+    expect(scrubText("card 4111\t1111\t1111\t1111 here", false)).toBe("card [card] here");
+    expect(scrubText("ssn 123\t45\t6789 here", false)).toBe("ssn [ssn] here");
+  });
   test("leaves ordinary prose and short number-word runs alone", () => {
     expect(scrubText("meet at the park, bring two or three friends", false))
       .toBe("meet at the park, bring two or three friends");
