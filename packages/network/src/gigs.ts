@@ -222,37 +222,57 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 
 const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
 const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
-const GIG_DOLLAR_RATE = new RegExp(String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+dollars?\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+dollars?\s+(${GIG_DOLLAR_UNIT})\b`, "i");
+const GIG_DOLLAR_RATE = new RegExp(String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+dollars?\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+dollars?(?:\s+(${GIG_DOLLAR_UNIT}))?\b`, "i");
+const GIG_BAD_RATE_PREFIX = /(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i;
+const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:is|of))?\s*:?\s*$/i;
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
-  const usd = /\$\s*\d/.test(text) ? null
-    : /(?<![\w.$/-])usd\s*(\d+(?:[.,]+\d+)*)(?:\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s*(\/\s*(?:hr|hour|day)|(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total)\b/i.exec(text)
-      ?? /(?<![\w.,/-])(\d+(?:[.,]+\d+)*)(?:\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+usd\s*(\/\s*(?:hr|hour|day)|(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total)\b/i.exec(text);
-  if (usd) text = "$" + usd[1] + (usd[2] ? "-$" + usd[2] : "") + " " + usd[3];
+  const usd = /(?:\busd\s*\$?\s*\d|\d\s+usd\b)/i.test(text);
+  if (usd) {
+    text = text.replace(/\busd\s*\$?\s*(?=\d)/gi, "$$")
+      .replace(/\$?\b(\d+(?:[.,]+\d+)*(?:\s*(?:-|–|—|to)\s*\d+(?:[.,]+\d+)*)?)\s+usd\b/gi, "$$$1");
+  }
+  let rateText = text;
   const dollars = /\$\s*\d/.test(text) ? null : GIG_DOLLAR_RATE.exec(text);
   if (dollars) {
     const before = text.slice(0, dollars.index);
     const after = text.slice(dollars.index + dollars[0].length);
-    if (/(?:[.+/−–—-]|\d[:,]|\d\s+|(?:^|\dk?|[,;:])\s*(?:[+−–—/-]|to)\s*)$/i.test(before)
+    if (GIG_BAD_RATE_PREFIX.test(before)
       || /^\s*(?:-|–|—|to)\s*[\d.,]+\s+dollars?\b/i.test(after) || GIG_DOLLAR_RATE.test(after)) return { conflict: true };
     const [, lo, firstUnit, hi, unit] = dollars;
-    text = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + " " + unit;
+    if (!unit && !GIG_RATE_LEAD.test(before)) return firstUnit ? { conflict: true } : undefined;
+    rateText = "$" + lo + (firstUnit ? " " + firstUnit : "") + (hi ? "-$" + hi : "") + (unit ? " " + unit : "");
   }
-  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+  const range = /\$\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:[.,]+\d+)*)(?:(k)(?![a-z]))?)?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(rateText);
   if (!range) return undefined;
+  const matched = dollars ?? range;
+  const prefix = text.slice(0, matched.index);
+  const lead = GIG_RATE_LEAD.exec(prefix);
+  const tail = text.slice(matched.index + matched[0].length).trimStart();
+  if (usd && (GIG_BAD_RATE_PREFIX.test(prefix) || /\b(?:no|not|never|without|instead of)\s*$/i.test(prefix)
+    || /\$\s*\d|\d\s+dollars?\b/i.test(tail) || /^(?:-|–|—|to)\s*[+–—$.\d-]/i.test(tail))) return { conflict: true };
+  if ((lead || usd) && (/\b(?:not|no|without)\s+(?:an?\s+)?$/i.test(prefix.slice(0, lead?.index ?? prefix.length))
+    || /^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year)|weekly|monthly|annually|yearly)\b/i.test(tail)
+    || /\b(?:hourly|daily|fixed|flat)\s+rate\b/i.test(tail)
+    || (!dollars && /^(?:-|–|—|to)\s*[-–—$+]/i.test(tail)))) return { conflict: true };
+  const duration = (lead || usd) && /(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*$/i.test(range[0]) && /^(?:hours?|hrs?|days?|weeks?|mins?|minutes?)\b/i.test(tail);
   if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
-  const hi = range[6] === undefined ? lo
+  const hi = range[6] === undefined || duration ? lo
     : Math.round(Number(range[6]!.replaceAll(",", "")) * (range[7] ? 100_000 : 100));
-  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || usd ? { conflict: true } : undefined;
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return dollars || lead || usd ? { conflict: true } : undefined;
   const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
     const t = (token ?? "").toLowerCase();
     return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
   };
   const firstUnit = toUnit(range[3] ?? range[4] ?? range[5]);
-  const secondUnit = toUnit(range[8] ?? range[9] ?? range[10]);
+  const trailingUnit = lead ? /^dollars?\s+(?:(?:per|a|an)\s+)?(hr|hour|day|hourly|daily|fixed|flat|total)\b/i.exec(tail)?.[1] : undefined;
+  const secondUnit = toUnit(range[8] ?? range[9] ?? range[10] ?? trailingUnit);
+  const leadUnit = toUnit(lead?.[1]);
+  if (usd && !leadUnit && !firstUnit && !secondUnit) return undefined;
   if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
-  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? "fixed";
+  if (leadUnit && (firstUnit ?? secondUnit) && leadUnit !== (firstUnit ?? secondUnit)) return { conflict: true };
+  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? leadUnit ?? "fixed";
   return { unit, minCents: lo, maxCents: hi };
 }
 
