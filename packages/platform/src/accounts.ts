@@ -1385,6 +1385,24 @@ export class Accounts {
     if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
     const hasChoice = input.domains !== undefined;
     const selected = resolveJoinDomains(app.id, input.domains, joinAge);
+    // Materialize fallback-derived enabled domains before writing join rows, as
+    // updateMemberDomains does: the first explicit row ends fallback derivation,
+    // so a legacy member would otherwise lose their existing enabled domain.
+    {
+      const available = availableDomainsForAge(joinAge);
+      for (const row of await this.store.listMemberDomains(person.id)) {
+        if (row.source !== "membership_fallback" || !row.enabled) continue;
+        const eligible = available.includes(row.domain);
+        await this.store.setMemberDomain({
+          personId: person.id,
+          domain: row.domain,
+          enabled: eligible,
+          originBrand: row.originBrand,
+          source: eligible ? "membership_backfill" : "age_lowered",
+          at: eligible ? (row.enabledAt || at) : at,
+        });
+      }
+    }
     for (const domain of selected) {
       await this.store.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "onboarding", at });
     }
