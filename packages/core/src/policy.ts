@@ -1,5 +1,6 @@
 import type { AgeSide } from "./generated/friendIntroAge.ts";
 import { adultAge, ageConjunctionAllowed, ageInRange, ageQualifierFollows, fractionalAgeEvidence, joinableAge, matchableAge, maxAge, minMemberAge, ownAgeEvidenceAllowed, ownYouthCueAllowed, precedingBirthdayAge } from "./generated/memberAge.ts";
+import { plainVariants } from "./guard.ts";
 import type { Member } from "./types.ts";
 
 export type { AgeSide } from "./generated/friendIntroAge.ts";
@@ -257,9 +258,17 @@ function ownsRelayEstimate(text: string, start: number, end: number): boolean {
   return !!closed && closed.mark === text[last] && quoteDelimiter(text, last, true);
 }
 
+function relayAgeReadings(text: string): string[] {
+  return [...new Set(plainVariants(text).map(variant =>
+    normalizeAgeInitialism(variant.trim().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"'))))];
+}
+
 /** Read an age or school estimate for relay moderation without projecting a member age. */
 export function relayMinorEstimate(text: string): boolean {
-  const normalized = normalizeAgeInitialism(text.normalize("NFKC").trim().toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"'));
+  return relayAgeReadings(text).some(normalized => relayMinorEstimateReading(normalized));
+}
+
+function relayMinorEstimateReading(normalized: string): boolean {
   for (const rule of RELAY_BIRTHDAY_ESTIMATES) {
     for (const reading of normalized.matchAll(rule)) {
       const value = reading[1]!;
@@ -285,7 +294,15 @@ export function relayMinorEstimate(text: string): boolean {
 
 /** Read a direct age disclosure in the limited relay forms. A birthday estimate can only flag the item. */
 export function relayMinorAge(text: string, includeUpcoming = false): number | undefined {
-  const normalized = normalizeAgeInitialism(text.trim().toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"'));
+  let youngest: number | undefined;
+  for (const normalized of relayAgeReadings(text)) {
+    const reading = relayMinorAgeReading(normalized, includeUpcoming);
+    if (reading !== undefined && (youngest === undefined || reading < youngest)) youngest = reading;
+  }
+  return youngest;
+}
+
+function relayMinorAgeReading(normalized: string, includeUpcoming: boolean): number | undefined {
   let youngest: number | undefined;
   for (const rule of [AGE_FORM_SELF_NUMBER, AGE_FORM_SHORTHAND, AGE_FORM_EXPLICIT_PART, ...(includeUpcoming ? [AGE_FORM_NEAR_BIRTHDAY] : [])]) {
     for (const reading of normalized.matchAll(rule)) {
