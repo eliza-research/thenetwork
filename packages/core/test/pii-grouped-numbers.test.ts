@@ -34,6 +34,9 @@ describe("maskPii grouped card/account numbers and IBANs", () => {
   it("masks SSNs, card numbers and IBANs grouped one group per line", () => {
     expect(maskPii("ssn 123\n45\n6789")).toBe("ssn [REDACTED_SSN]");
     expect(maskPii("ssn 123\r\n45\r\n6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123 \n45\n6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123\n 45\n6789")).toBe("ssn [REDACTED_SSN]");
+    expect(maskPii("ssn 123 \r\n 45 \r\n 6789")).toBe("ssn [REDACTED_SSN]");
     expect(maskPii("card 4111\n1111\n1111\n1111")).toBe("card [number]");
     expect(maskPii("IBAN DE89\n3704\n0044\n0532\n0130\n00")).toBe("IBAN [number]");
   });

@@ -11,7 +11,7 @@ const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source
 const LONG_DIGITS = /\d{6,}/g;
 /** 9-digit US Social Security Number in 3-2-4 groups (e.g. 123-45-6789, 123 45 6789, 123.45.6789,
  * or one group per line: member text is multiline, and a line break separates groups like a space). */
-const US_SSN = /\b\d{3}(?:[-‐‑‒–—− \t\u00a0.]|\r\n|\r|\n)\d{2}(?:[-‐‑‒–—− \t\u00a0.]|\r\n|\r|\n)\d{4}\b/g;
+const US_SSN = /\b\d{3}(?:[-‐‑‒–—− \t\u00a0.]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{2}(?:[-‐‑‒–—− \t\u00a0.]|[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*)\d{4}\b/g;
 // Keep punctuation separate from horizontal spacing so a period followed by a space ends a group.
 const NUMBER_SEPARATOR = String.raw`(?:[ \t\u00a0]*(?:\r\n|\r|\n)[ \t\u00a0]*|[ \t\u00a0]+|[.‐‑‒–—−-])`;
 const NUMBER_SEPARATORS = new RegExp(NUMBER_SEPARATOR, "g");
