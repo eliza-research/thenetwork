@@ -30,6 +30,13 @@ test("inviteVouchEvidence reads a fraction of a unit at its stated length", () =
   expect(inviteVouchEvidence("three quarters of a decade, know her well")).toEqual({ durationMonths: 90, depth: "well" });
   expect(inviteVouchEvidence("known her 2 years and half a year, close")).toEqual({ durationMonths: 30, depth: "well" });
   expect(inviteVouchEvidence("known her 2 years and a quarter of a year, close")).toEqual({ durationMonths: 27, depth: "well" });
+  expect(inviteVouchEvidence("known him for 2 and a quarter years, somewhat")).toEqual({ durationMonths: 27, depth: "somewhat" });
+  expect(inviteVouchEvidence("one and a quarter months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("one and three quarters of a year, close")).toEqual({ durationMonths: 21, depth: "well" });
+  expect(inviteVouchEvidence("one year and three quarters, close")).toEqual({ durationMonths: 21, depth: "well" });
+  expect(inviteVouchEvidence("a  quarter of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("three  quarters of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
 });
 
 test("a withheld join receipt rides the next real reply once, after restart and a fresh consent check", async () => {

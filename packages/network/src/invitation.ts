@@ -60,7 +60,7 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
 // must read whole rather than as its unit ("twenty-five" is 25, never "five").
 const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
 const inviteDuration = new RegExp(
-  String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?)(?:\s+and\s+a\s+half)?)\s*(day|week|month|year|decade)s?(\s+and\s+a\s+half)?\b`,
+  String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?)(?:\s+and\s+(?:a\s+half|a\s+quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(day|week|month|year|decade)s?(\s+and\s+a\s+half)?\b`,
   "i",
 );
 const secondDurationWithUnit = new RegExp(
@@ -72,6 +72,15 @@ const durationTens: Record<string, number> = { twenty: 20, thirty: 30, forty: 40
 function spelledAmountValue(text: string): number {
   const parts = text.split(/[- ]+/);
   return parts.length === 2 ? durationTens[parts[0]!]! + durationWords.indexOf(parts[1]!) : durationTens[text] ?? durationWords.indexOf(text);
+}
+function durationAmount(raw: string): number {
+  const text = raw.toLowerCase().replace(/\s+/g, " ");
+  if (/^a quarter\b/.test(text)) return 0.25;
+  if (/^three quarters?\b/.test(text)) return 0.75;
+  if (/^(?:a )?half\b/.test(text)) return 0.5;
+  if (/^(?:a )?couple\b/.test(text)) return 2;
+  if (text === "a" || text === "an") return 1;
+  return /^\d/.test(text) ? Number(text) : spelledAmountValue(text);
 }
 const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12, decade: 120 };
 const recurringAfterOnce = String.raw`\s+(?:(?:per|every)\s+(?:(?:\d+|two|three|four|few|couple(?:\s+of)?|other)\s+)?(?:day|week|weekend|fortnight|month|quarter|semester|year)s?\b|a\s+(?:day|week|weekend|fortnight|month|quarter|semester|year)\b(?![^.!?;,\n]{0,30}\b(?:ago|back|earlier|before|prior|previously)\b)|or\s+twice\b)`;
@@ -95,23 +104,22 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const depthText = text.replace(discourseFillerWell, "$1");
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
-  const stated = duration[1]!.toLowerCase();
-  const amountText = stated.replace(/\s+and\s+a\s+half$/, "");
-  const head = amountText.split(/[\s-]+/)[0]!;
-  const base = /^a quarter\b/.test(amountText) ? 0.25 : /^three quarters?\b/.test(amountText) ? 0.75 : head === "half" ? 0.5 : /^\d/.test(head) ? Number(amountText) : head === "a" || head === "an" ? 1 : head === "couple" ? 2 : spelledAmountValue(amountText);
-  const addHalf = head !== "half" && !head.includes(".") && (/\band\s+a\s+half\b/.test(stated) || Boolean(duration[3]));
-  let amount = base + (addHalf ? 0.5 : 0);
+  const [whole, fraction] = duration[1]!.split(/\s+and\s+/i);
+  let amount = durationAmount(whole!);
+  if (Number.isInteger(amount) && !whole!.includes(".")) {
+    if (fraction) amount += durationAmount(fraction);
+    else if (duration[3]) amount += 0.5;
+  }
   const unitMonths = durationPerMonth[duration[2]!.toLowerCase()]!;
   const rest = text.slice(duration.index! + duration[0].length);
   const secondWithUnit = secondDurationWithUnit.exec(rest);
   const secondBare = secondWithUnit === null
-    ? (/^\s*,?\s*and\s+(a\s+quarter|half)(?:\s+of)?(?:\s+an?)?(?:\s+(day|week|month|year|decade)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
+    ? (/^\s*,?\s*and\s+(a\s+quarter|three\s+quarters?|half)(?:\s+of)?(?:\s+an?)?(?:\s+(day|week|month|year|decade)s?\b|(?=\s*(?:[,.!?;]|$)))(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest)
       ?? /^\s*,?\s*and\s+(a\s+couple(?:\s+of)?)\s+(day|week|month|year|decade)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)/i.exec(rest))
     : null;
   const second = secondWithUnit ?? secondBare;
   if (second) {
-    const sHead = second[1]!.toLowerCase();
-    const sAmount = sHead === "a quarter" ? 0.25 : sHead === "half" ? 0.5 : /^a\s+couple\b/.test(sHead) ? 2 : /^\d/.test(sHead) ? Number(sHead) : sHead === "a" || sHead === "an" ? 1 : spelledAmountValue(sHead);
+    const sAmount = durationAmount(second[1]!);
     amount = amount * unitMonths + sAmount * durationPerMonth[(second[2] ?? duration[2])!.toLowerCase()]!;
     return { durationMonths: Math.floor(amount), depth };
   }
