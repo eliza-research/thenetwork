@@ -238,6 +238,37 @@ describe("5-stage deterministic external recommendation safety screener", () => 
       ...housing,
       summary: "Great unit near the Christian school, kids welcome, vouchers accepted.",
     }, "nyc", clock).ok).toBe(true);
+    // Leet, spaced-letter and punctuated spellings of the same blocked
+    // phrases (textVariants fold): plainVariants alone let these through.
+    for (const summary of [
+      "Great unit, pay by w1re transfer only.",
+      "Great unit, pay by w i r e transfer only.",
+      "Great unit, pay by wi.re transfer only.",
+    ]) {
+      expect(screenExternalRecommendation({ ...housing, summary }, "nyc", clock))
+        .toMatchObject({ ok: false, stage: 3, reason: "scam_pattern" });
+    }
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit near an esc0rt service.",
+    }, "nyc", clock)).toMatchObject({ ok: false, stage: 3, reason: "shaft_blocked" });
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit, selling a gl0ck 19 with the lease.",
+    }, "nyc", clock)).toMatchObject({ ok: false, stage: 3, reason: "contraband:weapons_firearms" });
+    for (const summary of [
+      "Great unit, n0 kids in the building.",
+      "Great unit, no k i d s in the building.",
+    ]) {
+      expect(screenExternalRecommendation({ ...housing, summary }, "nyc", clock))
+        .toMatchObject({ ok: false, stage: 3, reason: "fha_violation:fha_familial_status" });
+    }
+    // Benign numbers/prices and harmless leet stay clean: the leet undo only
+    // rewrites tokens that mix letters with leet characters.
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit, 1500 dollars a month, 2 bed, w1fi included, kids welcome, vouchers accepted.",
+    }, "nyc", clock).ok).toBe(true);
   });
 
   test("Stage 4: rejects city x category price outliers", () => {

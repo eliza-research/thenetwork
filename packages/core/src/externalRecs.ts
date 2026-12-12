@@ -24,7 +24,7 @@ import {
   type ExternalRecKind,
 } from "./generated/externalFallback.ts";
 import { computeDensityTier } from "./generated/suggestionFlow.ts";
-import { LeakGuard, plainVariants } from "./guard.ts";
+import { LeakGuard, textVariants } from "./guard.ts";
 import { hammingDistance64, simHash64 } from "./pacing/compliance.ts";
 import { canBeMatched, isMinor } from "./policy.ts";
 import { listedEventMinimumAge } from "./public-event-age.ts";
@@ -537,7 +537,7 @@ export function screenExternalRecommendation(
   }
 
   // Stage 3: Scam, contraband, SHAFT, and Fair Housing compliance
-  const folded = plainVariants(combined);
+  const folded = textVariants(combined);
   if (folded.some(v => EXTERNAL_SCAM_RE.test(v))) {
     return { ok: false, stage: 3, reason: "scam_pattern" };
   }

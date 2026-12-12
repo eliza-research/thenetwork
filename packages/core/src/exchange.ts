@@ -18,7 +18,7 @@ import {
   type ExchangeSide as SpecExchangeSide,
   type ExchangeSubCategory as SpecExchangeSubCategory,
 } from "./generated/localExchange.ts";
-import { plainVariants } from "./guard.ts";
+import { textVariants } from "./guard.ts";
 import type { City, MemberId } from "./types.ts";
 
 export {
@@ -230,7 +230,7 @@ export function checkFhaCompliance(
   text: string,
   subCategory: ExchangeSubCategorySlug,
 ): FhaComplianceResult {
-  const variants = plainVariants(text);
+  const variants = textVariants(text);
   const violations: string[] = [];
   if (variants.some(v => FHA_RACE_ORIGIN_RE.test(v))) violations.push("fha_race_or_national_origin");
   if (variants.some(v => FHA_RELIGION_RE.test(v))) violations.push("fha_religion");
@@ -262,7 +262,7 @@ const CONTRABAND_RULES: readonly [string, RegExp][] = [
 ];
 
 export function checkExchangeContraband(text: string): ContrabandCheckResult {
-  const variants = plainVariants(text);
+  const variants = textVariants(text);
   const reasons: string[] = [];
   for (const [reason, rx] of CONTRABAND_RULES) {
     if (variants.some(v => rx.test(v))) reasons.push(reason);
@@ -302,7 +302,7 @@ const CHILDCARE_BOUNDARY_RE = /\b(?:baby[\s-]?sit(?:ter|ting)?|nann(?:y|ies)|au\
 const RIDESHARE_BOUNDARY_RE = /\b(?:ride[\s-]?share|carpool\s+(?:for\s+(?:cash|money|\$\d+)|split\s+fare)|(?:need|looking\s+for|offering)\s+(?:a\s+)?(?:paid\s+)?(?:ride|lift|driver)\s+(?:to|from)\s+(?:the\s+)?(?:airport|jfk|lga|ewr|sfo|lax|ord|mia|\w+)|private\s+driver\s+for\s+hire|uber\s+alternative)\b/i;
 
 export function checkChildcareOrRideshareBoundary(text: string, city: City = "nyc"): SafeBoundaryResult {
-  const variants = plainVariants(text);
+  const variants = textVariants(text);
   if (variants.some(v => CHILDCARE_BOUNDARY_RE.test(v))) {
     const url = MUNICIPAL_CHILDCARE_DIRECTORIES[city];
     return {
