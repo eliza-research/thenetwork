@@ -104,8 +104,9 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
-  [/\b(?:copywrit(?:er|ing)|editor|editing|proofread|bookkeep|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
+  [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread|bookkeep|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
+  [/\bpainters?\b/i, "labor_moving"],
 ];
 
 const SKILL_HINTS: readonly [RegExp, string][] = [
@@ -123,7 +124,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
 ];
 
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
-const COUNTED_GIG_ROLE = "(?:freelance\\s+)?(?:photographers?|videographers?|movers?|bartenders?|tutors?|designers?|developers?|handym(?:an|en)|djs?|event\\s+staff|assistants?|servers?|editors?|cleaners?|painters?|carpenters?|electricians?|plumbers?)";
+const COUNTED_GIG_ROLE = "(?:freelance\\s+)?(?:photographers?|videographers?|movers?|bartenders?|tutors?|designers?|developers?|handym(?:an|en)|djs?|event\\s+staff|assistants?|servers?|editors?|cleaners?|painters?|writers?|carpenters?|electricians?|plumbers?)";
 const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:(?:i|we)\\s+(?:am\\s+|are\\s+)?|(?:i'm|we're)\\s+)?(?:need|looking\\s+for|seeking)\\s+(?:an?\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)|\\d+\\s+${COUNTED_GIG_ROLE})\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
 const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*[.!]?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
 const FILLED_GIG = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
