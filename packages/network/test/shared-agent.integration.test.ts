@@ -731,6 +731,7 @@ test("signed solo concierge offers current public listings without recruiting an
     });
     const event = (id: string, title: string, tags: string, start = "14", end = "15") => listing(id, title, tags, `2026-10-10T${start}:00:00`, `2026-10-10T${end}:00:00`);
     const allAges = event("110", "Nature sketch walk", "Nature | All ages");
+    const ticketed = event("1150", "Nature talk 18+\nTickets available", "Nature | All ages");
     const officialAge = "Open to all ages and abilities.";
     const descriptionEvidence = { ...event("118", "Park fitness walk", "Fitness", "15", "16"),
       description: 'Join the park walk.&nbsp;' + officialAge + '&nbsp;Questions: 202-555-0199.' };
@@ -750,7 +751,7 @@ test("signed solo concierge offers current public listings without recruiting an
       description: "Participants must be 60+ to attend this class.",
     };
     const listings = [
-      allAges, event("111", "Public art tour", "Arts"), event("112", "Garden history tour", "History"), event("113", "Public chess group", "Chess"),
+      ticketed, allAges, event("111", "Public art tour", "Arts"), event("112", "Garden history tour", "History"), event("113", "Public chess group", "Chess"),
       event("114", "Evening music 21+", "Music | All ages"), event("115", "Early garden tour", "Nature | All ages", "09", "10"),
       listing("116", "Weekday walk", "Nature | All ages", "2026-10-12T14:00:00", "2026-10-12T15:00:00"),
       listing("117", "Chelsea garden sketching", "Arts | All ages", "2026-10-10T14:00:00", "2026-10-10T15:00:00", "Chelsea Market", "40.7479,-74.0014"),
@@ -760,7 +761,7 @@ test("signed solo concierge offers current public listings without recruiting an
       const url = new URL(input instanceof Request ? input.url : input);
       expect(url.searchParams.get("$select")?.split(",")).toContain("description");
       return Response.json(listings);
-    })).toEqual({ published: true, events: 16 });
+    })).toEqual({ published: true, events: 17 });
     const [matchingListing] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:118");
     expect(matchingListing).toMatchObject({ tags: ["fitness"] });
     expect(matchingListing).not.toHaveProperty("soloAllAges");
@@ -788,6 +789,7 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(picks[0]).toContain("Nature sketch walk");
     expect(picks[0]).toContain("Fits one of your interests");
     expect(picks[0]).toContain(allAges.link.url);
+    expect(accepted.replies[0]).toContain(ticketed.link.url);
     const [queued] = await sql`select status from platform.outbound where id = ${accepted.replyIds[0]}`;
     expect(queued?.status).toBe("collected");
     expect(picks.join(" ")).not.toMatch(/21\+|Early garden tour|Weekday walk|Workshop with description age floor/);
@@ -798,6 +800,7 @@ test("signed solo concierge offers current public listings without recruiting an
     const teenAnswer = (await teenResponse.json()).replies[0];
     expect(teenAnswer.split("\n")).toHaveLength(3);
     expect(teenAnswer).toContain("Nature sketch walk");
+    expect(teenAnswer).not.toContain(ticketed.link.url);
     expect(teenAnswer).toContain(descriptionEvidence.link.url);
     expect(teenAnswer).not.toMatch(/Workshop age question|Restricted workshop|Supervised workshop|Restricted admission workshop|Workshop with age conflict|202-555-0199/);
     const areaRequest = "Anything fun near chelsea market this weekend?";
@@ -2486,18 +2489,40 @@ test("retention keeps a stuck signed turn until staff resolve it, then removes i
   expect(await sql`select id from platform.inbound where id=${id}`).toEqual([]);
 }, 60_000);
 
+test("retention keeps the sender key of a signed turn left processing until staff resolve it", async () => {
+  const at = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
+  await sql`insert into platform.inbound (id, received_at, arrived_at, lease_at, status, request_hash, sender_hash)
+    values ('msg:blooio:orphan-processing', ${at}, ${at}, ${at}, 'processing', 'fixture-orphan-hash', 'fixture-orphan-sender-key')`;
+  await service.purge();
+  const [kept] = await sql`select status,sender_hash from platform.inbound where id='msg:blooio:orphan-processing'`;
+  expect(kept).toEqual({ status: "unresolved", sender_hash: "fixture-orphan-sender-key" });
+  await service.purge();
+  expect(await service.inbox.resolve("msg:blooio:orphan-processing")).toBe(true);
+  await service.purge();
+  expect(await sql`select id from platform.inbound where id='msg:blooio:orphan-processing'`).toEqual([]);
+}, 60_000);
+
 test("account erasure clears the sender key of a signed turn that staff never resolved", async () => {
   const phone = "+12125550185";
   await joinFriendsByText(phone, "erase-stuck");
   const person = (await service.accounts.personFor(phone))!;
   const at = new Date(clock.now() - DAY);
+  const expired = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
+  const key = service.accounts.phoneHash(phone);
   await sql`insert into platform.inbound (id, received_at, arrived_at, status, request_hash, sender_hash)
-    values ('msg:blooio:erase-stuck', ${at}, ${at}, 'unresolved', 'fixture-erase-hash', ${service.accounts.phoneHash(phone)})`;
+    values ('msg:blooio:erase-stuck', ${at}, ${at}, 'unresolved', 'fixture-erase-hash', ${key}),
+      ('msg:blooio:erase-orphan', ${expired}, ${expired}, 'processing', 'fixture-erase-orphan-hash', ${key})`;
+  await service.purge();
+  expect(await sql`select status, sender_hash from platform.inbound where id='msg:blooio:erase-orphan'`)
+    .toEqual([{ status: "unresolved", sender_hash: key }]);
   expect(await service.accounts.deleteAll({ e164: phone, personId: person.id })).toBe(true);
   expect(await sql`select status, sender_hash, sender, event from platform.inbound where id='msg:blooio:erase-stuck'`)
     .toEqual([{ status: "unresolved", sender_hash: null, sender: null, event: null }]);
+  expect(await sql`select status, sender_hash, sender, event from platform.inbound where id='msg:blooio:erase-orphan'`)
+    .toEqual([{ status: "unresolved", sender_hash: null, sender: null, event: null }]);
   await service.purge();
-  expect(await sql`select id from platform.inbound where id='msg:blooio:erase-stuck'`).toEqual([{ id: "msg:blooio:erase-stuck" }]);
+  expect(await sql`select id from platform.inbound where id in ('msg:blooio:erase-stuck','msg:blooio:erase-orphan')`)
+    .toEqual([{ id: "msg:blooio:erase-stuck" }]);
 }, 60_000);
 
 // spec/memberAge.md, "Commit a stated age before projecting it across apps".

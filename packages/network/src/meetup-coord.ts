@@ -189,7 +189,7 @@ export interface MeetupCoordState {
 
 const PII_PHONE_RX = /(?:\+?\d[\d\s().-]{6,}\d)/g;
 const PII_EMAIL_RX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const PII_HANDLE_RX = /(?:^|\s)@[A-Za-z0-9_.]{2,}/g;
+const PII_HANDLE_RX = /(?<![A-Za-z0-9_])@[A-Za-z0-9_.][A-Za-z0-9_.-]*[A-Za-z0-9_]/g;
 const PII_URL_RX = /https?:\/\/\S+|www\.\S+/gi;
 
 const OUTFIT_COLORS =

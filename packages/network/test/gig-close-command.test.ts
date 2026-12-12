@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { businessSeats } from "@thenetwork/engine";
-import { gigFacts, gigFilledTarget, isGigCommand, pickGigToClose, type GigPosting } from "../src/gigs.ts";
+import { gigFacts, gigFilledTarget, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting } from "../src/gigs.ts";
 import { Mini } from "./mini.ts";
 
 const person = (id: string, name: string) => ({
@@ -292,5 +292,20 @@ describe("gig close command", () => {
     await w.say("mgr", "close my mover gig");
     expect(last()).toBe("You have no open gig posts.");
     expect(gigs).toHaveLength(0);
+  });
+
+  test("a gig rate written with a k suffix reads as thousands, like the job and exchange parsers", () => {
+    expect(parseGigPosting("need a photographer in Brooklyn $1k-$2k"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 100_000, rateMaxCents: 200_000 });
+    expect(parseGigPosting("need a photographer in Brooklyn $1.5k fixed"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 150_000, rateMaxCents: 150_000 });
+    expect(parseGigPosting("need a mover in Brooklyn $2k/day"))
+      .toMatchObject({ rateUnit: "daily", rateMinCents: 200_000, rateMaxCents: 200_000 });
+    expect(parseGigPosting("need a photographer in Brooklyn $500-$1k"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 50_000, rateMaxCents: 100_000 });
+    expect(parseGigPosting("need a mover in Brooklyn $50/hr"))
+      .toMatchObject({ rateUnit: "hourly", rateMinCents: 5_000, rateMaxCents: 5_000 });
+    expect(parseGigPosting("need a photographer in Brooklyn $1,500 fixed"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 150_000, rateMaxCents: 150_000 });
   });
 });

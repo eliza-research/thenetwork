@@ -338,7 +338,7 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     method: "GET",
   },
   partiful_web: {
-    url: "https://partiful.com/e/demo-salon",
+    url: "https://partiful.com/e/nyc-supper-1",
     method: "GET",
   },
   nyc_parks_feed: {
@@ -606,6 +606,25 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     }
 
     expect(failures).toEqual([]);
+  });
+
+  it("serves only the requested Partiful event through its slug and local detail links", async () => {
+    const response = await twinFetch("https://partiful.com/e/nyc-vinyl-tea-2");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('data-event-id="evt_nyc_partiful_02"');
+    const directory = await (await twinFetch("https://partiful.com/")).text();
+    const ids = Array.from(directory.matchAll(/data-event-id="([^"]+)"/g), match => match[1]);
+    expect(ids).toContain("evt_nyc_partiful_02");
+    for (const id of ids) {
+      const detail = await fetch(`${mock.url}/web/partiful/events/${id}`);
+      expect(detail.status).toBe(200);
+      expect(await detail.text()).toContain(`data-event-id="${id}"`);
+    }
+    for (const slug of ["unlisted-supper", "evt_nyc_luma_01"]) {
+      const unknown = await twinFetch(`https://partiful.com/e/${slug}`);
+      expect(unknown.status).toBe(404);
+      expect(await unknown.text()).not.toContain("application/ld+json");
+    }
   });
 
   it("supports both Luma v1 calendar list-events and Luma public/v1/event/create through twinFetch", async () => {

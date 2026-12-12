@@ -1,5 +1,7 @@
 import { escapeXml, jsonResponse, parseJsonBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
+import { eventToJsonLd, findPartifulEvent } from "../web/events.ts";
+import { htmlResponse, renderPage } from "../web/layout.ts";
 
 function matchesHnNumericFilters(item: { createdAtMs: number; points: number }, rawFilters: string): boolean {
   if (!rawFilters.trim()) return true;
@@ -1482,30 +1484,18 @@ export async function handleDiscoveryRequest(
   }
 
   if (path === "/discovery/partiful" || path.startsWith("/discovery/partiful/")) {
-    const slug = path.replace(/^\/discovery\/partiful\/?/, "") || "demo-event";
-    const l2 = getLayer2State(ctx.state);
-    const matched =
-      l2.events.get(slug) ??
-      [...l2.events.values()].find((e) => e.site === "partiful" && (e.url.endsWith(`/${slug}`) || e.city === slug)) ??
-      [...l2.events.values()].find((e) => e.site === "partiful");
-    const jsonLd = JSON.stringify({
-      "@context": "https://schema.org",
-      "@type": "Event",
-      name: matched?.title ?? `Neighborhood Coffee & Walk (${slug})`,
-      startDate: new Date(matched?.startsAtMs ?? nowMs + 2 * 86_400_000).toISOString(),
-      location: { "@type": "Place", name: matched?.venueName ?? "West Village Public Cafe" },
-      organizer: { "@type": "Person", name: "Maya Host" },
-      description: matched?.description ?? "Small 18+ local coffee meetup in West Village.",
+    const slug = /^\/discovery\/partiful\/(?:e\/)?([A-Za-z0-9_-]+)$/.exec(path)?.[1];
+    const event = slug && findPartifulEvent(getLayer2State(ctx.state), slug);
+    if (!event) {
+      return { service: "discovery", response: htmlResponse("Event not found", 404, rateHeaders), rateLimit: rateMeta };
+    }
+    const html = renderPage({
+      brand: "Partiful Twin",
+      title: event.title,
+      body: "",
+      jsonLd: [{ ...eventToJsonLd(event), organizer: { "@type": "Person", name: "Maya Host" } }],
     });
-    const html = `<!doctype html><html><head><title>${matched?.title ?? "Partiful Event"}</title><script type="application/ld+json">${jsonLd}</script></head><body></body></html>`;
-    return {
-      service: "discovery",
-      response: new Response(html, {
-        status: 200,
-        headers: { "content-type": "text/html; charset=utf-8", ...rateHeaders },
-      }),
-      rateLimit: rateMeta,
-    };
+    return { service: "discovery", response: htmlResponse(html, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/openalex") {

@@ -356,6 +356,16 @@ test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("2 years and 3 kids, close friends")).toEqual({ durationMonths: 24, depth: "well" });
 });
 
+test("inviteVouchEvidence reads spelled amounts past twelve at their stated length", () => {
+  expect(inviteVouchEvidence("fifteen years, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("twenty years, close friends")).toEqual({ durationMonths: 240, depth: "well" });
+  // A compound reads whole, never as its unit alone.
+  expect(inviteVouchEvidence("twenty-five years, know her well")).toEqual({ durationMonths: 300, depth: "well" });
+  expect(inviteVouchEvidence("twenty five and a half years, close friends")).toEqual({ durationMonths: 306, depth: "well" });
+  expect(inviteVouchEvidence("thirty years and six months, know her well")).toEqual({ durationMonths: 366, depth: "well" });
+  expect(inviteVouchEvidence("twelve years, know her well")).toEqual({ durationMonths: 144, depth: "well" });
+});
+
 test("inviteVouchEvidence does not count a bare couple tail or a past-time tail as a second duration", () => {
   expect(inviteVouchEvidence("known her 2 years and a couple of times she helped me move, close")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("known her 3 years and a couple of us hike every week, close")).toEqual({ durationMonths: 36, depth: "well" });
