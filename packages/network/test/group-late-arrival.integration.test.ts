@@ -359,6 +359,7 @@ test.each([
   ["I’ll be one and a quarter hours late", 75],
   ["running two and quarter hrs late", 90],
   ["late by an hour and a quarter", 75],
+  ["LATE BY AN HOUR AND A QUARTER", 75],
 ])("a quarter-hour report uses only the signed, anonymous notice for %s", async (body, etaMinutes) => {
   const { world, meetingAt } = await booked(["a", "b"]);
   world.clock.set(meetingAt - 10 * MINUTE);
@@ -369,6 +370,24 @@ test.each([
   await report(world, "signed:a:quarter", body);
   expect(received()).toEqual([pairNotice]);
   expect(parseLateArrivalReport(body)).toEqual({ isLate: true, etaMinutes });
+});
+
+test("a question, history or third-person quarter-hour estimate cannot trigger a named relay", async () => {
+  const { world, meetingAt } = await booked(["a", "b"]);
+  world.clock.set(meetingAt - 10 * MINUTE);
+  const mark = world.mark();
+  for (const [index, body] of [
+    "Are you running one and a quarter hours late?",
+    "I was running an hour and a quarter late yesterday",
+    "She is running one and a quarter hours late",
+    "If I am running one and a quarter hours late, we should cancel",
+    "Do not tell anyone I am running an hour and a quarter late",
+    "Will you be there in one and a quarter hours?",
+  ].entries()) {
+    await report(world, `unsigned:a:quarter:${index}`, body);
+    await report(world, `signed:a:quarter:${index}`, body);
+    expect(world.sent.slice(mark).filter(message => message.to === "b"), body).toEqual([]);
+  }
 });
 
 test("a quarter-hour en-route estimate stays in meetup coordination", async () => {

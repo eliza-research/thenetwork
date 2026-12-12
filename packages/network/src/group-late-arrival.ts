@@ -67,7 +67,7 @@ export function parseLateArrivalEtaMinutes(body: string): number | undefined {
   let minutes = /^h/i.test(m[2]!) ? amount * 60 : amount;
   if (/^h/i.test(m[2]!)) {
     const tail = LATE_ARRIVAL_COMPOUND_TAIL_RX.exec(text.slice(m.index + m[0].length));
-    if (tail) minutes += tail[2] ? Number(tail[2]) : tail[1] === "quarter" ? 15 : 30;
+    if (tail) minutes += tail[2] ? Number(tail[2]) : tail[1]?.toLowerCase() === "quarter" ? 15 : 30;
   }
   return Number.isFinite(minutes) ? Math.min(90, Math.max(1, Math.round(minutes))) : undefined;
 }
