@@ -1,16 +1,22 @@
 import type { NetworkEvent } from "./types.ts";
 
 const LISTING_COUNT = /\b(\d{1,3})(?:\+|[ -]+plus\b)(?=[^\S\r\n]*(?:tickets[ \t]+(?:left|remaining)\b|items[ \t]+for[ \t]+sale\b|dollars?\b|percent\b|%))/gi;
+const ADVERTISED_COUNT = /\b((?:with|featuring|expecting)[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:stalls|food[ \t]+trucks|(?:raffle[ \t]+)?prizes|pages|(?:attendees|participants|guests|people)[ \t]+expected)[ \t]*[.!]?[ \t]*$)/gi;
+const EXPECTED_ATTENDANCE = /\b(expecting[ \t]+\d{1,3})(?:\+|[ -]+plus\b)(?=[ \t]+(?:attendees|participants|guests|people)[ \t]*[.!]?[ \t]*$)/gi;
 const AGE_CONTEXT = /\b(?:ages?|aged|admission|entry|participants?|attendees?|guests?|must be|restricted to)\b[^\d.!?\r\n]*$/i;
 
 function ignoreListingCounts(field: string): string {
-  return field.replace(LISTING_COUNT, (phrase: string, count: string, offset: number) =>
-    AGE_CONTEXT.test(field.slice(0, offset)) ? phrase : count);
+  const keepAge = (phrase: string, count: string, offset: number, text: string) =>
+    AGE_CONTEXT.test(text.slice(0, offset)) ? phrase : count;
+  return field
+    .replace(LISTING_COUNT, keepAge)
+    .replace(ADVERTISED_COUNT, keepAge)
+    .replace(EXPECTED_ATTENDANCE, keepAge);
 }
 
 const EXPLICIT_EVENT_MIN_AGES = [
   /(?<!\$)\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|(?:and|or|&)[\s-]*(?:older|up|over))/gi,
-  /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?![^\S\r\n]+(?:tax|fees?|tip|people|guests?|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?))/gi,
+  /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?![^\S\r\n]+(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
   /\b(?:minimum|min\.?)\s+age\s*(?::|is|of)?\s*(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)/gi,
   /\bage[\s-]+(?:limits?|requirements?|restrictions?)\s*(?::|is|of)?\s*(\d{1,3})\b(?!\s*(?:people|guests?|attendees|members?|players?|tickets?|books?|items?|songs?|minutes?|hours?|days?|weeks?|months?|miles?|km|ft|feet|inches?|lbs?|pounds?|kg|cm|m\b|meters?|degrees?|dollars?|percent|words?)\b)(?!\s+(?:years?|yrs?)\s+(?:of\s+)?(?:experience|in\s+business)\b)/gi,

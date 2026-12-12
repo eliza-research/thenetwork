@@ -730,8 +730,9 @@ test("signed solo concierge offers current public listings without recruiting an
       link: { url: `https://www.nycgovparks.org/events/2026/10/10/one-solo-event-${guid}` },
     });
     const event = (id: string, title: string, tags: string, start = "14", end = "15") => listing(id, title, tags, `2026-10-10T${start}:00:00`, `2026-10-10T${end}:00:00`);
-    const allAges = event("110", "Nature sketch walk", "Nature | All ages");
+    const allAges = event("110", "Nature sketch walk at the festival with 40+ food trucks", "Nature | All ages");
     const ticketed = event("1150", "Nature talk 18+\nTickets available", "Nature | All ages");
+    const guestAge = event("1151", "Walk with 21+ guests", "Nature | All ages");
     const officialAge = "Open to all ages and abilities.";
     const descriptionEvidence = { ...event("118", "Park fitness walk", "Fitness", "15", "16"),
       description: 'Join the park walk.&nbsp;' + officialAge + '&nbsp;Questions: 202-555-0199.' };
@@ -751,7 +752,7 @@ test("signed solo concierge offers current public listings without recruiting an
       description: "Participants must be 60+ to attend this class.",
     };
     const listings = [
-      ticketed, allAges, event("111", "Public art tour", "Arts"), event("112", "Garden history tour", "History"), event("113", "Public chess group", "Chess"),
+      guestAge, ticketed, allAges, event("111", "Public art tour", "Arts"), event("112", "Garden history tour", "History"), event("113", "Public chess group", "Chess"),
       event("114", "Evening music 21+", "Music | All ages"), event("115", "Early garden tour", "Nature | All ages", "09", "10"),
       listing("116", "Weekday walk", "Nature | All ages", "2026-10-12T14:00:00", "2026-10-12T15:00:00"),
       listing("117", "Chelsea garden sketching", "Arts | All ages", "2026-10-10T14:00:00", "2026-10-10T15:00:00", "Chelsea Market", "40.7479,-74.0014"),
@@ -761,7 +762,7 @@ test("signed solo concierge offers current public listings without recruiting an
       const url = new URL(input instanceof Request ? input.url : input);
       expect(url.searchParams.get("$select")?.split(",")).toContain("description");
       return Response.json(listings);
-    })).toEqual({ published: true, events: 17 });
+    })).toEqual({ published: true, events: 18 });
     const [matchingListing] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:118");
     expect(matchingListing).toMatchObject({ tags: ["fitness"] });
     expect(matchingListing).not.toHaveProperty("soloAllAges");
@@ -790,6 +791,7 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(picks[0]).toContain("Fits one of your interests");
     expect(picks[0]).toContain(allAges.link.url);
     expect(accepted.replies[0]).toContain(ticketed.link.url);
+    expect(accepted.replies[0]).not.toContain(guestAge.link.url);
     const [queued] = await sql`select status from platform.outbound where id = ${accepted.replyIds[0]}`;
     expect(queued?.status).toBe("collected");
     expect(picks.join(" ")).not.toMatch(/21\+|Early garden tour|Weekday walk|Workshop with description age floor/);
@@ -801,6 +803,7 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(teenAnswer.split("\n")).toHaveLength(3);
     expect(teenAnswer).toContain("Nature sketch walk");
     expect(teenAnswer).not.toContain(ticketed.link.url);
+    expect(teenAnswer).not.toContain(guestAge.link.url);
     expect(teenAnswer).toContain(descriptionEvidence.link.url);
     expect(teenAnswer).not.toMatch(/Workshop age question|Restricted workshop|Supervised workshop|Restricted admission workshop|Workshop with age conflict|202-555-0199/);
     const areaRequest = "Anything fun near chelsea market this weekend?";

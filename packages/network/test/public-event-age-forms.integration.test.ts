@@ -132,6 +132,64 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Zip Line — No one under 5 feet allowed", tags: ["park"] })).toBe(0);
 });
 
+test("explicit attendance estimates and inventory counts do not impose an age limit", () => {
+  expect(listedEventMinimumAge({ title: "Street Fair with 50+ attendees expected", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Concert expecting 100+ participants", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Market with 15+ stalls", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Festival with 40+ food trucks", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Raffle with 100+ raffle prizes", tags: ["social"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Zine fest with 50+ pages", tags: ["books"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Night market featuring 30+ food trucks." })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Rally expecting 80+ participants" })).toBe(0);
+});
+
+test("an ambiguous count cannot make a restricted event available to a minor", () => {
+  for (const [title, age] of [
+    ["Singles meetup with 25+ singles", 25],
+    ["Walk with 21+ guests", 21],
+    ["Lounge with 18+ tickets", 18],
+    ["Workshop with 18+ attendees", 18],
+    ["Fair with 21+members", 21],
+    ["Concert with 21 plus participants", 21],
+    ["Festival with 21+ stages", 21],
+    ["Outdoor event with 18+ seats", 18],
+    ["Seniors lunch with 65+ seniors expected", 65],
+    ["Ages 21+ with 40+ food trucks", 21],
+  ] as const) {
+    const minimum = listedEventMinimumAge({ title, tags: ["All ages"] });
+    expect(minimum, title).toBe(age);
+    expect(soloEventAgeAllowed(16, minimum, true)).toBe(false);
+  }
+});
+
+test("an attendance or inventory noun cannot cancel a stated age limit", () => {
+  for (const title of [
+    "Ages 21+ attendees only",
+    "Must be 21+ members only",
+    "21+ singles night",
+    "Open to 21+ participants",
+    "21 years old+ tickets left",
+    "21 plus ticketed event",
+    "21 plus guests only",
+    "Admission only with 21+ tickets",
+    "Event with 21+ participants only",
+    "Event with 21+ participants, ID required",
+    "Event with 21+ tickets required",
+    "Admission restricted to ages 21+ tickets required",
+  ]) {
+    const minimum = listedEventMinimumAge({ title, tags: ["All ages"] });
+    expect(minimum, title).toBe(21);
+    expect(soloEventAgeAllowed(17, minimum, true)).toBe(false);
+    expect(publicEventMemberAllowsMatch(true, 19 >= minimum, true, true)).toBe(false);
+  }
+  expect(listedEventMinimumAge({ title: "Seniors lunch 65+ seniors", tags: ["food"] })).toBe(65);
+  expect(listedEventMinimumAge({ title: "Open to 65+ seniors" })).toBe(65);
+  expect(listedEventMinimumAge({ title: "Workshop 18+", description: "Participants welcome." })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Jazz 21+", description: "Concert expecting 100+ participants" })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Rooftop Jazz — 21+ only", tags: ["music"] })).toBe(21);
+  expect(listedEventMinimumAge({ title: "Late Lounge — 21+ nightclub", tags: ["nightlife"] })).toBe(21);
+});
+
 test("listedEventMinimumAge reads must-be-over and to-get-in forms", () => {
   const cases: [string, number][] = [
     ["Must be over 21", 21],
