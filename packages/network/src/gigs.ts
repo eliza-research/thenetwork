@@ -180,6 +180,12 @@ function normalizeGigSlots(text: string): string {
   return text.replace(WRITTEN_GIG_SLOTS, count => String(readOpeningCount(count))).replace(COUNTED_GIG_TITLE, "gig: need ");
 }
 
+export function gigSlotAnswer(body: string): number | undefined {
+  const text = normalizeGigSlots(body.trim().replace(/[.!]$/, "") + " slots");
+  const hit = GIG_SLOTS.exec(text);
+  return hit?.index === 0 ? Number(hit[1]) : undefined;
+}
+
 export function isGigCommand(body: string): boolean {
   const t = normalizeGigSlots(body.replace(/[‘’]/g, "'"));
   return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;

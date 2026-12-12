@@ -28,6 +28,48 @@ function world() {
   return { w, gigs, last };
 }
 
+describe("gig read-back corrections", () => {
+  test("a count correction replaces the old slots only after fresh confirmation", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need 2 designers in Brooklyn $50/hr");
+    expect(last()).toContain("2 slots");
+    await w.say("mgr", "yes, 3 slots");
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain("3 slots");
+    await w.say("mgr", "yes, 3 slots");
+    expect(gigs).toMatchObject([{ slots: 3 }]);
+  });
+
+  test.each([["0", "two", 2], ["21", "20", 20]] as const)("an invalid count of %s asks for a valid count", async (invalid, correction, slots) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need " + invalid + " designers in Brooklyn $50/hr");
+    expect(last()).toContain("whole number from 1 to 20");
+    await w.say("mgr", correction);
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain(slots + " slots");
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ slots }]);
+  });
+
+  test("a yes with another fee, conflicting units or a changed deadline cannot save stale terms", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer in Brooklyn $50/hr");
+    await w.say("mgr", "yes, $75/hr");
+    expect(last()).toContain("$75 hourly");
+    await w.say("mgr", "yes, $60/hr-$80/day");
+    expect(last()).toContain("What is the pay rate");
+    await w.say("mgr", "$90/hr");
+    await w.say("mgr", "yes, tomorrow");
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain("$90 hourly");
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ rateMinCents: 9000, rateUnit: "hourly", turnaround: "48h" }]);
+  });
+});
+
 describe("gig location edits", () => {
   test.each([
     ["in Brooklyn", "yes, remote", "remote", "remote"],
