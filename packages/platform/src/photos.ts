@@ -207,6 +207,8 @@ function stripPng(b: Uint8Array): Uint8Array {
     const type = ascii(b, i + 4, 4);
     if (i + 12 + len > b.length) throw new BadImage("png: bad chunk");
     if (first && type !== "IHDR") throw new BadImage("png: IHDR must come first");
+    if (type === "IHDR" && (!first || len !== 13)) throw new BadImage("png: IHDR must be one 13-byte chunk");
+    if (type === "IEND" && len !== 0) throw new BadImage("png: IEND must be empty");
     first = false;
     if (type === "IDAT" && len > 0) hasImageData = true;
     if (PNG_KEEP.has(type)) out.push(b.subarray(i, i + 12 + len));
