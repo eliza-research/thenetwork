@@ -22,6 +22,16 @@ const stripeClaim: FiatPayoutClaim = {
   correlation: "fiat-task:task-stripe-1:proof-stripe-1",
 };
 
+const stripeTransfer = {
+  id: "tr_live_abc123",
+  destination: stripeClaim.destinationRef,
+  amount: stripeClaim.amountCents,
+  currency: stripeClaim.currency,
+  metadata: { correlation: stripeClaim.correlation, taskId: stripeClaim.taskId },
+  amount_reversed: 0,
+  reversed: false,
+};
+
 const tremendousClaim: FiatPayoutClaim = {
   taskId: "task-trm-1",
   proofId: "proof-trm-1",
@@ -48,25 +58,10 @@ describe("createLiveFiatPayoutTransport", () => {
       calls.push({ url, method, headers, body });
 
       if (method === "POST" && url === "https://api.stripe.com/v1/transfers") {
-        return Promise.resolve(new Response(JSON.stringify({ id: "tr_live_abc123" }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify(stripeTransfer), { status: 200 }));
       }
       if (method === "GET" && url.startsWith("https://api.stripe.com/v1/transfers?transfer_group=")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              data: [
-                {
-                  id: "tr_live_abc123",
-                  destination: stripeClaim.destinationRef,
-                  amount: stripeClaim.amountCents,
-                  currency: "usd",
-                  metadata: { correlation: stripeClaim.correlation, taskId: stripeClaim.taskId },
-                },
-              ],
-            }),
-            { status: 200 },
-          ),
-        );
+        return Promise.resolve(Response.json({ data: [stripeTransfer] }));
       }
       return Promise.resolve(new Response("not found", { status: 404 }));
     };
@@ -176,6 +171,52 @@ describe("createLiveFiatPayoutTransport", () => {
       expect((await transport.dispatch(tremendousClaim)).kind).toBe("no_effect");
       expect((await transport.lookup(tremendousClaim)).kind).toBe("unknown");
     }
+  });
+
+  test("Stripe readback sees partial and full reversals after dispatch on the same transport", async () => {
+    const twins = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 7 });
+    try {
+      const base = `${twins.url}/ops/stripe`;
+      const env = { STRIPE_SECRET_KEY: "sk_test_twin", STRIPE_API_BASE_URL: base };
+      const transport = createLiveFiatPayoutTransport({ env });
+      const sent = await transport.dispatch(stripeClaim);
+      if (sent.kind !== "settled") throw new Error("Expected the initial transfer to settle");
+      expect(await transport.lookup(stripeClaim)).toEqual(sent);
+      for (const amount of [1000, 1500]) {
+        const reversal = await fetch(`${base}/v1/transfers/${encodeURIComponent(sent.externalRef)}/reversals`, {
+          method: "POST",
+          headers: { authorization: "Bearer sk_test_twin" },
+          body: new URLSearchParams({ amount: String(amount) }),
+        });
+        expect(reversal.ok).toBe(true);
+        expect(await reversal.json()).toMatchObject({ transfer: sent.externalRef, amount });
+        expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
+        expect(await transport.dispatch(stripeClaim)).toEqual({ kind: "unknown" });
+        expect(await createLiveFiatPayoutTransport({ env }).lookup(stripeClaim)).toEqual({ kind: "unknown" });
+      }
+    } finally {
+      await twins.stop(true);
+    }
+  });
+
+  test.each([
+    { name: "fully reversed", fields: { reversed: true, amount_reversed: 2500 }, dispatch: "no_effect" },
+    { name: "partially reversed", fields: { amount_reversed: 1000 }, dispatch: "unknown" },
+    { name: "mismatched amount", fields: { amount: 3000, amount_reversed: 2500 }, dispatch: "unknown" },
+    { name: "contradictory flag", fields: { reversed: true, amount_reversed: 1000 }, dispatch: "unknown" },
+    { name: "excess reversal", fields: { amount_reversed: 2501, reversed: true }, dispatch: "unknown" },
+    { name: "negative reversal", fields: { amount_reversed: -1 }, dispatch: "unknown" },
+    { name: "invalid reversal", fields: { amount_reversed: "2500" }, dispatch: "unknown" },
+    { name: "missing reversal", fields: { amount_reversed: undefined }, dispatch: "unknown" },
+    { name: "invalid flag", fields: { reversed: "false" }, dispatch: "unknown" },
+  ])("Stripe $name cannot settle on dispatch or readback", async ({ fields, dispatch }) => {
+    const transfer = { ...stripeTransfer, ...fields };
+    const transport = createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_test_twin" },
+      fetchFn: async (_input, init) => Response.json(init?.method === "POST" ? transfer : { data: [transfer] }),
+    });
+    expect((await transport.dispatch(stripeClaim)).kind).toBe(dispatch);
+    expect(await transport.lookup(stripeClaim)).toEqual({ kind: "unknown" });
   });
 
   test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {
