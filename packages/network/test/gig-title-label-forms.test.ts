@@ -15,3 +15,9 @@ test("existing gig title forms are unchanged", () => {
   expect(parseGigPosting("looking for a photographer in Brooklyn, $50/hr").title).toBe("photographer");
   expect(parseGigPosting("hiring a freelance photographer in Brooklyn, $50/hr").title).toBe("photographer");
 });
+
+test("a titleless gig lead does not capture a time, place, or mode as the title", () => {
+  expect(parseGigPosting("post a gig tomorrow").title).toBeUndefined();
+  expect(parseGigPosting("post a gig in Brooklyn, $50/hr").title).toBeUndefined();
+  expect(parseGigPosting("post a gig remote, $50/hr").title).toBeUndefined();
+});
