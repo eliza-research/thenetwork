@@ -59,12 +59,13 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
 // friendship stated in words is the same evidence as its digits, and a compound
 // must read whole rather than as its unit ("twenty-five" is 25, never "five").
 const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
+const dozenAmount = String.raw`(?:(?:half(?:\s+of)?|(?:a\s+quarter|three\s+quarters?)\s+of)\s+)?a\s+dozen`;
 const inviteDuration = new RegExp(
-  String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?|(?:half\s+)?a\s+dozen)(?:\s+and\s+(?:a\s+half|a\s+quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(day|week|month|year|decade)s?(\s+and\s+a\s+half)?\b`,
+  String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|couple(?:\s+of)?|${dozenAmount})(?:\s+and\s+(?:a\s+half|a\s+quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(day|week|month|year|decade)s?(\s+and\s+a\s+half)?\b`,
   "i",
 );
 const secondDurationWithUnit = new RegExp(
-  String.raw`^\s*,?\s*and\s+(\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|(?:half\s+)?a\s+dozen)\s+(day|week|month|year|decade)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)`,
+  String.raw`^\s*,?\s*and\s+(\d{1,4}(?:\.\d{1,2})?|an?|${spelledAmount}|${dozenAmount})\s+(day|week|month|year|decade)s?\b(?!\s+(?:ago|back|earlier|before|prior|previously|later)\b)`,
   "i",
 );
 const durationWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
@@ -75,7 +76,8 @@ function spelledAmountValue(text: string): number {
 }
 function durationAmount(raw: string): number {
   const text = raw.toLowerCase().replace(/\s+/g, " ");
-  if (/\bdozen\b/.test(text)) return /^half\b/.test(text) ? 6 : 12;
+  const dozen = /^(.+) dozen$/.exec(text);
+  if (dozen) return 12 * durationAmount(dozen[1]!);
   if (/^a quarter\b/.test(text)) return 0.25;
   if (/^three quarters?\b/.test(text)) return 0.75;
   if (/^(?:a )?half\b/.test(text)) return 0.5;

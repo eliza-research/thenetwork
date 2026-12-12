@@ -3,6 +3,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
 import { directInviteVouch, inviteVouchEvidence, memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
+import { memberInviteVouchWeak } from "../../core/src/generated/memberInvitation.ts";
 import { Mini } from "./mini.ts";
 
 describe("no invite link: an unmet request does not wait for a friend's name", () => {
@@ -41,6 +42,12 @@ test("inviteVouchEvidence reads a fraction of a unit at its stated length", () =
   expect(inviteVouchEvidence("known her a dozen months, close")).toEqual({ durationMonths: 12, depth: "well" });
   expect(inviteVouchEvidence("known her half a dozen months, close")).toEqual({ durationMonths: 6, depth: "well" });
   expect(inviteVouchEvidence("known her 2 years and a dozen months, close")).toEqual({ durationMonths: 36, depth: "well" });
+  expect(inviteVouchEvidence("known her half of a dozen months, close")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("known her three quarters of a dozen months, close")).toEqual({ durationMonths: 9, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and half of a dozen months, close")).toEqual({ durationMonths: 30, depth: "well" });
+  const recent = inviteVouchEvidence("known her a quarter of a dozen weeks, close");
+  expect(recent).toEqual({ durationMonths: 0, depth: "well" });
+  expect(memberInviteVouchWeak(recent!.durationMonths, recent!.depth)).toBe(true);
   expect(inviteVouchEvidence("known her dozens of years, close")).toBeUndefined();
   expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
 });
