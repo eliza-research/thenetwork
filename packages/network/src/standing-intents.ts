@@ -46,18 +46,25 @@ const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "Resu
 const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
 const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
 
+const SPELLED_POSITIONS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+  seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+};
+const POSITION_WORD = "(?:[1-9]\\d{0,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)";
+const positionValue = (named: string): number => SPELLED_POSITIONS[named.toLowerCase()] ?? Number(named);
+
 export function standingIntentCommand(text: string): StandingIntentCommand | undefined {
   const body = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ")
     .replace(POLITE_HEAD, "")
     .replace(POLITE_TAIL, "$1");
-  const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
-  if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
+  const list = new RegExp(`^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?(?:number )?(${POSITION_WORD}))?[.!?]?$`, "i").exec(body);
+  if (list) return { kind: "ListIntents", page: positionValue(list[1] ?? "1") };
   if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
-  const change = /^(pause|close|resume|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
+  const change = new RegExp(`^(pause|close|resume|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\\d]{12}|(?:(?:number|no\\.?) )?${POSITION_WORD})[.!]?$`, "i").exec(body);
   if (change) {
     const kind = CHANGE_VERBS[change[1]!.toLowerCase() as keyof typeof CHANGE_VERBS];
     const named = change[2]!;
-    return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
+    return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: positionValue(named.replace(/^(?:number|no\.?) /i, "")) } };
   }
   if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
