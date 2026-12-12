@@ -1,6 +1,6 @@
 import {
   DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, isVenueAllAges, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
-  type AppId, type CityId, type ExternalRecDomain, type ExternalRecKind, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenuePriceTier, type VenueRankRequest,
+  type AppId, type CityId, type ExternalRecDomain, type ExternalRecKind, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenuePriceTier, type VenueRankRequest, type VenueRecord,
 } from "@thenetwork/core";
 import {
   soloReplyHasRoom, soloEventAgeAllowed, soloEventCityAllowed, soloEventEligible, soloEventPrecedes,
@@ -10,7 +10,7 @@ import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, t
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
-import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, venueProviderIds } from "../../platform/src/venue-store.ts";
+import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, remainingVenueSeeds, venueProviderIds } from "../../platform/src/venue-store.ts";
 import { extractTargetCity, plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.ts";
 import { NEIGHBORHOOD, travelMinutes } from "../src/geo.ts";
 import { statedWindows } from "../src/plans.ts";
@@ -316,18 +316,17 @@ export async function soloConciergeReply(
     }
   }
   const dbVenues = await listVenues(tx, city);
-  const venuePool = currentVenueCatalog(dbVenues.filter(hasFirstPartyVenueMetadata), soloVenueFallbacks(city), now);
-  const linked = venuePool.filter(venue => {
+  const stored = currentVenueCatalog(dbVenues, [], now).filter(hasFirstPartyVenueMetadata);
+  const linked = (venue: VenueRecord) => {
     const ids = venueProviderIds(venue);
-    return ids.googlePlaceId || ids.yelpId;
-  });
-  const linkedIds = new Set(linked.map(venue => venue.id));
-  const openChecks = await readVenueOpenChecks(tx, linked, plan.request, now);
-  const ranked = rankVenuesForMatch(venuePool, plan.request, now, openChecks);
-  const spot = ranked.find(({ venue }) => {
+    return !!(ids.googlePlaceId || ids.yelpId);
+  };
+  const openChecks = await readVenueOpenChecks(tx, stored.filter(linked), plan.request, now);
+  const pick = (venues: readonly VenueRecord[]) => rankVenuesForMatch(venues, plan.request, now, openChecks).find(({ venue }) => {
     if (minor && (!isVenueAllAges(venue) || venue.source === "google_places" || venue.source === "listing")) return false;
-    return !linkedIds.has(venue.id) || openChecks.has(venue.id);
+    return !linked(venue) || openChecks.has(venue.id);
   })?.venue;
+  const spot = pick(stored) ?? pick(remainingVenueSeeds(dbVenues, soloVenueFallbacks(city)));
   return {
     body: spot ? `${plan.emptyPrefix} If you want a public spot to drop into on your own, try ${spot.name} in ${spot.neighborhood}.` : plan.emptyPrefix,
     publicLinks: [],

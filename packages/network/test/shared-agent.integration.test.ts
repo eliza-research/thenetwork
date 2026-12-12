@@ -946,6 +946,21 @@ test("signed solo concierge fallback spot uses the city at the requested start",
     expect(currentAnswer.replies[0]).not.toContain("NYC Parks");
     expect(currentAnswer.replies[0]).toContain("public spot to drop into");
 
+    const first = ALL_SEED_VENUES.find(venue => venue.city === "sf" && currentAnswer.replies[0].includes(venue.name));
+    if (!first) throw new Error("Expected a San Francisco fallback venue");
+    try {
+      await upsertVenue(sql, { ...first, status: "suspect_closed", closureReports: 1 });
+      await upsertVenue(sql, { ...first, id: "sf-no-hours", name: "Unverified Cafe", hours: [] });
+      const next = await post(turn("next-solo-events", current, "Find events", "friends"));
+      expect(next.status).toBe(200);
+      const reply = (await next.json()).replies[0];
+      expect(reply).toContain("public spot to drop into");
+      expect(reply).not.toContain(first.name);
+      expect(reply).not.toContain("Unverified Cafe");
+    } finally {
+      await sql`delete from platform.venues where id in (${first.id}, 'sf-no-hours')`;
+    }
+
     const outsideTrip = await post(turn("future-trip-named-solo-events", later, "Find events near SoMa today", "friends"));
     expect(outsideTrip.status).toBe(200);
     expect((await outsideTrip.json()).replies[0]).toBe("Which NYC neighborhood should I use? Ask again with the neighborhood name.");
