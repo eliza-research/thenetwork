@@ -269,3 +269,17 @@ test("a standalone commitment answers the post-plan again question as yes", () =
     "sounds good, but not with them",
   ]) expect(planAgainOf(reply), reply).toBe("no");
 });
+
+
+test("against meeting again is a decline, unless a but/so/comma barrier separates it", () => {
+  for (const reply of ["I'm against meeting again", "I'm against seeing her again", "dead against doing it again"]) {
+    expect(feedbackOf(reply).again, reply).toBe(false);
+  }
+  for (const reply of [
+    "I was against the venue but I'd meet again",
+    "I was against the early start so I'd meet again later in the day",
+    "I was against the venue, I'd meet again elsewhere",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(true);
+  }
+});
