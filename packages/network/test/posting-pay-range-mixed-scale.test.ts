@@ -15,3 +15,19 @@ test("a reversed mixed-scale range still records no pay", () => {
   expect(post.payMin).toBeUndefined();
   expect(post.payMax).toBeUndefined();
 });
+
+test.each([
+  "$90,000 - 150 applicants", "$90,000 - 401(k)", "$90,000 - 120 days",
+  "$90,000 - 200 openings", "-$90-$120,000", "1/90-$120,000",
+])("does not infer pay from a count or partial amount in %s", text => {
+  const draft = parsePosting("We're hiring a data analyst, " + text + ", remote");
+  expect(draft.payMin).toBeUndefined();
+  expect(draft.payMax).toBeUndefined();
+});
+
+test("job type refusals and exact annual pay are independent", () => {
+  expect(parsePosting("Hiring a data analyst, parttime, not full-time, $90.5-$120,750"))
+    .toMatchObject({ jobType: "part_time", payMin: 90.5, payMax: 120.75 });
+  expect(parsePosting("Hiring a data analyst, fulltime, no part-time roles, $90k-$120k"))
+    .toMatchObject({ jobType: "full_time", payMin: 90, payMax: 120 });
+});
