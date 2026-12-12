@@ -54,7 +54,9 @@ export function venueBookingLink(
   if (typeof bookingOrVenueName === "string") {
     const query = bookingOrVenueName.trim().toLowerCase();
     if (!query) return undefined;
-    const nyc = VENUES.find(venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query);
+    const nyc = !recipientOrCity || recipientOrCity === "nyc"
+      ? VENUES.find(venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query)
+      : undefined;
     if (nyc?.bookingUrl) return nyc.bookingUrl;
     return seedBookingUrl(
       venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query,
@@ -63,10 +65,13 @@ export function venueBookingLink(
   }
   const booking = bookingOrVenueName;
   if (booking.publicEventRevision || booking.plan?.eventId || booking.seat) return;
-  const curated = VENUES.find(venue => venue.id === booking.venueId && venue.name === booking.venue && venue.neighborhood === booking.venueArea);
+  const bookingCity = city ?? booking.city;
+  const curated = !bookingCity || bookingCity === "nyc"
+    ? VENUES.find(venue => venue.id === booking.venueId && venue.name === booking.venue && venue.neighborhood === booking.venueArea)
+    : undefined;
   const link = curated?.bookingUrl ?? seedBookingUrl(
     venue => venue.id === booking.venueId && venue.name === booking.venue && venue.neighborhood === booking.venueArea,
-    city ?? booking.city,
+    bookingCity,
   );
   const reviewed = booking.review?.decision === "approve" && !booking.review.invalidated;
   const currentNow = now ?? 0;
