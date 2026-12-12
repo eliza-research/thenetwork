@@ -310,6 +310,8 @@ function gigDueWithinTwoDays(text: string): boolean {
     if (/^\s+(?:pay(?:ment)?|payout|deposit|ago|weekly|(?:a|per|each) week)\b/i.test(after)) continue;
     return true;
   }
+  return false;
+}
 
 export function gigRateInRange(d: Pick<GigPostingDraft, "rateUnit" | "rateMinCents" | "rateMaxCents">): boolean {
   if (d.rateMinCents === undefined) return false;
