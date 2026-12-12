@@ -78,16 +78,16 @@ const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(\\d+|${SPELLED_COUNT})\\s+
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
-const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
+const MODE = "remote(?:ly)?|hybrid|on[- ]site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
 const REFUSED_MODE = new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:${MODE})\\b(?:\\s+(?:or|nor)\\s+(?:${MODE})\\b)*`, "gi");
 const REFUSED_REMOTE =
   /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|work(?:ing)?[- ]from[- ]home|wfh)\b|\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/i;
 const REFUSED_WFH =
   /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
-const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in person)\b/i;
+const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on[- ]site|in[- ]office|in person)\b/i;
 
-export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
-  if (/\bremote\b/i.test(modeText)) return "remote";
+export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on[- ]site|in[- ]office|in person)\b/i): PeonMode | undefined {
+  if (/\bremote(?:ly)?\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
   if (onsite.test(modeText)) return "onsite";
   if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
@@ -385,9 +385,9 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
   const mode = draft.mode ?? "onsite";
   for (const hit of text.matchAll(REFUSED_MODE)) {
     const phrase = hit[0];
-    if (mode === "remote" && /\bremote\b/i.test(phrase)) return true;
+    if (mode === "remote" && /\bremote(?:ly)?\b/i.test(phrase)) return true;
     if (mode === "hybrid" && /\bhybrid\b/i.test(phrase)) return true;
-    if (mode === "onsite" && /\b(?:on-?site|in[- ]office|in person)\b/i.test(phrase)) return true;
+    if (mode === "onsite" && /\b(?:on[- ]site|in[- ]office|in person)\b/i.test(phrase)) return true;
   }
   return false;
 }
