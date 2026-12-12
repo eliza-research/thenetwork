@@ -150,11 +150,14 @@ export class BountiedAdultQaLoop {
     const list = this.receiptsByProposal.get(proposalId) ?? [];
     list.push(stored);
     this.receiptsByProposal.set(proposalId, list);
-    return { ok: true, receipt: stored };
+    return { ok: true, receipt: { ...stored, defects: stored.defects.map((d) => ({ ...d })) } };
   }
 
   getReceipts(proposalId: string): readonly SpecQaReceipt[] {
-    return (this.receiptsByProposal.get(proposalId) ?? []).map((r) => ({ ...r, defects: [...r.defects] }));
+    return (this.receiptsByProposal.get(proposalId) ?? []).map((r) => ({
+      ...r,
+      defects: r.defects.map((d) => ({ ...d })),
+    }));
   }
 
   /**
