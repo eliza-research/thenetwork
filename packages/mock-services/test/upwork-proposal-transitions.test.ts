@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-describe("Upwork proposal actions follow the contract state machine (emulators/manifest.json service upwork; issue #2757)", () => {
+describe('Upwork proposal actions follow the contract state machine (spec/peonGig.md, "Story: Match verified adults to paid short-term gigs safely" / "Every gig states a paid rate within unit bounds and a valid slot count"; emulators/manifest.json service upwork; issue #2757)', () => {
   let mock: MockServicesServer;
   let sink: HttpServer;
   const events: Array<Record<string, any>> = [];
