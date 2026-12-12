@@ -15,7 +15,8 @@
 // - the check-in: day names and dayparts ("Free Tuesday evening and Saturday afternoon.").
 import { DAY, HOUR, canBeMatched, type City, type MemberId } from "@thenetwork/core";
 import { ACTIVITIES, activityById, type ActivityType } from "../../engine/src/packs/network/activities.ts";
-import { DEFAULT_ATTENTION, candidateSlots, type TimeSlot } from "../../engine/src/attention.ts";
+import { candidateSlots, type TimeSlot } from "../../engine/src/attention.ts";
+import { DEFAULT_ATTENTION } from "../../engine/src/config.ts";
 import { PAIR_CHEMISTRY_SD, type Oracle } from "./oracle.ts";
 import { ensurePersonaStrata, type Persona } from "./persona.ts";
 import { extractiveGroupDrag } from "./strata-shared.ts";
