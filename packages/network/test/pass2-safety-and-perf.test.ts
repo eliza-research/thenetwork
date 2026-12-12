@@ -58,8 +58,9 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       const spot = meetingSpot([], "social", ["food", "outdoors", "social"], true, city, {
         venues: cityVenues,
       });
-      const picked = cityVenues.find(v => v.id === spot.venue.id);
-      expect(picked).toBeDefined();
+      expect(spot).toBeDefined();
+      const picked = cityVenues.find(v => v.id === spot!.venue.id);
+    expect(picked).toBeDefined();
       expect(picked!.allAges).toBe(true);
       expect(picked!.isAlcoholCentric).toBe(false);
       expect(picked!.isBarOnly).toBe(false);
