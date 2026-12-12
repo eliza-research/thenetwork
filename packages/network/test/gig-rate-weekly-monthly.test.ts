@@ -4,7 +4,7 @@ import { parseGigPosting } from "../src/gigs.ts";
 const gig = (rate: string) => parseGigPosting("post a gig: need a photographer in Brooklyn, " + rate);
 
 test("a weekly or monthly rate is a conflict, not a fixed rate", () => {
-  for (const rate of ["$500/week", "$500 per week", "$500 weekly", "$500 a week", "$2,000/month", "$2000 per month", "$2000 monthly", "$400-$500/week", "weekly rate $500", "monthly rate: $2000"]) {
+  for (const rate of ["$500/week", "$500 per week", "$500 weekly", "$500 a week", "$500 per wk", "$500 a wk", "$2,000/month", "$2000 per month", "$2000 monthly", "$2000 per mo", "$2000 each mo", "$400-$500/week", "weekly rate $500", "monthly rate: $2000"]) {
     const draft = gig(rate);
     expect(draft.rateConflict, rate).toBe(true);
     expect(draft.rateUnit, rate).toBeUndefined();
