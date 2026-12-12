@@ -72,4 +72,13 @@ describe("listedEventMinimumAge phrasing", () => {
     expect(listedEventMinimumAge({ title: "Book club", description: "Age limit is 21 minutes from downtown." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Book club", description: "Age requirement: 21 years of experience." })).toBe(0);
   });
+  
+    it("reads 'and above' as the stated minimum, like 'and over'", () => {
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "Ages 18 and above." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Rooftop social", description: "21 years old and above." })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "18 & above only." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Gallery night", description: "18 or above." })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Book club", description: "Tickets $18 and above." })).toBe(0);
+    expect(listedEventMinimumAge({ title: "Book club", description: "18 degrees and above this weekend." })).toBe(0);
+  });
 });
