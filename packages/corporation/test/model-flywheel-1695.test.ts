@@ -413,6 +413,17 @@ describe("Issue #1695 — $25k/mo Co-Gate, Apache-2.0/MIT + Safetensors + CA AB 
     });
     expect(at71h.ok).toBe(false);
     if (!at71h.ok) expect(at71h.code).toBe("SHADOW_SOAK_DURATION_NOT_MET");
+    const explicitBypass = engine.graduateShadowSoak({
+      soakId: "soak_clean",
+      adultEvalScoreBps: 9200,
+      frontierBaselineBps: 8900,
+      explicitElapsedHours: 9999,
+    });
+    expect(explicitBypass.ok).toBe(false);
+    if (!explicitBypass.ok) {
+      expect(explicitBypass.code).toBe("SHADOW_SOAK_DURATION_NOT_MET");
+    }
+    expect(engine.getState().shadowSoakPhase).toBe("SoakRunning");
 
     // Advance 1 more hour -> 72h elapsed!
     clock.advance(1 * HOUR);
