@@ -46,7 +46,7 @@ describe("BlooioClient response body cap", () => {
     const { response, state } = streamedJson(CAP + CHUNK, { status: 201 });
     const error = await clientWith(response).send(sendRequest).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ChannelSendError);
-    expect((error as ChannelSendError).failureClass).toBe("retryable");
+    expect((error as ChannelSendError).failure).toBe("retryable");
     expect(state.cancelled).toBe(true);
   });
 
@@ -57,7 +57,7 @@ describe("BlooioClient response body cap", () => {
     });
     const error = await clientWith(response).send(sendRequest).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ChannelSendError);
-    expect((error as ChannelSendError).failureClass).toBe("retryable");
+    expect((error as ChannelSendError).failure).toBe("retryable");
     expect((error as ChannelSendError).retryAfterMs).toBe(5000);
   });
 
