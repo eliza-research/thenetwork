@@ -100,12 +100,16 @@ export function classifyFailure(status: number, code: string | undefined, retryA
   return "invalid"; // 400, 404, 409 (idempotency key reused with a different body), 422
 }
 
+async function readResponseJson(res: Response): Promise<unknown> {
+  const text = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
+  if (text !== "too_large") return JSON.parse(text);
+  if (res.body && !res.body.locked) await res.body.cancel().catch(() => {});
+  throw new Error("Blooio response exceeds the size limit");
+}
+
 async function readErrorBody(res: Response): Promise<{ code?: string; message?: string }> {
-  let text = "";
-  try { const capped = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
-    text = capped === "too_large" ? "" : capped; } catch { return {}; }
   try {
-    const body = JSON.parse(text) as Record<string, unknown>;
+    const body = await readResponseJson(res) as Record<string, unknown>;
     // v4: { error: { code, message } }   v2: { error: "code", message, code? }
     if (body.error && typeof body.error === "object") {
       const e = body.error as Record<string, unknown>;
@@ -197,8 +201,7 @@ export class BlooioClient {
       throw new BlooioApiError(`Blooio GET ${path} -> ${res.status}${code ? ` ${code}` : ""}${message ? `: ${message}` : ""}`, res.status, code);
     }
     try {
-      const capped = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
-      return JSON.parse(capped === "too_large" ? "" : capped) as T;
+      return await readResponseJson(res) as T;
     } catch {
       throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, res.status);
     }
@@ -260,8 +263,7 @@ export class BlooioClient {
     }
     let receipt: unknown;
     try {
-      const capped = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
-      receipt = JSON.parse(capped === "too_large" ? "" : capped);
+      receipt = await readResponseJson(res);
     } catch {
       // Accepted without a parseable receipt: treat as retryable; the idempotency key prevents a double send.
       throw new ChannelSendError("Blooio accepted send without a JSON receipt", "retryable", res.status);

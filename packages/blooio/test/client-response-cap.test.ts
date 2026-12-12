@@ -37,13 +37,27 @@ const sendRequest = { to: "+12125550101", text: "hi", idempotencyKey: "cap-1" };
 
 describe("BlooioClient response body cap", () => {
   test("refuses an oversized GET body and cancels the stream", async () => {
-    const { response, state } = streamedJson(CAP + CHUNK, { status: 200 });
+    const { response, state } = streamedJson(CAP + 3 * CHUNK, { status: 200 });
+    await expect(clientWith(response).getMe()).rejects.toBeInstanceOf(BlooioApiError);
+    expect(state.cancelled).toBe(true);
+  });
+
+  test("accepts a valid response at the byte limit and refuses one byte more", async () => {
+    const text = JSON.stringify({ data: { valid: true } }).padEnd(CAP);
+    await expect(clientWith(new Response(text)).getMe()).resolves.toEqual({ valid: true });
+    await expect(clientWith(new Response(text + " ")).getMe()).rejects.toBeInstanceOf(BlooioApiError);
+  });
+
+  test("cancels an unread body when the declared length exceeds the cap", async () => {
+    const { response, state } = streamedJson(CAP + CHUNK, {
+      headers: { "content-length": String(CAP + CHUNK) },
+    });
     await expect(clientWith(response).getMe()).rejects.toBeInstanceOf(BlooioApiError);
     expect(state.cancelled).toBe(true);
   });
 
   test("treats an oversized send receipt as retryable", async () => {
-    const { response, state } = streamedJson(CAP + CHUNK, { status: 201 });
+    const { response, state } = streamedJson(CAP + 3 * CHUNK, { status: 201 });
     const error = await clientWith(response).send(sendRequest).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ChannelSendError);
     expect((error as ChannelSendError).failure).toBe("retryable");
