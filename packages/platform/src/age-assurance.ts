@@ -155,6 +155,8 @@ export function ageBandFromBirthDate(birthDate: string, asOfMs: number): Verifie
   if (!m) return null;
   const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const parsed = new Date(Date.UTC(y, mo - 1, d));
+  if (parsed.getUTCFullYear() !== y || parsed.getUTCMonth() !== mo - 1 || parsed.getUTCDate() !== d) return null;
   const now = new Date(asOfMs);
   let age = now.getUTCFullYear() - y;
   const curMo = now.getUTCMonth() + 1;
