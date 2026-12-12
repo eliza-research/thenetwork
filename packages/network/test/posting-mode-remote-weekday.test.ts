@@ -21,3 +21,11 @@ test("a split remote/onsite week reads as hybrid", () => {
   expect(parsePosting("We're hiring a data analyst, remote 2 days a week, onsite 3 days a week, $90k-$120k, Brooklyn").mode).toBe("hybrid");
   expect(parsePosting("We're hiring a data analyst, 3 days in office, 2 days WFH, $90k-$120k, Brooklyn").mode).toBe("hybrid");
 });
+
+test("a subordinate remote team/meetings mention does not override hybrid or onsite", () => {
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, remote team").mode).toBe("hybrid");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, onsite in Brooklyn, remote meetings").mode).toBe("onsite");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, hybrid in Brooklyn, remote-first company").mode).toBe("hybrid");
+  expect(parseGigPosting("need a tutor in Brooklyn, $50/hr, onsite, remote lessons available").mode).toBe("onsite");
+  expect(parsePosting("hiring a data analyst, $90k-$120k, remote team").mode).toBe("remote");
+});

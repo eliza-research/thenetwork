@@ -111,7 +111,7 @@ export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite =
   if (REMOTE_DAYS.test(modeText) && ONSITE_DAYS.test(modeText)) return "hybrid";
   // "hybrid in Brooklyn, remote on Fridays" states a hybrid role with a remote day, not a
   // remote role: a weekday-qualified remote mention does not override a stated hybrid/onsite.
-  if (/\bhybrid\b/i.test(modeText) || onsite.test(modeText)) modeText = modeText.replace(REMOTE_WEEKDAY, " ");
+  if (/\bhybrid\b/i.test(modeText) || onsite.test(modeText)) modeText = modeText.replace(REMOTE_WEEKDAY, " ").replace(/\bremote(?:[- ](?:first|friendly))?\s+(?:team|meetings?|company|culture|lessons?|sessions?|classes|events?)\b/gi, " ");
   if (/\bremote\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
   if (onsite.test(modeText)) return "onsite";
