@@ -1579,6 +1579,9 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(parseCompensationCents("$210k - $250k + equity")).toBe(Math.round((230_000 * 100) / 12));
     expect(parseCompensationCents("$80 - $100/hr")).toBe(9_000);
     expect(parseCompensationCents("$12,000/mo")).toBe(1_200_000);
+    expect(parseCompensationCents("$80/hr - $100/hr")).toBe(9_000);
+    expect(parseCompensationCents("$100k/year - $150k/year")).toBe(Math.round((125_000 * 100) / 12));
+    expect(parseCompensationCents("$80/hr - $100/day")).toBeUndefined();
 
     const seenHnUrls: string[] = [];
     const fetchMock: ExternalRecFetchFn = async (input) => {

@@ -281,21 +281,28 @@ function parseDollarToken(raw: string, hasKSuffix: boolean): number | undefined 
   return hasKSuffix ? num * 1000 : num;
 }
 
+function compensationUnit(unit: string | undefined): string {
+  const u = (unit ?? "").toLowerCase();
+  return u === "hr" ? "hour" : u === "mo" ? "month" : u === "yr" ? "year" : u;
+}
+
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
   const rangeMatch = rangeRe.exec(text);
   let midpointDollars: number | undefined;
   let unit = "";
   let impliedK = false;
   if (rangeMatch) {
-    const k2 = Boolean(rangeMatch[4]);
+    const k2 = Boolean(rangeMatch[5]);
     const k1 = Boolean(rangeMatch[2]) || (k2 && !rangeMatch[1]!.includes(",") && Number(rangeMatch[1]) < 1000);
     const low = parseDollarToken(rangeMatch[1]!, k1);
-    const high = parseDollarToken(rangeMatch[3]!, k2);
-    if (low !== undefined && high !== undefined && high >= low) {
+    const high = parseDollarToken(rangeMatch[4]!, k2);
+    const firstUnit = compensationUnit(rangeMatch[3]);
+    const secondUnit = compensationUnit(rangeMatch[6]);
+    if (low !== undefined && high !== undefined && high >= low && (!firstUnit || !secondUnit || firstUnit === secondUnit)) {
       midpointDollars = (low + high) / 2;
-      unit = (rangeMatch[5] ?? "").toLowerCase();
+      unit = secondUnit || firstUnit;
       impliedK = k1 || k2;
     }
   } else {
