@@ -178,9 +178,19 @@ export interface ShadowSoakRun {
  * Avoids unseeded global randomness while providing true calibrated epsilon-DP noise.
  */
 export function sampleLaplace(rng: Rng, scale: number): number {
+  // NaN/Infinity scale (or rng output) produced NaN/Infinity "noise" that poisoned the
+  // DP aggregates it was added to; a non-positive scale is no noise at all. Refuse loudly
+  // rather than publish un-noised or NaN aggregates.
+  if (!Number.isFinite(scale) || scale <= 0) {
+    throw new RangeError(`Laplace scale must be a finite positive number, got ${scale}`);
+  }
   const b = Math.max(1e-9, scale);
+  const draw = rng.next();
+  if (!Number.isFinite(draw)) {
+    throw new RangeError(`Laplace rng must return a finite number, got ${draw}`);
+  }
   // Clamp u away from exact -0.5 / +0.5 so log never hits -Infinity.
-  const u = (rng.next() - 0.5) * 0.999999999;
+  const u = (Math.max(0, Math.min(1, draw)) - 0.5) * 0.999999999;
   return -b * Math.sign(u) * Math.log(1 - 2 * Math.abs(u));
 }
 
