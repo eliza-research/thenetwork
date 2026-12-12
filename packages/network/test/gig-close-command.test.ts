@@ -28,6 +28,33 @@ function world() {
   return { w, gigs, last };
 }
 
+describe("gig location edits", () => {
+  test("a refusal clears the home flag in the saved posting", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr at my apartment");
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "not at my apartment, venue only");
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+    expect(gigs[0]!.privateHome).toBeFalsy();
+    expect(w.facets.flatMap(f => f.tags)).not.toContain("peon:gig_private_home");
+  });
+
+  test("a yes that adds a home stop needs fresh confirmation and retains the trust requirement", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr at the venue");
+    await w.say("mgr", "yes, at the venue and at my apartment");
+    expect(gigs).toHaveLength(0);
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+    expect(gigs[0]!.privateHome).toBe(true);
+    expect(w.facets.flatMap(f => f.tags)).toContain("peon:gig_private_home");
+  });
+});
+
 describe("gig close command", () => {
   test("a close text reads the gig back and the yes closes it", async () => {
     const { w, gigs, last } = world();
