@@ -16,3 +16,8 @@ test("an existing team size is not the posting opening count", () => {
   expect(parsePosting("We're hiring an engineer to join our team of 5 people, 2 openings, $70k-$90k, onsite in Brooklyn").openings).toBe(2);
   expect(parsePosting("We're hiring an engineer, our staff of 8 people is growing, $70k-$90k, onsite in Brooklyn").openings).toBeUndefined();
 });
+
+test("a taught or trained audience is not the posting opening count", () => {
+  expect(parsePosting("We're hiring a tutor teaching 10 people, $60k-$80k, onsite in Brooklyn").openings).toBeUndefined();
+  expect(parsePosting("We're hiring a trainer, training 20 people, 2 openings, $60k-$80k, onsite in Brooklyn").openings).toBe(2);
+});
