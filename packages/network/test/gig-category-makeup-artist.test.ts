@@ -10,4 +10,7 @@ test("existing gig categories are unchanged", () => {
   expect(parseGigPosting("post a gig: need a stylist in Brooklyn, $50/hr").category).toBe("creative");
   expect(parseGigPosting("post a gig: need a photographer in Brooklyn, $50/hr").category).toBe("photography");
   expect(parseGigPosting("post a gig: need movers in Brooklyn, $50/hr").category).toBe("labor_moving");
+  expect(parseGigPosting("post a gig: need makeup exam help in Brooklyn, $50/hr").category).not.toBe("creative");
+  expect(parseGigPosting("post a gig: need makeup class help in Brooklyn, $50/hr").category).not.toBe("creative");
+  expect(parseGigPosting("post a gig: need makeup work help in Brooklyn, $50/hr").category).not.toBe("creative");
 });
