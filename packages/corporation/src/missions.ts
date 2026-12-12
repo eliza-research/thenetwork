@@ -108,11 +108,24 @@ const CALIFORNIA_CITY_CODES = new Set([
   "california",
 ]);
 
+const US_STATE_CODES = new Set(
+  "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc".split(" "),
+);
+const US_STATE_NAMES = new Set(
+  ("alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming").split("|"),
+);
+for (const c of "fresno,long beach,anaheim,santa ana,riverside,bakersfield,stockton,irvine,chula vista,fremont,santa clarita,san bernardino,modesto,fontana,oxnard,moreno valley,huntington beach,glendale,elk grove,ontario,rancho cucamonga,oceanside,lancaster,palmdale,salinas,hayward,sunnyvale,pomona,escondido,torrance,visalia,concord,roseville,santa clara,vallejo,victorville,fullerton,el monte,richmond,carlsbad,murrieta,temecula,costa mesa,downey,ventura,inglewood,west covina,norwalk,daly city,burbank,santa maria,el cajon,rialto,vista,fairfield,mission viejo,south gate,vacaville,carson,hesperia,westminster,redding,santa cruz,napa,monterey,palm springs,beverly hills,pasadena,santa barbara,san luis obispo,santa rosa,corona,orange,garden grove,oceanside,citrus heights,simi valley,clovis,concord,antioch,berkeley,richmond".split(",")) CALIFORNIA_CITY_CODES.add(c);
+
 export function isCaliforniaCity(city: string): boolean {
   const normalized = city.trim().toLowerCase();
   if (!normalized) return false;
+  // An explicit state suffix is authoritative: "Fresno, CA" is California,
+  // "California, Missouri" (the city named California) is not.
+  const suffix = normalized.match(/,\s*([a-z]{2}|[a-z ]+)$/)?.[1]?.trim();
+  if (suffix && US_STATE_CODES.has(suffix)) return suffix === "ca";
+  if (suffix && US_STATE_NAMES.has(suffix)) return suffix === "california";
   if (CALIFORNIA_CITY_CODES.has(normalized)) return true;
-  return /,\s*ca\b|\bcalifornia\b/.test(normalized);
+  return /\bcalifornia\b/.test(normalized);
 }
 
 export interface PhoneCarrierLookupResult {
