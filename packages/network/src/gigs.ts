@@ -334,7 +334,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
 
   const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,;(]|\.(?![a-z])|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t.replace(GIG_REFUSED_MODE, ","));
   if (titleHit) {
-    const raw = titleHit[1]!.trim().replace(/\s+(?:(?:by|before)\b|next\s+(?:week|month|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b).*$/i, "");
+    const raw = titleHit[1]!.trim().replace(/\s+(?:(?:by|before|within)\b|next\s+(?:week|month|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|asap\b|urgently\b).*$/i, "");
     if (raw.length >= 2) d.title = raw.toLowerCase();
   }
   return d;
