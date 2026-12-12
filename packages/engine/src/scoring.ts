@@ -144,7 +144,11 @@ function recentThemesFor(w: World, id: MemberId): readonly RecentThemeEntry[] {
   let cache = recentThemeCache.get(w);
   if (!cache) {
     cache = new Map();
+    // Same rule as World recentPairs: a proposal never sent to the
+    // member does not count as a theme they have seen.
+    const unsent = new Set(w.cfg.dispatch.billOnlySent ? w.input.unsentProposalIds ?? [] : []);
     for (const p of w.input.recentProposals) {
+      if (unsent.has(p.id)) continue;
       if (p.createdAt > w.now || w.now - p.createdAt >= 14 * DAY) continue;
       const obj = p.objective.trim().toLowerCase();
       if (!obj) continue;
