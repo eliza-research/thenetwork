@@ -23,11 +23,23 @@ describe("listedEventMinimumAge phrasing", () => {
 
   it("does not read a count after 'N+' as an age", () => {
     expect(listedEventMinimumAge({ title: "Community Dinner — 30+ tickets left" })).toBe(0);
+    expect(listedEventMinimumAge({ title: "21 plus tickets left" })).toBe(0);
     expect(listedEventMinimumAge({ title: "Craft Market — 50+ items for sale" })).toBe(0);
     expect(listedEventMinimumAge({ title: "Gallery night", description: "25+ dollars at the door." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Charity gala", description: "50+ % of proceeds to charity." })).toBe(0);
     expect(listedEventMinimumAge({ title: "Rooftop Jazz (21+)" })).toBe(21);
     expect(listedEventMinimumAge({ title: "Rooftop social", description: "21+ guests only." })).toBe(21);
+  });
+
+  it("keeps age restrictions next to ticket information in the same field", () => {
+    expect(listedEventMinimumAge({ title: "Comedy 18+ Tickets available" })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Admission restricted to ages 21+ tickets required" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Standup comedy 18 plus tickets only" })).toBe(18);
+    expect(listedEventMinimumAge({ title: "Ages 21+ tickets left" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Minimum age: 21+ tickets left" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Age 21+ tickets remaining" })).toBe(21);
+    expect(listedEventMinimumAge({ title: "Nature talk 18+ tickets sold at the door" })).toBe(18);
+    expect(listedEventMinimumAge({ title: "21 years old+ tickets left" })).toBe(21);
   });
 
   it("keeps a minimum age when ticket information follows in another field", () => {
