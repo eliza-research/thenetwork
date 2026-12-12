@@ -311,6 +311,14 @@ export async function handleRentAHumanRequest(
     const payAmt = typeof payObj.amount === "number" ? payObj.amount : 0;
     const totalEscrowUsd = typeof body.total_escrow_usd === "number" ? body.total_escrow_usd : 0;
     const explicitCents = typeof body.budgetCents === "number" ? body.budgetCents : typeof body.budget_cents === "number" ? body.budget_cents : 0;
+    if (
+      (typeof payObj.amount === "number" && payObj.amount <= 0) ||
+      (typeof body.budgetCents === "number" && body.budgetCents <= 0) ||
+      (typeof body.budget_cents === "number" && body.budget_cents <= 0) ||
+      (typeof body.total_escrow_usd === "number" && body.total_escrow_usd <= 0)
+    ) {
+      return { service: "rentahuman", response: jsonResponse({ error: "RentAHuman bounty amount must be a positive number" }, 400) };
+    }
     const budgetCents = Math.max(
       0,
       explicitCents > 0
