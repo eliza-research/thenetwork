@@ -285,7 +285,10 @@ export function parsePosting(body: string): PostingDraft {
     const skills = list(section);
     if (!skills.length) continue;
     if (label[1]) {
-      d.must = [...(d.must ?? []), ...skills.map(x => {
+      // "must have SQL, Python a plus" states Python is only a plus, not a must-have.
+      const plus = skills.filter(x => /\s+(?:is\s+)?a plus$|\s+preferred$/i.test(x));
+      if (plus.length) d.nice = [...(d.nice ?? []), ...plus.map(x => slug(x.replace(/\s+(?:is\s+)?a plus$|\s+preferred$/i, ""))).filter(Boolean)];
+      d.must = [...(d.must ?? []), ...skills.filter(x => !plus.includes(x)).map(x => {
         const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
         return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
       }).filter(x => x.skill)];

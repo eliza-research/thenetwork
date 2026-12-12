@@ -20,3 +20,12 @@ test("stated must and nice skills are unchanged", () => {
   ]);
   expect(parsePosting(base + "must have SQL. Nice to have: Python").nice).toEqual(["python"]);
 });
+
+test("an a-plus skill in the must list is a nice-to-have, not a must", () => {
+  const d = parsePosting("hiring a data analyst, $90k-$120k, remote, must have SQL, Python a plus");
+  expect(d.must?.map(x => x.skill)).toEqual(["sql"]);
+  expect(d.nice).toContain("python");
+  const e = parsePosting("hiring a data analyst, $90k-$120k, remote, must have SQL and Python preferred");
+  expect(e.must?.map(x => x.skill)).toEqual(["sql"]);
+  expect(e.nice).toContain("python");
+});
