@@ -6,6 +6,7 @@ import type { CostApp, CostLedger, CostSink } from "../../network/service/cost.t
 import { AgeAuthority, utcDayKey, type AgeEvidence } from "./age-authority.ts";
 import { ComputePoolEngine, computeProofOfWorkDigest, type ComputeTier } from "./compute-pool.ts";
 import { DemandExchangeEngine } from "./demand-exchange.ts";
+import { HiringComplianceEngine } from "./hiring/engine.ts";
 import {
   isCaliforniaCity,
   MissionsEngine,
@@ -53,6 +54,7 @@ export * from "./self-evolution.ts";
 export * from "./self-evolution/index.ts";
 export * from "./ci-spine/index.ts";
 export * from "./model-flywheel.ts";
+export * from "./hiring/index.ts";
 export * from "./bridges.ts";
 
 export interface AutonomousCorporationOptions {
@@ -334,6 +336,7 @@ export class AutonomousCorporation {
   readonly videoOutreach: VideoOutreachEngine;
   readonly selfEvolution: SelfEvolutionEngine;
   readonly modelFlywheel: ModelFlywheelEngine;
+  readonly hiring: HiringComplianceEngine;
   private cycleSeq = 0;
   private daySeq = 0;
   private persistenceSeq = 0;
@@ -391,6 +394,12 @@ export class AutonomousCorporation {
       keyRing: opts.keyRing,
       masterKey: opts.flywheelMasterKey,
     });
+    this.hiring = new HiringComplianceEngine({
+      clock: this.clock,
+      ageAuthority: this.ageAuthority,
+      leakGuard: this.leakGuard,
+      treasury: this.treasury,
+    });
   }
 
   private nextPersistId(prefix: string): string {
@@ -407,7 +416,8 @@ export class AutonomousCorporation {
       this.missions.verifyInvariants() &&
       this.videoOutreach.verifyInvariants() &&
       this.selfEvolution.verifyInvariants() &&
-      this.modelFlywheel.verifyInvariants()
+      this.modelFlywheel.verifyInvariants() &&
+      this.hiring.verifyInvariants()
     );
   }
 

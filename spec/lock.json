@@ -7672,6 +7672,23 @@
         "cd6ab0c448f4",
         "820fd843aa92"
       ]
+    },
+    "spec/corpHiringCompliance.md": {
+      "@document": [
+        "97024a0c5dad"
+      ],
+      "## Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards": [
+        "a1273209017e"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / Two-phase NY GBL Art. 11 billing gate permits flat SaaS in Phase 1A and blocks contingent placement until licensed and audited": [
+        "ed22d8dc536c",
+        "ff60d40bb630"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / NYC LL 144 and CO SB 24-205 enforce 10-business-day candidate notice, human-review opt-out, and 18+ adult-only admission": [
+        "fe3d5d2eb0b6",
+        "2ff4c59cc501",
+        "c45c59178924"
+      ]
     }
   },
   "contracts": {},
