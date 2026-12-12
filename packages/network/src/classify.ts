@@ -3298,13 +3298,26 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   const give = (ds: number[], p: string) => ds.forEach(d => (out.get(d) ?? out.set(d, new Set()).get(d)!).add(p));
   let pending: number[] = [], group: number[] = [], prevPart = false;
   const lead: string[] = [];
-  for (const k of toks) {
+  for (let i = 0; i < toks.length; i++) {
+    const k = toks[i]!;
     if (k.days) {
       if (prevPart) group = [];
       pending.push(...k.days);
       prevPart = false;
     } else if (k.part) {
-      const ds = pending.length ? pending : prevPart ? group : [];
+      const leading = /^(?:mornings?|afternoons?|lunch|evenings?|nights?|after work)(?:\s*(?:,|and|&|\/)\s*(?:mornings?|afternoons?|lunch|evenings?|nights?|after work))?\s+on\s+/.test(t.slice(k.at));
+      const dayAhead = toks.slice(i + 1).some(x => x.days?.length);
+      if (pending.length && lead.length && (leading || dayAhead)) {
+        lead.forEach(p => give(pending, p));
+        pending = [];
+        group = [];
+        lead.length = 0;
+        if (k.refused) refusedLead.add(k.part);
+        else lead.push(k.part);
+        prevPart = true;
+        continue;
+      }
+      const ds = pending.length ? pending : prevPart && !leading ? group : [];
       if (ds.length) {
         group = ds; pending = [];
         if (k.refused) for (const d of ds) {
