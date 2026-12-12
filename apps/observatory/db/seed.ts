@@ -8,10 +8,11 @@ import {
 import { networkId, type AppId } from "../../../packages/platform/src/apps.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { applySchema, DEV_PG_URL, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { isLocalDatabaseUrl } from "../../../packages/db/local-database-url.ts";
 import { pgArray, rowsFromDataset, rowsFromGame, writeRows, type NetworkRows } from "./writer.ts";
 
 export function isLocalUrl(url: string): boolean {
-  try { return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(url).hostname); } catch { return false; }
+  return isLocalDatabaseUrl(url);
 }
 
 function toDbVenueStatus(status: VenueStatus): string {
