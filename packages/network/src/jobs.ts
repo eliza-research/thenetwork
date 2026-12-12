@@ -153,23 +153,19 @@ function updatePosting(t: string): RegExpExecArray | undefined {
   return hasJobField ? update : undefined;
 }
 
-// A trailing "please don't" is a refusal, not a close.
-// CLOSE_POSTING's punctuation lookahead would otherwise match
-// "close my post, please don't" before the refusal and read back a
-// close the member just declined.
-const TRAILING_NEGATION =
-  /(?:^|[\s,;:.!?])(?:please\s+)?(?:don't|do not|never(?:\s+mind)?)(?:\s+(?:do|close|take\s+down|remove|cancel|delete)(?:\s+(?:it|that|this))?)?\s*[.!?]*$/i;
+const CLOSE_REFUSAL =
+  /\b(?:don'?t|do\s+not|never)(?:\s+(?:close|take\s+down|remove|cancel|delete)\b|(?:\s+do(?:\s+(?:it|that|this))?)?(?:[,\s]+(?:please|thanks|thank\s+you))?\s*[.!?]*\s*$)|\bnever\s*mind\b|\bkeep\s+(?:it|this|that|the\s+post)\s+open\b/i;
 
 function closePosting(t: string): RegExpExecArray | undefined {
   const close = CLOSE_POSTING.exec(t);
-  if (!close || TRAILING_NEGATION.test(t)) return undefined;
+  if (!close || CLOSE_REFUSAL.test(t)) return undefined;
   return close;
 }
 
 function filledPosting(t: string): RegExpExecArray | undefined {
   const filled = FILLED_POSTING.exec(t);
   if (!filled) return undefined;
-  if (TRAILING_NEGATION.test(t) || /\?\s*$/.test(t.trim()) || /\bkeep (?:it|this|that|the post) open\b/i.test(t)
+  if (CLOSE_REFUSAL.test(t) || /\?\s*$/.test(t.trim())
     || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
   return filled;
 }
@@ -409,7 +405,7 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
 export function postingReplyQualified(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
   const t = commandText(body).replace(/\s+/g, " ").trim();
   if (!draft.close && refusesDraftMode(t, draft)) return true;
-  if (draft.close && namedPostings(t, open).some(p => p.id !== draft.id)) return true;
+  if (draft.close && (CLOSE_REFUSAL.test(t) || namedPostings(t, open).some(p => p.id !== draft.id))) return true;
   let stripped = t.replace(BENIGN_POSTING_CONFIRM, " ");
   if (!draft.close) {
     stripped = stripped.replace(REFUSED_MODE, " ");
@@ -469,6 +465,7 @@ export function readPostingText(body: string, ctx: {
   const pending = !update && !close && !filled && !newPost ? ctx.draft : undefined;
   if (!update && !close && !filled && !newPost && !pending) return undefined;
 
+  if (pending?.close && CLOSE_REFUSAL.test(t)) return { text: POSTING_COPY.dropped, ready: false };
   if (close || filled || pending?.close) {
     const open = ctx.postings.filter(p => p.active);
     if (!open.length) return { text: POSTING_COPY.nothingToClose, ready: false };
