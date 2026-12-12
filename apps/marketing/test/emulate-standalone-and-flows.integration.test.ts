@@ -111,15 +111,21 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     const base = server.mockBaseUrl;
     if (!base) throw new Error("Missing embedded payout service");
     const claim = { ...payoutClaim("fiat_tremendous"), correlation: "fiat-task:failed" };
-    const failed = await fetch(`${base}/ops/tremendous/api/v2/orders`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ external_id: claim.correlation, amount_cents: claim.amountCents, force_fail: true }),
+    const transport = createEmulatedFiatPayoutTransport(base, async (input, init) => {
+      if (init?.method !== "POST") return fetch(input, init);
+      const order = JSON.parse(String(init.body));
+      const response = await fetch(input, { ...init, body: JSON.stringify({ ...order, force_fail: true }) });
+      expect(await response.clone().json()).toMatchObject({ order: { id: expect.any(String), status: "FAILED" } });
+      return response;
     });
-    const orderId: unknown = expect.any(String);
-    expect(await failed.json()).toMatchObject({ order: { id: orderId, status: "FAILED" } });
-    const transport = createEmulatedFiatPayoutTransport(base);
-    expect((await transport.dispatch(claim)).kind).toBe("no_effect");
+    expect(await transport.dispatch(claim)).toMatchObject({
+      kind: "no_effect",
+      externalRef: "rejected:fiat_tremendous:order_failed",
+    });
+    expect(await createEmulatedFiatPayoutTransport(base).dispatch(claim)).toMatchObject({
+      kind: "no_effect",
+      externalRef: "rejected:fiat_tremendous:http_409",
+    });
     expect(await transport.lookup(claim)).toEqual({ kind: "unknown" });
   });
 
