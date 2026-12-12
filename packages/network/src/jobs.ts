@@ -110,9 +110,11 @@ function payRange(text: string): [number, number] | undefined {
     const amounts = [hit[1]!, hit[2]!];
     if (!amounts.some(amount => /[$k]/i.test(amount))) continue;
     const sharedK = amounts.some(amount => /k$/i.test(amount.trim()));
-    const [low, high] = amounts.map(amount => {
-      const value = Number(amount.replace(/[$,\sk]/gi, ""));
-      return /k$/i.test(amount.trim()) || (sharedK && value < 1000 && !amount.includes(",")) ? value : value / 1000;
+    const values = amounts.map(amount => Number(amount.replace(/[$,\sk]/gi, "")));
+    const fullScale = values.some(value => value >= 10_000);
+    const [low, high] = amounts.map((amount, index) => {
+      const value = values[index]!;
+      return /k$/i.test(amount.trim()) || ((sharedK || fullScale) && value < 1000 && !amount.includes(",")) ? value : value / 1000;
     }) as [number, number];
     // spec/postingPolicy.md, "The low end of the pay range comes first"
     if (payRangeAllowed(low, high)) return [low, high];
