@@ -729,31 +729,68 @@ const TABLE_POSITION_STOP_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 function extractTableRefs(strippedSql: string): string[] {
-  const tokenRe = /\(|\),|\.|\b[a-z_][a-z0-9_]*\b/gi;
+  const tokenRe = /\(|\)|,|\.|\b[a-z_][a-z0-9_]*\b/gi;
   const tokens: string[] = [];
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(strippedSql)) !== null) tokens.push(m[0].toLowerCase());
   const refs: string[] = [];
-  let expectTable = false;
+  // One context per parenthesis depth. `inFrom` marks an active FROM table
+  // list at that depth, `expectTable` that the next identifier is a table
+  // reference, and `wasTablePosition` that a parenthesized group itself
+  // sits in table position. A comma only re-arms table expectation inside
+  // an active FROM list at its own depth, so select-list, IN-list, USING
+  // and function-argument commas never invent table references, while a
+  // table-list comma — including one inside a parenthesized table
+  // expression such as `(analytics.funnel_daily, members)`, whose comma
+  // sits one depth below the FROM keyword — always does.
+  const stack: { inFrom: boolean; expectTable: boolean; wasTablePosition: boolean }[] = [
+    { inFrom: false, expectTable: false, wasTablePosition: false },
+  ];
+  const ctx = () => stack[stack.length - 1]!;
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i]!;
+    if (tok === "(") {
+      const parent = ctx();
+      stack.push({ inFrom: parent.expectTable, expectTable: parent.expectTable, wasTablePosition: parent.expectTable });
+      continue;
+    }
+    if (tok === ")") {
+      const closed = stack.pop()!;
+      if (stack.length === 0) {
+        stack.push({ inFrom: false, expectTable: false, wasTablePosition: false });
+      } else if (closed.wasTablePosition) {
+        ctx().expectTable = false;
+      }
+      continue;
+    }
+    const c = ctx();
     if (tok === "from" || tok === "join") {
-      expectTable = true;
+      c.inFrom = true;
+      c.expectTable = true;
       continue;
     }
-    if (!expectTable) continue;
-    if (tok === "(") continue;
-    if (tok === "select" || tok === "with" || tok === ")" || tok === "," || TABLE_POSITION_STOP_WORDS.has(tok)) {
-      expectTable = false;
+    if (tok === ",") {
+      if (c.inFrom) c.expectTable = true;
       continue;
     }
+    if (tok === "select" || tok === "with") {
+      c.expectTable = false;
+      c.inFrom = false;
+      continue;
+    }
+    if (TABLE_POSITION_STOP_WORDS.has(tok)) {
+      c.expectTable = false;
+      if (tok !== "on" && tok !== "using") c.inFrom = false;
+      continue;
+    }
+    if (!c.expectTable) continue;
     let ref = tok;
     if (tokens[i + 1] === "." && tokens[i + 2] !== undefined && /^[a-z_]/.test(tokens[i + 2]!)) {
       ref = `${tok}.${tokens[i + 2]}`;
       i += 2;
     }
     refs.push(ref);
-    expectTable = false;
+    c.expectTable = false;
   }
   return refs;
 }
