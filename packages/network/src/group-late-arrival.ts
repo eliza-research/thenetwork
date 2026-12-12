@@ -48,6 +48,8 @@ function normalizeLateArrivalWords(body: string): string {
   return body.replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
+    .replace(/\bthree[-\s]quarters?(?:\s+of\s+an?)?(?=\s+(?:hours?|hrs?)\b)/gi, "0.75")
+    .replace(/\b(?:a\s+)?quarter(?:\s+of\s+an?)?(?=\s+(?:hours?|hrs?)\b)/gi, "0.25")
     .replace(/^late\s+by\s+/i, "running late by ");
 }
 
