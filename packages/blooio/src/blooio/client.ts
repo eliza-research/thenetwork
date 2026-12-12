@@ -6,6 +6,9 @@ import { RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } fro
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt, type SendRequest, type Transport } from "../types.ts";
 
 export const BLOOIO_API_BASE = "https://api.blooio.com/v4";
+// Provider replies are small JSON; cap the buffered body so an oversized or
+// hostile reply cannot grow unbounded in the shared backend.
+export const BLOOIO_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REAL_CLOCK = new RealClock();
 
