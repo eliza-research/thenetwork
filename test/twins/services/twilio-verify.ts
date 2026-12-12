@@ -1,4 +1,4 @@
-import { twilioVerify } from "../../../packages/mock-services/src/services/twilio-verify.ts";
+import { twilioPreflight, twilioVerify } from "../../../packages/mock-services/src/services/twilio-verify.ts";
 import type { TwilioVerificationRecord, TwilioVerifyState } from "../../../packages/mock-services/src/state.ts";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
@@ -97,8 +97,14 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
       };
     },
     handler: async ({ req, url, bodyText, namespace }) => {
-      const st = store.get(namespace);
       const auth = req.headers.get("authorization") ?? "";
+      const challenge = { "www-authenticate": 'Basic realm="Twilio API"' };
+      const service = /^\/v2\/Services\/(VA[A-Za-z0-9_-]+)$/.exec(url.pathname)?.[1];
+      if (req.method === "GET" && service) {
+        const result = twilioPreflight({ accountSid, authToken, serviceSid }, auth, { service });
+        return jsonResponse(result.body, result.status, result.status === 401 ? challenge : undefined);
+      }
+
       if (auth !== expectedBasic) {
         return jsonResponse(
           {
@@ -108,7 +114,7 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
             status: 401,
           },
           401,
-          { "www-authenticate": 'Basic realm="Twilio API"' },
+          challenge,
         );
       }
 
@@ -128,6 +134,7 @@ export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {})
         return jsonResponse({ code: 20001, message: "Expected application/x-www-form-urlencoded body", status: 400 }, 400);
       }
 
+      const st = store.get(namespace);
       const result = twilioVerify({
         state: st,
         accountSid,

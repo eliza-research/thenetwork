@@ -448,6 +448,21 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(await fetchMediaCapped(hosted.httpUrl, 1024, { PLATFORM_ENV: "staging" })).toBeUndefined();
   });
 
+  test("Twilio Verify preflight returns only the authenticated service binding", async () => {
+    const { accountSid, authToken, serviceSid, baseUrl } = fleet.twilioVerify;
+    const read = (sid: string, token: string) =>
+      fetch(`${baseUrl}/v2/Services/${sid}`, {
+        redirect: "error",
+        headers: { authorization: `Basic ${Buffer.from(`${accountSid}:${token}`).toString("base64")}` },
+      });
+    const response = await read(serviceSid, authToken);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sid: serviceSid, account_sid: accountSid });
+    expect((await read("VA_OTHER", authToken)).status).toBe(404);
+    expect((await read(serviceSid, "wrong")).status).toBe(401);
+    expect(fleet.twilioVerify.verifications()).toEqual([]);
+  });
+
   test("Twilio Verify v2 twin via TwilioVerifyProvider with TWILIO_VERIFY_BASE_URL: auth, 403/60204, 429, stateful check & cap", async () => {
     const env = { ...devEnv(), OTP_PROVIDER: "twilio" };
 

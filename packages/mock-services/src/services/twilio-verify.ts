@@ -58,6 +58,23 @@ function failure(status: number, code: number, message: string) {
   return { status, body: { code, status, message, more_info: `https://www.twilio.com/docs/errors/${code}` } };
 }
 
+export function twilioPreflight(
+  { accountSid, authToken, serviceSid }: Pick<TwilioVerifyState, "accountSid" | "authToken" | "serviceSid">,
+  authorization: string | null,
+  target: { account: string } | { service: string },
+) {
+  if (!accountSid || !/^AC[A-Za-z0-9_-]+$/.test(accountSid) || !authToken) return failure(401, 20003, "Authenticate");
+  if (authorization !== `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`) {
+    return failure(401, 20003, "Authenticate");
+  }
+  if ("account" in target) {
+    if (target.account !== accountSid) return failure(404, 20404, "Account not found");
+    return { status: 200, body: { sid: accountSid, status: "active" } };
+  }
+  if (target.service !== serviceSid) return failure(404, 20404, "Service not found");
+  return { status: 200, body: { sid: serviceSid, account_sid: accountSid } };
+}
+
 export function twilioVerify(request: VerifyRequest) {
   const { state, accountSid, serviceSid, nowMs, form } = request;
   const to = form.get("To")?.trim() ?? "";
