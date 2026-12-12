@@ -896,13 +896,18 @@ export class SelfEvolutionEngine {
     }
 
     const nowMs = this.clock.now();
+    // Non-finite telemetry is not evidence of health: every `NaN > threshold` comparison is
+    // false, so a broken metrics pipeline read as a clean window and advanced traffic.
+    const badRate = (v: number | undefined, limit: number) =>
+      v !== undefined && (!Number.isFinite(v) || v > limit);
     const unhealthy =
       telemetry.regressionDetected === true ||
+      !Number.isFinite(telemetry.invariantViolations) ||
       telemetry.invariantViolations > 0 ||
-      telemetry.errorRate > 0.02 ||
-      (telemetry.http429Rate !== undefined && telemetry.http429Rate > 0.05) ||
-      (telemetry.stopRate !== undefined && telemetry.stopRate > 0.05) ||
-      (telemetry.heldForStaffRate !== undefined && telemetry.heldForStaffRate > 0.15);
+      badRate(telemetry.errorRate, 0.02) ||
+      badRate(telemetry.http429Rate, 0.05) ||
+      badRate(telemetry.stopRate, 0.05) ||
+      badRate(telemetry.heldForStaffRate, 0.15);
 
     if (unhealthy) {
       if (proposal.firstBreachAtMs === undefined) {
