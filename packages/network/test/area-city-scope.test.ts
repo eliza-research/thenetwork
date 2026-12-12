@@ -59,4 +59,13 @@ describe("extractTargetCity", () => {
     expect(extractTargetCity("I moved to Chicago, but I'm not moving to Austin.")).toBeUndefined();
     expect(extractProfile("I moved to Chicago, but I'm not moving to Austin.").targetCity).toBeUndefined();
   });
+
+  it("keeps hyphenated, St./Ft. and three-word city names whole", () => {
+    expect(extractTargetCity("I just moved to Winston-Salem")).toBe("Winston-Salem");
+    expect(extractTargetCity("I just moved to St. Louis")).toBe("St. Louis");
+    expect(extractTargetCity("I just moved to Salt Lake City")).toBe("Salt Lake City");
+    expect(extractTargetCity("I just moved to Ft. Worth")).toBe("Ft. Worth");
+    expect(extractTargetCity("I just moved to Austin")).toBe("Austin");
+    expect(extractTargetCity("I just moved to Austin123")).toBeUndefined();
+  });
 });
