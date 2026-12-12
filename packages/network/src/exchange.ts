@@ -71,7 +71,7 @@ export function newExchangeRef(): string {
 }
 
 export function canonicalExchangeRef(raw: string): string | undefined {
-  const upper = raw.trim().toUpperCase();
+  const upper = raw.trim().toUpperCase().replace(/^EX\s*-\s*/, "EX-").replace(/\s+/g, "");
   return EXCHANGE_REF_RE.test(upper) ? upper : undefined;
 }
 
