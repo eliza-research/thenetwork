@@ -48,6 +48,7 @@ export interface GigPostingDraft {
   rateUnit?: GigRateUnitSlug;
   rateMinCents?: number;
   rateMaxCents?: number;
+  rateConflict?: boolean;
   mode?: BusinessMode;
   area?: string;
   city?: City;
@@ -120,8 +121,9 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
 ];
 
 const GIG_INTENT_LEAD = String.raw`(?:(?:could|can|would)\s+you\s+(?:please\s+)?|(?:(?:i|we)\s+(?:want|need|would\s+like)\s+to|(?:i|we)'?d\s+like\s+to)\s+)`;
-const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
-const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
+const START_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}(?:post|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\n]*\\?)|(?:please\\s*,?\\s+)?(?:(?:post(?:ing)?|create)\\s+(?:a\\s+)?(?:new\\s+)?gig\\b(?![^.!?\\n]*\\?)|new\\s+gig\\b(?![^.!?\\n]*\\?)|gig\\s+post(?:ing)?\\s*:(?![^.!?\\n]*\\?)|(?:(?:i|we)\\s+(?:am\\s+|are\\s+)?|(?:i'm|we're)\\s+)?(?:need|looking\\s+for|seeking)\\s+(?:a|an|\\d+)\\s+(?:freelance\\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\\s+staff|assistant)\\b(?![^.!?\\n]*\\?)|hiring\\s+(?:a\\s+)?freelance\\b(?![^.!?\\n]*\\?)))`, "i");
+const CLOSE_GIG = new RegExp(`^\\s*(?:${GIG_INTENT_LEAD}|please\\s*,?\\s+)?(?:close|take\\s+down|remove|cancel|delete)\\s+(?:my|our|the)\\s+(.*?)\\bgig(?:\\s+post(?:ing)?)?\\b(?=\\s*,?\\s*[.!]?\\s*(?:(?:please|thanks|thank\\s+you)\\b\\s*)?[.!]*\\s*$)`, "i");
+const FILLED_GIG = /^\s*(?:(?:i|we)\s+)?(?:filled|hired\s+(?:someone\s+)?for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 
 export interface NaturalGigIntent {
   readonly side: "seeking" | "offering";
@@ -137,7 +139,7 @@ export interface NaturalGigIntent {
   readonly title?: string;
 }
 
-const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
+const NATURAL_GIG_SEEKER_RE = /\b(?:(?:i\s+)?(?:need|want|looking|trying|hoping)\s+to\s+(?:make|earn)\s+\$\s*\d+|(?:make|earn)\s+(?:some\s+)?(?:extra\s+)?(?:money|cash|income)\b[^.!?]{0,30}\b(?:weekend|week|gigs?|freelance|side|today|tomorrow)|(?:looking\s+for|need|want|find)\s+(?:me\s+)?(?:a\s+|an\s+|some\s+)?(?:paid\s+|side\s+|freelance\s+|local\s+)?gigs?\b|gig\s+work\b)/i;
 const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|videographer|tutor|handyman|designer|developer|barber|trainer|chef|dj|cleaner|mover|electrician|plumber|mechanic|coach|stylist|tailor|carpenter|painter)\s+(?:selling|offering|available\s+for|booking|taking\s+clients\s+for)\b|(?:selling|offering)\s+(?:portraits?|headshots?|photo\s*shoots?|tutoring|lessons?|handyman\s+services?|moving\s+help|web\s+design|cleaning\s+services?|local\s+services?)\b|available\s+for\s+(?:freelance|paid\s+gigs?|local\s+gigs?|portraits?|headshots?|photography|moving\s+help|handyman|tutoring)\b)/i;
 
 /**
@@ -168,13 +170,31 @@ export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefine
 
 export function isGigCommand(body: string): boolean {
   const t = body.replace(/[‘’]/g, "'");
-  return START_GIG.test(t) || CLOSE_GIG.test(t);
+  return START_GIG.test(t) || CLOSE_GIG.test(t) || gigFilledTarget(t) !== undefined;
 }
 
 export function gigCloseTarget(body: string): string | undefined {
   const t = body.replace(/[‘’]/g, "'");
   const hit = CLOSE_GIG.exec(t);
   return hit ? hit[1]!.trim() : undefined;
+}
+
+/**
+ * The gig a "filled" text names ("" for "filled it"), or undefined when the text is not a
+ * filled close. Mirrors jobs.ts filledPosting: a question, a keep-it-open qualifier, or a
+ * long-past fill ("last year") is not a close, and a negation never matches the anchor.
+ * A question is a filled statement whose first sentence ends with "?", so a self-correction
+ * ("I filled the mover gig? No, still looking") is not a close, while a question in a
+ * later sentence does not block the close.
+ */
+export function gigFilledTarget(body: string): string | undefined {
+  const t = body.replace(/[‘’]/g, "'");
+  const filled = FILLED_GIG.exec(t);
+  if (!filled) return undefined;
+  const firstStop = t.search(/[.!?]/);
+  if ((firstStop !== -1 && t[firstStop] === "?") || /\bkeep (?:it|this|that|the (?:post|gig)) open\b/i.test(t)
+    || /\b(?:last year|years? ago|months ago|last month)\b/i.test(t)) return undefined;
+  return filled[1]?.trim() ?? "";
 }
 
 const CLOSE_FILLER = new Set(["the", "one", "gig", "my", "our", "please", "thanks"]);
@@ -189,18 +209,20 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | undefined {
-  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|per\s+(hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
+  const range = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?\s*(?:(?:-|–|—|to)\s*\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|(?:per|a|an)\s+(hr|hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
   if (!range) return undefined;
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * 100);
-  const hi = Math.round(Number((range[2] ?? range[1]!).replaceAll(",", "")) * 100);
+  const hi = Math.round(Number((range[5] ?? range[1]!).replaceAll(",", "")) * 100);
   if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
-  const unitToken = (range[3] ?? range[4] ?? range[5] ?? "").toLowerCase();
-  const unit: GigRateUnitSlug = unitToken === "hr" || unitToken === "hour" || unitToken === "hourly"
-    ? "hourly"
-    : unitToken === "day" || unitToken === "daily"
-      ? "daily"
-      : "fixed";
+  const toUnit = (token: string | undefined): GigRateUnitSlug | undefined => {
+    const t = (token ?? "").toLowerCase();
+    return t === "hr" || t === "hour" || t === "hourly" ? "hourly" : t === "day" || t === "daily" ? "daily" : t ? "fixed" : undefined;
+  };
+  const firstUnit = toUnit(range[2] ?? range[3] ?? range[4]);
+  const secondUnit = toUnit(range[6] ?? range[7] ?? range[8]);
+  if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
+  const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? "fixed";
   return { unit, minCents: lo, maxCents: hi };
 }
 
@@ -208,7 +230,9 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
   const d: GigPostingDraft = {};
   const rate = parseRateCents(t);
-  if (rate) {
+  if (rate && "conflict" in rate) {
+    d.rateConflict = true;
+  } else if (rate) {
     d.rateUnit = rate.unit;
     d.rateMinCents = rate.minCents;
     d.rateMaxCents = rate.maxCents;
@@ -256,6 +280,13 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (raw.length >= 2) d.title = raw.toLowerCase();
   }
   return d;
+}
+
+export function gigRateInRange(d: Pick<GigPostingDraft, "rateUnit" | "rateMinCents" | "rateMaxCents">): boolean {
+  if (d.rateMinCents === undefined) return false;
+  const specUnit = RATE_UNIT_MAP[d.rateUnit ?? "fixed"];
+  return gigRateAllowed(specUnit, d.rateMinCents)
+    && gigRateAllowed(specUnit, d.rateMaxCents ?? d.rateMinCents);
 }
 
 export function gigProblem(p: GigPosting, now: number): string | undefined {

@@ -114,6 +114,8 @@
 {"text":"im a trans girl into girls and enbies 🏳️‍⚧️ 22-30 pls","expect":{"gender":"woman","seeks":["nonbinary","woman"],"ageRange":[22,30]}}
 {"text":"i'm nonbinary, looking for men only","expect":{"gender":"nonbinary","seeks":["man"]}}
 {"text":"female, looking for a male 35-50","expect":{"gender":"woman","seeks":["man"],"ageRange":[35,50]}}
+{"text":"I'm a female engineer looking for men","expect":{"gender":"woman","seeks":["man"]}}
+{"text":"I'm a male nurse","expect":{"gender":"man"}}
 {"text":"i'm a woman and i'm into everyone","expect":{"gender":"woman","seeks":["man","nonbinary","woman"]}}
 {"text":"im a woman, i date women","expect":{"gender":"woman","seeks":["woman"]}}
 {"text":"guy here, into women and nonbinary people","expect":{"gender":"man","seeks":["nonbinary","woman"]}}
@@ -170,6 +172,11 @@
 {"text":"I date in SF and NYC","expect":{"distance":{"mode":"multi","markets":["nyc","sf"]}}}
 {"text":"29F seeking M 30-40","expect":{"gender":"woman","seeks":["man"],"ageRange":[30,40]}}
 {"text":"32M seeking F 28-35","expect":{"gender":"man","seeks":["woman"],"ageRange":[28,35]}}
+{"text":"34M seeking 28F","expect":{"gender":"man"}}
+{"text":"27f looking for 30m","expect":{"gender":"woman"}}
+{"text":"29/f seeking 31/m","expect":{"gender":"woman"}}
+{"text":"38m, looking for a 33f","expect":{"gender":"man"}}
+{"text":"looking for 30F in Brooklyn","expect":{"gender":null}}
 {"text":"looking for F 28","expect":{"gender":null,"seeks":["woman"]}}
 {"text":"one hundred miles is my limit","expect":{"distance":{"mode":"radius","miles":100}}}
 {"text":"a hundred miles works for me","expect":{"distance":{"mode":"radius","miles":100}}}
@@ -189,3 +196,7 @@
 {"text":"nah anywhere in the city","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"not just the city","asked":"distance","expect":{"distance":null}}
 {"text":"not anywhere in my city","asked":"distance","expect":{"distance":null}}
+{"text":"34M want a 28F","expect":{"gender":"man"}}
+{"text":"34M seeking someone 28F","expect":{"gender":"man"}}
+{"text":"30f hoping to meet a 32m","expect":{"gender":"woman"}}
+{"text":"27f wanting a person 30m","expect":{"gender":"woman"}}

@@ -8,6 +8,7 @@ import {
 } from "../http-helpers.ts";
 import { getLayer2State, type SeedCity, type SeedJob } from "../seeds/index.ts";
 import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";
+import { ashbyJob, buildHnAlgoliaSearchPayload, greenhouseJob, leverPosting } from "./jobs-wire.ts";
 
 function matchesQuery(haystack: string, q: string): boolean {
   if (!q.trim()) return true;
@@ -113,6 +114,7 @@ const MCP_TOOLS = [
         excludedEmployers: { type: "array", items: { type: "string" } },
         systems: { type: "array", items: { type: "string" } },
         limit: { type: "number" },
+        page: { type: "number" },
       },
     },
   },
@@ -256,22 +258,23 @@ export async function handleJobsRequest(
           ? args.excludedEmployers.map((x) => String(x))
           : [];
         const systems = Array.isArray(args.systems) ? args.systems.map((x) => String(x)) : [];
-        const limit = numField(args, "limit", 20);
-        const page = Math.max(1, numField(args, "page", 1));
-        const matched = filterJobs(l2.jobs.values(), {
+        const limit = Math.max(1, Math.min(50, Math.floor(numField(args, "limit", 20))));
+        const page = Math.max(1, Math.floor(numField(args, "page", 1)));
+        const allMatched = filterJobs(l2.jobs.values(), {
           city,
           keywords,
           remote,
           excludedEmployers,
           systems,
-          limit: Math.max(1, Math.min(50, limit)),
-        }).map(formatMcpJob);
+        });
+        const offset = (page - 1) * limit;
+        const matched = allMatched.slice(offset, offset + limit).map(formatMcpJob);
 
         const payload = {
           results: matched,
           jobs: matched,
-          total: matched.length,
-          total_count: matched.length,
+          total: allMatched.length,
+          total_count: allMatched.length,
           page,
         };
         return {
@@ -437,35 +440,8 @@ export async function handleJobsRequest(
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "greenhouse" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const jobs = matched.map((j, idx) => {
-      const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
-      const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
-      const iso = new Date(j.postedAtMs).toISOString();
-      return {
-        id: numericId,
-        internal_job_id: numericId + 100_000,
-        title: j.title,
-        location: { name: j.location },
-        content: `<p>${j.description}</p>`,
-        absolute_url: j.url,
-        updated_at: iso,
-        first_published: iso,
-        language: "en",
-        departments: [{ name: j.team }],
-        company: j.company,
-        company_name: j.company,
-        data_compliance: [
-          {
-            type: "gdpr",
-            requires_consent: false,
-            requires_processing_consent: false,
-            requires_retention_consent: false,
-            retention_period: null,
-            demographic_data_consent_applies: false,
-          },
-        ],
-      };
-    });
+    const includeContent = url.searchParams.get("content") === "true";
+    const jobs = matched.map((job, index) => greenhouseJob(job, includeContent, index));
     return {
       service: "jobs",
       response: jsonResponse({ jobs, meta: { total: jobs.length } }),
@@ -515,30 +491,7 @@ export async function handleJobsRequest(
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "lever" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const postings = matched.map((j) => ({
-      id: j.id,
-      text: j.title,
-      categories: {
-        location: j.location,
-        allLocations: [j.location],
-        team: j.team,
-        commitment: "Full-time",
-      },
-      country: "US",
-      workplaceType: j.remote ? "remote" : "hybrid",
-      opening: `<p>${j.description}</p>`,
-      openingPlain: j.description,
-      description: `<p>${j.description}</p>`,
-      descriptionPlain: j.description,
-      descriptionBody: `<p>${j.description}</p>`,
-      descriptionBodyPlain: j.description,
-      additional: "",
-      additionalPlain: "",
-      lists: [{ text: "Requirements", content: `<li>${j.description}</li>` }],
-      hostedUrl: j.url,
-      applyUrl: `${j.url}/apply`,
-      createdAt: j.postedAtMs,
-    }));
+    const postings = matched.map((job) => leverPosting(job));
     return {
       service: "jobs",
       response: jsonResponse(postings),
@@ -585,46 +538,11 @@ export async function handleJobsRequest(
   const ashbyMatch = /^\/ats\/ashby\/posting-api\/job-board\/([^/]+)\/?$/.exec(path);
   if (ashbyMatch && method === "GET") {
     const slug = decodeURIComponent(ashbyMatch[1]!).toLowerCase();
-    const includeComp = url.searchParams.get("includeCompensation") !== "false";
+    const includeComp = url.searchParams.get("includeCompensation") === "true";
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "ashby" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
-    const jobs = matched.map((j) => ({
-      id: j.id,
-      title: j.title,
-      location: j.location,
-      department: j.team,
-      team: j.team,
-      employmentType: "FullTime",
-      workplaceType: j.remote ? "Remote" : "Hybrid",
-      isListed: true,
-      address: {
-        postalAddress: {
-          addressLocality: j.location,
-          addressCountry: "US",
-        },
-      },
-      secondaryLocations: [
-        {
-          location: j.location,
-          address: {
-            postalAddress: {
-              addressLocality: j.location,
-              addressCountry: "US",
-            },
-          },
-        },
-      ],
-      descriptionHtml: `<p>${j.description}</p>`,
-      descriptionPlain: j.description,
-      jobUrl: j.url,
-      applyUrl: `${j.url}/application`,
-      publishedAt: new Date(j.postedAtMs).toISOString(),
-      isRemote: j.remote,
-      ...(includeComp && j.compensation
-        ? { compensation: { compensationTierSummary: j.compensation } }
-        : {}),
-    }));
+    const jobs = matched.map((job) => ashbyJob(job, includeComp));
     return {
       service: "jobs",
       response: jsonResponse({ apiVersion: "1", jobs }),
@@ -1084,7 +1002,7 @@ export async function handleJobsRequest(
 
   if (path === "/jobs/hn/api/v1/comments" && method === "POST") {
     const body = await parseJsonBody(req);
-    const objectID = ctx.registry.nextId(ctx.state, "hn_cmt");
+    const objectID = String(44_000_000 + l2.hnComments.size);
     const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
     const city = (cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc");
     const threadKind = strField(body, "threadKind", "hiring") === "seeking" ? "seeking" : "hiring";
@@ -1113,7 +1031,7 @@ export async function handleJobsRequest(
     (path === "/jobs/hn/api/v1/search_by_date" || path === "/jobs/hn/api/v1/search") &&
     method === "GET"
   ) {
-    const payload = buildHnAlgoliaSearchPayload(ctx, url, 10);
+    const payload = buildHnAlgoliaSearchPayload([...l2.hnComments.values()], url);
     return {
       service: "jobs",
       response: jsonResponse(payload),
@@ -1123,202 +1041,4 @@ export async function handleJobsRequest(
   }
 
   return null;
-}
-
-function matchesHnNumericFilters(item: { createdAtMs: number; points: number }, rawFilters: string): boolean {
-  if (!rawFilters.trim()) return true;
-  const clauses = rawFilters.split(",").map((s) => s.trim()).filter(Boolean);
-  for (const clause of clauses) {
-    const m = /^(created_at_i|points)\s*(>=|<=|>|<|=)\s*(\d+(?:\.\d+)?)$/.exec(clause);
-    if (!m) continue;
-    const field = m[1]!;
-    const op = m[2]!;
-    const target = Number(m[3]!);
-    const val = field === "created_at_i" ? Math.floor(item.createdAtMs / 1000) : item.points;
-    if (op === ">" && !(val > target)) return false;
-    if (op === ">=" && !(val >= target)) return false;
-    if (op === "<" && !(val < target)) return false;
-    if (op === "<=" && !(val <= target)) return false;
-    if (op === "=" && !(val === target)) return false;
-  }
-  return true;
-}
-
-export function buildHnAlgoliaSearchPayload(
-  ctx: ServiceContext,
-  url: URL,
-  defaultLimit = 10,
-): {
-  hits: Array<Record<string, unknown>>;
-  nbHits: number;
-  page: number;
-  nbPages: number;
-  hitsPerPage: number;
-  exhaustiveNbHits: boolean;
-  exhaustiveTypo: boolean;
-  exhaustive: { nbHits: boolean; typo: boolean };
-  query: string;
-  params: string;
-  processingTimeMS: number;
-  serverTimeMS: number;
-  processingTimingsMS: Record<string, unknown>;
-} {
-  const l2 = getLayer2State(ctx.state);
-  const query = (url.searchParams.get("query") ?? "").trim();
-  const tagsParam = (url.searchParams.get("tags") ?? "").trim().toLowerCase();
-  const numericFilters = (url.searchParams.get("numericFilters") ?? "").trim();
-  const hitsPerPage = Math.max(
-    1,
-    Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? url.searchParams.get("limit") ?? defaultLimit) || defaultLimit),
-  );
-  const page = Math.max(0, Math.floor(Number(url.searchParams.get("page") ?? "0") || 0));
-  const qLower = query.toLowerCase();
-  const isByDate = url.pathname.includes("search_by_date");
-
-  const allComments = [...l2.hnComments.values()];
-
-  // Check if tags explicitly requests stories (e.g. tags=story or tags=(story,ask_hn)) without comment
-  const wantsStoryOnly =
-    tagsParam.length > 0 &&
-    tagsParam.includes("story") &&
-    !tagsParam.includes("comment") &&
-    !/story_\d+/.test(tagsParam);
-
-  if (wantsStoryOnly) {
-    const storiesById = new Map<
-      number,
-      { storyId: number; storyTitle: string; threadKind: "hiring" | "seeking"; createdAtMs: number; points: number; count: number }
-    >();
-    for (const c of allComments) {
-      const prev = storiesById.get(c.storyId);
-      if (!prev) {
-        storiesById.set(c.storyId, {
-          storyId: c.storyId,
-          storyTitle: c.storyTitle,
-          threadKind: c.threadKind,
-          createdAtMs: c.createdAtMs,
-          points: Math.max(100, c.points * 10),
-          count: 1,
-        });
-      } else {
-        prev.count += 1;
-        if (c.createdAtMs > prev.createdAtMs) prev.createdAtMs = c.createdAtMs;
-      }
-    }
-    let stories = [...storiesById.values()].filter((s) => matchesHnNumericFilters(s, numericFilters));
-    if (qLower) {
-      const qTokens = qLower
-        .split(/[\s,]+/)
-        .filter((t) => t.length >= 2 && t !== "or" && t !== "and");
-      const filteredStories = stories.filter((s) =>
-        qTokens.length === 0 ? true : qTokens.some((tok) => s.storyTitle.toLowerCase().includes(tok)),
-      );
-      if (filteredStories.length > 0) stories = filteredStories;
-    }
-    stories.sort((a, b) => (isByDate ? b.createdAtMs - a.createdAtMs : b.points - a.points));
-    const total = stories.length;
-    const slice = stories.slice(page * hitsPerPage, (page + 1) * hitsPerPage);
-    const hits = slice.map((s) => {
-      const iso = new Date(s.createdAtMs).toISOString();
-      return {
-        objectID: String(s.storyId),
-        story_id: s.storyId,
-        title: s.storyTitle,
-        author: "whoishiring",
-        url: `https://news.ycombinator.com/item?id=${s.storyId}`,
-        points: s.points,
-        num_comments: s.count,
-        created_at_i: Math.floor(s.createdAtMs / 1000),
-        created_at: iso,
-        updated_at: iso,
-        _tags: ["story", "ask_hn", "author_whoishiring", `story_${s.storyId}`],
-        _highlightResult: {
-          title: { value: s.storyTitle, matchLevel: "full", matchedWords: [] },
-          author: { value: "whoishiring", matchLevel: "none", matchedWords: [] },
-        },
-      };
-    });
-    return {
-      hits,
-      nbHits: total,
-      page,
-      nbPages: Math.max(1, Math.ceil(total / hitsPerPage)),
-      hitsPerPage,
-      exhaustiveNbHits: true,
-      exhaustiveTypo: true,
-      exhaustive: { nbHits: true, typo: true },
-      query,
-      params: url.search.replace(/^\?/, ""),
-      processingTimeMS: 1,
-      serverTimeMS: 1,
-      processingTimingsMS: { _request: { roundTrip: 1 }, fetch: { query: 1, scanning: 0, total: 1 }, total: 1 },
-    };
-  }
-
-  const storyTagMatch = /story_(\d+)/.exec(tagsParam);
-  const filterStoryId = storyTagMatch ? Number(storyTagMatch[1]) : null;
-  const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
-  const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
-  const tokens = qLower
-    .replace(/who(?:'s| is)? hiring|who wants to be hired/g, " ")
-    .split(/[\s,]+/)
-    .filter((t) => t.length >= 2 && t !== "or");
-
-  let pool = allComments.filter((c) => matchesHnNumericFilters(c, numericFilters));
-  if (filterStoryId !== null) {
-    pool = pool.filter((c) => c.storyId === filterStoryId);
-  } else if (wantsSeeking) {
-    pool = pool.filter((c) => c.threadKind === "seeking");
-  } else if (wantsHiring) {
-    pool = pool.filter((c) => c.threadKind === "hiring");
-  }
-  const matched = pool.filter((c) => {
-    if (tokens.length === 0) return true;
-    const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
-    return tokens.some((t) => hay.includes(t));
-  });
-  const chosenPool = matched.length > 0 ? matched : pool;
-  chosenPool.sort((a, b) => (isByDate ? b.createdAtMs - a.createdAtMs : b.points - a.points));
-  const total = chosenPool.length;
-  const chosen = chosenPool.slice(page * hitsPerPage, (page + 1) * hitsPerPage);
-  const hits = chosen.map((c) => {
-    const iso = new Date(c.createdAtMs).toISOString();
-    return {
-      objectID: c.objectID,
-      story_id: c.storyId,
-      story_title: c.storyTitle,
-      title: c.title,
-      author: c.author,
-      comment_text: c.commentText,
-      url: c.url,
-      points: c.points,
-      num_comments: 1,
-      children: [c.storyId],
-      created_at_i: Math.floor(c.createdAtMs / 1000),
-      created_at: iso,
-      updated_at: iso,
-      _tags: ["comment", `author_${c.author}`, `story_${c.storyId}`],
-      _highlightResult: {
-        author: { value: c.author, matchLevel: "none", matchedWords: [] },
-        title: { value: c.title, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
-        story_text: { value: c.commentText, matchLevel: "none", matchedWords: [], fullyHighlighted: false },
-        url: { value: c.url, matchLevel: "none", matchedWords: [] },
-      },
-    };
-  });
-  return {
-    hits,
-    nbHits: total,
-    page,
-    nbPages: Math.max(1, Math.ceil(total / hitsPerPage)),
-    hitsPerPage,
-    exhaustiveNbHits: true,
-    exhaustiveTypo: true,
-    exhaustive: { nbHits: true, typo: true },
-    query,
-    params: url.search.replace(/^\?/, ""),
-    processingTimeMS: 1,
-    serverTimeMS: 1,
-    processingTimingsMS: { _request: { roundTrip: 1 }, fetch: { query: 1, scanning: 0, total: 1 }, total: 1 },
-  };
 }

@@ -38,7 +38,7 @@ import { peonPack } from "../src/packs/business/index.ts";
 import { jobs } from "../src/packs/business/profile.ts";
 import { JOB_INTENT, T } from "../src/packs/business/schema.ts";
 import { businessSeatCapacity, businessSeats, seatFills, seatIdOf } from "../src/packs/business/seats.ts";
-import { slateCap } from "../src/packs/business/selection.ts";
+import { peonAllows, slateCap } from "../src/packs/business/selection.ts";
 import { baseMember, emptyInput } from "../src/testkit.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -184,5 +184,66 @@ describe("peonCapacity seat ledger, acceptance timestamps, remaining openings, a
     const job1 = jobs(w).find(j => j.id === seat1)!;
     expect(slateCap(w, job1)).toBe(1);
     expect(slateCap(w, job1, id => (id === seat1 ? 1 : 0))).toBe(0);
+  });
+
+  test("Hire weekly capacity counts recent proactive sends, not only this run", () => {
+    const now = Date.UTC(2026, 10, 16, 12);
+    const input: EngineInput = emptyInput(now);
+    input.members.push(baseMember("hm-cap", { state: "open" }), baseMember("cand-cap", { state: "open" }),
+      baseMember("other-1"), baseMember("other-2"), baseMember("other-3"));
+    const addFacet = (memberId: string, tags: string[], value: string) => {
+      input.facets.push({
+        id: `${memberId}:${input.facets.length}`, memberId, kind: "fact", value, tags,
+        scope: "shareable", confidence: 1, provenance: "said",
+      });
+    };
+    input.intents.push(
+      { id: "post-cap", memberId: "hm-cap", category: "professional", objective: "Hire SWE", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+    );
+    addFacet("hm-cap", [`${T.posting}post-cap`, `${T.openings}3`, `${T.family}software_engineer`, `${T.seniority}2`, `${T.mode}remote`], "3 openings");
+    addFacet("hm-cap", [`${T.company}acme`, T.verified], "Acme verified");
+    addFacet("cand-cap", [`${T.entity}candidate`, `${T.family}software_engineer`, `${T.seniority}2`], "candidate");
+    const projected = businessSeats(input);
+    const seat = seatIdOf("post-cap");
+    // Three role intros already sent this week: the Hire weekly capacity (3) is full.
+    for (let i = 0; i < 3; i++) {
+      projected.recentProposals.push({
+        id: `rp-cap-${i}`, kind: "intro", participants: [`other-${i + 1}`, "cand-cap"], alternates: [], objective: "Role intro",
+        city: "nyc", score: 0.5,
+        components: { fit: 0.5, mutualBenefit: 0.5, warmPath: 0, novelty: 0.5, timingFit: 0.5, activationCost: 0.2, interruptionCost: 0.2, load: 0, repetition: 0, socialRisk: 0, confidence: 0.8 },
+        exploration: false, explanations: {}, generator: "seed", createdAt: now - HOUR,
+      } as never);
+    }
+    const w = new World(projected, resolveConfig({ seed: 1 }), localEmbed, peonPack);
+    expect(w.get("cand-cap")?.recentProactive).toBe(3);
+    expect(slateCap(w, jobs(w).find(j => j.id === seat)!)).toBeGreaterThan(0);
+    const candidate = {
+      key: "hire-cap", kind: "intro", generator: "test", category: "professional",
+      participants: [seat, "cand-cap"], roles: {}, format: "async", objective: "Role intro",
+      channels: new Set<string>(), evidence: {}, fit: 0.5, benefit: {}, warm: 0, alternates: [],
+      exploration: false, safetyClass: "standard", timeSensitive: false, riskText: "", lane: "Hire",
+    } as never;
+    expect(peonAllows(w, candidate, () => 0)).toBe(false);
+  });
+
+  test("businessSeats copies the owner's reliability, quality, and vampire entries to the seat", () => {
+    const now = Date.UTC(2026, 10, 16, 12);
+    const input: EngineInput = emptyInput(now);
+    input.members.push(baseMember("hm-1"));
+    input.intents.push(
+      { id: "post-1", memberId: "hm-1", category: "professional", objective: "Hire SWE", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+    );
+    const reliability = { noShows: 3, completedSinceLastNoShow: 0, strikes: 9 };
+    const quality = { provenanceScore: 5, specificityScore: 10, hygieneScore: 15, completionScore: 5, voipOrPumping: true, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 0 };
+    const vampire = { pitchSignals90d: 9, distinctSelfPromoReports90d: 9 };
+    input.reliability = { "hm-1": reliability as never };
+    input.qualityByMember = { "hm-1": quality };
+    input.vampireByMember = { "hm-1": vampire as never };
+
+    const projected = businessSeats(input);
+    const seat = seatIdOf("post-1");
+    expect(projected.reliability?.[seat]).toEqual(reliability);
+    expect(projected.qualityByMember?.[seat]).toEqual(quality);
+    expect(projected.vampireByMember?.[seat]).toEqual(vampire);
   });
 });

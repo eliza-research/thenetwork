@@ -1842,8 +1842,9 @@ export async function runFiveCitySuite(
       // Verify teen brewery exclusion in meetingSpot across all 5 cities
       const citySeedVenues = ALL_SEED_VENUES.filter(v => v.city === city);
       const teenSpot = meetingSpot([], "social", ["food", "outdoors", "social"], true, city, { venues: citySeedVenues });
-      const teenSpotRec = citySeedVenues.find(v => v.id === teenSpot.venue.id);
+      const teenSpotRec = teenSpot ? citySeedVenues.find(v => v.id === teenSpot.venue.id) : undefined;
       if (
+        !teenSpot ||
         !teenSpotRec ||
         teenSpotRec.allAges !== true ||
         teenSpotRec.isAlcoholCentric === true ||

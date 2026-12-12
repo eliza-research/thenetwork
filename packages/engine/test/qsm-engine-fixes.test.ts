@@ -104,6 +104,35 @@ describe("QSM ported engine fixes", () => {
     expect(after.replaces).toContain("slop:dealbreaker:");
   });
 
+  test("cancelling every free slot still replaces the old slop:free: tags", () => {
+    let ob = extractSlopProfile(["free weekends"], undefined, { market: "nyc" });
+    expect(ob.free.length).toBeGreaterThan(0);
+    expect(slopOnboardTags(ob).tags.some(t => t.tag.startsWith("slop:free:"))).toBe(true);
+
+    ob = extractSlopProfile(["I work weekends"], ob, { market: "nyc" });
+    expect(ob.free).toEqual([]);
+    const after = slopOnboardTags(ob);
+    expect(after.tags.some(t => t.tag.startsWith("slop:free:"))).toBe(false);
+    expect(after.replaces).toContain("slop:free:");
+  });
+
+  test("correcting orientation or identity clears the stale seeks/trans tags", () => {
+    let ob = extractSlopProfile(["I'm a straight woman"], undefined, { market: "nyc" });
+    expect(slopOnboardTags(ob).tags.some(t => t.tag === "romance:seeks:man")).toBe(true);
+    ob = extractSlopProfile(["actually I'm bi"], ob, { market: "nyc" });
+    expect(ob.seeks).toBeUndefined();
+    const afterBi = slopOnboardTags(ob);
+    expect(afterBi.tags.some(t => t.tag.startsWith("romance:seeks:"))).toBe(false);
+    expect(afterBi.replaces).toContain("romance:seeks:");
+
+    let ob2 = extractSlopProfile(["I'm a trans woman"], undefined, { market: "nyc" });
+    expect(slopOnboardTags(ob2).tags.some(t => t.tag === "romance:trans:yes")).toBe(true);
+    ob2 = extractSlopProfile(["actually I'm genderqueer"], ob2, { market: "nyc" });
+    const afterGq = slopOnboardTags(ob2);
+    expect(afterGq.tags.some(t => t.tag.startsWith("romance:trans:"))).toBe(false);
+    expect(afterGq.replaces).toContain("romance:trans:");
+  });
+
   test("SD-063: recordProbeAnswer ends a 1-participant probe flow at revealed on yes", () => {
     const flow = attention.startProbeFlow({ id: "growth-1", participants: ["a"], roles: { a: "guest" } });
     const next = attention.recordProbeAnswer(flow, "a", true);

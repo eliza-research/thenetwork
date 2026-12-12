@@ -239,9 +239,10 @@ pure def lawCreatorProofRequiresLikenessRelease(
 
 ### Anti-fraud payout checks block VoIP, cap prepaid/MVNO and lifetime consumer bonuses, enforce W-9 over $500, and block duplicates or quarantined clusters
 
-An anti-fraud payout check requires `tier >= 1`, a positive payout amount, non-negative prior lifetime and annual totals, a non-VoIP phone line, at most 200 cents ($2) for prepaid or MVNO carriers, at most 2,000 cents ($20) cumulative lifetime consumer referral bonus for tiers below 4, a verified W-9 whenever cumulative annual worker payouts exceed 50,000 cents ($500), no duplicate media hash, and no Sybil cluster quarantine.
+An anti-fraud payout check requires `tier >= 2` (blocking Tier-0 signup and Tier-1 phone-verified-only cash payouts), a positive payout amount, non-negative prior lifetime and annual totals, a non-VoIP phone line, at most 200 cents ($2) for prepaid or MVNO carriers, at most 2,000 cents ($20) cumulative lifetime consumer referral bonus for tiers below 4, a verified W-9 whenever cumulative annual worker payouts exceed 50,000 cents ($500), no duplicate media hash, and no Sybil cluster quarantine.
 
 ```quint
+pure val minPayableVestingTier: int = 2
 pure val mvnoBonusCapCents: int = 200
 pure val consumerLifetimeBonusCapCents: int = 2000
 pure val w9AnnualThresholdCents: int = 50000
@@ -257,7 +258,7 @@ pure def antiFraudPayoutAllowed(
   mediaDuplicate: bool,
   clusterQuarantined: bool
 ): bool =
-  tier >= 1
+  tier >= minPayableVestingTier
     and amountCents > 0
     and priorLifetimeCents >= 0
     and annualWorkerCents >= 0
@@ -267,6 +268,21 @@ pure def antiFraudPayoutAllowed(
     and (annualWorkerCents + amountCents <= w9AnnualThresholdCents or hasW9)
     and not(mediaDuplicate)
     and not(clusterQuarantined)
+
+pure def lawTier0AndTier1NeverPaid(
+  tier: int,
+  amountCents: int,
+  isPrepaidOrMvno: bool,
+  isVoip: bool,
+  priorLifetimeCents: int,
+  annualWorkerCents: int,
+  hasW9: bool,
+  mediaDuplicate: bool,
+  clusterQuarantined: bool
+): bool =
+  (tier < minPayableVestingTier) implies not(antiFraudPayoutAllowed(
+    tier, amountCents, isPrepaidOrMvno, isVoip, priorLifetimeCents, annualWorkerCents, hasW9, mediaDuplicate, clusterQuarantined
+  ))
 
 pure def lawVoipNeverPaid(
   tier: int,
@@ -405,15 +421,45 @@ pure def lawBanditKillsHighCpaOrStopRate(
 
 ### Campaigns and arms compare the exact STOP rate with the ceiling
 
-After the sampling guard allows a decision, a STOP spike occurs when the share of contacted people or arm exposures with STOP exceeds the configured ceiling. Equality stays within the ceiling. Compare the counts before rounding the displayed rate.
+After the sampling guard allows a decision, a STOP spike occurs when the share of contacted people or arm exposures with STOP exceeds the configured ceiling. Equality stays within the ceiling. Compare the counts before rounding the displayed rate. For bandit arms, automatic STOP-rate halts require at least `banditMinStopSamples` (200) delivered contacts unless the statistical Wilson lower confidence bound already exceeds the ceiling.
 
 ```quint
+pure val banditMinStopSamples: int = 200
+pure val banditQ1Q2MaxCpaCents: int = 4500
+pure val banditSteadyStateMaxCpaCents: int = 2500
+
 pure def stopRateExceedsCeiling(contactedCount: int, stoppedCount: int, maxStopRateBps: int): bool =
   contactedCount > 0 and stoppedCount * 10000 > contactedCount * maxStopRateBps
 
 pure def lawStopRateAtCeilingDoesNotTrigger(contactedCount: int, stoppedCount: int, maxStopRateBps: int): bool =
   (stoppedCount * 10000 == contactedCount * maxStopRateBps) implies
     not(stopRateExceedsCeiling(contactedCount, stoppedCount, maxStopRateBps))
+
+pure def banditStopKillSampleReady(
+  contactedCount: int,
+  minStopSamples: int,
+  wilsonLcbExceedsCeiling: bool
+): bool =
+  contactedCount >= minStopSamples or wilsonLcbExceedsCeiling
+
+pure def banditStopKillTriggered(
+  contactedCount: int,
+  stoppedCount: int,
+  maxStopRateBps: int,
+  minStopSamples: int,
+  wilsonLcbExceedsCeiling: bool
+): bool =
+  contactedCount > 0
+    and banditStopKillSampleReady(contactedCount, minStopSamples, wilsonLcbExceedsCeiling)
+    and (wilsonLcbExceedsCeiling or stopRateExceedsCeiling(contactedCount, stoppedCount, maxStopRateBps))
+
+pure def lawSmallSampleNoiseDoesNotTriggerBanditStopKill(
+  contactedCount: int,
+  stoppedCount: int,
+  maxStopRateBps: int
+): bool =
+  (contactedCount < banditMinStopSamples) implies
+    not(banditStopKillTriggered(contactedCount, stoppedCount, maxStopRateBps, banditMinStopSamples, false))
 ```
 
 ## Story: Enforce agent subscription caps and the global STOP fence

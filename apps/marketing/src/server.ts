@@ -58,10 +58,11 @@ import {
   AgentLifecycleManager,
   DEFAULT_DAILY_COST_CAP_MICROS,
   DEFAULT_DAILY_TOKEN_CAP,
-  type CliProcessRunner,
+  type ApiProviderRunner,
 } from "./agent-lifecycle.ts";
 import {
   MarketingAnalyticsRuntime,
+  toCityLocalDayHour,
 } from "./analytics-bridge.ts";
 import {
   AntiFraudEngine,
@@ -382,7 +383,7 @@ export interface MarketingServerOptions {
   adAdapters?: AdAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
   discoveryFetch?: typeof fetch;
-  cliRunner?: CliProcessRunner;
+  apiRunner?: ApiProviderRunner;
   openGmailDraft?: typeof openGmailDraft;
   gmailAdapter?: GmailLocalAdapter;
   gmailSetup?: {
@@ -602,7 +603,7 @@ function escapeCsvCell(value: unknown): string {
       : typeof value === "string" || typeof value === "number" || typeof value === "boolean" || typeof value === "bigint"
         ? String(value)
         : JSON.stringify(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^(?:\s*[=+\-@]|[\t\r])/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
@@ -1513,8 +1514,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     env,
     bridge,
     trajectoryWriter: analytics.trajectoryWriter,
-    cliRunner: opts.cliRunner,
-    dryRun: opts.cliRunner ? false : undefined,
+    apiRunner: opts.apiRunner,
+    dryRun: opts.apiRunner ? false : undefined,
     dailyTokenCap,
     dailyCostCapMicros,
     onSafetyEvent: (kind) => analytics.recordSafetyEvent(kind),
@@ -3483,7 +3484,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               return jsonResponse({ ok: true, provider, processed: 0, eventType: "empty" });
             }
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             let processed = 0;
             let ignoredCount = 0;
             let lastEventType = "delivered";
@@ -3826,6 +3826,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 });
               }
 
+              const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, resolvedCity);
               analytics.ingestOutreachTelemetry(
                 {
                   occurredAt: nowMs,
@@ -3833,8 +3834,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   city: resolvedCity,
                   channel: "email",
                   campaignId: resolvedCampaignId,
-                  localDayOfWeek: d.getUTCDay(),
-                  localHour: d.getUTCHours(),
+                  localDayOfWeek: dayOfWeek,
+                  localHour: hour,
                   sent: 0,
                   delivered: isDelivered ? 1 : 0,
                   clicked: isClick ? 1 : 0,
@@ -3975,7 +3976,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const isObjection = !isOoo && !isStop && classified.isObjection;
             const isPositive = !isOoo && !isStop && (classified.isPositive || isInvitationAccepted);
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             const hasValidHandle =
               normalizedHandle.length > 0 && normalizedHandle.toLowerCase() !== "unknown";
             const qualifiedHash = hasValidHandle
@@ -4252,13 +4252,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               intakeRecorded = Boolean(scored?.candidate);
             }
 
+            const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, socialCity);
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
               appId: socialAppId,
               city: socialCity,
               channel: platform,
-              localDayOfWeek: d.getUTCDay(),
-              localHour: d.getUTCHours(),
+              localDayOfWeek: dayOfWeek,
+              localHour: hour,
               sent: 0,
               delivered: 0,
               clicked: 0,
@@ -4861,7 +4862,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 eventType.includes("stop") ||
                 eventType.includes("opt_out"));
             const nowMs = clock.now();
-            const d = new Date(nowMs);
             let platformSuppression: string | null = null;
             if ((isStop || isMinorSignal) && normalizedFrom) {
               const keyedPhoneHash = keyedContactHash("phone", normalizedFrom, env);
@@ -4929,13 +4929,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 existing: null,
               });
             }
+            const smsCity = typeof dataObj.city === "string" ? dataObj.city : "nyc";
+            const { dayOfWeek, hour } = toCityLocalDayHour(nowMs, smsCity);
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
               appId: "ntwrk",
-              city: typeof dataObj.city === "string" ? dataObj.city : "nyc",
+              city: smsCity,
               channel: "sms_opted_in",
-              localDayOfWeek: d.getUTCDay(),
-              localHour: d.getUTCHours(),
+              localDayOfWeek: dayOfWeek,
+              localHour: hour,
               sent: 0,
               delivered: eventType.includes("deliver") ? 1 : 0,
               clicked: 0,
@@ -6267,7 +6269,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             dailyCapCents: parsedBody.dailyCapCents,
             maxTaskCents: parsedBody.maxTaskCents,
             env,
-            preserveCliDefaults: Boolean(opts.cliRunner),
           });
           if (parsedBody.riskDial !== undefined || parsedBody.billingArmed !== undefined) {
             seeded.campaign = await opts.store.setRiskDial(
@@ -7685,7 +7686,36 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ deals });
         }
         if (method === "POST" && (path === "/api/bd" || path === "/api/bd-deals")) {
-          const body = parseCreateBdDeal(await readJsonBody(request));
+          const parsed = parseCreateBdDeal(await readJsonBody(request));
+          // Provenance fields are earned through their own endpoints
+          // (callback / contract / stage), exactly as parseBdUpdate
+          // refuses them on PATCH: a create must not be able to claim
+          // a live, verified, contracted state it never went through.
+          const body = {
+            ...parsed,
+            stage: "prospect" as const,
+            phoneCallbackVerified: false,
+            contractHash: null,
+            qrBatchId: null,
+          };
+          const boundsCheck = bdEngine.validateDealBoundsForWrite({
+            offeredCents: body.offeredCents ?? 0,
+            phoneCallbackVerified: body.phoneCallbackVerified,
+            contractHash: body.contractHash,
+            stage: body.stage,
+            qrBatchId: body.qrBatchId,
+          });
+          if (!boundsCheck.allowed) {
+            return jsonResponse(
+              {
+                ok: false,
+                error: boundsCheck.reason ?? "BD deal exceeds max venue offer policy cap.",
+                code: "BD_OFFER_CAP_EXCEEDED",
+                bounds: boundsCheck,
+              },
+              403,
+            );
+          }
           const deal = await opts.store.createBdDeal(body);
           eventHub.publish("bd_deal", { action: "created", id: deal.id });
           return jsonResponse({ deal }, 201);

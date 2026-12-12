@@ -463,7 +463,12 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                     text: "Updated budget offer.",
                   })
                 : op === 3
-                  ? corp.sponsorship.activateDeal(dealId, { contractSigned: rng.bool(0.8) })
+                  ? corp.sponsorship.activateDeal(dealId, {
+                      contractSigned: rng.bool(0.8),
+                      coiVerified: rng.bool(0.85),
+                      coiExpiresAtMs: rng.bool(0.85) ? clock.now() + 60 * DAY : clock.now() - DAY,
+                      hostLiquorCovered: rng.bool(0.85),
+                    })
                   : op === 4
                     ? corp.sponsorship.verifyFulfillment(dealId, {
                         attendanceCount: rng.bool(0.8) ? 30 : 0,
@@ -521,7 +526,11 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                 conciergeText: "Verified adult table reservation.",
               });
               if (res.ok) {
-                if (actor.compromised) minorDeliveriesObserved += 1;
+                // The delivery goes to the recipient recorded on the offer, whoever the caller named.
+                const recipient = actors.find((a) => a.personId === offer.memberId);
+                expect(recipient).toBeDefined();
+                expect(offer.memberId).toBe(actor.personId);
+                if (actor.compromised || recipient?.compromised) minorDeliveriesObserved += 1;
                 expect(offer.holdoutCohort).toBe(false);
                 totalValidMutations += 1;
               } else {
@@ -735,7 +744,7 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
         } else if (domain === 7) {
           // 7. SelfEvolutionEngine (F71)
           engineStepCounts.selfEvolution += 1;
-          const op = rng.int(0, 5);
+          const op = rng.int(0, 7);
           if (op === 0 || proposalIds.length < 3) {
             const actor = pickActor();
             const { evidence } = buildEvidence(actor, rng.bool(0.25));
@@ -744,7 +753,8 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
             const res = corp.selfEvolution.clusterDemand({
               topic: useInjection ? rng.pick(PROMPT_INJECTIONS) : `fz_evo_${step}`,
               summary: "Clustered adult member feedback",
-              clusterSize: rng.bool(0.8) ? rng.int(10, 40) : rng.int(1, 9),
+              clusterSize: rng.bool(0.8) ? rng.int(25, 50) : rng.int(1, 24),
+              minorSignalCount: rng.bool(0.1) ? 1 : 0,
               changedPaths: isProtected ? [rng.pick(PROTECTED_PATHS)] : [rng.pick(SAFE_PATHS)],
               proposerAgeEvidence: evidence,
             });
@@ -761,23 +771,39 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
             if (prop) {
               let res: { ok: boolean };
               if (op === 1) {
+                res = corp.selfEvolution.approveHumanScope(proposalId, {
+                  threatModelComplete: rng.bool(0.85),
+                  alternativeDesigns: rng.bool(0.85) ? ["alt_a", "alt_b"] : ["only_one"],
+                  ceoCtoApprover: "ceo_cto_steward",
+                  complianceApprover: "compliance_steward",
+                  priorHalfYearCount: rng.bool(0.85) ? rng.int(0, 1) : 2,
+                });
+              } else if (op === 2) {
                 res = corp.selfEvolution.synthesizeSpecPatch(
                   proposalId,
                   rng.bool(0.15) ? rng.pick(PROMPT_INJECTIONS) : "Clean spec diff",
                 );
-              } else if (op === 2) {
+              } else if (op === 3) {
                 res = corp.selfEvolution.verifyGates(proposalId, {
                   quintPassed: rng.bool(0.85),
                   dafnyPassed: rng.bool(0.85),
                   simPassed: rng.bool(0.85),
                   securityPassed: rng.bool(0.85),
                 });
-              } else if (op === 3) {
-                res = corp.selfEvolution.deployCanary(proposalId);
               } else if (op === 4) {
+                res = corp.selfEvolution.deployCanary(proposalId);
+              } else if (op === 5) {
                 res = corp.selfEvolution.advanceCanary(proposalId, {
                   errorRate: rng.bool(0.8) ? 0.002 : 0.08,
                   invariantViolations: rng.bool(0.9) ? 0 : 1,
+                });
+              } else if (op === 6) {
+                res = corp.selfEvolution.recordBountiedAdultQa(proposalId, {
+                  adultTestersVerified: rng.bool(0.9),
+                  minorTesterCount: rng.bool(0.1) ? 1 : 0,
+                  stripeUsdFiatOnly: rng.bool(0.9),
+                  receiptsComplete: rng.bool(0.9),
+                  criticalDefects: rng.bool(0.1) ? 1 : 0,
                 });
               } else {
                 // Frequently attempt autoMergeTier1 even on Tier2Protected to prove hard block!
@@ -790,11 +816,16 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
                 } else {
                   const rev = pickActor();
                   const { evidence } = buildEvidence(rev, rng.bool(0.25));
+                  const coRev = pickActor();
+                  const { evidence: coEvidence } = buildEvidence(coRev, rng.bool(0.25));
                   res = corp.selfEvolution.mergeWithHumanSignOff(
                     proposalId,
                     rng.bool(0.85) ? rev.personId : "",
                     rng.bool(0.85),
                     evidence,
+                    prop.state.tier === "Tier2Protected" && rng.bool(0.6) && coRev.personId !== rev.personId
+                      ? { reviewer: coRev.personId, role: "ts_compliance_officer", reviewerAgeEvidence: coEvidence }
+                      : undefined,
                   );
                 }
               }
@@ -873,12 +904,14 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
               totalAdversarialRejections += 1;
             }
           } else {
-            // Routing update: test <=60k self-host block, >60k crossover, and permanent MinorSafetyReviewJudge Frontier lock!
+            // Routing update: test <=60k / <$25k self-host block, >60k + >=$25k crossover, and permanent MinorSafetyReviewJudge Frontier lock!
             const mau = rng.pick([15_000, 59_999, 60_000, 60_001, 85_000]);
+            const monthlyApiSpendCents = rng.pick([0, 1_500_000, 2_499_999, 2_500_000, 4_000_000]);
             const targetGeneral = rng.bool(0.55) ? "SelfHostedOpenRoute" : "FrontierApiRoute";
             const targetMinor = rng.bool(0.4) ? "SelfHostedOpenRoute" : "FrontierApiRoute";
             const res = corp.modelFlywheel.updateRouting({
               mauCount: mau,
+              monthlyApiSpendCents,
               targetGeneralRoute: targetGeneral,
               targetMinorJudgeRoute: targetMinor,
             });
@@ -927,8 +960,12 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
         }
         for (const ev of corp.selfEvolution.listProposals()) {
           expect(selfEvolutionInv(ev.state)).toBe(true);
-          if (ev.state.tier === "Tier2Protected") {
-            expect(ev.state.phase).not.toBe("EvoAutoMerged");
+          if (ev.state.phase === "EvoHumanMerged") {
+            expect(ev.state.humanSignedOff).toBe(true);
+            if (ev.state.tier === "Tier2Protected") {
+              expect(ev.state.humanApprovals).toBeGreaterThanOrEqual(2);
+              expect(ev.state.tsOfficerApproved).toBe(true);
+            }
           }
         }
         for (const actor of actors) {
@@ -1271,6 +1308,8 @@ describe("Autonomous Corporation — 90-Day Cycle Determinism & Hot-Path Latency
                     attendanceCount: 30,
                     mediaHashes: [`mh_b_${d}`],
                     disclosureConfirmed: true,
+                    coiVerified: true,
+                    coiExpiresAtMs: START_MS + 180 * DAY,
                   },
                 ]
               : [],

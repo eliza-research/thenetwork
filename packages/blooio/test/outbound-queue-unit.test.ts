@@ -3,7 +3,7 @@ import { SimClock } from "../../core/src/clock.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { OutboundQueue, isAgentInitiated, recipientWindowHasher, type AppChecks, type MessageKind, type QueueOptions } from "../src/outbound-queue.ts";
 import { DryRunAdapter } from "../src/adapters/blooio-adapter.ts";
-import type { ChannelAdapter, SendRequest } from "../src/types.ts";
+import { ChannelSendError, type ChannelAdapter, type SendRequest } from "../src/types.ts";
 
 interface MockRow {
   id: string;
@@ -222,6 +222,25 @@ function makeMockSql(state: MockState): SQL {
         else { prev.unanswered += unanswered; prev.last_outbound_at = at; prev.reengagement_used ||= reeng; }
         return [];
       }
+      if (text.startsWith("update platform.outbound set status = ") && text.includes("in_doubt = in_doubt or")) {
+        const [status, note, error, , terminal, nextAt, , endedAt, updatedAt, , , id] =
+          vals as [string, string | null, string, boolean, boolean, Date, boolean, Date, Date, boolean, boolean, string];
+        const r = state.rows.get(id);
+        if (!r || r.status !== "sending") return [];
+        r.status = status;
+        r.note = note;
+        r.last_error = error;
+        if (terminal) {
+          r.ended_at = endedAt;
+          if (r.member_id === null) { r.to_address = null; r.body = null; }
+        } else {
+          r.next_attempt_at = nextAt;
+        }
+        r.updated_at = updatedAt;
+        r.lease_owner = null;
+        r.lease_until = null;
+        return [{ id: r.id }];
+      }
       if (text.startsWith("update platform.outbound set status = ") && text.includes("next_attempt_at =")) {
         const [status, nextAt, note, updatedAt, id] = vals as [string, Date, string, Date, string];
         const r = state.rows.get(id);
@@ -410,6 +429,53 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     await q.drain();
     expect(sent).toHaveLength(0);
     expect(state.rows.get("half-hour-quiet")?.status).toBe("deferred_quiet_hours");
+  });
+
+  test("a provider Retry-After past 15 minutes holds the row until its deadline, and one past the queue TTL expires it", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const start = clock.now();
+    const sent: SendRequest[] = [];
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) {
+        sent.push(req);
+        if (sent.filter(r => r.idempotencyKey === req.idempotencyKey).length === 1) {
+          const retryAfterMs = req.idempotencyKey === "tn:retry-2h" ? 2 * 60 * 60_000 : 4 * 24 * 60 * 60_000;
+          throw new ChannelSendError("rate limited", "retryable", 429, "rate_limited", retryAfterMs);
+        }
+        return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" };
+      },
+    };
+    const q = new OutboundQueue({
+      sql, clock, provider, line: LINE, app: "friends",
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+      checks: { live: () => true },
+    });
+    await q.enqueue(sql, [
+      { id: "retry-2h", to: "+12125550121", kind: "transactional", text: "Wait two hours.", timeZone: NY },
+      { id: "retry-past-ttl", to: "+12125550122", kind: "transactional", text: "Wait four days.", timeZone: NY },
+    ]);
+
+    await q.drain();
+    expect(sent).toHaveLength(2);
+    expect(state.rows.get("retry-2h")?.status).toBe("retry_scheduled");
+    expect(state.rows.get("retry-2h")?.attempts).toBe(1);
+    expect(state.rows.get("retry-2h")?.next_attempt_at.getTime()).toBe(start + 2 * 60 * 60_000);
+    expect(state.rows.get("retry-past-ttl")?.status).toBe("expired");
+    expect(state.rows.get("retry-past-ttl")?.ended_at?.getTime()).toBe(start);
+
+    clock.advance(15 * 60_000);
+    await q.drain();
+    expect(sent).toHaveLength(2);
+
+    clock.advance(105 * 60_000);
+    await q.drain();
+    expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:retry-2h", "tn:retry-past-ttl", "tn:retry-2h"]);
+    expect(state.rows.get("retry-2h")?.status).toBe("sent");
+    expect(state.rows.get("retry-past-ttl")?.status).toBe("expired");
   });
 
   test("DryRunAdapter masks recipient address and omits raw message text from logs", async () => {

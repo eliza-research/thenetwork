@@ -58,7 +58,7 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
   ) {
     return 1;
   }
-  const completed = Math.max(0, evidence.completed90d ?? evidence.completedSinceLastNoShow ?? 0);
+  const completed = Math.max(0, evidence.completed90d ?? 0, evidence.completedSinceLastNoShow ?? 0);
   const weightedAdverse =
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)
@@ -77,6 +77,15 @@ export function memberReliabilityMultiplier(evidence: ReliabilityEvidence | unde
   return Math.max(0.5, Math.min(1, score));
 }
 
+function priorNoShowStrikes(evidence: ReliabilityEvidence): number {
+  const other = Math.max(0, Math.round(evidence.lateCancels4h ?? 0)) * lateCancel4hStrikes
+    + Math.max(0, Math.round(evidence.lateCancels24h ?? 0)) * lateCancel24hStrikes
+    + Math.max(0, Math.round(evidence.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(evidence.lateArrivals ?? 0)) * rescheduleChurnStrikes
+    + Math.max(0, Math.round(evidence.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
+  return rawStrikes(evidence) - other;
+}
+
 export function reliabilityEvidenceMoreRestrictive(a: ReliabilityEvidence, b: ReliabilityEvidence): boolean {
   const aEffective = reliabilityEffectiveStrikes(rawStrikes(a), a.completedSinceLastNoShow);
   const bEffective = reliabilityEffectiveStrikes(rawStrikes(b), b.completedSinceLastNoShow);
@@ -89,7 +98,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     case "provisional_no_show":
       return {
         ...before,
-        strikes: strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
+        strikes: strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0,
         provisionalNoShow: true,
       };
@@ -99,13 +108,16 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
         noShows: (before.noShows ?? 0) + 1,
         strikes: before.provisionalNoShow
           ? strikes
-          : strikes + (strikes > 0 ? repeatNoShowStrikes : firstNoShowStrikes),
+          : strikes + (priorNoShowStrikes(before) >= firstNoShowStrikes ? repeatNoShowStrikes : firstNoShowStrikes),
         completedSinceLastNoShow: 0,
         provisionalNoShow: false,
       };
     case "reverse_provisional_no_show": {
       if (!before.provisionalNoShow) return before;
-      const reduced = strikes <= firstNoShowStrikes ? 0 : Math.max(0, strikes - repeatNoShowStrikes);
+      const charged = priorNoShowStrikes(before) >= firstNoShowStrikes + repeatNoShowStrikes
+          ? repeatNoShowStrikes
+        : firstNoShowStrikes;
+        const reduced = Math.max(0, strikes - charged);
       return { ...before, strikes: reduced, provisionalNoShow: false };
     }
     case "clean_attendance": {

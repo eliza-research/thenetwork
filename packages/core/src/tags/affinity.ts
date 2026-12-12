@@ -269,7 +269,9 @@ function checkDirectionalHardFilters(
           if (partnerHasServiceAnimal && (sid === "pet:no_pets" || edge.dst === "pet:no_pets")) continue;
           if (seekerHasServiceAnimal && (p.tagId === "pet:no_pets" || edge.dst === "pet:no_pets")) continue;
           const pIds = [p.tagId, ...ancestorsOf(p.tagId).map(a => a.tagId)];
-          if (!pIds.includes(edge.dst)) continue;
+          const generalPetAllergy = p.tagId === "pet:pet_allergy"
+            && (edge.dst === "pet:cat_allergy" || edge.dst === "pet:dog_allergy");
+          if (!pIds.includes(edge.dst) && !generalPetAllergy) continue;
           const pIsSelfAvoidanceTag = p.tagId.includes("no_") || p.tagId.includes("allergy");
           const sIsSelfAvoidanceTag = s.tagId.includes("no_") || s.tagId.includes("allergy");
           if (p.polarity === "avoids" && !pIsSelfAvoidanceTag) continue;
@@ -367,8 +369,9 @@ export function directedTagAffinityPm(
     // Check complementary edges
     for (const edge of complementsOf(sa.tagId)) {
       if (!edgeActiveInLane(edge.lanes, lane)) continue;
+      if (edge.srcPolarity && SEEK_POLARITIES.has(sa.polarity) && !SEEK_POLARITIES.has(edge.srcPolarity)) continue;
       for (const sb of b) {
-        if (tagSubsumes(edge.dst, sb.tagId) && edge.weightPm > bestCredit) {
+        if (tagSubsumes(edge.dst, sb.tagId) && !(edge.dstPolarity && SEEK_POLARITIES.has(sb.polarity) && !SEEK_POLARITIES.has(edge.dstPolarity)) && edge.weightPm > bestCredit) {
           bestCredit = edge.weightPm;
         }
       }

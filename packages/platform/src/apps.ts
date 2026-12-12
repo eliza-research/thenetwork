@@ -219,13 +219,13 @@ export function lookingForReading(text: string): LookingForReading {
   // "I work at a bank" describes the person, not what they want.
   const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
     .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
-    .replace(/ (?:(?:at|from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
+    .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
   const friends = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
+  const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| apart from| aside from| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
-  const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except)";
+  const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except|apart from|aside from)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
+  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|apart from|aside from|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
   const quit = "(?:done with|tired of|sick of|fed up with|burn(?:ed|t) out on|a break from)(?: the)?";
   const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
   const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";

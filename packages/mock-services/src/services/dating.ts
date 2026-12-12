@@ -329,11 +329,19 @@ export async function handleDatingRequest(
     let createdMatch: SeedDatingMatch | undefined;
     if (profile.mutualLike) {
       const existing = [...l2.datingMatches.values()].find(
-        (m) => m.app === app && m.profileId === profileId && !m.unmatched,
+        (m) => m.app === app && m.profileId === profileId && !m.unmatched && !isBumbleMatchExpired(m, nowMs),
       );
       if (existing) {
         createdMatch = existing;
       } else {
+        // The fresh match replaces any expired one for this profile: mark the
+        // expired match unmatched so the match list does not return it live
+        // ahead of the fresh match.
+        for (const m of l2.datingMatches.values()) {
+          if (m.app === app && m.profileId === profileId && !m.unmatched && isBumbleMatchExpired(m, nowMs)) {
+            l2.datingMatches.set(m.id, { ...m, unmatched: true });
+          }
+        }
         createdMatch = {
           id: ctx.registry.nextId(ctx.state, `match_${app.replace("-", "_")}`),
           app,

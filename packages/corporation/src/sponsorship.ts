@@ -1,12 +1,17 @@
 import { RealClock, type Clock } from "../../core/src/clock.ts";
 import {
+  attendeeLeadShareEligible,
   canActivateSponsorship,
   canCloseSponsorship,
   canCounterOfferSponsorship,
   canProposeSponsorship,
+  canRecordAttendeeLeadShareOptIn,
   canSettleSponsorship,
   canVerifyFulfillment,
+  coiValidForActivation,
+  directEventCogsForCents,
   enabled as sponsorshipEnabled,
+  eventDirectCogsPct,
   initial as initialSponsorshipDeal,
   inv as sponsorshipInv,
   minSponsorCohortK,
@@ -27,8 +32,13 @@ import {
   type CorpPaginationParams,
   type CorpRequestOptions,
 } from "./http.ts";
+import type { SponsorshipSettlementBookingRecord, TreasuryEngine } from "./treasury.ts";
 
 export {
+  attendeeLeadShareEligible,
+  coiValidForActivation,
+  directEventCogsForCents,
+  eventDirectCogsPct,
   minSponsorCohortK,
   sponsorshipInv,
   sponsorVenueCompliant,
@@ -116,6 +126,68 @@ export interface NegotiationMessage {
   atMs: number;
 }
 
+export interface CoiRecord {
+  verified: boolean;
+  expiresAtMs: number;
+  hostLiquorCovered: boolean;
+  policyId?: string;
+  verifiedAtMs: number;
+}
+
+export interface ActivateDealOptions {
+  contractSigned: boolean;
+  coiVerified: boolean;
+  coiExpiresAtMs: number;
+  hostLiquorCovered?: boolean;
+  coiPolicyId?: string;
+  escrowDepositedCents?: number;
+}
+
+export interface AttendeeRsvpLeadShareInput {
+  dealId: string;
+  attendeeId: string;
+  attendeeAge?: number;
+  ageEvidence?: AgeEvidence;
+  workEmail: string;
+  /** Strictly off by default; must be explicitly true for an adult attendee to share their work email with the sponsor. */
+  attendeeLeadShareOptIn?: boolean;
+}
+
+interface StoredAttendeeLeadShare {
+  attendeeId: string;
+  attendeeLeadShareOptIn: boolean;
+  workEmail: string;
+  recordedAtMs: number;
+  countedInSpec: boolean;
+}
+
+export interface SponsorLeadShareRecap {
+  dealId: string;
+  sponsorName: string;
+  eventName: string;
+  totalRsvps: number;
+  optedInCount: number;
+  optedInLeads: readonly { attendeeId: string; workEmail: string; optedInAtMs: number }[];
+  generatedAtMs: number;
+}
+
+export interface DealSettlementRecord {
+  stripeInvoiceId: string;
+  settledCents: number;
+  directEventCogsCents: number;
+  netMarginCents: number;
+  bookedToTreasury: boolean;
+  revenueLedgerEntryId?: string;
+  cogsLedgerEntryId?: string | null;
+  settledAtMs: number;
+}
+
+export interface SettleDealOptions {
+  stripeInvoiceId?: string;
+  treasury?: TreasuryEngine;
+  activeMau?: number;
+}
+
 export interface ManagedSponsorshipDeal {
   dealId: string;
   cohortId: string;
@@ -126,6 +198,10 @@ export interface ManagedSponsorshipDeal {
   escrowFunded: boolean;
   escrowDepositedCents: number;
   refundCents: number;
+  coi?: CoiRecord;
+  leadShareRsvpCount: number;
+  leadShareOptInCount: number;
+  settlement?: DealSettlementRecord;
   messages: NegotiationMessage[];
   proof?: {
     attendanceCount: number;
@@ -157,25 +233,40 @@ export interface SponsorshipEngineOptions {
   clock?: Clock;
   ageAuthority?: AgeAuthority;
   leakGuard?: LeakGuard;
+  treasury?: TreasuryEngine;
 }
 
 export class SponsorshipEngine {
   private readonly clock: Clock;
   private readonly ageAuthority: AgeAuthority;
   private readonly leakGuard: LeakGuard;
+  private readonly treasury?: TreasuryEngine;
   private readonly cohorts = new Map<string, SponsorCohortCard>();
   private readonly deals = new Map<string, ManagedSponsorshipDeal>();
+  private readonly attendeeLeadShares = new Map<string, Map<string, StoredAttendeeLeadShare>>();
   private seq = 0;
 
   constructor(opts: SponsorshipEngineOptions = {}) {
     this.clock = opts.clock ?? new RealClock();
     this.ageAuthority = opts.ageAuthority ?? new AgeAuthority({ clock: this.clock });
     this.leakGuard = opts.leakGuard ?? new LeakGuard({ canaryShapes: true });
+    this.treasury = opts.treasury;
   }
 
   private nextId(prefix: string): string {
     this.seq += 1;
     return `${prefix}_${this.seq}`;
+  }
+
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
   }
 
   verifyInvariants(): boolean {
@@ -200,11 +291,25 @@ export class SponsorshipEngine {
 
   getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
     const d = this.deals.get(dealId);
-    return d ? { ...d, state: { ...d.state }, messages: [...d.messages] } : undefined;
+    return d
+      ? {
+          ...d,
+          state: { ...d.state },
+          ...(d.coi ? { coi: { ...d.coi } } : {}),
+          ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
+          messages: [...d.messages],
+        }
+      : undefined;
   }
 
   listDeals(): ManagedSponsorshipDeal[] {
-    return [...this.deals.values()].map((d) => ({ ...d, state: { ...d.state }, messages: [...d.messages] }));
+    return [...this.deals.values()].map((d) => ({
+      ...d,
+      state: { ...d.state },
+      ...(d.coi ? { coi: { ...d.coi } } : {}),
+      ...(d.settlement ? { settlement: { ...d.settlement } } : {}),
+      messages: [...d.messages],
+    }));
   }
 
   createCohortCard(input: CreateCohortCardInput): SponsorshipResult<{ cohort: SponsorCohortCard }> {
@@ -425,9 +530,18 @@ export class SponsorshipEngine {
       };
     }
 
+    // Re-proposing an existing deal id would discard its escrow, negotiation and settlement record.
+    if (input.dealId !== undefined && this.deals.has(input.dealId)) {
+      return {
+        ok: false,
+        code: "DUPLICATE_DEAL_ID",
+        reason: `Sponsorship deal '${input.dealId}' already exists.`,
+      };
+    }
+
+    const dealId = input.dealId ?? this.nextFreeId("deal", (id) => this.deals.has(id));
     const nextState = stepSponsorship(initialSponsorshipDeal, ev);
     const nowMs = this.clock.now();
-    const dealId = input.dealId ?? this.nextId("deal");
     const deal: ManagedSponsorshipDeal = {
       dealId,
       cohortId: cohort.cohortId,
@@ -438,6 +552,8 @@ export class SponsorshipEngine {
       escrowFunded: false,
       escrowDepositedCents: 0,
       refundCents: 0,
+      leadShareRsvpCount: 0,
+      leadShareOptInCount: 0,
       messages: [
         {
           id: this.nextId("msg"),
@@ -535,18 +651,64 @@ export class SponsorshipEngine {
 
   activateDeal(
     dealId: string,
-    opts: { contractSigned: boolean; escrowDepositedCents?: number },
+    opts: ActivateDealOptions,
   ): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
     }
-    const ev: SponsorshipEvent = { type: "activateSponsorship", contractSigned: opts.contractSigned };
-    if (!canActivateSponsorship(deal.state, opts.contractSigned) || !sponsorshipEnabled(deal.state, ev)) {
+    const nowMs = this.clock.now();
+    const coiVerified = opts.coiVerified === true;
+    const coiExpiresAtMs = Number.isFinite(opts.coiExpiresAtMs) ? Math.trunc(opts.coiExpiresAtMs) : 0;
+    const hostLiquorCovered = opts.hostLiquorCovered === true;
+
+    if (!coiVerified || !Number.isSafeInteger(coiExpiresAtMs) || coiExpiresAtMs <= nowMs) {
+      return {
+        ok: false,
+        code: "COI_MISSING_OR_EXPIRED",
+        reason: `Sponsorship activation requires a verified CGL COI expiring after current Clock time (${nowMs}ms).`,
+      };
+    }
+
+    if (deal.state.category === "SponsorAlcoholRestricted" && !hostLiquorCovered) {
+      return {
+        ok: false,
+        code: "COI_HOST_LIQUOR_REQUIRED",
+        reason: "Alcohol-restricted venue sponsorships require verified Host Liquor Liability COI coverage.",
+      };
+    }
+
+    if (!coiValidForActivation(deal.state.category, coiVerified, coiExpiresAtMs, nowMs, hostLiquorCovered)) {
+      return {
+        ok: false,
+        code: "COI_MISSING_OR_EXPIRED",
+        reason: "Certificate of Insurance failed formal activation compliance check.",
+      };
+    }
+
+    const ev: SponsorshipEvent = {
+      type: "activateSponsorship",
+      contractSigned: opts.contractSigned,
+      coiVerified,
+      coiExpiresAtMs,
+      nowMs,
+      hostLiquorCovered,
+    };
+    if (
+      !canActivateSponsorship(
+        deal.state,
+        opts.contractSigned,
+        coiVerified,
+        coiExpiresAtMs,
+        nowMs,
+        hostLiquorCovered,
+      ) ||
+      !sponsorshipEnabled(deal.state, ev)
+    ) {
       return {
         ok: false,
         code: "ACTIVATION_BLOCKED",
-        reason: "Sponsorship activation requires SponsorProposed phase and signed contract.",
+        reason: "Sponsorship activation requires SponsorProposed phase, signed contract, and verified non-expired COI.",
       };
     }
     const deposit = Math.trunc(opts.escrowDepositedCents ?? deal.state.escrowCents);
@@ -561,8 +723,164 @@ export class SponsorshipEngine {
     deal.escrowFunded = true;
     deal.escrowDepositedCents = deposit;
     deal.refundCents = Math.max(0, deposit - deal.state.escrowCents);
-    deal.updatedAtMs = this.clock.now();
+    deal.coi = {
+      verified: true,
+      expiresAtMs: coiExpiresAtMs,
+      hostLiquorCovered,
+      ...(opts.coiPolicyId ? { policyId: opts.coiPolicyId } : {}),
+      verifiedAtMs: nowMs,
+    };
+    deal.updatedAtMs = nowMs;
     return { ok: true, deal: this.getDeal(dealId)! };
+  }
+
+  /**
+   * Record an attendee RSVP's explicit off-by-default sponsor lead-share preference.
+   * Minors and minor-accessible events are strictly barred; default-off attendees never leak PII.
+   */
+  recordAttendeeLeadShare(
+    input: AttendeeRsvpLeadShareInput,
+  ): SponsorshipResult<{ deal: ManagedSponsorshipDeal; optedIn: boolean }> {
+    const deal = this.deals.get(input.dealId);
+    if (!deal) {
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${input.dealId}'.` };
+    }
+    if (deal.state.phase !== "SponsorActive" && deal.state.phase !== "SponsorFulfilled") {
+      return {
+        ok: false,
+        code: "LEAD_SHARE_PHASE_INVALID",
+        reason: `Attendee lead-share preferences can only be recorded while deal is active or fulfilled (current: ${deal.state.phase}).`,
+      };
+    }
+
+    const attendeeId = input.attendeeId.trim();
+    if (!attendeeId) {
+      return { ok: false, code: "INVALID_ATTENDEE", reason: "attendeeId must be non-empty." };
+    }
+
+    const minAge = deal.state.category === "SponsorAlcoholRestricted" ? ALCOHOL_VENUE_MIN_AGE : ADULT_AGE;
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: attendeeId, ...(input.attendeeAge !== undefined ? { statedAge: input.attendeeAge } : {}) },
+      input.ageEvidence,
+      "Sponsor attendee lead-share",
+      minAge,
+    );
+    if (!ageCheck.ok) {
+      const code = ageCheck.code === "MINOR_EXCLUDED" ? "MINOR_LEAD_SHARE_PROHIBITED" : ageCheck.code;
+      return { ok: false, code, reason: ageCheck.reason };
+    }
+
+    const optedIn = input.attendeeLeadShareOptIn === true;
+    if (deal.state.hasMinorAttendees) {
+      return {
+        ok: false,
+        code: "MINOR_LEAD_SHARE_PROHIBITED",
+        reason: "Sponsor attendee lead-share is permanently disabled for any event with minor attendees.",
+      };
+    }
+
+    const workEmail = input.workEmail.trim();
+    if (optedIn && (!workEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail))) {
+      return {
+        ok: false,
+        code: "INVALID_WORK_EMAIL",
+        reason: "Explicit attendee lead-share opt-in requires a valid work email address.",
+      };
+    }
+
+    let dealMap = this.attendeeLeadShares.get(input.dealId);
+    if (!dealMap) {
+      dealMap = new Map<string, StoredAttendeeLeadShare>();
+      this.attendeeLeadShares.set(input.dealId, dealMap);
+    }
+
+    const existing = dealMap.get(attendeeId);
+    const nowMs = this.clock.now();
+
+    if (optedIn) {
+      if (!attendeeLeadShareEligible(deal.state.hasMinorAttendees, false, true)) {
+        return {
+          ok: false,
+          code: "LEAD_SHARE_INELIGIBLE",
+          reason: "Attendee is not eligible for sponsor lead sharing.",
+        };
+      }
+      if (!existing?.countedInSpec) {
+        const ev: SponsorshipEvent = {
+          type: "recordAttendeeLeadShareOptIn",
+          attendeeIsMinor: false,
+          attendeeLeadShareOptIn: true,
+        };
+        if (!canRecordAttendeeLeadShareOptIn(deal.state, false, true) || !sponsorshipEnabled(deal.state, ev)) {
+          return {
+            ok: false,
+            code: "LEAD_SHARE_OPT_IN_REJECTED",
+            reason: "Formal lead-share opt-in guard rejected this attendee.",
+          };
+        }
+        deal.state = stepSponsorship(deal.state, ev);
+      }
+      dealMap.set(attendeeId, {
+        attendeeId,
+        attendeeLeadShareOptIn: true,
+        workEmail,
+        recordedAtMs: nowMs,
+        countedInSpec: true,
+      });
+    } else {
+      dealMap.set(attendeeId, {
+        attendeeId,
+        attendeeLeadShareOptIn: false,
+        workEmail: "",
+        recordedAtMs: nowMs,
+        countedInSpec: existing?.countedInSpec ?? false,
+      });
+    }
+
+    deal.leadShareRsvpCount = dealMap.size;
+    let activeOptInCount = 0;
+    for (const rec of dealMap.values()) {
+      if (rec.attendeeLeadShareOptIn) activeOptInCount += 1;
+    }
+    deal.leadShareOptInCount = activeOptInCount;
+    deal.updatedAtMs = nowMs;
+    return { ok: true, deal: this.getDeal(input.dealId)!, optedIn };
+  }
+
+  /**
+   * Export sponsor recap containing ONLY verified adult attendees who explicitly toggled
+   * attendeeLeadShareOptIn === true. Attendees left default-off are never included.
+   */
+  exportOptInLeadShareRecap(dealId: string): SponsorshipResult<{ recap: SponsorLeadShareRecap }> {
+    const deal = this.deals.get(dealId);
+    if (!deal) {
+      return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
+    }
+    const dealMap = this.attendeeLeadShares.get(dealId);
+    const optedInLeads: { attendeeId: string; workEmail: string; optedInAtMs: number }[] = [];
+    if (dealMap && !deal.state.hasMinorAttendees) {
+      for (const rec of dealMap.values()) {
+        if (rec.attendeeLeadShareOptIn === true && rec.workEmail.length > 0) {
+          optedInLeads.push({
+            attendeeId: rec.attendeeId,
+            workEmail: rec.workEmail,
+            optedInAtMs: rec.recordedAtMs,
+          });
+        }
+      }
+    }
+    return {
+      ok: true,
+      recap: {
+        dealId: deal.dealId,
+        sponsorName: deal.sponsorName,
+        eventName: deal.eventName,
+        totalRsvps: dealMap?.size ?? 0,
+        optedInCount: optedInLeads.length,
+        optedInLeads,
+        generatedAtMs: this.clock.now(),
+      },
+    };
   }
 
   verifyFulfillment(
@@ -598,7 +916,17 @@ export class SponsorshipEngine {
     return { ok: true, deal: this.getDeal(dealId)! };
   }
 
-  settleDeal(dealId: string): SponsorshipResult<{ deal: ManagedSponsorshipDeal; settledCents: number; refundCents: number }> {
+  settleDeal(
+    dealId: string,
+    opts: SettleDealOptions = {},
+  ): SponsorshipResult<{
+    deal: ManagedSponsorshipDeal;
+    settledCents: number;
+    directEventCogsCents: number;
+    refundCents: number;
+    stripeInvoiceId: string;
+    treasuryBooking?: SponsorshipSettlementBookingRecord;
+  }> {
     const deal = this.deals.get(dealId);
     if (!deal) {
       return { ok: false, code: "DEAL_NOT_FOUND", reason: `Unknown deal '${dealId}'.` };
@@ -611,14 +939,59 @@ export class SponsorshipEngine {
         reason: "Escrow settlement requires verified fulfillment proof.",
       };
     }
+
+    const settledAmountCents = deal.state.escrowCents;
+    const directEventCogsCents = directEventCogsForCents(settledAmountCents);
+    const stripeInvoiceId = opts.stripeInvoiceId?.trim() || `inv_sp_${deal.dealId}`;
+    const targetTreasury = opts.treasury ?? this.treasury;
+
+    let treasuryBooking: SponsorshipSettlementBookingRecord | undefined;
+    if (targetTreasury) {
+      const bookingRes = targetTreasury.bookSponsorshipSettlement({
+        dealId: deal.dealId,
+        sponsorName: deal.sponsorName,
+        eventName: deal.eventName,
+        stripeInvoiceId,
+        settledCents: settledAmountCents,
+        directEventCogsCents,
+        activeMau: opts.activeMau,
+      });
+      if (!bookingRes.ok) {
+        return {
+          ok: false,
+          code: bookingRes.code,
+          reason: bookingRes.reason,
+        };
+      }
+      treasuryBooking = bookingRes.booking;
+    }
+
+    const nowMs = this.clock.now();
     deal.state = stepSponsorship(deal.state, ev);
     deal.refundCents = Math.max(0, deal.escrowDepositedCents - deal.state.settledCents);
-    deal.updatedAtMs = this.clock.now();
+    deal.settlement = {
+      stripeInvoiceId,
+      settledCents: deal.state.settledCents,
+      directEventCogsCents: deal.state.directEventCogsCents,
+      netMarginCents: deal.state.settledCents - deal.state.directEventCogsCents,
+      bookedToTreasury: Boolean(treasuryBooking),
+      ...(treasuryBooking
+        ? {
+            revenueLedgerEntryId: treasuryBooking.revenueLedgerEntryId,
+            cogsLedgerEntryId: treasuryBooking.cogsLedgerEntryId,
+          }
+        : {}),
+      settledAtMs: nowMs,
+    };
+    deal.updatedAtMs = nowMs;
     return {
       ok: true,
       deal: this.getDeal(dealId)!,
       settledCents: deal.state.settledCents,
+      directEventCogsCents: deal.state.directEventCogsCents,
       refundCents: deal.refundCents,
+      stripeInvoiceId,
+      ...(treasuryBooking ? { treasuryBooking } : {}),
     };
   }
 

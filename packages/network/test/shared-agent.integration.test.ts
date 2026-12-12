@@ -680,6 +680,30 @@ test("a Network member's delete or cancel text closes their own Local Exchange l
   expect(escaped).toBe(before);
 }, 60_000);
 
+test("a Network member's question that names a seat or swap word does not post a Local Exchange listing", async () => {
+  const phone = "+12125550363", before = escaped;
+  const say = async (id: string, text: string) => {
+    clock.advance(MINUTE);
+    const response = await post(turn(id, phone, text));
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
+  expect(await say("exchange-question-start", "hello")).toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  const joined = await say("exchange-question-join", "Tove, 32");
+  expect(joined).toMatchObject({ app: "ntwrk", reason: "joined" });
+  const person = (await service.accounts.personFor(phone))!;
+  const membership = (await service.people.getMembership(person.id, "ntwrk"))!;
+  await service.people.putMembership({ ...membership, profile: { ...membership.profile, lanesPreferences: { exchangeEnabled: true, publicTags: [] } } });
+  const listings = () => sql`select title from network.exchange_items where member_id=${joined.memberId} order by created_at`;
+  const questions = ["Can I bring a plus one?", "Where can I trade my old phone?", "Is there a way to swap apartments?", "What's the plus-one policy for dinners?", "Can I bring a plus one? Thanks!"];
+  for (const [i, text] of questions.entries()) expect((await say(`exchange-question-${i}`, text)).reason, text).not.toBe("exchange");
+  expect(await listings()).toEqual([]);
+  const posts = ["Does anyone want my spare ticket?", "Can you post this for me? Spare ticket to the Knicks game Friday, $80", "Anyone selling a road bike?"];
+  for (const [i, text] of posts.entries()) expect(await say(`exchange-question-post-${i}`, text), text).toMatchObject({ reason: "exchange", replies: [expect.stringMatching(/^Posted EX-/)] });
+  expect(await listings()).toEqual(posts.map(title => ({ title })));
+  expect(escaped).toBe(before);
+}, 60_000);
+
 // spec/soloConcierge.md, "Story: Get ideas for my own time"
 test("signed solo concierge offers current public listings without recruiting another member", async () => {
   await server.stop(true);
@@ -698,7 +722,7 @@ test("signed solo concierge offers current public listings without recruiting an
       if (!joined.ok) throw new Error("Concierge fixture join failed");
       const member = joined.membership.memberId;
       await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
-        values ('friends', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'matchable', 'said', 'confirmed', ${new Date(clock.now())})`;
+        values ('friends', ${`${member}:available`}, ${member}, 'availability_pattern', 'Saturday afternoon', '{afternoon:Sat}', 'agent_private', 'said', 'confirmed', ${new Date(clock.now())})`;
     }
 
     const listing = (guid: string, title: string, categories: string, from: string, to: string, location = "McCarren Park", coordinates = "40.7206,-73.9518") => ({
@@ -921,6 +945,21 @@ test("signed solo concierge fallback spot uses the city at the requested start",
     expect(currentAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
     expect(currentAnswer.replies[0]).not.toContain("NYC Parks");
     expect(currentAnswer.replies[0]).toContain("public spot to drop into");
+
+    const first = ALL_SEED_VENUES.find(venue => venue.city === "sf" && currentAnswer.replies[0].includes(venue.name));
+    if (!first) throw new Error("Expected a San Francisco fallback venue");
+    try {
+      await upsertVenue(sql, { ...first, status: "suspect_closed", closureReports: 1 });
+      await upsertVenue(sql, { ...first, id: "sf-no-hours", name: "Unverified Cafe", hours: [] });
+      const next = await post(turn("next-solo-events", current, "Find events", "friends"));
+      expect(next.status).toBe(200);
+      const reply = (await next.json()).replies[0];
+      expect(reply).toContain("public spot to drop into");
+      expect(reply).not.toContain(first.name);
+      expect(reply).not.toContain("Unverified Cafe");
+    } finally {
+      await sql`delete from platform.venues where id in (${first.id}, 'sf-no-hours')`;
+    }
 
     const outsideTrip = await post(turn("future-trip-named-solo-events", later, "Find events near SoMa today", "friends"));
     expect(outsideTrip.status).toBe(200);
@@ -1569,6 +1608,40 @@ test("UNSHARE takes a SHARE back, so a later grant read copies nothing", async (
   expect(read).toBe(0);
   expect(await copies()).toEqual([]);
   expect(await (await post(turn("unshare-unshare", phone, "unshare", "slop"))).json()).toEqual(unshared);
+  expect(escaped).toBe(before);
+}, 60_000);
+
+test("SHARE copies twenty new interests even when earlier source interests are already held", async () => {
+  const phone = "+17185550194", before = escaped;
+  const {joined} = await joinFriendsByText(phone, "sharelimit");
+  const friendsMember = joined.memberId as string;
+  const friendsRuntime = service.runtimeFor("friends")!;
+  for (let i = 0; i < 5; i++)
+    await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('friends', ${`${friendsMember}:held-${i}`}, ${friendsMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - (30 - i) * DAY)})`);
+  await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+    values ('friends', ${`${friendsMember}:rejected`}, ${friendsMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - 40 * DAY)})`);
+  for (let i = 0; i < 20; i++)
+    await friendsRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('friends', ${`${friendsMember}:new-${i}`}, ${friendsMember}, 'interest', ${`new interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
+  clock.advance(MINUTE);
+  expect((await post(turn("sharelimit-slop-start", phone, "slop.date", "slop"))).status).toBe(200);
+  clock.advance(MINUTE);
+  const slopJoin = await (await post(turn("sharelimit-slop-profile", phone, "Kit, 29", "slop"))).json() as any;
+  const slopMember = slopJoin.memberId as string;
+  const slopRuntime = service.runtimeFor("slop")!;
+  for (let i = 0; i < 5; i++)
+    await slopRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, status, valid_from)
+      values ('slop', ${`${slopMember}:held-${i}`}, ${slopMember}, 'interest', ${`held interest ${i}`}, '{}', 'matchable', 'said', 'confirmed', ${new Date(clock.now() - DAY)})`);
+  const rejectedId = `${slopMember}:share:${createHash("sha256").update(`${slopMember}\nrejected interest`).digest("hex").slice(0, 16)}`;
+  await slopRuntime.scoped(tx => tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, status, valid_from)
+    values ('slop', ${rejectedId}, ${slopMember}, 'interest', 'rejected interest', '{}', 'matchable', 'said', 'share_grant', 'rejected', ${new Date(clock.now() - DAY)})`);
+  clock.advance(MINUTE);
+  const shared = await (await post(turn("sharelimit-share", phone, "SHARE", "slop"))).json() as any;
+  expect(shared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember});
+  const copies = await slopRuntime.scoped(tx => tx<{ value: string }[]>`select value from network.facets where app_id='slop' and member_id=${slopMember} and source='share_grant' and status='confirmed' order by value`);
+  expect(copies).toHaveLength(20);
+  expect(copies.map(c => c.value)).not.toContain("rejected interest");
   expect(escaped).toBe(before);
 }, 60_000);
 

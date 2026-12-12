@@ -202,6 +202,51 @@ test("present-tense late statements reach the booked group", async () => {
   expect(lateNotices(world, mark)).toHaveLength(0);
 });
 
+test("spelled-out late amounts reach the booked group", async () => {
+  for (const body of [
+    "I'm running ten minutes late",
+    "I'll be twenty minutes late",
+    "I'm running fifteen minutes late",
+    "I'm running five minutes late",
+    "I'm running thirty minutes late",
+    "I'm running ten minutes behind",
+    "I'm late by ten minutes",
+    "I'm running two hours late",
+    "I'm running twenty-five minutes late",
+    "I'm running twenty five minutes late",
+    "I'm running one hour and thirty minutes late",
+    "I'll be two and a half hours late",
+    "I'm running ten minutes late, sorry",
+    "sorry, running late by twenty min",
+  ]) {
+    const { world, oppId, meetingAt } = await booked();
+    const mark = world.mark();
+    world.clock.set(meetingAt - HOUR);
+    await report(world, "unsigned:a:spelled", body);
+    expect(lateNotices(world, mark)).toHaveLength(0);
+    await expect(report(world, "signed:a:spelled", body)).resolves.toBe("handled");
+    const notices = lateNotices(world, mark);
+    expect(notices.map(notice => notice.to).sort(), body).toEqual(["b", "c"]);
+    expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
+  }
+
+  expect(parseLateArrivalReport("I'm running ten minutes late")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("I'll be twenty minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("I'm running twenty-five minutes late")).toEqual({ isLate: true, etaMinutes: 25 });
+  expect(parseLateArrivalReport("I'm running five minutes late")).toEqual({ isLate: true, etaMinutes: 5 });
+  expect(parseLateArrivalReport("I'm running two hours late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I'm running one hour and thirty minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I'll be two and a half hours late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I'm running thirteen minutes late")).toEqual({ isLate: true, etaMinutes: 13 });
+  expect(parseLateArrivalReport("I'll be nineteen minutes late")).toEqual({ isLate: true, etaMinutes: 19 });
+  expect(parseLateArrivalReport("I'm running twenty-one minutes late")).toEqual({ isLate: true, etaMinutes: 21 });
+  expect(parseLateArrivalReport("I'm running twenty one minutes late")).toEqual({ isLate: true, etaMinutes: 21 });
+  expect(parseLateArrivalReport("I'm running forty-two minutes late")).toEqual({ isLate: true, etaMinutes: 42 });
+  expect(parseLateArrivalReport("I'm running sixty minutes late")).toEqual({ isLate: true, etaMinutes: 60 });
+  expect(parseLateArrivalReport("I'm running ten meetings late")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("One meeting is late")).toEqual({ isLate: false });
+});
+
 test("late reports with a trailing apology reach the booked group", async () => {
   for (const body of [
     "I’m late, sorry",

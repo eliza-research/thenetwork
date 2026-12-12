@@ -50,6 +50,13 @@ export const gatheringLocalStart = (startsAt: Date, tz = "America/New_York"): st
 };
 
 function invitationCard(event: ReviewedInvite, id: string): string {
+  return attention.withPausePath(`The Network's monthly gathering is ${gatheringLocalStart(event.starts_at)} New York time at ${event.venue_name}. Reply with the first line below to reserve a place. Reply with the second line to also let staff consider you for a small conversation group.\n`
+    + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES\n`
+    + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES WITH GROUPING`);
+}
+
+/** The card queued before the grouping line was offered; admission still honors it for that transition. */
+function legacyInvitationCard(event: ReviewedInvite, id: string): string {
   return attention.withPausePath(`The Network's monthly gathering is ${gatheringLocalStart(event.starts_at)} New York time at ${event.venue_name}. Reply with the line below to reserve a place.\n`
     + `RSVP GATHERING ${gatheringRsvpReference(id)} ${event.revision} YES`);
 }
@@ -133,5 +140,5 @@ export async function gatheringInvitationAdmission(tx: SQL, app: AppInfo, runtim
     storedGatheringInviteRecipientCurrent(saved.state, memberId, now), now);
   const [message] = await tx`select id from network.messages where app_id=${app.id} and id=${row.id} and member_id=${memberId}
       and direction='outbound' and type='info' and not system and proactive and opportunity_id is null and body=${row.text}`;
-  return gatheringInvitationMayAdmit(currentReview, eligible, row.text === invitationCard(event, key.id), true, !!message) ? { ok: true } : refused;
+  return gatheringInvitationMayAdmit(currentReview, eligible, (row.text === invitationCard(event, key.id) || row.text === legacyInvitationCard(event, key.id)), true, !!message) ? { ok: true } : refused;
 }

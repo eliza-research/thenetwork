@@ -983,9 +983,14 @@ export async function syncVenueClosuresFromBridge(
     const signal = closureMap.get(key);
     if (!signal) continue;
     const tag = `[platform_venue_closure:${signal.status}:${signal.closureReports}]`;
-    const nextNotes = deal.notes?.includes(tag)
-      ? deal.notes
-      : [deal.notes, tag].filter(Boolean).join(" ");
+    const baseNotes = (deal.notes ?? "")
+      .replace(/\s*\[platform_venue_closure:[^\]]*\]/g, "")
+      .trimEnd();
+    const nextNotes = [baseNotes, tag].filter(Boolean).join(" ");
+    // Skip only when the notes already are exactly the normalised form, so
+    // notes that accumulated several tags under the old append-only
+    // behaviour still converge to the single current tag.
+    if (deal.notes === nextNotes && signal.status !== "closed_permanent") continue;
     await store.updateBdDeal(deal.id, {
       notes: nextNotes,
       ...(signal.status === "closed_permanent" ? { stage: "closed_lost" } : {}),
@@ -1089,6 +1094,15 @@ export interface DispatchDueMysteryAuditResult {
 
 const AUDIT_DUE_NOTE_RE = /\[audit_due:([^\]]+)\]/;
 const AUDIT_DISPATCHED_NOTE_RE = /\[audit_dispatched:([^\]]+)\]/;
+const MAX_DEAL_NOTES_CHARS = 2000;
+
+/** Append a machine marker to deal notes, truncating the free text so the marker itself always survives the notes cap. */
+function appendDealNoteMarker(notes: string | null | undefined, marker: string): string {
+  if (!notes) return marker;
+  const joined = `${notes} ${marker}`;
+  if (joined.length <= MAX_DEAL_NOTES_CHARS) return joined;
+  return `${notes.slice(0, MAX_DEAL_NOTES_CHARS - marker.length - 1)} ${marker}`;
+}
 
 export function extractDealAuditDueAt(
   deal: Pick<BdDeal, "notes"> & { readonly auditDueAt?: string | null },
@@ -1177,7 +1191,10 @@ export async function dispatchDueMysteryAudit(
     return { dispatched: false, reason: "audit_already_dispatched", auditDueAtIso: dueAtIso };
   }
   const dueMs = Date.parse(dueAtIso);
-  if (!input.force && Number.isFinite(dueMs) && clock.now() < dueMs) {
+  if (!input.force && !Number.isFinite(dueMs)) {
+    return { dispatched: false, reason: "audit_due_date_invalid", auditDueAtIso: dueAtIso };
+  }
+  if (!input.force && clock.now() < dueMs) {
     return { dispatched: false, reason: "audit_not_due_yet", auditDueAtIso: dueAtIso };
   }
   const batches = await input.store.listQrBatches({
@@ -1207,7 +1224,7 @@ export async function dispatchDueMysteryAudit(
   );
   if (auditDispatch.ok) {
     const marker = `[audit_dispatched:${new Date(clock.now()).toISOString()}]`;
-    const nextNotes = [input.deal.notes, marker].filter(Boolean).join(" ").slice(0, 2000);
+    const nextNotes = appendDealNoteMarker(input.deal.notes, marker);
     await input.store.updateBdDeal(input.deal.id, { notes: nextNotes });
   }
   return {
@@ -1226,27 +1243,36 @@ export async function dispatchDueBdAudits(input: {
   readonly city?: string;
   readonly campaignId?: string;
   readonly dryRun?: boolean;
-}): Promise<{ readonly checked: number; readonly dispatchedDealIds: readonly string[] }> {
+}): Promise<{
+  readonly checked: number;
+  readonly dispatchedDealIds: readonly string[];
+  readonly failedDealIds: readonly string[];
+}> {
   const deals = await input.store.listBdDeals({
     campaignId: input.campaignId,
     city: input.city,
     limit: 500,
   });
   const dispatchedDealIds: string[] = [];
+  const failedDealIds: string[] = [];
   for (const deal of deals) {
     if (deal.stage === "closed_lost" || deal.stage === "audited") continue;
-    const res = await dispatchDueMysteryAudit({
-      deal,
-      store: input.store,
-      paidAdapters: input.paidAdapters,
-      clock: input.clock,
-      dryRun: input.dryRun,
-    });
-    if (res.dispatched) {
-      dispatchedDealIds.push(deal.id);
+    try {
+      const res = await dispatchDueMysteryAudit({
+        deal,
+        store: input.store,
+        paidAdapters: input.paidAdapters,
+        clock: input.clock,
+        dryRun: input.dryRun,
+      });
+      if (res.dispatched) {
+        dispatchedDealIds.push(deal.id);
+      }
+    } catch {
+      failedDealIds.push(deal.id);
     }
   }
-  return { checked: deals.length, dispatchedDealIds };
+  return { checked: deals.length, dispatchedDealIds, failedDealIds };
 }
 
 export interface BringAFriendQrBatchInput {
@@ -1423,7 +1449,7 @@ export async function prepareBdKitShipment(
   const auditMarker = `[audit_due:${auditPayload.auditDueAtIso}]`;
   const nextNotes = input.deal.notes?.includes("[audit_due:")
     ? input.deal.notes.replace(AUDIT_DUE_NOTE_RE, auditMarker)
-    : [input.deal.notes, auditMarker].filter(Boolean).join(" ").slice(0, 2000);
+    : appendDealNoteMarker(input.deal.notes, auditMarker);
   const dealPatch = {
     qrBatchId: qrBatch.id,
     notes: nextNotes,
@@ -1679,6 +1705,17 @@ export async function dispatchBdEmail(
   });
 
   const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
+  const transportFailure = (
+    err: unknown,
+  ): {
+    ok: false;
+    mode?: string;
+    externalRef?: string | null;
+    threadId?: string | null;
+    data?: Record<string, unknown> | null;
+    reason: string;
+    error?: string;
+  } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) });
   let dispatchOk = false;
   let dispatchMode: string = mode;
   let externalRef: string | null = null;
@@ -1706,7 +1743,7 @@ export async function dispatchBdEmail(
       idempotencyKey: `bd:${input.deal.id}:${outreach.id}`,
       targetStopped: false,
       forceDryRun: input.forceDryRun,
-    });
+    }).catch(transportFailure);
     dispatchOk = res.ok;
     dispatchMode = res.mode ?? mode;
     externalRef = res.externalRef ?? res.threadId ?? null;
@@ -1780,7 +1817,7 @@ export async function dispatchBdEmail(
         ...(envelope ? { headers: envelope.headers } : {}),
       },
       paidCtx,
-    );
+    ).catch(transportFailure);
     dispatchOk = res.ok;
     dispatchMode = res.mode ?? mode;
     const maybeRef = res.externalRef ?? res.data?.id ?? res.data?.messageId ?? res.data?.draftId;

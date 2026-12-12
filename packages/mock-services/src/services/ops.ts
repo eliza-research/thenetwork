@@ -1,7 +1,7 @@
 import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
-import { jsonResponse, md5Hex, numField, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, md5Hex, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
-import type { MockServiceName, MockSessionState, RentAHumanBountyRecord } from "../state.ts";
+import type { MockServiceName, RentAHumanBountyRecord } from "../state.ts";
 import {
   dispatchRentAHumanWebhook,
   ensureSeededRentAHumanBounties,
@@ -42,371 +42,6 @@ function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
     lastModifiedIso: ctx.registry.clock.iso(),
   });
   return `${ctx.baseUrl}/s3/sim-media/${key}`;
-}
-
-interface CfRsaKeyEntry {
-  kid: string;
-  privateKey: CryptoKey;
-  publicJwk: JsonWebKey & { kid: string; alg: "RS256"; use: "sig" };
-  certPem: string;
-}
-
-interface CfAccessKeyring {
-  domain: string;
-  issuer: string;
-  aud: string;
-  keySeq: number;
-  keys: Map<string, CfRsaKeyEntry>;
-  currentKey: CfRsaKeyEntry;
-  rogueKey: CfRsaKeyEntry;
-}
-
-export interface MockCfAccessMintOptions {
-  email: string;
-  aud?: string | string[];
-  team?: string;
-  iss?: string;
-  expSec?: number;
-  iatSec?: number;
-  nbfSec?: number;
-  amr?: string[];
-  kid?: string;
-  forge?: boolean;
-  tamperSignature?: boolean;
-}
-
-const cfAccessKeyrings = new WeakMap<MockSessionState, CfAccessKeyring>();
-
-const b64urlEncode = (input: Uint8Array | string): string =>
-  Buffer.from(typeof input === "string" ? Buffer.from(input, "utf8") : input)
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
-
-function derLength(len: number): Uint8Array {
-  if (len < 0x80) return Uint8Array.from([len]);
-  const bytes: number[] = [];
-  let rem = len;
-  while (rem > 0) {
-    bytes.unshift(rem & 0xff);
-    rem >>= 8;
-  }
-  return Uint8Array.from([0x80 | bytes.length, ...bytes]);
-}
-
-function derTag(tag: number, content: Uint8Array): Uint8Array {
-  const len = derLength(content.byteLength);
-  const out = new Uint8Array(1 + len.byteLength + content.byteLength);
-  out[0] = tag;
-  out.set(len, 1);
-  out.set(content, 1 + len.byteLength);
-  return out;
-}
-
-function derConcat(...parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((sum, p) => sum + p.byteLength, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const p of parts) {
-    out.set(p, offset);
-    offset += p.byteLength;
-  }
-  return out;
-}
-
-function derSequence(...items: Uint8Array[]): Uint8Array {
-  return derTag(0x30, derConcat(...items));
-}
-
-function derInteger(bytes: Uint8Array): Uint8Array {
-  const needsPad = bytes.byteLength === 0 || (bytes[0]! & 0x80) !== 0;
-  const content = needsPad ? derConcat(Uint8Array.from([0x00]), bytes) : bytes;
-  return derTag(0x02, content);
-}
-
-function derBitString(bytes: Uint8Array): Uint8Array {
-  return derTag(0x03, derConcat(Uint8Array.from([0x00]), bytes));
-}
-
-function derUtcTime(date: Date): Uint8Array {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const s =
-    `${String(date.getUTCFullYear()).slice(-2)}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}` +
-    `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
-  return derTag(0x17, new TextEncoder().encode(s));
-}
-
-function derCommonName(cn: string): Uint8Array {
-  const oidCn = derTag(0x06, Uint8Array.from([0x55, 0x04, 0x03]));
-  const value = derTag(0x0c, new TextEncoder().encode(cn));
-  return derSequence(derTag(0x31, derSequence(oidCn, value)));
-}
-
-function derPositiveInt(n: number): Uint8Array {
-  const bytes: number[] = [];
-  let rem = Math.max(1, Math.floor(n));
-  while (rem > 0) {
-    bytes.unshift(rem & 0xff);
-    rem = Math.floor(rem / 256);
-  }
-  return derInteger(Uint8Array.from(bytes));
-}
-
-async function buildSelfSignedCertPem(
-  pair: CryptoKeyPair,
-  cn: string,
-  serialNum: number,
-  nowMs: number,
-): Promise<string> {
-  const spkiDer = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
-  const sha256WithRsaAlg = derSequence(
-    derTag(0x06, Uint8Array.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b])),
-    derTag(0x05, new Uint8Array(0)),
-  );
-  const version = derTag(0xa0, derInteger(Uint8Array.from([0x02])));
-  const serial = derPositiveInt(serialNum);
-  const name = derCommonName(cn);
-  const validity = derSequence(
-    derUtcTime(new Date(nowMs - 86_400_000)),
-    derUtcTime(new Date(nowMs + 365 * 86_400_000)),
-  );
-  const tbs = derSequence(version, serial, sha256WithRsaAlg, name, validity, name, spkiDer);
-  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new Uint8Array(tbs)));
-  const certDer = derSequence(tbs, sha256WithRsaAlg, derBitString(sig));
-  const b64 = Buffer.from(certDer).toString("base64");
-  const lines = b64.match(/.{1,64}/g) ?? [];
-  return `-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n-----END CERTIFICATE-----\n`;
-}
-
-async function generateCfRsaKeyEntry(
-  kid: string,
-  domain: string,
-  serialNum: number,
-  nowMs: number,
-): Promise<CfRsaKeyEntry> {
-  const pair = await crypto.subtle.generateKey(
-    {
-      name: "RSASSA-PKCS1-v1_5",
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: "SHA-256",
-    },
-    true,
-    ["sign", "verify"],
-  );
-  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-  const certPem = await buildSelfSignedCertPem(pair, domain, serialNum, nowMs);
-  return {
-    kid,
-    privateKey: pair.privateKey,
-    publicJwk: {
-      kty: jwk.kty,
-      n: jwk.n,
-      e: jwk.e,
-      kid,
-      alg: "RS256",
-      use: "sig",
-    },
-    certPem,
-  };
-}
-
-async function signCfRs256Jwt(
-  privateKey: CryptoKey,
-  kid: string,
-  claims: Record<string, unknown>,
-  tamperSignature = false,
-): Promise<string> {
-  const headerPart = b64urlEncode(JSON.stringify({ alg: "RS256", typ: "JWT", kid }));
-  const payloadPart = b64urlEncode(JSON.stringify(claims));
-  const signingInput = `${headerPart}.${payloadPart}`;
-  const sigBuf = new Uint8Array(
-    await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(signingInput)),
-  );
-  if (tamperSignature && sigBuf.byteLength > 0) {
-    sigBuf[0] = (sigBuf[0]! ^ 0xff) & 0xff;
-  }
-  return `${signingInput}.${b64urlEncode(sigBuf)}`;
-}
-
-function normalizeCfDomain(team?: string): string {
-  const raw = (team ?? "twin-team").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
-  if (!raw) return "twin-team.cloudflareaccess.com";
-  return raw.includes(".") ? raw : `${raw}.cloudflareaccess.com`;
-}
-
-async function ensureCfAccessKeyring(
-  state: MockSessionState,
-  nowMs: number,
-  team?: string,
-  aud?: string,
-): Promise<CfAccessKeyring> {
-  let ring = cfAccessKeyrings.get(state);
-  if (!ring) {
-    const domain = normalizeCfDomain(team);
-    const currentKey = await generateCfRsaKeyEntry("twin-cf-access-kid-1", domain, 1, nowMs);
-    const rogueKey = await generateCfRsaKeyEntry("twin-cf-access-rogue", domain, 9999, nowMs);
-    const keys = new Map<string, CfRsaKeyEntry>([[currentKey.kid, currentKey]]);
-    ring = {
-      domain,
-      issuer: `https://${domain}`,
-      aud: aud?.trim() || "twin-observatory-aud-tag",
-      keySeq: 2,
-      keys,
-      currentKey,
-      rogueKey,
-    };
-    cfAccessKeyrings.set(state, ring);
-  }
-  return ring;
-}
-
-export async function getCfAccessJwks(
-  state: MockSessionState,
-  nowMs: number,
-): Promise<{
-  keys: Array<JsonWebKey & { kid: string; alg: "RS256"; use: "sig" }>;
-  public_cert: { kid: string; cert: string };
-  public_certs: Array<{ kid: string; cert: string }>;
-}> {
-  const ring = await ensureCfAccessKeyring(state, nowMs);
-  const entries = [...ring.keys.values()];
-  return {
-    keys: entries.map((k) => k.publicJwk),
-    public_cert: { kid: ring.currentKey.kid, cert: ring.currentKey.certPem },
-    public_certs: entries.map((k) => ({ kid: k.kid, cert: k.certPem })),
-  };
-}
-
-export async function mintCfAccessJwt(
-  state: MockSessionState,
-  nowMs: number,
-  opts: MockCfAccessMintOptions,
-): Promise<{ token: string; kid: string; issuer: string; aud: string | string[]; email: string }> {
-  const ring = await ensureCfAccessKeyring(state, nowMs, opts.team, typeof opts.aud === "string" ? opts.aud : undefined);
-  const issuer = opts.iss ?? (opts.team ? `https://${normalizeCfDomain(opts.team)}` : ring.issuer);
-  const aud = opts.aud ?? [ring.aud];
-  const nowSec = Math.floor(nowMs / 1000);
-  const claims: Record<string, unknown> = {
-    aud,
-    email: opts.email,
-    iss: issuer,
-    iat: opts.iatSec ?? nowSec,
-    exp: opts.expSec ?? nowSec + 3600,
-    ...(opts.nbfSec !== undefined ? { nbf: opts.nbfSec } : {}),
-    amr: opts.amr ?? ["mfa", "pwd"],
-    type: "app",
-  };
-  const entry = opts.kid ? ring.keys.get(opts.kid) : ring.currentKey;
-  if (!entry && !opts.forge) {
-    throw new Error(`Unknown CF Access kid: ${opts.kid}`);
-  }
-  const targetKid = opts.kid ?? ring.currentKey.kid;
-  const signingKey = opts.forge ? ring.rogueKey.privateKey : entry!.privateKey;
-  const token = await signCfRs256Jwt(signingKey, targetKid, claims, Boolean(opts.tamperSignature));
-  return { token, kid: targetKid, issuer, aud, email: opts.email };
-}
-
-export async function rotateCfAccessKey(
-  state: MockSessionState,
-  nowMs: number,
-  opts: { keepPrevious?: boolean; team?: string } = {},
-): Promise<{ kid: string; kids: string[]; keyCount: number }> {
-  const ring = await ensureCfAccessKeyring(state, nowMs, opts.team);
-  const domain = opts.team ? normalizeCfDomain(opts.team) : ring.domain;
-  const nextKid = `twin-cf-access-kid-${ring.keySeq++}`;
-  const next = await generateCfRsaKeyEntry(nextKid, domain, ring.keySeq, nowMs);
-  if (opts.keepPrevious === false) ring.keys.clear();
-  ring.keys.set(next.kid, next);
-  ring.currentKey = next;
-  return { kid: next.kid, kids: [...ring.keys.keys()], keyCount: ring.keys.size };
-}
-
-export function summarizeCfAccessKeyring(state: MockSessionState): Record<string, unknown> {
-  const ring = cfAccessKeyrings.get(state);
-  if (!ring) {
-    return {
-      team: "twin-team",
-      aud: "twin-observatory-aud-tag",
-      issuer: "https://twin-team.cloudflareaccess.com",
-      activeKid: null,
-      keyCount: 0,
-      kids: [],
-    };
-  }
-  return {
-    team: ring.domain.replace(/\.cloudflareaccess\.com$/i, ""),
-    domain: ring.domain,
-    aud: ring.aud,
-    issuer: ring.issuer,
-    activeKid: ring.currentKey.kid,
-    keyCount: ring.keys.size,
-    kids: [...ring.keys.keys()],
-  };
-}
-
-export async function handleCfAccessControlRequest(
-  ctx: ServiceContext,
-  req: Request,
-  url: URL,
-): Promise<Response | null> {
-  const path = url.pathname.replace(/\/+$/, "") || "/";
-  const nowMs = ctx.registry.clock.now();
-  if (path === "/_mock/cf-access/config" && req.method === "POST") {
-    const body = await parseJsonBody(req);
-    const team = strField(body, "team") || undefined;
-    const aud = strField(body, "aud") || undefined;
-    const ring = await ensureCfAccessKeyring(ctx.state, nowMs, team, aud);
-    if (team) {
-      ring.domain = normalizeCfDomain(team);
-      ring.issuer = `https://${ring.domain}`;
-    }
-    if (aud) ring.aud = aud;
-    const iss = strField(body, "issuer") || strField(body, "iss");
-    if (iss) ring.issuer = iss;
-    return jsonResponse({ ok: true, ...summarizeCfAccessKeyring(ctx.state) }, 200);
-  }
-  if (path === "/_mock/cf-access/mint" && req.method === "POST") {
-    const body = await parseJsonBody(req);
-    const email = strField(body, "email").trim();
-    if (!email || !email.includes("@")) {
-      return jsonResponse({ ok: false, error: "valid email is required" }, 400);
-    }
-    const aud = Array.isArray(body.aud)
-      ? body.aud.map(String)
-      : typeof body.aud === "string" && body.aud.trim()
-        ? body.aud.trim()
-        : undefined;
-    const amr = Array.isArray(body.amr) ? body.amr.map(String) : undefined;
-    try {
-      const minted = await mintCfAccessJwt(ctx.state, nowMs, {
-        email,
-        aud,
-        team: strField(body, "team") || undefined,
-        iss: strField(body, "iss") || undefined,
-        expSec: typeof body.expSec === "number" ? body.expSec : undefined,
-        iatSec: typeof body.iatSec === "number" ? body.iatSec : undefined,
-        nbfSec: typeof body.nbfSec === "number" ? body.nbfSec : undefined,
-        amr,
-        kid: strField(body, "kid") || undefined,
-        forge: body.forge === true,
-        tamperSignature: body.tamperSignature === true,
-      });
-      return jsonResponse({ ok: true, ...minted }, 200);
-    } catch (err) {
-      return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
-    }
-  }
-  if (path === "/_mock/cf-access/rotate" && req.method === "POST") {
-    const body = await parseJsonBody(req);
-    const rotated = await rotateCfAccessKey(ctx.state, nowMs, {
-      keepPrevious: body.keepPrevious !== false,
-      team: strField(body, "team") || undefined,
-    });
-    return jsonResponse({ ok: true, ...rotated }, 200);
-  }
-  return null;
 }
 
 export async function handleWebhooksSinkRequest(
@@ -549,6 +184,136 @@ function extractStripeMetadata(body: Record<string, unknown>): Record<string, st
   return out;
 }
 
+function buildMockTurnstileApiScript(nonce: string, explicitOnly: boolean): string {
+  const prefix = `mock-turnstile-token-${nonce}-`;
+  return [
+    "(function(){",
+    "var s=0,w={},lastId=null;",
+    `var prefix=${JSON.stringify(prefix)};`,
+    `var explicitOnly=${explicitOnly ? "true" : "false"};`,
+    "function resolveEl(el){",
+    "if(!el)return null;",
+    "if(typeof el==='string')return typeof document!=='undefined'&&typeof document.querySelector==='function'?document.querySelector(el):null;",
+    "return el;",
+    "}",
+    "function fieldNameOf(o){",
+    "return (o&&(o['response-field-name']||o.responseFieldName))||'cf-turnstile-response';",
+    "}",
+    "function shouldInjectField(o){",
+    "return !(o&&(o['response-field']===false||o.responseField===false));",
+    "}",
+    "function makeToken(seq,o){",
+    "var host=(typeof window!=='undefined'&&window.location&&window.location.hostname)?'@'+window.location.hostname:'';",
+    "var act=(o&&o.action)?':'+String(o.action):'';",
+    "return prefix+seq+host+act;",
+    "}",
+    "function failureMode(o){",
+    "var mode=String((o&&(o.mode||o.cdata))||'').toLowerCase();",
+    "if(mode==='fail'||mode==='error'||String((o&&o.sitekey)||'').indexOf('2x0000')===0)return 'fail';",
+    "if(mode==='expired'||mode==='timeout')return 'expired';",
+    "return '';",
+    "}",
+    "function upsertInput(node,id,name,token){",
+    "if(!node||typeof document==='undefined'||typeof document.createElement!=='function')return null;",
+    "var inp=typeof node.querySelector==='function'?node.querySelector('input[type=\"hidden\"][data-turnstile-mock]'):null;",
+    "if(!inp){",
+    "inp=document.createElement('input');",
+    "inp.type='hidden';",
+    "if(typeof inp.setAttribute==='function')inp.setAttribute('data-turnstile-mock',id);",
+    "if(typeof node.appendChild==='function')node.appendChild(inp);",
+    "}",
+    "inp.name=name;",
+    "inp.value=token;",
+    "return inp;",
+    "}",
+    "function invokeFn(fn,arg){",
+    "if(typeof fn==='string'&&typeof window!=='undefined'&&typeof window[fn]==='function')fn=window[fn];",
+    "if(typeof fn==='function')fn(arg);",
+    "}",
+    "function scheduleDeliver(entry){",
+    "if(entry.timer&&typeof clearTimeout==='function')clearTimeout(entry.timer);",
+    "entry.timer=setTimeout(function(){",
+    "if(!w[entry.id])return;",
+    "var fm=failureMode(entry.opts);",
+    "if(fm==='fail'){invokeFn(entry.opts['error-callback'],'110100');return;}",
+    "if(fm==='expired'){invokeFn(entry.opts['expired-callback']);return;}",
+    "invokeFn(entry.opts.callback,entry.token);",
+    "},0);",
+    "}",
+    "function render(el,o){",
+    "var opts=o||{};",
+    "var node=resolveEl(el);",
+    "var id='mock-ts-'+(++s);",
+    "var fm=failureMode(opts);",
+    "var token=fm?'':makeToken(s,opts);",
+    "var name=fieldNameOf(opts);",
+    "var inp=null;",
+    "if(node){",
+    "if(typeof node.setAttribute==='function'){",
+    "node.setAttribute('data-turnstile-widget-id',id);",
+    "if(opts.action)node.setAttribute('data-action',String(opts.action));",
+    "}",
+    "if(!fm&&shouldInjectField(opts))inp=upsertInput(node,id,name,token);",
+    "}",
+    "var entry={id:id,node:node,opts:opts,token:token,input:inp,timer:null};",
+    "w[id]=entry;",
+    "lastId=id;",
+    "scheduleDeliver(entry);",
+    "return id;",
+    "}",
+    "function findEntry(idOrEl){",
+    "if(!idOrEl)return lastId?w[lastId]:null;",
+    "if(typeof idOrEl==='string'&&w[idOrEl])return w[idOrEl];",
+    "var node=resolveEl(idOrEl);",
+    "if(node&&typeof node.getAttribute==='function'){",
+    "var wid=node.getAttribute('data-turnstile-widget-id');",
+    "if(wid&&w[wid])return w[wid];",
+    "}",
+    "return null;",
+    "}",
+    "function getResponse(idOrEl){var e=findEntry(idOrEl);return e?e.token:undefined;}",
+    "function reset(idOrEl){",
+    "var e=findEntry(idOrEl);if(!e)return;",
+    "var fm=failureMode(e.opts);",
+    "e.token=fm?'':makeToken(++s,e.opts);",
+    "if(e.input)e.input.value=e.token;",
+    "scheduleDeliver(e);",
+    "}",
+    "function remove(idOrEl){",
+    "var e=findEntry(idOrEl);if(!e)return;",
+    "if(e.timer&&typeof clearTimeout==='function')clearTimeout(e.timer);",
+    "if(e.input&&e.input.parentNode&&typeof e.input.parentNode.removeChild==='function')e.input.parentNode.removeChild(e.input);",
+    "if(e.node&&typeof e.node.removeAttribute==='function')e.node.removeAttribute('data-turnstile-widget-id');",
+    "delete w[e.id];",
+    "}",
+    "function autoRender(){",
+    "if(typeof document==='undefined'||typeof document.querySelectorAll!=='function')return;",
+    "var nodes=document.querySelectorAll('.cf-turnstile');",
+    "for(var i=0;i<nodes.length;i++){",
+    "var n=nodes[i];",
+    "if(typeof n.getAttribute==='function'&&n.getAttribute('data-turnstile-widget-id'))continue;",
+    "var ds=n.dataset||{};",
+    "render(n,{",
+    "sitekey:(typeof n.getAttribute==='function'&&n.getAttribute('data-sitekey'))||ds.sitekey||'',",
+    "action:(typeof n.getAttribute==='function'&&n.getAttribute('data-action'))||ds.action||'',",
+    "cdata:(typeof n.getAttribute==='function'&&n.getAttribute('data-cdata'))||ds.cdata||'',",
+    "callback:(typeof n.getAttribute==='function'&&n.getAttribute('data-callback'))||ds.callback,",
+    "'error-callback':(typeof n.getAttribute==='function'&&n.getAttribute('data-error-callback'))||ds.errorCallback,",
+    "'expired-callback':(typeof n.getAttribute==='function'&&n.getAttribute('data-expired-callback'))||ds.expiredCallback,",
+    "'response-field':(typeof n.getAttribute==='function'&&n.getAttribute('data-response-field')==='false')?false:true,",
+    "'response-field-name':(typeof n.getAttribute==='function'&&n.getAttribute('data-response-field-name'))||ds.responseFieldName||'cf-turnstile-response'",
+    "});",
+    "}",
+    "}",
+    "if(typeof window!=='undefined'){window.turnstile={render:render,reset:reset,remove:remove,getResponse:getResponse};}",
+    "if(!explicitOnly&&typeof document!=='undefined'){",
+    "if(document.readyState==='loading'&&typeof document.addEventListener==='function'){document.addEventListener('DOMContentLoaded',autoRender,{once:true});}",
+    "else{autoRender();}",
+    "}",
+    "})();",
+  ].join("");
+}
+
 export async function handleOpsRequest(
   ctx: ServiceContext,
   req: Request,
@@ -558,44 +323,9 @@ export async function handleOpsRequest(
   const nowMs = ctx.registry.clock.now();
 
   if (path === "/turnstile/v0/api.js" && req.method === "GET") {
-    const widgetScript = [
-      "(function(){",
-      "var seq=0,widgets={};",
-      "function resolveEl(t){return typeof t==='string'?document.querySelector(t):t;}",
-      "window.turnstile={",
-      "render:function(target,opts){",
-      "var o=opts||{};var id='mock-ts-'+(++seq);var el=resolveEl(target);",
-      "var node=null;",
-      "if(el&&typeof document!=='undefined'){",
-      "node=document.createElement('div');node.setAttribute('data-turnstile-widget',id);",
-      "if(o.action)node.setAttribute('data-action',String(o.action));",
-      "el.appendChild(node);",
-      "}",
-      "var mode=String(o.mode||o.cdata||'').toLowerCase();",
-      "var timer=setTimeout(function(){",
-      "if(!widgets[id])return;",
-      "if(mode==='fail'||mode==='error'||String(o.sitekey||'').indexOf('2x0000')===0){",
-      "if(typeof o['error-callback']==='function')o['error-callback']('110100');",
-      "return;",
-      "}",
-      "if(mode==='expired'||mode==='timeout'){",
-      "if(typeof o['expired-callback']==='function')o['expired-callback']();",
-      "return;",
-      "}",
-      "var host=(typeof window!=='undefined'&&window.location&&window.location.hostname)?'@'+window.location.hostname:'';",
-      "var tok='mock-turnstile-token-'+seq+host+(o.action?':'+String(o.action):'');",
-      "widgets[id].response=tok;",
-      "if(typeof o.callback==='function')o.callback(tok);",
-      "},0);",
-      "widgets[id]={node:node,timer:timer,opts:o,response:''};",
-      "return id;",
-      "},",
-      "getResponse:function(id){return (widgets[id]&&widgets[id].response)||'';},",
-      "reset:function(id){var w=widgets[id];if(!w)return;w.response='';if(typeof w.opts['expired-callback']==='function')w.opts['expired-callback']();},",
-      "remove:function(id){var w=widgets[id];if(!w)return;clearTimeout(w.timer);if(w.node&&w.node.parentNode)w.node.parentNode.removeChild(w.node);delete widgets[id];}",
-      "};",
-      "})();",
-    ].join("");
+    const scriptNonce = ctx.registry.nextId(ctx.state, "ts");
+    const explicitOnly = url.searchParams.get("render") === "explicit";
+    const widgetScript = buildMockTurnstileApiScript(scriptNonce, explicitOnly);
     return {
       service: "turnstile",
       response: new Response(widgetScript, {
@@ -613,8 +343,8 @@ export async function handleOpsRequest(
     const idempotencyKeyTs = strField(form, "idempotency_key").trim();
     const actionFromForm = strField(form, "action").trim();
     const cdataFromForm = strField(form, "cdata").trim();
-    const tokenActionMatch = /^mock-turnstile-token-\d+(?:@[^:]+)?:(.+)$/.exec(token);
-    const tokenHostMatch = /^mock-turnstile-token-\d+@([^:]+)/.exec(token);
+    const tokenActionMatch = /^mock-turnstile-token-(?:[a-zA-Z0-9_-]+-)?\d+(?:@[^:]+)?:(.+)$/.exec(token);
+    const tokenHostMatch = /^mock-turnstile-token-(?:[a-zA-Z0-9_-]+-)?\d+@([^:]+)/.exec(token);
     const resolvedAction = actionFromForm || tokenActionMatch?.[1] || "";
 
     if (!secret) {
@@ -1080,11 +810,12 @@ export async function handleOpsRequest(
       const cityArg = (strField(args, "city") || strField(args, "location")).trim().toLowerCase();
       const kwArg = (strField(args, "keywords") || strField(args, "query") || strField(args, "q")).trim().toLowerCase();
       const limit = Math.max(1, Math.min(100, numField(args, "limit", 50)));
-      const bounties = [...ctx.state.rentahumanBounties.values()]
+      const page = Math.max(1, Math.floor(numField(args, "page", 1) || 1));
+      const filtered = [...ctx.state.rentahumanBounties.values()]
         .filter((b) => !cityArg || b.city.toLowerCase() === cityArg || cityArg.includes(b.city.toLowerCase()))
-        .filter((b) => !kwArg || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(kwArg))
-        .slice(0, limit);
-      const payload = { bounties, total: bounties.length };
+        .filter((b) => !kwArg || `${b.title} ${b.brief} ${b.neighborhood} ${b.city}`.toLowerCase().includes(kwArg));
+      const bounties = filtered.slice((page - 1) * limit, page * limit);
+      const payload = { bounties, total: filtered.length, page };
       return {
         service: "rentahuman",
         response: jsonResponse(

@@ -216,6 +216,37 @@ const SAMPLE_REVIEW_PACKET = (rubric: "adult" | "minor"): ReviewPacket => ({
   packetHash: "b".repeat(64),
 });
 
+test("emulators/manifest.json passes readManifest, manifestStatus, and auditExternalServices", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..", "..");
+  const manifest = readManifest(repoRoot);
+  const status = manifestStatus(repoRoot);
+
+  expect(status.exists).toBe(true);
+  expect(status.summary.stale).toBe(0);
+  expect(status.entries.length).toBeGreaterThanOrEqual(30);
+
+  const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
+  const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => `test/twins/services/${f}`);
+  const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => `packages/mock-services/src/services/${f}`);
+
+  for (const file of [...twinFiles, ...mockFiles]) {
+    expect(registeredFiles.has(file)).toBe(true);
+  }
+  for (const entry of status.entries) {
+    expect(entry.missingFiles).toEqual([]);
+    expect(entry.contractHash).toBe(entry.currentContractHash);
+    expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
+  }
+
+  const audit = auditExternalServices(repoRoot);
+  expect(audit.uncovered).toEqual([]);
+  expect(audit.ok).toBe(true);
+});
+
 describe("External Service Digital Twin Fleet contract fidelity", () => {
   let clock: SimClock;
   let fleet: TwinFleet;
@@ -512,8 +543,16 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     const badLlm = new OpenAILLM("wrong-key", "gpt-6-luna", fleet.llm.surplusBaseUrl, { maxRetries: 0 });
     await expect(badLlm.chat([{ role: "user", content: "hi" }])).rejects.toMatchObject({ code: "http", detail: { status: 401 } });
 
+    // defaultLLM() and judgeLLM() read process.env, not `env`. Pin every variable the loopback
+    // policy reads, so an ambient deployed-looking value on the host (NODE_ENV=production, say)
+    // cannot make resolveLlmBaseUrl() discard the twin URLs and send the twin keys to the live APIs.
     await withProcessEnv(
       {
+        PLATFORM_ENV: env.PLATFORM_ENV,
+        NODE_ENV: "test",
+        MARKETING_ENV: undefined,
+        NETWORK_ENV: undefined,
+        LLM_SELF_HOSTED_ALLOWLIST: undefined,
         SURPLUS_BASE_URL: env.SURPLUS_BASE_URL,
         SURPLUS_API_KEY: env.SURPLUS_API_KEY,
         OPENAI_BASE_URL: env.OPENAI_BASE_URL,
@@ -524,6 +563,12 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
         JUDGE_MODEL: "gpt-6-luna",
       },
       async () => {
+        // Fail before the first request, not after a live 401, if the twins are not what gets called.
+        expect(endpointsFor("surplus").map((e) => e.baseUrl)).toEqual([fleet.llm.surplusBaseUrl, fleet.llm.openaiBaseUrl]);
+        // The same twin URLs under a deployed environment resolve to the live hosts: the override is dev/test only.
+        expect(
+          endpointsFor("surplus", { ...env, PLATFORM_ENV: "production", NODE_ENV: "production" }).map((e) => new URL(e.baseUrl).hostname),
+        ).toEqual(["api.surplusintelligence.ai", "api.openai.com"]);
         const fallbacks: FallbackInfo[] = [];
         const infos: ResponseInfo[] = [];
         const def = defaultLLM({
@@ -1085,14 +1130,29 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       }),
     ).rejects.toMatchObject({ failure: "blocked", code: "opted_out" });
 
-    cloud.registerLoginCode({ code: "code-prod-1", codeVerifier: "ver-1", e164: "+12125550172" });
+    const verifier = "f".repeat(64);
+    const authorize = new URL("/network/sign-in", cloud.origin);
+    authorize.search = new URLSearchParams({
+      app: "ntwrk",
+      realm: "canonical",
+      state: "5".repeat(64),
+      challenge: createHash("sha256").update(verifier).digest("hex"),
+      phone: "+12125550172",
+      auto: "1",
+    }).toString();
+    const approved = await fetch(authorize, { redirect: "manual" });
+    expect(approved.status).toBe(303);
+    const callback = new URL(approved.headers.get("location")!);
+    expect(callback.origin).toBe("https://ntwrk.party");
+    const code = callback.searchParams.get("code")!;
     const delegation = productionCloudDelegation({
       secret: cloud.serviceSecret,
       now: () => clock.now(),
       env,
     });
-    const exchanged = await delegation.exchange("ntwrk", "code-prod-1", "ver-1");
+    const exchanged = await delegation.exchange("ntwrk", code, verifier);
     expect(exchanged).toBeDefined();
+    expect(await delegation.exchange("ntwrk", code, verifier)).toBeUndefined();
     expect(exchanged!.proof).toMatch(/^ensd_/);
     const { proof, ...identity } = exchanged!;
     expect(await delegation.validate("ntwrk", { proof, identity })).toBe("valid");
@@ -1128,10 +1188,14 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     const pendingCookie = startRes.headers.get("set-cookie")!.split(";")[0]!;
     const authUrl = new URL(((await startRes.json()) as { url: string }).url);
     expect(authUrl.origin).toBe(cloud.origin);
-    const ssoCode = `enso_${"a".repeat(64)}`;
-    cloud.registerLoginCode({ code: ssoCode, codeChallenge: authUrl.searchParams.get("challenge")!, e164: "+12125550175" });
+    authUrl.searchParams.set("auto", "1");
+    authUrl.searchParams.set("phone", "+12125550175");
+    const login = await fetch(authUrl, { redirect: "manual" });
+    expect(login.status).toBe(303);
+    const redirect = new URL(login.headers.get("location")!);
+    expect(redirect.origin).toBe("http://127.0.0.1:5101");
     const cbRes = (await ssoApi.fetch(
-      new Request(`http://127.0.0.1:5101/api/auth/cloud/callback?code=${ssoCode}&state=${authUrl.searchParams.get("state")}`, {
+      new Request(redirect, {
         headers: { host: "127.0.0.1:5101", cookie: pendingCookie },
       }),
     ))!;
@@ -1836,36 +1900,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     }
   });
 
-  test("emulators/manifest.json passes readManifest, manifestStatus, auditExternalServices, assertNoSecrets, and diffShapes", async () => {
-    const repoRoot = path.resolve(import.meta.dirname, "..", "..");
-    const manifest = readManifest(repoRoot);
-    const status = manifestStatus(repoRoot);
-
-    expect(status.exists).toBe(true);
-    expect(status.summary.stale).toBe(0);
-    expect(status.entries.length).toBeGreaterThanOrEqual(30);
-
-    const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
-    const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
-      .filter((f) => f.endsWith(".ts"))
-      .map((f) => `test/twins/services/${f}`);
-    const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
-      .filter((f) => f.endsWith(".ts"))
-      .map((f) => `packages/mock-services/src/services/${f}`);
-
-    for (const file of [...twinFiles, ...mockFiles]) {
-      expect(registeredFiles.has(file)).toBe(true);
-    }
-    for (const entry of status.entries) {
-      expect(entry.missingFiles).toEqual([]);
-      expect(entry.contractHash).toBe(entry.currentContractHash);
-      expect(entry.contractHash).toMatch(/^[a-f0-9]{64}$/);
-    }
-
-    const audit = auditExternalServices(repoRoot);
-    expect(audit.ok).toBe(true);
-    expect(audit.uncovered).toEqual([]);
-
+  test("the Blooio capture redacts the bearer and matches the twin response", async () => {
     const capture = await captureExchange({
       method: "GET",
       url: `${fleet.blooio.server.origin}/v4/me`,

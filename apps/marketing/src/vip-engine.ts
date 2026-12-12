@@ -846,6 +846,57 @@ export interface VipSendGateResult {
   readonly contactHash?: string;
 }
 
+function extractVipSourceHandleCandidates(
+  prospect: Pick<VipProspect, "sourceUrl" | "publicSource">,
+): string[] {
+  const out = new Set<string>();
+  const rawSource = prospect.publicSource?.trim() ?? "";
+  const colonMatch = /^(?:github|x|twitter|instagram|tiktok|reddit|linkedin|substack):@?([A-Za-z0-9._-]{2,80})$/i.exec(
+    rawSource,
+  );
+  if (colonMatch?.[1]) {
+    out.add(colonMatch[1].toLowerCase());
+  }
+  const rawUrl = prospect.sourceUrl?.trim() ?? "";
+  if (rawUrl) {
+    out.add(rawUrl.replace(/\/+$/, "").toLowerCase());
+    try {
+      const parsed = new URL(rawUrl);
+      const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+      const parts = parsed.pathname
+        .split("/")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (
+        (host === "x.com" ||
+          host === "twitter.com" ||
+          host === "github.com" ||
+          host === "instagram.com" ||
+          host === "tiktok.com") &&
+        parts[0]
+      ) {
+        const clean = parts[0].replace(/^@+/, "").toLowerCase();
+        if (clean && !["home", "explore", "search", "intent", "i", "orgs", "topics"].includes(clean)) {
+          out.add(clean);
+        }
+      } else if ((host === "reddit.com" || host === "old.reddit.com") && (parts[0] === "u" || parts[0] === "user") && parts[1]) {
+        out.add(parts[1].replace(/^@+/, "").toLowerCase());
+      } else if (host === "linkedin.com" && parts[0] === "in" && parts[1]) {
+        out.add(parts[1].toLowerCase());
+      }
+    } catch {
+      void 0;
+    }
+  }
+  return [...out];
+}
+
+const VIP_NON_OUTREACHABLE_STATUSES = new Set<VipProspectStatus>([
+  "declined",
+  "replied",
+  "onboarded",
+]);
+
 export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendGateResult> {
   const env = input.env ?? process.env;
   const clock = input.clock ?? input.store.clock ?? new RealClock();
@@ -857,8 +908,45 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
   if (!contactHash) {
     return { allowed: false, reason: "missing_vip_contact_hash" };
   }
+  if (VIP_NON_OUTREACHABLE_STATUSES.has(input.prospect.status)) {
+    return {
+      allowed: false,
+      contactHash,
+      reason: `vip_outreach_blocked_status_${input.prospect.status}`,
+    };
+  }
 
-  const suppression = await input.store.isContactSuppressed(contactHash);
+  let suppression = await input.store.isContactSuppressed(contactHash);
+  const candidateHashes = [contactHash];
+  for (const handleCandidate of extractVipSourceHandleCandidates(input.prospect)) {
+    const hHash = keyedContactHash("handle", handleCandidate, env);
+    if (hHash && !candidateHashes.includes(hHash)) {
+      candidateHashes.push(hHash);
+    }
+  }
+  if (!suppression) {
+    for (const hHash of candidateHashes.slice(1)) {
+      const alt = await input.store.isContactSuppressed(hHash);
+      if (alt) {
+        suppression = alt;
+        break;
+      }
+    }
+  }
+
+  let humanMinor = false;
+  let humanStopped = false;
+  let humanBanned = false;
+  for (const hHash of candidateHashes) {
+    const human = await input.store.getHumanByHmac(hHash);
+    if (!human) continue;
+    if (typeof human.lowestAge === "number" && human.lowestAge < 18) {
+      humanMinor = true;
+    }
+    if (human.stopped) humanStopped = true;
+    if (human.banned) humanBanned = true;
+  }
+
   let bridgeMinor = false;
   let bridgeStopped = false;
   let bridgeBanned = false;
@@ -873,10 +961,11 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
     }
   }
 
-  const isKnownMinor = Boolean(suppression?.isMinor) || bridgeMinor;
-  const isStopped = bridgeStopped || Boolean(suppression?.reason.includes("stop"));
+  const isKnownMinor = Boolean(suppression?.isMinor) || humanMinor || bridgeMinor;
+  const isStopped = bridgeStopped || humanStopped || Boolean(suppression?.reason.includes("stop"));
   const isBanned =
     bridgeBanned ||
+    humanBanned ||
     Boolean(suppression && !suppression.isMinor && !suppression.reason.includes("stop"));
 
   const stats = await input.store.getContactTouchpointStats(contactHash, nowMs);
@@ -1308,6 +1397,18 @@ export function prepareVipFollowUp(
   const daysSinceFirstTouch = Number.isFinite(touchMs)
     ? Math.floor((clock.now() - touchMs) / 86_400_000)
     : 0;
+  if (VIP_NON_OUTREACHABLE_STATUSES.has(prospect.status)) {
+    return {
+      allowed: false,
+      subject: null,
+      body: null,
+      wordCount: 0,
+      daysSinceFirstTouch,
+      reportRiskScore: 0,
+      leakReasons: [],
+      errors: [`vip_followup_blocked_status_${prospect.status}`],
+    };
+  }
   const archetype = getVipArchetype(prospect.archetype);
   const cityPack = requireCityPack(prospect.city);
   const topicLabel = opts.topicLabel?.trim() || stripLeadingArticle(archetype.roomFraming);

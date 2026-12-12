@@ -197,7 +197,9 @@ function matchesCityOrRemote(locationText: string, cityId: SanitizedExternalQuer
   const lower = locationText.toLowerCase();
   if (!lower) return false;
   if (/\b(?:remote|hybrid)\b/.test(lower)) return true;
-  return cityMatchTerms(cityId).some((term) => term.length >= 2 && lower.includes(term));
+  return cityMatchTerms(cityId).some(
+    (term) => term.length >= 2 && new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower),
+  );
 }
 
 async function readCappedUtf8(res: Response, maxBytes: number): Promise<string | "too_large"> {
@@ -273,39 +275,46 @@ export function extractCareerTags(
   return cleanFallback ? [cleanFallback] : [];
 }
 
-function parseDollarToken(raw: string, hasKSuffix: boolean): number | undefined {
+function parseDollarToken(raw: string, suffix: string | undefined): number | undefined {
   const num = Number(raw.replace(/,/g, ""));
   if (!Number.isFinite(num) || num <= 0) return undefined;
-  return hasKSuffix ? num * 1000 : num;
+  return suffix === "m" ? num * 1_000_000 : suffix === "k" ? num * 1000 : num;
+}
+
+function compensationUnit(unit: string | undefined): string {
+  const u = (unit ?? "").toLowerCase();
+  return u === "hr" ? "hour" : u === "mo" ? "month" : u === "yr" ? "year" : u;
 }
 
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
   const rangeMatch = rangeRe.exec(text);
   let midpointDollars: number | undefined;
   let unit = "";
   let impliedK = false;
   if (rangeMatch) {
-    const k2 = Boolean(rangeMatch[4]);
-    const k1 = Boolean(rangeMatch[2]) || (k2 && !rangeMatch[1]!.includes(",") && Number(rangeMatch[1]) < 1000);
-    const low = parseDollarToken(rangeMatch[1]!, k1);
-    const high = parseDollarToken(rangeMatch[3]!, k2);
-    if (low !== undefined && high !== undefined && high >= low) {
+    const suffix2 = rangeMatch[5]?.toLowerCase();
+    const suffix1 = rangeMatch[2]?.toLowerCase() ?? (suffix2 && !rangeMatch[1]!.includes(",") && Number(rangeMatch[1]) < 1000 ? suffix2 : undefined);
+    const low = parseDollarToken(rangeMatch[1]!, suffix1);
+    const high = parseDollarToken(rangeMatch[4]!, suffix2);
+    const firstUnit = compensationUnit(rangeMatch[3]);
+    const secondUnit = compensationUnit(rangeMatch[6]);
+    if (low !== undefined && high !== undefined && high >= low && (!firstUnit || !secondUnit || firstUnit === secondUnit)) {
       midpointDollars = (low + high) / 2;
-      unit = (rangeMatch[5] ?? "").toLowerCase();
-      impliedK = k1 || k2;
+      unit = secondUnit || firstUnit;
+      impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+    const singleRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
     const singleMatch = singleRe.exec(text);
     if (singleMatch) {
-      const hasK = Boolean(singleMatch[2]);
-      const val = parseDollarToken(singleMatch[1]!, hasK);
+      const suffix = singleMatch[2]?.toLowerCase();
+      const val = parseDollarToken(singleMatch[1]!, suffix);
       if (val !== undefined) {
         midpointDollars = val;
         unit = (singleMatch[3] ?? "").toLowerCase();
-        impliedK = hasK;
+        impliedK = Boolean(suffix);
       }
     }
   }
@@ -819,8 +828,8 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.snippet ?? row.summary ?? row.description ?? "", 220));
       const comp = stripInlineContacts(cleanExternalSnippet(row.compensation ?? row.salary ?? "", 60));
-      const rawUrl = typeof row.url === "string" ? row.url.trim() : "";
-      const canonicalUrl = rawUrl || (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
+      const rawUrl = typeof row.url === "string" ? validateExternalUrl(row.url.trim()) : null;
+      const canonicalUrl = rawUrl ?? (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
       if (!rawId || !title || !canonicalUrl) continue;
       const summary = comp
         ? `${desc || `${title}${company ? ` at ${company}` : ""}`} (${comp})`
@@ -915,7 +924,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       let structuredPriceCents: number | undefined;
       if (salMin !== undefined || salMax !== undefined) {
         const mid = salMin !== undefined && salMax !== undefined ? (salMin + salMax) / 2 : (salMax ?? salMin)!;
-        const monthlyCents = mid >= 30_000 ? Math.round((mid * 100) / 12) : Math.round(mid * 100);
+        const monthlyCents = Math.round((mid * 100) / 12);
         if (monthlyCents > 0 && monthlyCents <= MAX_EXTERNAL_GIG_PRICE_CENTS) structuredPriceCents = monthlyCents;
       }
       const priceCents = structuredPriceCents ?? parseCompensationCents(desc);
@@ -1896,7 +1905,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
                     : undefined;
               const monthlyFromAnnual =
                 annualSalaryCents !== undefined
-                  ? Math.round(annualSalaryCents >= 3_000_000 ? annualSalaryCents / 12 : annualSalaryCents)
+                  ? Math.round(annualSalaryCents / 12)
                   : undefined;
               const priceCents =
                 monthlyFromAnnual !== undefined && monthlyFromAnnual <= MAX_EXTERNAL_GIG_PRICE_CENTS

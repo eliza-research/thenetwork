@@ -98,6 +98,32 @@ export interface ExchangeItem {
 }
 
 /** Minimum plausible monthly rent/sublet price in cents per city to block advance-fee housing scams. */
+const EXCHANGE_SUB_CATEGORIES_BY_CATEGORY: Readonly<
+  Record<string, ReadonlySet<string>>
+> = {
+  housing: new Set([
+    "housing_apt",
+    "housing_room_shared",
+    "housing_roommate_search",
+    "housing_sublet",
+    "housing_swap",
+    "housing_parking",
+  ]),
+  items: new Set(["items_general", "items_free", "items_tickets"]),
+  services: new Set(["services_general"]),
+  rentals: new Set(["rentals_gear", "rentals_space"]),
+  community_adult: new Set(["community_adult"]),
+};
+
+export function exchangeCategoryMatchesSubCategory(
+  category: string,
+  subCategory: string,
+): boolean {
+  return (
+    EXCHANGE_SUB_CATEGORIES_BY_CATEGORY[category]?.has(subCategory) ?? false
+  );
+}
+
 export const EXCHANGE_HOUSING_MIN_MONTHLY_CENTS: Readonly<Record<string, number>> = {
   nyc: 70_000,
   sf: 65_000,
@@ -192,12 +218,12 @@ export interface FhaComplianceResult {
   readonly discriminatoryRequest: boolean;
 }
 
-const FHA_RACE_ORIGIN_RE = /\b(?:(?:white|black|asian|hispanic|latino|latina|indian|chinese|korean|american|european|african|middle\s+eastern|caucasian|english\s+speaker)\s+(?:only|preferred|tenants?\s+only|roommates?\s+only)|no\s+(?:immigrants?|foreigners?|non[- ]?citizens?|minorities|blacks?|asians?|hispanics?|latinos?|indians?|chinese)|citizens?\s+only|native[- ]?born\s+only|us\s+citizens?\s+only)\b/i;
-const FHA_RELIGION_RE = /\b(?:(?:christian|catholic|jewish|muslim|hindu|mormon|kosher[- ]?only|halal[- ]?only)\s+(?:only|preferred|tenants?\s+only|roommates?\s+only)|no\s+(?:christians?|jews?|muslims?|atheists?|religious\s+people))\b/i;
-const FHA_FAMILIAL_RE = /\b(?:no\s+(?:kids|children|families|babies|infants|toddlers)|adults?\s+only|singles?\s+only|couples?\s+only|no\s+pregnant|child[- ]?free\s+(?:building|unit|apartment|house|tenants?))\b/i;
+const FHA_RACE_ORIGIN_RE = /\b(?:(?:whites?|blacks?|asians?|hispanics?|latinos?|latinas?|indians?|chinese|koreans?|americans?|europeans?|africans?|middle\s+eastern|caucasians?|english\s+speakers?)\s+(?:only|preferred|tenants?\s+only|roommates?\s+only)|no\s+(?:immigrants?|foreigners?|non[- ]?citizens?|minorities|blacks?|asians?|hispanics?|latinos?|indians?|chinese)|citizens?\s+only|native[- ]?born\s+only|us\s+citizens?\s+only)\b/i;
+const FHA_RELIGION_RE = /\b(?:(?:christians?|catholics?|jewish|jews?|muslims?|hindus?|mormons?|kosher|halal)[-\s]+(?:only|preferred|tenants?\s+only|roommates?\s+only)|no\s+(?:christians?|jews?|muslims?|atheists?|religious\s+people))\b/i;
+const FHA_FAMILIAL_RE = /\b(?:no\s+(?:kids|children|families|babies|infants|toddlers)|adults?[-\s]only|singles?[-\s]only|couples?[-\s]only|(?:kids|children|families)\s+not\s+(?:welcome|allowed|permitted)|no\s+pregnant|child[- ]?free\s+(?:building|unit|apartment|house|tenants?))\b/i;
 const FHA_DISABILITY_RE = /\b(?:no\s+(?:wheelchairs?|disabled|service\s+(?:dogs?|animals?)|emotional\s+support\s+animals?|esa)|able[- ]?bodied\s+only)\b/i;
-const FHA_SOURCE_OF_INCOME_RE = /\b(?:no\s+(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps))\b/i;
-const FHA_GENDER_RE = /\b(?:(?:women|female|females|ladies|men|male|males|guys)\s+only|only\s+(?:women|female|females|men|male|males)|looking\s+for\s+(?:a\s+)?(?:female|male|woman|man)\s+(?:tenant|renter|subletter))\b/i;
+const FHA_SOURCE_OF_INCOME_RE = /\b(?:no\s+(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)|(?:section\s*8|vouchers?|housing\s+vouchers?|subsidies?|dss|hra|cityfheps)\s+not\s+(?:accepted|welcome|allowed))\b/i;
+const FHA_GENDER_RE = /\b(?:(?:women|woman|females?|ladies|lady|men|man|males?|guys?)\s+(?:only|tenants?\s+only|renters?\s+only)|only\s+(?:a\s+)?(?:women|woman|females?|men|man|males?)|looking\s+for\s+(?:a\s+)?(?:female|male|woman|man)\s+(?:tenant|renter|subletter))\b/i;
 
 export function checkFhaCompliance(
   text: string,

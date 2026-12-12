@@ -1,14 +1,22 @@
 import { DAY, RealClock, type Clock } from "../../core/src/clock.ts";
 import {
+  accountBalance,
   assemblyVoterEligible,
+  canAccrueCommonsSurplus,
   canCastAssemblyVote,
   canCloseOffering,
   canCompleteRule152Cooldown,
   canDisbursePayout,
   canIssuePoolUnits,
   canMeterCashflow,
+  canPostDoubleEntry,
   canSpendTreasury,
   canStartOffering,
+  canUpdateThrottle,
+  classifyCashflowThrottle,
+  commonsAllocationCents,
+  commonsSurplusRatePct,
+  corporateTaxRatePct,
   enabled as treasuryEnabled,
   initial as initialTreasuryState,
   inv as treasuryInv,
@@ -16,20 +24,26 @@ import {
   maxHumanVoteBps,
   maxPoolShareBps,
   minAssemblyTenureDays,
+  minorSafetyReviewJudgeAllowed,
+  paidGrowthAllowed,
   payoutRailAllowed,
   pbcSpendAllowed,
+  postTaxSurplusCents,
   purposeTrustClausesIntact,
   rule152ConcurrentAllowed,
   rule152CooldownDays,
   step as stepTreasury,
   surplusPerMauCents,
+  taxAccrualCents,
   totalAuthorizedPoolBps,
   voteWeightAllowed,
   type Event as TreasuryEvent,
   type HolderKind,
+  type LedgerAccount,
   type OfferingTrack,
   type PayoutRail,
   type PoolSide,
+  type ThrottleState,
   type TreasurySpendKind,
   type TreasuryState,
 } from "../../core/src/generated/corpTreasury.ts";
@@ -43,28 +57,96 @@ import {
 } from "./http.ts";
 
 export {
+  accountBalance,
   assemblyVoterEligible,
+  classifyCashflowThrottle,
+  commonsAllocationCents,
+  commonsSurplusRatePct,
+  corporateTaxRatePct,
   maxEntityVoteBps,
   maxHumanVoteBps,
   maxPoolShareBps,
   minAssemblyTenureDays,
+  minorSafetyReviewJudgeAllowed,
+  paidGrowthAllowed,
   payoutRailAllowed,
   pbcSpendAllowed,
+  postTaxSurplusCents,
   purposeTrustClausesIntact,
   rule152ConcurrentAllowed,
   rule152CooldownDays,
   surplusPerMauCents,
+  taxAccrualCents,
   totalAuthorizedPoolBps,
   treasuryInv,
   voteWeightAllowed,
   type HolderKind,
+  type LedgerAccount,
   type OfferingTrack,
   type PayoutRail,
   type PoolSide,
+  type ThrottleState,
   type TreasuryEvent,
   type TreasurySpendKind,
   type TreasuryState,
 };
+
+export type TreasuryAccountName =
+  | "cash_operating"
+  | "ar_net60"
+  | "stripe_reserve"
+  | "tax_reserve_26pct"
+  | "commons_payable_10pct"
+  | "ap_payouts";
+
+export const LEDGER_ACCOUNT_NAMES: Readonly<Record<LedgerAccount, TreasuryAccountName>> = {
+  CashOperating: "cash_operating",
+  ArNet60: "ar_net60",
+  StripeReserve: "stripe_reserve",
+  TaxReserve26Pct: "tax_reserve_26pct",
+  CommonsPayable10Pct: "commons_payable_10pct",
+  ApPayouts: "ap_payouts",
+};
+
+export interface TreasuryAccountBalances {
+  cash_operating: number;
+  ar_net60: number;
+  stripe_reserve: number;
+  tax_reserve_26pct: number;
+  commons_payable_10pct: number;
+  ap_payouts: number;
+  totalDebitsCents: number;
+  totalCreditsCents: number;
+  balanced: boolean;
+}
+
+export interface PostDoubleEntryInput {
+  fromAccount: LedgerAccount;
+  toAccount: LedgerAccount;
+  entryCents: number;
+  memo?: string;
+}
+
+export interface AccrueCommonsSurplusInput {
+  preTaxSurplusCents: number;
+  purposeTrustClear?: boolean;
+  purposeTrustClauses?: PurposeTrustClauses;
+  memo?: string;
+}
+
+export interface AccrueCommonsSurplusReceipt {
+  preTaxSurplusCents: number;
+  taxReserve26PctCents: number;
+  postTaxSurplusCents: number;
+  commonsPayable10PctCents: number;
+  atMs: number;
+}
+
+export interface UpdateThrottleInput {
+  rolling30dCogsPerMauCents: number;
+  runwayMonths: number;
+  tsEscalationBps: number;
+}
 
 export interface PurposeTrustClauses {
   freeConsumerBelonging: boolean;
@@ -208,6 +290,29 @@ export interface DoubleEntryLedgerItem {
   atMs: number;
 }
 
+export interface SponsorshipSettlementBookingInput {
+  dealId: string;
+  sponsorName: string;
+  eventName: string;
+  stripeInvoiceId: string;
+  settledCents: number;
+  directEventCogsCents: number;
+  activeMau?: number;
+}
+
+export interface SponsorshipSettlementBookingRecord {
+  dealId: string;
+  sponsorName: string;
+  eventName: string;
+  stripeInvoiceId: string;
+  settledCents: number;
+  directEventCogsCents: number;
+  netMarginCents: number;
+  revenueLedgerEntryId: string;
+  cogsLedgerEntryId: string | null;
+  bookedAtMs: number;
+}
+
 export interface TreasuryAuditEntry {
   atMs: number;
   action: string;
@@ -227,9 +332,13 @@ export class TreasuryEngine {
   private readonly holders = new Map<string, HolderPosition>();
   private readonly cashflowHistory: CashflowMetrics[] = [];
   private readonly payouts: PayoutDisbursementRecord[] = [];
+  private readonly payoutIds = new Set<string>();
   private readonly assemblyVotes: AssemblyVoteRecord[] = [];
   private readonly assemblyVoteIndex = new Set<string>();
+  private readonly assemblyVoteIds = new Set<string>();
   private readonly ledgerEntries: DoubleEntryLedgerItem[] = [];
+  private readonly sponsorshipBookings: SponsorshipSettlementBookingRecord[] = [];
+  private readonly bookedSponsorshipKeys = new Set<string>();
   private readonly auditLog: TreasuryAuditEntry[] = [];
   private offeringClosedAtMs: number | null = null;
   private seq = 0;
@@ -246,6 +355,21 @@ export class TreasuryEngine {
   private nextId(prefix: string): string {
     this.seq += 1;
     return `${prefix}_${this.seq}`;
+  }
+
+  /**
+   * Generated ids share a namespace with caller-supplied ids, so a generated candidate can land on
+   * a key a caller already took (for example an explicit `PREFIX_1`). Advance until the key is free
+   * so a generated id never replaces a stored record.
+   */
+  private nextFreeId(prefix: string, isOccupied: (id: string) => boolean): string {
+    let id = this.nextId(prefix);
+    while (isOccupied(id)) id = this.nextId(prefix);
+    return id;
+  }
+
+  private nextUniqueId(prefix: string, used: ReadonlySet<string>): string {
+    return this.nextFreeId(prefix, (id) => used.has(id));
   }
 
   getState(): TreasuryState {
@@ -281,6 +405,182 @@ export class TreasuryEngine {
     return this.ledgerEntries;
   }
 
+  getSponsorshipBookings(): readonly SponsorshipSettlementBookingRecord[] {
+    return this.sponsorshipBookings;
+  }
+
+  getAccountBalances(): TreasuryAccountBalances {
+    return {
+      cash_operating: this.state.cashCents,
+      ar_net60: this.state.arNet60Cents,
+      stripe_reserve: this.state.stripeReserveCents,
+      tax_reserve_26pct: this.state.taxReserve26PctCents,
+      commons_payable_10pct: this.state.commonsPayable10PctCents,
+      ap_payouts: this.state.apPayoutsCents,
+      totalDebitsCents: this.state.totalDebitsCents,
+      totalCreditsCents: this.state.totalCreditsCents,
+      balanced: this.state.totalDebitsCents === this.state.totalCreditsCents,
+    };
+  }
+
+  /**
+   * Post a balanced double-entry transfer between two of the six named treasury accounts
+   * (`cash_operating`, `ar_net60`, `stripe_reserve`, `tax_reserve_26pct`, `commons_payable_10pct`, `ap_payouts`).
+   */
+  postDoubleEntry(input: PostDoubleEntryInput): TreasuryResult<{ accounts: TreasuryAccountBalances }> {
+    const entryCents = Math.trunc(input.entryCents);
+    if (!Number.isSafeInteger(entryCents) || entryCents <= 0 || input.fromAccount === input.toAccount) {
+      const code = input.fromAccount === input.toAccount ? "SAME_ACCOUNT_TRANSFER" : "INVALID_ENTRY_AMOUNT";
+      const reason =
+        code === "SAME_ACCOUNT_TRANSFER"
+          ? "Double-entry transfer requires distinct source and destination accounts."
+          : "Double-entry transfer amount must be a positive safe integer.";
+      this.recordAudit("postDoubleEntry", false, { ...input, entryCents }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+    const ev: TreasuryEvent = {
+      type: "postDoubleEntry",
+      fromAccount: input.fromAccount,
+      toAccount: input.toAccount,
+      entryCents,
+    };
+    if (
+      !canPostDoubleEntry(this.state, input.fromAccount, input.toAccount, entryCents) ||
+      !treasuryEnabled(this.state, ev)
+    ) {
+      const available = accountBalance(this.state, input.fromAccount);
+      const reason = `Account ${LEDGER_ACCOUNT_NAMES[input.fromAccount]} balance (${available}c) is below transfer (${entryCents}c).`;
+      this.recordAudit("postDoubleEntry", false, { ...input, entryCents, available }, "INSUFFICIENT_ACCOUNT_BALANCE");
+      return { ok: false, code: "INSUFFICIENT_ACCOUNT_BALANCE", reason, state: this.getState() };
+    }
+    this.state = stepTreasury(this.state, ev);
+    this.recordLedger(
+      LEDGER_ACCOUNT_NAMES[input.toAccount],
+      LEDGER_ACCOUNT_NAMES[input.fromAccount],
+      entryCents,
+      "USD",
+      input.memo ?? `Transfer ${LEDGER_ACCOUNT_NAMES[input.fromAccount]} -> ${LEDGER_ACCOUNT_NAMES[input.toAccount]}`,
+    );
+    const accounts = this.getAccountBalances();
+    this.recordAudit("postDoubleEntry", true, {
+      fromAccount: LEDGER_ACCOUNT_NAMES[input.fromAccount],
+      toAccount: LEDGER_ACCOUNT_NAMES[input.toAccount],
+      entryCents,
+      accounts,
+    });
+    return { ok: true, state: this.getState(), accounts };
+  }
+
+  /**
+   * Accrue the 26% corporate tax reserve and 10% positive post-tax operating surplus Commons allocation
+   * (`tax_reserve_26pct` and `commons_payable_10pct`) subject to all 4 Purpose Trust Golden Share clauses.
+   */
+  accrueCommonsSurplus(
+    input: AccrueCommonsSurplusInput,
+  ): TreasuryResult<{ accrual: AccrueCommonsSurplusReceipt; accounts: TreasuryAccountBalances }> {
+    const preTax = Math.trunc(input.preTaxSurplusCents);
+    const clauses = input.purposeTrustClauses ?? DEFAULT_PURPOSE_TRUST_CLAUSES;
+    const clausesOk = purposeTrustClausesIntact(
+      clauses.freeConsumerBelonging,
+      clauses.zeroPayToRank,
+      clauses.minorCommercialWallIntact,
+      clauses.zeroRawPiiSale,
+    );
+    const purposeTrustClear = (input.purposeTrustClear ?? true) && clausesOk;
+
+    if (!purposeTrustClear) {
+      const reason = "Perpetual Purpose Trust 4-clause Golden Share veto blocked Commons surplus accrual.";
+      this.recordAudit("accrueCommonsSurplus", false, { preTaxSurplusCents: preTax }, "PURPOSE_TRUST_VETO");
+      return { ok: false, code: "PURPOSE_TRUST_VETO", reason, state: this.getState() };
+    }
+
+    if (!Number.isSafeInteger(preTax) || preTax <= 0) {
+      const reason = "Commons surplus accrual applies strictly to positive post-tax operating surplus (never negative EBIT or zero).";
+      this.recordAudit("accrueCommonsSurplus", false, { preTaxSurplusCents: preTax }, "NON_POSITIVE_OPERATING_SURPLUS");
+      return { ok: false, code: "NON_POSITIVE_OPERATING_SURPLUS", reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "accrueCommonsSurplus",
+      preTaxSurplusCents: preTax,
+      purposeTrustClear,
+    };
+    if (
+      !canAccrueCommonsSurplus(this.state, preTax, purposeTrustClear) ||
+      !treasuryEnabled(this.state, ev)
+    ) {
+      const taxCents = taxAccrualCents(preTax);
+      const commonsCents = commonsAllocationCents(preTax);
+      const code = taxCents + commonsCents <= 0 ? "NON_POSITIVE_OPERATING_SURPLUS" : "INSUFFICIENT_TREASURY_CASH";
+      const reason =
+        code === "NON_POSITIVE_OPERATING_SURPLUS"
+          ? "Pre-tax surplus is too small to accrue non-zero tax or Commons reserves."
+          : `Required tax + Commons reserve (${taxCents + commonsCents}c) exceeds cash_operating (${this.state.cashCents}c).`;
+      this.recordAudit("accrueCommonsSurplus", false, { preTaxSurplusCents: preTax, taxCents, commonsCents }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+
+    const taxCents = taxAccrualCents(preTax);
+    const postTax = postTaxSurplusCents(preTax);
+    const commonsCents = commonsAllocationCents(preTax);
+    this.state = stepTreasury(this.state, ev);
+    if (taxCents > 0) {
+      this.recordLedger("tax_reserve_26pct", "cash_operating", taxCents, "USD", input.memo || "26% corporate tax reserve accrual");
+    }
+    if (commonsCents > 0) {
+      this.recordLedger("commons_payable_10pct", "cash_operating", commonsCents, "USD", input.memo || "10% post-tax operating surplus Commons allocation");
+    }
+    const accrual: AccrueCommonsSurplusReceipt = {
+      preTaxSurplusCents: preTax,
+      taxReserve26PctCents: taxCents,
+      postTaxSurplusCents: postTax,
+      commonsPayable10PctCents: commonsCents,
+      atMs: this.clock.now(),
+    };
+    const accounts = this.getAccountBalances();
+    this.recordAudit("accrueCommonsSurplus", true, { accrual, accounts });
+    return { ok: true, state: this.getState(), accrual, accounts };
+  }
+
+  /**
+   * Update the formal 4-state cashflow & margin throttle (`ThrottleNormal -> ThrottleCautious ->
+   * ThrottleConserve -> ThrottleFreezePaidGrowth`) using `corpTreasury` pure rules.
+   */
+  updateThrottle(input: UpdateThrottleInput): TreasuryResult<{
+    throttle: ThrottleState;
+    paidGrowthAllowed: boolean;
+    minorSafetyReviewJudgeAllowed: boolean;
+  }> {
+    const cogs = Math.trunc(input.rolling30dCogsPerMauCents);
+    const runway = Math.trunc(input.runwayMonths);
+    const tsBps = Math.trunc(input.tsEscalationBps);
+    if (!Number.isSafeInteger(cogs) || !Number.isSafeInteger(runway) || !Number.isSafeInteger(tsBps)) {
+      const reason = "Throttle metrics must be finite integers.";
+      this.recordAudit("updateThrottle", false, { ...input }, "INVALID_THROTTLE_INPUT");
+      return { ok: false, code: "INVALID_THROTTLE_INPUT", reason, state: this.getState() };
+    }
+    const ev: TreasuryEvent = {
+      type: "updateThrottle",
+      rolling30dCogsPerMauCents: cogs,
+      runwayMonths: runway,
+      tsEscalationBps: tsBps,
+    };
+    if (!canUpdateThrottle(this.state, cogs, runway, tsBps) || !treasuryEnabled(this.state, ev)) {
+      const reason = "Throttle inputs out of bounds (cogs >= 0, runwayMonths >= -1, tsEscalationBps in [0, 10000]).";
+      this.recordAudit("updateThrottle", false, { cogs, runway, tsBps }, "INVALID_THROTTLE_INPUT");
+      return { ok: false, code: "INVALID_THROTTLE_INPUT", reason, state: this.getState() };
+    }
+    this.state = stepTreasury(this.state, ev);
+    const throttle = this.state.throttle;
+    const result = {
+      throttle,
+      paidGrowthAllowed: paidGrowthAllowed(throttle),
+      minorSafetyReviewJudgeAllowed: minorSafetyReviewJudgeAllowed(throttle),
+    };
+    this.recordAudit("updateThrottle", true, { cogs, runway, tsBps, ...result });
+    return { ok: true, state: this.getState(), ...result };
+  }
+
   getAuditLog(): readonly TreasuryAuditEntry[] {
     return this.auditLog;
   }
@@ -301,18 +601,118 @@ export class TreasuryEngine {
     amountCents: number,
     currency: "USD" | "USDC",
     memo: string,
-  ): void {
-    if (amountCents <= 0) return;
+    balanceAfterCents: number = this.state.cashCents,
+  ): string | null {
+    if (amountCents <= 0) return null;
+    const entryId = this.nextId("tr_led");
     this.ledgerEntries.push({
-      entryId: this.nextId("tr_led"),
+      entryId,
       debitAccount,
       creditAccount,
       amountCents,
       currency,
-      balanceAfterCents: this.state.cashCents,
+      balanceAfterCents,
       memo,
       atMs: this.clock.now(),
     });
+    return entryId;
+  }
+
+  /**
+   * Book a settled Stripe sponsorship invoice and its 42% direct event F&B/venue/COI COGS
+   * into the formal double-entry treasury ledger.
+   */
+  bookSponsorshipSettlement(
+    input: SponsorshipSettlementBookingInput,
+  ): TreasuryResult<{ booking: SponsorshipSettlementBookingRecord }> {
+    const dealId = input.dealId.trim();
+    const invoiceId = input.stripeInvoiceId.trim();
+    const settledCents = Math.trunc(input.settledCents);
+    const directEventCogsCents = Math.trunc(input.directEventCogsCents);
+    const activeMau = Math.trunc(input.activeMau ?? this.state.mauCount);
+
+    if (!dealId || !invoiceId) {
+      const reason = "Sponsorship settlement booking requires non-empty dealId and stripeInvoiceId.";
+      this.recordAudit("bookSponsorshipSettlement", false, { dealId, stripeInvoiceId: invoiceId }, "INVALID_SPONSORSHIP_BOOKING");
+      return { ok: false, code: "INVALID_SPONSORSHIP_BOOKING", reason, state: this.getState() };
+    }
+
+    const dealKey = `deal:${dealId}`;
+    const invKey = `inv:${invoiceId}`;
+    if (this.bookedSponsorshipKeys.has(dealKey) || this.bookedSponsorshipKeys.has(invKey)) {
+      const reason = `Sponsorship settlement '${dealId}' / invoice '${invoiceId}' is already booked in treasury.`;
+      this.recordAudit("bookSponsorshipSettlement", false, { dealId, stripeInvoiceId: invoiceId }, "DUPLICATE_SPONSORSHIP_INVOICE");
+      return { ok: false, code: "DUPLICATE_SPONSORSHIP_INVOICE", reason, state: this.getState() };
+    }
+
+    if (
+      !Number.isSafeInteger(settledCents) ||
+      !Number.isSafeInteger(directEventCogsCents) ||
+      !Number.isSafeInteger(activeMau) ||
+      settledCents <= 0 ||
+      directEventCogsCents < 0 ||
+      directEventCogsCents > settledCents ||
+      activeMau < 0 ||
+      !Number.isSafeInteger(this.state.cashCents + settledCents)
+    ) {
+      const reason = "Sponsorship settlement revenue and 42% event COGS must be valid non-negative integers with COGS <= revenue.";
+      this.recordAudit(
+        "bookSponsorshipSettlement",
+        false,
+        { dealId, stripeInvoiceId: invoiceId, settledCents, directEventCogsCents },
+        "INVALID_SPONSORSHIP_BOOKING",
+      );
+      return { ok: false, code: "INVALID_SPONSORSHIP_BOOKING", reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "meterCashflow",
+      revenueCents: settledCents,
+      infraCostCents: directEventCogsCents,
+      activeMau,
+    };
+    if (!canMeterCashflow(this.state, settledCents, directEventCogsCents, activeMau) || !treasuryEnabled(this.state, ev)) {
+      const reason = "Formal corpTreasury meterCashflow guard rejected sponsorship settlement booking.";
+      this.recordAudit("bookSponsorshipSettlement", false, { dealId, stripeInvoiceId: invoiceId, settledCents, directEventCogsCents }, "INSOLVENCY_BLOCKED");
+      return { ok: false, code: "INSOLVENCY_BLOCKED", reason, state: this.getState() };
+    }
+
+    const cashBeforeCents = this.state.cashCents;
+    this.state = stepTreasury(this.state, ev);
+    const revenueLedgerEntryId = this.recordLedger(
+      "pbc_operating_cash",
+      "sponsorship_stripe_invoice_revenue",
+      settledCents,
+      "USD",
+      `Stripe invoice ${invoiceId} settlement (${dealId}: ${input.sponsorName} — ${input.eventName})`,
+      cashBeforeCents + settledCents,
+    )!;
+    const cogsLedgerEntryId = this.recordLedger(
+      "sponsorship_event_cogs_42pct",
+      "pbc_operating_cash",
+      directEventCogsCents,
+      "USD",
+      `42% direct event F&B/venue/COI COGS (${dealId}: ${invoiceId})`,
+      this.state.cashCents,
+    );
+
+    const booking: SponsorshipSettlementBookingRecord = {
+      dealId,
+      sponsorName: input.sponsorName,
+      eventName: input.eventName,
+      stripeInvoiceId: invoiceId,
+      settledCents,
+      directEventCogsCents,
+      netMarginCents: settledCents - directEventCogsCents,
+      revenueLedgerEntryId,
+      cogsLedgerEntryId,
+      bookedAtMs: this.clock.now(),
+    };
+    this.bookedSponsorshipKeys.add(dealKey);
+    this.bookedSponsorshipKeys.add(invKey);
+    this.sponsorshipBookings.push(booking);
+    this.recordAudit("bookSponsorshipSettlement", true, { ...booking });
+    return { ok: true, state: this.getState(), booking: { ...booking } };
   }
 
   meterCashflow(
@@ -323,6 +723,18 @@ export class TreasuryEngine {
     const rev = Math.trunc(revenueCents);
     const cost = Math.trunc(infraCostCents);
     const mau = Math.trunc(activeMau);
+    // The generated spec arithmetic throws RangeError past 2^53. Reject non-finite or overflowing
+    // inputs here so this result-returning API never throws into its caller.
+    if (
+      !Number.isSafeInteger(rev) ||
+      !Number.isSafeInteger(cost) ||
+      !Number.isSafeInteger(mau) ||
+      !Number.isSafeInteger(this.state.cashCents + rev)
+    ) {
+      const reason = "Revenue, infra cost, and active MAU must be finite whole numbers within exact integer range.";
+      this.recordAudit("meterCashflow", false, { revenueCents: String(revenueCents), infraCostCents: String(infraCostCents), activeMau: String(activeMau) }, "INVALID_CASHFLOW_INPUT");
+      return { ok: false, code: "INVALID_CASHFLOW_INPUT", reason, state: this.getState() };
+    }
     const ev: TreasuryEvent = {
       type: "meterCashflow",
       revenueCents: rev,
@@ -340,8 +752,12 @@ export class TreasuryEngine {
       return { ok: false, code, reason, state: this.getState() };
     }
 
+    const cashBeforeCents = this.state.cashCents;
     this.state = stepTreasury(this.state, ev);
-    if (rev > 0) this.recordLedger("pbc_operating_cash", "operating_revenue", rev, "USD", "Metered operating revenue");
+    // One step books both legs; the revenue row shows the cash before the cost leg is paid.
+    if (rev > 0) {
+      this.recordLedger("pbc_operating_cash", "operating_revenue", rev, "USD", "Metered operating revenue", cashBeforeCents + rev);
+    }
     if (cost > 0) this.recordLedger("infra_cogs_expense", "pbc_operating_cash", cost, "USD", "Metered infra COGS");
 
     const metrics: CashflowMetrics = {
@@ -435,17 +851,36 @@ export class TreasuryEngine {
    * `IntlOssStablecoinOptIn` strictly gated to non-US open-source contractors with explicit opt-in.
    */
   disbursePayout(input: DisbursePayoutInput): TreasuryResult<{ payout: PayoutDisbursementRecord }> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.recipientId,
-        statedAge: input.recipientAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.recipientId, statedAge: input.recipientAge },
+      input.ageEvidence,
       "Treasury payout",
     );
     if (!ageCheck.ok) {
       this.recordAudit("disbursePayout", false, { recipientId: input.recipientId, rail: input.rail }, ageCheck.code);
       return { ok: false, code: ageCheck.code, reason: ageCheck.reason, state: this.getState() };
+    }
+
+    const explicitPayoutId = input.payoutId !== undefined ? input.payoutId.trim() : undefined;
+    if (explicitPayoutId !== undefined && explicitPayoutId.length === 0) {
+      const reason = "Payout id must be a non-empty string when provided.";
+      this.recordAudit(
+        "disbursePayout",
+        false,
+        { recipientId: input.recipientId, payoutId: input.payoutId, rail: input.rail },
+        "INVALID_PAYOUT_ID",
+      );
+      return { ok: false, code: "INVALID_PAYOUT_ID", reason, state: this.getState() };
+    }
+    if (explicitPayoutId !== undefined && this.payoutIds.has(explicitPayoutId)) {
+      const reason = `Payout '${explicitPayoutId}' has already been disbursed.`;
+      this.recordAudit(
+        "disbursePayout",
+        false,
+        { recipientId: input.recipientId, payoutId: explicitPayoutId, rail: input.rail },
+        "DUPLICATE_PAYOUT_ID",
+      );
+      return { ok: false, code: "DUPLICATE_PAYOUT_ID", reason, state: this.getState() };
     }
 
     const amount = Math.trunc(input.amountCents);
@@ -488,10 +923,12 @@ export class TreasuryEngine {
       return { ok: false, code, reason, state: this.getState() };
     }
 
+    // The payout id is final before the treasury is debited.
+    const payoutId = explicitPayoutId ?? this.nextUniqueId("tr_pay", this.payoutIds);
     this.state = stepTreasury(this.state, ev);
     const currency: "USD" | "USDC" = input.rail === "IntlOssStablecoinOptIn" ? "USDC" : "USD";
     const payout: PayoutDisbursementRecord = {
-      payoutId: input.payoutId ?? this.nextId("tr_pay"),
+      payoutId,
       recipientId: input.recipientId,
       amountCents: amount,
       rail: input.rail,
@@ -502,6 +939,7 @@ export class TreasuryEngine {
       memo: input.memo ?? "",
       atMs: this.clock.now(),
     };
+    this.payoutIds.add(payoutId);
     this.payouts.push(payout);
     this.recordLedger(
       `payout_${input.rail.toLowerCase()}`,
@@ -519,12 +957,9 @@ export class TreasuryEngine {
    * Sybil anchor, and hard 50 bps (0.5%) delegated vote weight cap.
    */
   castAssemblyVote(input: CastAssemblyVoteInput): TreasuryResult<{ vote: AssemblyVoteRecord }> {
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.voterId,
-        statedAge: input.voterAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.voterId, statedAge: input.voterAge },
+      input.ageEvidence,
       "Digital Member Assembly vote",
     );
     if (!ageCheck.ok) {
@@ -537,6 +972,28 @@ export class TreasuryEngine {
       const reason = `Voter '${input.voterId}' has already voted on proposal '${input.proposalId}'.`;
       this.recordAudit("castAssemblyVote", false, { proposalId: input.proposalId, voterId: input.voterId }, "ALREADY_VOTED");
       return { ok: false, code: "ALREADY_VOTED", reason, state: this.getState() };
+    }
+
+    const explicitVoteId = input.voteId !== undefined ? input.voteId.trim() : undefined;
+    if (explicitVoteId !== undefined && explicitVoteId.length === 0) {
+      const reason = "Assembly vote id must be a non-empty string when provided.";
+      this.recordAudit(
+        "castAssemblyVote",
+        false,
+        { proposalId: input.proposalId, voterId: input.voterId, voteId: input.voteId },
+        "INVALID_VOTE_ID",
+      );
+      return { ok: false, code: "INVALID_VOTE_ID", reason, state: this.getState() };
+    }
+    if (explicitVoteId !== undefined && this.assemblyVoteIds.has(explicitVoteId)) {
+      const reason = `Assembly vote '${explicitVoteId}' has already been recorded.`;
+      this.recordAudit(
+        "castAssemblyVote",
+        false,
+        { proposalId: input.proposalId, voterId: input.voterId, voteId: explicitVoteId },
+        "DUPLICATE_VOTE_ID",
+      );
+      return { ok: false, code: "DUPLICATE_VOTE_ID", reason, state: this.getState() };
     }
 
     const tenureDays = Math.trunc(input.tenureDays);
@@ -574,8 +1031,9 @@ export class TreasuryEngine {
     }
 
     this.state = stepTreasury(this.state, ev);
+    const voteId = explicitVoteId ?? this.nextUniqueId("asm_vote", this.assemblyVoteIds);
     const vote: AssemblyVoteRecord = {
-      voteId: input.voteId ?? this.nextId("asm_vote"),
+      voteId,
       proposalId: input.proposalId,
       voterId: input.voterId,
       choice: input.choice,
@@ -583,6 +1041,7 @@ export class TreasuryEngine {
       tenureDays,
       atMs: this.clock.now(),
     };
+    this.assemblyVoteIds.add(voteId);
     this.assemblyVoteIndex.add(dedupKey);
     this.assemblyVotes.push(vote);
     this.recordAudit("castAssemblyVote", true, { vote });
@@ -591,12 +1050,9 @@ export class TreasuryEngine {
 
   issueUnits(input: PoolUnitGrantInput): TreasuryResult<{ holder: HolderPosition }> {
     const grantBps = Math.trunc(input.grantBps);
-    const ageCheck = this.ageAuthority.assertAdult(
-      {
-        personId: input.holderId,
-        statedAge: input.holderAge,
-        ...input.ageEvidence,
-      },
+    const ageCheck = this.ageAuthority.assertAdultSubject(
+      { personId: input.holderId, statedAge: input.holderAge },
+      input.ageEvidence,
       "Treasury ownership unit grant",
     );
     if (!ageCheck.ok) {

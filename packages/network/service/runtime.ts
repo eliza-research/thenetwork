@@ -17,7 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { CITY_TZ, DAY, HOUR, isBusinessDomain, isCity, isDatingDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isBusinessDomain, isCity, isDatingDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../core/src/generated/calendarFreeBusy.ts";
@@ -58,7 +58,7 @@ import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
 import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
-import { capitalWiring, type CapitalEvent } from "../src/capital.ts";
+import { capitalWiring, replayCapitalEvents, type CapitalEvent } from "../src/capital.ts";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
 import { applyVenueFeedbackPg, upsertWorkIntro } from "../../platform/src/venue-store.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
@@ -129,6 +129,35 @@ class TeenPairApprovalConflict extends Error {
 
 interface GatheringRepeatMessage { id: string; opportunity_id: string; type: string; body: string }
 interface HireContact { id: string; opportunity_id: string; type: "probe" | "proposal"; body: string }
+type SendOutcomeRow = { id: string; member_id: string | null; status: string; sent_at: Date | null; ended_at: Date | null;
+  provider_message_id: string | null; in_doubt: boolean | null; last_error: string | null };
+
+/** See refreshSendOutcomes. */
+function sendOutcome(row: SendOutcomeRow): "sent" | "not_sent" | undefined {
+  if (row.sent_at && /^(accepted|sent|delivered|read)$/.test(row.status)) return "sent";
+  const ended = row.ended_at !== null && row.sent_at === null && row.provider_message_id === null && row.in_doubt === false;
+  const passing = ["expired", "suppressed_ineligible", "refused_person_cap"].includes(row.status)
+    || (row.status === "failed" && !!row.last_error?.startsWith("retryable"));
+  return ended && passing ? "not_sent" : undefined;
+}
+
+/**
+ * The legacy credits: `outbound` counts the Network's sends after the last inbound (a send at the same instant
+ * may precede the reset, so it stays counted); `unsolStreak` counts the latest `unsolStreak` unsolicited send
+ * times, and a send at one of those times is credited only when every other send at that time cannot be the one.
+ */
+function legacyStreakCredits(member: NetworkState["members"][number], sends: { at: number; unsent: boolean }[]): { outbound: number; unsol: number } {
+  const outbound = Math.min(member.outbound ?? 0, sends.filter(send => send.at > member.lastInbound && send.unsent).length);
+  const times = Object.values(member.unsol ?? {}).flat().sort((a, b) => b - a).slice(0, member.unsolStreak ?? 0);
+  let unsol = 0;
+  for (const at of new Set(times)) {
+    const k = times.filter(t => t === at).length;
+    const same = sends.filter(send => send.at === at);
+    unsol += Math.min(k, Math.max(0, same.filter(send => send.unsent).length - (same.length - k)));
+  }
+  return { outbound, unsol: Math.min(member.unsolStreak ?? 0, unsol) };
+}
+
 interface StoredSendReceipt {
   id: string; member_id: string | null; opportunity_id: string | null; type: string | null;
   outbound_member_id: string | null; status: string; sent_at: Date | null; accepted_at: Date | null;
@@ -323,6 +352,9 @@ export class NetworkRuntime {
   private snapDirty = true;
   private joinedInviteeNames = new Map<string, string>();
   private initialInviteReceipts = new Map<string, InitialInviteReceipt>();
+  /** Channel outcomes of the sends on members' streaks, and legacy streak credits (refreshSendOutcomes). */
+  private sendOutcomes = new Map<string, "sent" | "not_sent">();
+  private legacyUnsent = new Map<MemberId, { outbound: number; unsol: number }>();
   private addrToMember = new Map<string, MemberId>();
   private memberToAddr = new Map<MemberId, string>();
   private memberToEmail = new Map<MemberId, string>();
@@ -1057,9 +1089,8 @@ export class NetworkRuntime {
    * about an opportunity that closed.
    */
   async start() {
-    for (const r of await this.scoped(tx => tx<{ event: CapitalEvent | string }[]>`select event from network.capital_events where app_id = ${this.app.id} order by seq`)) {
-      try { this.capital.ledger.record(typeof r.event === "string" ? JSON.parse(r.event) : r.event); } catch { /* out of order: counted by the wiring only for new events */ }
-    }
+    const stored = await this.scoped(tx => tx<{ event: CapitalEvent | string }[]>`select event from network.capital_events where app_id = ${this.app.id} order by seq`);
+    replayCapitalEvents(this.capital, stored.map(r => (typeof r.event === "string" ? JSON.parse(r.event) : r.event) as CapitalEvent));
     // spec/runtimeUnit.md, "Runtime follow-up depends on the adapter and whether the tick ran"
     if (startupPlan(!!this.adapter.enqueue) === "RepairProjection") { await this.projectNotifications(); return; }
     const recovered = (await this.adapter.recover?.()) ?? 0;
@@ -1098,6 +1129,7 @@ export class NetworkRuntime {
           this.net.setGatheringRepeatSources(sources);
         }
         await this.refreshInitialInviteReceipts(state);
+        await this.refreshSendOutcomes(state);
         if (legacyIntentReconciliationDue(!!state, state?.legacyIntentRowsReconciled === true)) this.unit.legacyIntentState = state;
         // The registry's switch wins: a network whose matching is not allowed never matches, whatever was stored.
         if (state && matchingDisabledByRegistry(this.matchingAllowed)) state.matchingEnabled = false;
@@ -1205,6 +1237,49 @@ export class NetworkRuntime {
       if (row.plan) this.initialInviteReceipts.set(row.id, receipt);
     }
     return exactPlanIds;
+  }
+
+  /**
+   * The outcome of each send on a member's streak. "not_sent" only for a row that ended without a send time,
+   * a provider id or doubt, for a passing reason: expired, suppressed, over the person cap, or failed after the
+   * provider's retries ran out. A parked, blocked or unknown row stays open (counted), so a number that cannot
+   * be reached still meets the streak. A streak saved before the id lists existed is reconciled once from the
+   * Network's own stored sends since the reset (legacyStreakCredits).
+   */
+  private async refreshSendOutcomes(state: NetworkState | undefined) {
+    this.sendOutcomes.clear();
+    this.legacyUnsent.clear();
+    const members = state?.members ?? [];
+    const owner = new Map(members.flatMap(member =>
+      [...(member.outboundIds ?? []), ...(member.unsolIds ?? [])].map(id => [id, member.id] as const)));
+    const legacy = members.filter(member => (member.outboundIds === undefined && (member.outbound ?? 0) > 0)
+      || (member.unsolIds === undefined && (member.unsolStreak ?? 0) > 0));
+    if (!owner.size && !legacy.length) return;
+    if (owner.size) {
+      const rows = await this.scoped(tx => tx<SendOutcomeRow[]>`select id,member_id,status,sent_at,ended_at,provider_message_id,in_doubt,last_error
+        from platform.outbound where app_id=${this.app.id} and id=any(${tx.array([...owner.keys()], "TEXT")})`);
+      for (const row of rows) {
+        const outcome = sendOutcome(row);
+        if (outcome && row.member_id === owner.get(row.id)) this.sendOutcomes.set(row.id, outcome);
+      }
+    }
+    if (legacy.length) {
+      const since = legacy.map(member => {
+        const unsol = Object.values(member.unsol ?? {}).flat().sort((a, b) => b - a).slice(0, member.unsolStreak ?? 0);
+        return { member_id: member.id, since: new Date(Math.min(member.lastInbound + 1, ...unsol)).toISOString() };
+      });
+      const rows = await this.scoped(tx => tx<(SendOutcomeRow & { ts: Date; message_member_id: string })[]>`select m.member_id as message_member_id,m.ts,
+          o.id,o.member_id,o.status,o.sent_at,o.ended_at,o.provider_message_id,o.in_doubt,o.last_error
+        from jsonb_to_recordset(${since}::jsonb) as legacy(member_id text,since timestamptz)
+        join network.messages m on m.app_id=${this.app.id} and m.member_id=legacy.member_id and m.direction='outbound'
+          and not m.system and m.ts>=legacy.since
+        left join platform.outbound o on o.app_id=m.app_id and o.id=m.id and o.member_id=m.member_id`);
+      for (const member of legacy) {
+        const own = rows.filter(row => row.message_member_id === member.id)
+          .map(row => ({ at: row.ts.getTime(), unsent: row.id !== null && sendOutcome(row) === "not_sent" }));
+        this.legacyUnsent.set(member.id, legacyStreakCredits(member, own));
+      }
+    }
   }
 
   /** Read receipts for exact committed sends whose acceptance is still unresolved in Network state. */
@@ -1533,6 +1608,8 @@ export class NetworkRuntime {
         return { id, ts: t, direction: "outbound", channel: "imessage", from: "network", to: memberId, memberId, body, status: causal ? "collected" : "delivered", meta } satisfies SimMessage;
       },
       initialInviteReceipt: id => this.initialInviteReceipts.get(id),
+      sendOutcome: id => this.sendOutcomes.get(id),
+      legacyUnsent: id => this.legacyUnsent.get(id),
       snapshot: () => this.snap ?? { now: this.clock.now(), members: [], facets: [], intents: [], presence: [], edges: [], recentProposals: [] },
       verifiedJoinedInviteeName: (inviter, invitee) => this.joinedInviteeNames.get(`${inviter}\0${invitee}`),
       // A proposal record has no oracle in production; eventOf reads only the proposal and the source.
@@ -1703,6 +1780,51 @@ export class NetworkRuntime {
     }
     if (changed) {
       await tx`update network.network_state set state=${state}::jsonb where id=${this.id}`;
+      this.invalidateSnapshotCache();
+    }
+  }
+
+  async clearMemberTagProjections(tx: SQL, memberId: MemberId, tagId: string) {
+    const app = this.app.id;
+    const matches = (tag: string) => canonicalizeLegacyTag(tag) === tagId;
+    const facets = await tx<{ id: string; kind: string; value: string; tags: string[]; source: string | null }[]>`
+      select id, kind, value, tags, source from network.facets
+      where app_id=${app} and member_id=${memberId} order by id`;
+    for (const facet of facets) {
+      const remaining = facet.tags.filter(tag => !matches(tag));
+      if (remaining.length === facet.tags.length) continue;
+      const valueTag = canonicalizeTagInput(facet.value)?.tagId ?? canonicalizeLegacyTag(facet.value);
+      if (remaining.length === 0 && valueTag === tagId && (facet.kind === "interest" || facet.kind === "skill" || facet.kind === "trait")) {
+        await tx`delete from network.facets where app_id=${app} and member_id=${memberId} and id=${facet.id}`;
+      } else {
+        await tx`update network.facets set tags=${tx.array(remaining, "TEXT")}, revision=revision+1
+          where app_id=${app} and member_id=${memberId} and id=${facet.id}`;
+      }
+    }
+    const [membership] = await tx<{ interests: unknown }[]>`select profile->'interests' as interests from platform.memberships
+      where app_id=${app} and member_id=${memberId} for update`;
+    if (Array.isArray(membership?.interests)) {
+      const interests = membership.interests.filter(interest => typeof interest !== "string"
+        || (canonicalizeTagInput(interest)?.tagId !== tagId && canonicalizeLegacyTag(interest) !== tagId));
+      if (interests.length !== membership.interests.length) {
+        await tx`update platform.memberships set profile=profile || ${{ interests: [...new Set(interests)] }}::jsonb
+          where app_id=${app} and member_id=${memberId}`;
+      }
+    }
+    const [row] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.id} for update`;
+    if (!row) return;
+    const member = row.state.members.find(candidate => candidate.id === memberId);
+    if (!member) return;
+    let changed = false;
+    for (const field of ["interests", "skills"] as const) {
+      const remaining = member.learned[field].filter(tag => !matches(tag));
+      if (remaining.length !== member.learned[field].length) {
+        member.learned[field] = remaining;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await tx`update network.network_state set state=${row.state}::jsonb where id=${this.id}`;
       this.invalidateSnapshotCache();
     }
   }
@@ -2981,7 +3103,10 @@ export class NetworkRuntime {
         and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext(${key})::bigint limit 1`;
     const [saved, statuses, capital] = await this.scoped(async tx => [
       (await tx`select saved_at from network.network_state where id = ${this.pg.id}`)[0],
-      await tx`select status, count(*)::int as n from network.messages where app_id = ${this.app.id} and direction = 'outbound' group by status`,
+      await tx`select msg.status, count(*)::int as n from network.messages msg
+        join network.members m on m.app_id = msg.app_id and m.id = msg.member_id
+        where msg.app_id = ${this.app.id} and msg.direction = 'outbound' and m.home_city = any(${tx.array([...this.cities], "TEXT")})
+        group by msg.status`,
       (await tx`select count(*)::int as n from network.capital_events where app_id = ${this.app.id}`)[0],
     ]);
     const state = await this.loadState();

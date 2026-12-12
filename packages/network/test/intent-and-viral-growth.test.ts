@@ -48,6 +48,31 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(peonGigSearchCommand("I need to make $500 this weekend via wire transfer")).toBeUndefined();
   });
 
+  test("1b. 'I need a paid gig' routes to gig income + Peon gig search draft", () => {
+    // classify() already reads these as earn_gig_income, but the gig seeker
+    // pattern only accepted a bare or plural gig after the verb, so the
+    // natural gig intent — and with it the Peon gig search draft — was
+    // silently dropped for the singular "a gig" form members actually use.
+    for (const phrase of ["I need a paid gig", "looking for a freelance gig", "I need a side gig", "find me a gig"]) {
+      const gig = parseNaturalGigIntent(phrase);
+      expect(gig, phrase).toMatchObject({ side: "seeking" });
+      expect(peonGigSearchCommand(phrase), phrase).toMatchObject({
+        kind: "draft",
+        terms: { categories: ["general_task"], modes: ["remote"] },
+      });
+    }
+
+    // Bare "a gig" is the same seeking intent.
+    expect(parseNaturalGigIntent("I need a gig")).toMatchObject({ side: "seeking" });
+
+    // Still not a gig intent: posting or closing a gig, a non-work gig, or a scam cue.
+    expect(parseNaturalGigIntent("I want to post a new gig")).toBeUndefined();
+    expect(parseNaturalGigIntent("I want to close my mover gig")).toBeUndefined();
+    expect(parseNaturalGigIntent("Looking for a freelance tutor?")).toBeUndefined();
+    expect(parseNaturalGigIntent("I have a gig tonight")).toBeUndefined();
+    expect(parseNaturalGigIntent("I need a paid gig via wire transfer")).toBeUndefined();
+  });
+
   test("2. 'I'm a photographer selling portraits' routes to service offering, photography_pro skill, and exchange create", () => {
     const phrase = "I'm a photographer selling portraits";
     const c = classify(phrase);
@@ -216,6 +241,14 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
     expect(w.logs.some(l => l.kind === "learned" && l.detail.targetCity === "Austin")).toBe(true);
   });
 
+  test("an out-of-scope want is not learned as a standing desire on friends", async () => {
+    const w = new Mini([{ id: "rae", name: "Rae Kim", age: 29, area: "Williamsburg" }], { app: "friends" });
+    await w.say("rae", "hi");
+    await w.say("rae", "I want to meet someone to date");
+    const member = w.net.memberList().find(m => m.id === "rae")!;
+    expect(member.learned.desires.has("dating")).toBe(false);
+  });
+
   test("parseExchangeCommand parses publish/confirm draft lifecycle commands and blocks MCP/minors", () => {
     const byRef = parseExchangeCommand("publish EX-ABCDEFGHIJKL", { age: 28, source: "thread", defaultCity: "nyc" });
     expect(byRef).toEqual({ kind: "command", command: { kind: "publish", ref: "EX-ABCDEFGHIJKL" } });
@@ -352,4 +385,21 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
     expect(requests[0]).toMatchObject({ inviterId: "adult", firstName: "Maya", relationship: "friend" });
     expect(w.to("adult", adultMark).some(m => m.body.includes(link))).toBe(true);
   });
+  test("recent proposals carry their roles into the engine input", () => {
+    const w = new Mini([
+      { id: "host", name: "Host", age: 30 },
+      { id: "guest", name: "Guest", age: 31 },
+    ]);
+    const now = w.clock.now();
+    const opps = (w.net as unknown as { opps: Map<string, unknown> }).opps;
+    opps.set("opp-1", {
+      id: "opp-1", origin: "engine", kind: "group", category: "social", objective: "Pottery group",
+      participants: ["host", "guest"], alternates: [], roles: { host: "host", guest: "peer" },
+      createdAt: now - DAY, score: 0.6, exploration: false, explanations: {}, generator: "group",
+      stage: "closed", contacted: new Set(["host", "guest"]),
+    });
+    const recent = w.net.engineInput(now).recentProposals;
+    expect(recent.find(p => p.id === "opp-1")?.roles).toEqual({ host: "host", guest: "peer" });
+  });
+
 });

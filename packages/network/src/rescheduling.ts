@@ -44,13 +44,14 @@ const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`,
 const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
 
 const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tomorrow|tmrw|tmr";
+const NATURAL_PROP_DAY_TOKEN = "(?:next\\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|today|tonight|tomorrow|tmrw|tmr";
 const NATURAL_TIME_TOKEN = "\\d{1,2}(?::[0-5]\\d)?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?";
 const NATURAL_RESCHEDULE_WITH_ORIG = new RegExp(
-  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:(?:my|our|the)\\s+(?:meeting|meetup|date|plan)\\s+(?:on|from)\\s+)?(?<origDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<origTime>${NATURAL_TIME_TOKEN}))?\\s+to\\s+(?<propDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?\\s*[.!?]*$`,
+  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:(?:my|our|the)\\s+(?:meeting|meetup|date|plan)\\s+(?:on|from)\\s+)?(?<origDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<origTime>${NATURAL_TIME_TOKEN}))?\\s+to\\s+(?<propDay>${NATURAL_PROP_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?\\s*[.!?]*$`,
   "i",
 );
 const NATURAL_RESCHEDULE_SINGLE = new RegExp(
-  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:my|our|the|it)(?:\\s+(?:meeting|meetup|date|plan))?\\s+to\\s+(?<propDay>${NATURAL_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?\\s*[.!?]*$`,
+  `^(?:(?:can|could)\\s+we\\s+|please\\s+|let'?s\\s+)?(?:move|push|reschedule|shift|change)\\s+(?:my|our|the|it)(?:\\s+(?:meeting|meetup|date|plan))?\\s+to\\s+(?<propDay>${NATURAL_PROP_DAY_TOKEN})(?:\\s+(?:at\\s+)?(?<propTime>${NATURAL_TIME_TOKEN}))?\\s*[.!?]*$`,
   "i",
 );
 
@@ -84,10 +85,14 @@ function parse12hClock(raw: string, preferEvening = true): { hour: number; minut
 function resolveNaturalDayTarget(dayToken: string, now: number, tz: string): { weekday: number; dayOffset?: number } | undefined {
   const key = dayToken.toLowerCase();
   const lp = localParts(now, tz);
-  if (key === "today") return { weekday: lp.weekday, dayOffset: 0 };
+  if (key === "today" || key === "tonight") return { weekday: lp.weekday, dayOffset: 0 };
   if (key === "tomorrow" || key === "tmrw" || key === "tmr") return { weekday: (lp.weekday + 1) % 7, dayOffset: 1 };
-  const weekday = DAY_TO_LOCAL_WEEKDAY[key];
-  return weekday === undefined ? undefined : { weekday };
+  const explicitNext = key.startsWith("next ");
+  const weekday = DAY_TO_LOCAL_WEEKDAY[explicitNext ? key.slice(5) : key];
+  if (weekday === undefined) return undefined;
+  if (!explicitNext) return { weekday };
+  const delta = (weekday - lp.weekday + 7) % 7;
+  return { weekday, dayOffset: delta === 0 ? 7 : delta < 4 ? delta + 7 : delta };
 }
 
 function nextLocalOccurrence(
@@ -96,12 +101,14 @@ function nextLocalOccurrence(
   anchorMs: number,
   tz: string,
   minMs: number,
+  sameWeekdayNextWeek = false,
 ): number | undefined {
   const target = resolveNaturalDayTarget(dayToken, anchorMs, tz);
   if (!target) return undefined;
   const lp = localParts(anchorMs, tz);
   const startOffset = target.dayOffset ?? ((target.weekday - lp.weekday + 7) % 7);
-  for (let step = startOffset; step <= 14; step += target.dayOffset !== undefined ? 15 : 7) {
+  const firstStep = sameWeekdayNextWeek && target.dayOffset === undefined && startOffset === 0 ? 7 : startOffset;
+  for (let step = firstStep; step <= 14; step += target.dayOffset !== undefined ? 15 : 7) {
     const day = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + step));
     const two = (n: number) => String(n).padStart(2, "0");
     const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(clock.hour)}:${two(clock.minute)}`;
@@ -173,7 +180,14 @@ export function parseNaturalRescheduleRequest(
     : { hour: origParts.hour, minute: origParts.minute };
   if (!propClock) return undefined;
 
-  const proposedAt = nextLocalOccurrence(match.groups.propDay, propClock, dateAnchor, tz, dateAnchor);
+  const proposedAt = nextLocalOccurrence(
+    match.groups.propDay,
+    propClock,
+    dateAnchor,
+    tz,
+    dateAnchor,
+    !match.groups.propTime,
+  );
   if (proposedAt === undefined || proposedAt <= now || proposedAt === originalAt) return undefined;
   // Keep natural proposals within a reasonable 14-day horizon from originalAt/now.
   if (proposedAt > Math.max(now, originalAt) + 14 * DAY) return undefined;
@@ -246,10 +260,24 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
 
 const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good|works?(?:\s+for\s+me)?|that\s+works|perfect|great|ok|okay|fine\s+by\s+me|all\s+good|👍)[.!\s]*$/i;
 const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|doesn'?t\s+work|won'?t\s+work|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
-const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
-const RELATIVE_SHIFT_RX = /\b(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|one|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b/i;
-const RELATIVE_SHIFT_PREFIX_RX = /\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|one|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:((?<![\d.])\d{1,2})\s*(?:minutes?|mins?|min|m)\b))/i;
-const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump)\b[^.!?,]*$/i;
+const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|delay\s+(?:it|our|the|this)|postpone\s+(?:it|our|the|this)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
+/** Spelled-out shift amounts ("two hours", "thirty minutes") read as the same amounts the digit forms read. */
+const WORD_SHIFT_NUMBERS: Record<string, number> = {
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25, thirty: 30,
+  "thirty-five": 35, "thirty five": 35, forty: 40, "forty-five": 45, "forty five": 45, fifty: 50,
+  "fifty-five": 55, "fifty five": 55,
+};
+const WORD_SHIFT_NUMBER =
+  "(?:twenty-five|twenty five|thirty-five|thirty five|forty-five|forty five|fifty-five|fifty five|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)";
+const WORD_SHIFT_MINUTES = `((?<![\\d.])\\d{1,2}|${WORD_SHIFT_NUMBER})`;
+const wordShiftNumber = (token: string | undefined): number | undefined => {
+  if (token === undefined) return undefined;
+  return WORD_SHIFT_NUMBERS[token.toLowerCase().replace(/\s+/g, " ")];
+};
+const RELATIVE_SHIFT_RX = new RegExp(String.raw`\b(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier|up)\b`, "i");
+const RELATIVE_SHIFT_PREFIX_RX = new RegExp(String.raw`\b(?:(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later|up)\s+(?:by\s+)?|(?:delay|postpone)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(?:by\s+)?)(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(an?|${WORD_SHIFT_NUMBER}|(?<![\d.])\d{1,2}(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b|a\s+half\b))?|(?:${WORD_SHIFT_MINUTES}\s*(?:minutes?|mins?|min|m)\b))`, "i");
+const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump|delay|postpone)\b[^.!?,]*$/i;
 const HALF_TAIL_RX = /\band\s+a\s*$/i;
 const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const DAYPART_HOUR: [RegExp, number][] = [
@@ -258,12 +286,12 @@ const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:afternoon)\b/i, 15],
   [/\b(?:evening|dinner|tonight|night)\b/i, 19],
 ];
-const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
+const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:(?:this|next)\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
 const REFUSED_DAY_BEFORE_RX = /(?:(?<!\bwhy\s+)\bnot|\binstead\s+of|\b(?:can['’]?t|cannot|can\s+not|won['’]?t)\s+(?:do|make)(?:\s+it)?)\s*$/i;
 const REFUSED_DAY_AFTER_RX = /^(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at\s+)?\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)?(?:\s+(?:doesn['’]?t|does\s+not|won['’]?t|isn['’]?t|is\s+not|no\s+longer)\s+(?:works?|good)\b|(?:\s+is|['’]s)\s+(?:bad|out|booked|full|(?:no|not)\s+good)\b)/i;
 const REFUSED_CLAUSE_END_RX = /[,.;!?]|\b(?:but|how about|what about|can we|could we)\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
-const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
+const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:(?:this|next)\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
 function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
@@ -309,7 +337,7 @@ function targetFollowsTo(before: string, originalAt: number, nowMs: number, tz: 
   const from = /\bfrom\s+([^,.;!?]*)$/i.exec(before)?.[1];
   if (from !== undefined && (DAY_REF_RX.test(from) || parseClockTime(from) !== undefined)) return true;
   const orig = localParts(originalAt, tz);
-  const day = DAY_REF_RX.exec(before)?.[1]!.toLowerCase().replace(/^next\s+/, "");
+  const day = DAY_REF_RX.exec(before)?.[1]!.toLowerCase().replace(/^(?:this|next)\s+/, "");
   if (day !== undefined) {
     const offset = day === "today" || day === "tonight" ? 0 : day === "tomorrow" || day === "tmrw" || day === "tmr" ? 1 : undefined;
     const weekday = offset === undefined ? DAY_TO_LOCAL_WEEKDAY[day] : localParts(addLocalDays(nowMs, offset, 12, 0, tz) ?? nowMs, tz).weekday;
@@ -343,7 +371,9 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     if (SIMPLE_VOTE_NO.test(text)) return { kind: "vote", ref: opts.openRef, accepted: false };
   }
 
-  const hasCue = !!strict || NATURAL_RESCHEDULE_CUE.test(text);
+  const hasCue = !!strict || NATURAL_RESCHEDULE_CUE.test(text)
+    || (opts.originalAt !== undefined
+      && parseNaturalRescheduleRequest(text, { now: opts.nowMs, tz, bookings: [{ meetingAt: opts.originalAt }] }) !== undefined);
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
 
@@ -370,12 +400,12 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     const negationText = rel ? text.slice(0, shift.index) : text.slice(0, shift.index + shift[0].length);
     const negatedShift = NEGATED_SHIFT_RX.test(negationText);
     if (!halfTail && !negatedShift) {
-      const dirWord = (rel ? rel[6] : relPrefix![1])!.toLowerCase();
+      const dirWord = ((rel ? rel[6] : relPrefix![1]) ?? "later").toLowerCase();
       const hourToken = rel ? rel[3] : relPrefix![4];
       const minToken = rel ? (rel[2] ?? rel[4] ?? rel[5]) : (relPrefix![3] ?? relPrefix![5] ?? relPrefix![6]);
       const dir = dirWord === "earlier" || dirWord === "up" ? -1 : 1;
-      const hours = halfToken ? 0 : hourToken ? (hourToken.toLowerCase() === "a" || hourToken.toLowerCase() === "an" || hourToken.toLowerCase() === "one" ? 1 : Number(hourToken)) : 0;
-      const mins = (halfToken ? 30 : 0) + (minToken ? Number(minToken) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
+      const hours = halfToken ? 0 : hourToken ? (wordShiftNumber(hourToken) ?? Number(hourToken)) : 0;
+      const mins = (halfToken ? 30 : 0) + (minToken ? (wordShiftNumber(minToken) ?? Number(minToken)) : 0) + (/\band\s+a\s+half\b/i.test(shift[0]) ? 30 : 0);
       const deltaMs = dir * Math.round(hours * HOUR + mins * MINUTE);
       const proposedAt = opts.originalAt + deltaMs;
       if (deltaMs !== 0 && proposedAt > opts.nowMs) {
@@ -407,13 +437,17 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     } else if (token === "tomorrow" || token === "tmrw" || token === "tmr") {
       proposedAt = addLocalDays(opts.nowMs, 1, hour, minute, tz);
     } else {
-      const explicitNext = token.startsWith("next ");
-      const wdName = token.replace(/^next\s+/, "");
+      const explicitNext = /^next\s+/.test(token);
+      const explicitThis = /^this\s+/.test(token);
+      const wdName = token.replace(/^(?:this|next)\s+/, "");
       const targetWd = DAY_TO_LOCAL_WEEKDAY[wdName];
       if (targetWd !== undefined) {
         let delta = (targetWd - nowLocal.weekday + 7) % 7;
-        if (delta === 0) delta = 7;
-        else if (explicitNext && delta < 4) delta += 7;
+        if (delta === 0) {
+          const today = addLocalDays(opts.nowMs, 0, hour, minute, tz);
+          const allowToday = explicitThis || clock !== undefined;
+          if (explicitNext || !allowToday || today === undefined || today <= opts.nowMs || today === opts.originalAt) delta = 7;
+        } else if (explicitNext && delta < 4) delta += 7;
         proposedAt = addLocalDays(opts.nowMs, delta, hour, minute, tz);
       }
     }

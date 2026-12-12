@@ -254,12 +254,15 @@ export function helpRequest(ctx: GenCtx): Candidate[] {
           || memberReason(w, a, { category: "help", role: "seeker", format, timeSensitive: false, ownIntentCreatedAt: intent.createdAt })) return [];
         return searchFor(ctx, asker).kept.flatMap(({ profile, value }): Helper[] => {
           const id = profile.memberId;
-          const covered = coverage(want.seeks, memberTags(w, id).offers);
-          if ((want.seeks.length > 0 && covered === 0) || !w.get(id)?.m.prefs.formats.includes(format)
+          // Pool tags (want_*) name the pool, not a capability: only
+          // needs count toward helper coverage.
+          const needs = want.seeks.filter(t => !want.pools.includes(t));
+          const covered = coverage(needs, memberTags(w, id).offers);
+          if ((needs.length > 0 && covered === 0) || !w.get(id)?.m.prefs.formats.includes(format)
             || !boundedHelperCanRank(memberReason(w, id, { category: "help", role: "helper", format, timeSensitive: false }) === null,
               w.canMeet([a, id]))) return [];
           const acquainted = w.edgeHas(a, id, "met") || w.edgeHas(a, id, "knows") || w.edgeHas(a, id, "helped");
-          return [{ profile, value, covered, acquainted, offer: coveringOffer(w, id, want.seeks) }];
+          return [{ profile, value, covered, acquainted, offer: coveringOffer(w, id, needs) }];
         }).sort((x, y) => y.covered - x.covered || Number(home && y.acquainted) - Number(home && x.acquainted)
           || y.value - x.value || compareText(x.profile.id, y.profile.id));
       };
@@ -459,7 +462,7 @@ export function secondEncounter(ctx: GenCtx): Candidate[] {
     if (!ma || !mb || !pair || !w.canMeet([a, b])) continue;
     const matchesFormat = (category: Category, format: Format) =>
       ma.m.prefs.formats.includes(format) && mb.m.prefs.formats.includes(format)
-      && pairReason(w, a, b, category, pair.a.lane) === null
+      && pairReason(w, a, b, category, pair.a.lane, [pair.a.standing, pair.b.standing]) === null
       && memberReason(w, a, { category, role: "peer", format, timeSensitive: false }) === null
       && memberReason(w, b, { category, role: "peer", format, timeSensitive: false }) === null;
     // Next context: the upcoming event with the most shared interests (earliest first on a tie).
@@ -510,7 +513,7 @@ export function newcomerWelcome(ctx: GenCtx): Candidate[] {
     const others = searchFor(ctx, profile).kept.map(k => k.profile).filter(p => {
       const mi = w.get(p.memberId);
       return !!mi && !mi.newcomer && (mi.m.state === "open" || mi.m.state === "normal")
-        && welcomePairMayRank(pairReason(w, n, p.memberId, category, WELCOME_LANE) === null, w.canMeet([n, p.memberId]));
+        && welcomePairMayRank(pairReason(w, n, p.memberId, category, WELCOME_LANE, [profile.standing, p.standing]) === null, w.canMeet([n, p.memberId]));
     });
     const floor = laneLimits(WELCOME_LANE).circlePairFloor;
     const host = others.find(p => w.get(p.memberId)?.isHost && searchedValue(ctx, profile, p) >= floor
@@ -559,7 +562,8 @@ export function networkGrowth(ctx: GenCtx): Candidate[] {
     const [city, cat] = k.split(":") as [string, Category];
     gaps.push({
       id: `unmet:${k}`, city, label: `someone for ${CATEGORY_LABEL[cat]}`,
-      tags: [...new Set(its.flatMap(i => intentWant(w, i).seeks))].sort(), owners: new Set(its.map(i => i.memberId)),
+      // Pool tags (want_*) exist on no facet; only needs can be covered.
+      tags: [...new Set(its.flatMap(i => { const want = intentWant(w, i); return want.seeks.filter(t => !want.pools.includes(t)); }))].sort(), owners: new Set(its.map(i => i.memberId)),
     });
   }
   // (b) Areas with members but no host.

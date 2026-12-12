@@ -470,6 +470,19 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
       },
     }, { token: ntwrkConn.token.access_token });
     expect(bogusSubCat.body!.result.isError).toBe(true);
+  const mismatchedSubCat = await call(env, `${origin("ntwrk.party")}/mcp`, "submit_profile", {
+    about: "Looking to rent a sunny apartment in Brooklyn.",
+    listing: {
+      side: "offering",
+      category: "items",
+      subCategory: "housing_apt",
+      mode: "paid_in_person",
+      title: "Sunny apartment",
+      summary: "A sunny one-bedroom apartment near the park.",
+      priceCents: 20000,
+    },
+  }, { token: ntwrkConn.token.access_token });
+  expect(mismatchedSubCat.body!.result.isError).toBe(true);
 
     const childcareListing = await call(env, `${origin("ntwrk.party")}/mcp`, "submit_profile", {
       about: "Parent in Brooklyn looking for local community help.",
@@ -508,6 +521,22 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
     }, { token: ntwrkConn.token.access_token });
     expect(goodListing.body!.result.isError).toBe(false);
     expect(goodListing.body!.result.structuredContent.next_step).toContain("confirm it by direct text");
+    expect(receivedExtras).toHaveLength(1);
+
+    // A free/swap listing with a positive price can never be saved; reject it
+    // instead of reporting success for a draft that does not exist.
+    const pricedSwap = await call(env, `${origin("ntwrk.party")}/mcp`, "submit_profile", {
+      about: "Looking to swap a vintage road bike in Brooklyn.",
+      listing: {
+        side: "offering",
+        category: "items",
+        mode: "swap",
+        title: "Vintage road bike",
+        summary: "54cm steel road bike, open to swap for a gravel bike.",
+        priceCents: 5000,
+      },
+    }, { token: ntwrkConn.token.access_token });
+    expect(pricedSwap.body!.result.isError).toBe(true);
     expect(receivedExtras).toHaveLength(1);
 
     // EX- and GIG- standing refs work on pause_looking_for

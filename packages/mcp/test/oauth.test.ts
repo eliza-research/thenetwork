@@ -244,9 +244,62 @@ describe("token expiry and refresh rotation", () => {
     const ok = await tokenRequest(env, PEON, form, { authorization: basic });
     expect(ok.res.status).toBe(200);
   });
+
+  test("Authorization scheme names are case-insensitive for Bearer and Basic", async () => {
+    const env = setup();
+    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    const { token } = await connect(env, PEON, PHONE_A);
+    const url = `${origin(PEON)}/mcp`;
+    const lower = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `bearer ${token.access_token}` } });
+    expect(lower.res.status).toBe(200);
+    expect(lower.body!.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
+    const upper = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `BEARER ${token.access_token}` } });
+    expect(upper.res.status).toBe(200);
+    const wrongScheme = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `Token ${token.access_token}` } });
+    expect(wrongScheme.res.status).toBe(401);
+    expect(wrongScheme.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
+
+    const reg = await register(env, PEON, { token_endpoint_auth_method: "client_secret_basic" });
+    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const form = { grant_type: "authorization_code", code: new URL(flow.location!).searchParams.get("code")!, redirect_uri: "https://client.example/callback", code_verifier: VERIFIER };
+    const credentials = Buffer.from(`${reg.body.client_id}:${reg.body.client_secret}`).toString("base64");
+    const wrongBasicScheme = await tokenRequest(env, PEON, form, { authorization: `Digest ${credentials}` });
+    expect(wrongBasicScheme.res.status).toBe(401);
+    expect(wrongBasicScheme.body.error).toBe("invalid_client");
+    const lowerBasic = await tokenRequest(env, PEON, form, { authorization: `basic ${credentials}` });
+    expect(lowerBasic.res.status).toBe(200);
+    expect(lowerBasic.body.access_token).toMatch(/^ntwa_/);
+  });
 });
 
 describe("scopes", () => {
+  test("a membership-only grant cannot read or write profile, standing intent or photo tools", async () => {
+    const env = setup({ updates: async () => [] });
+    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
+    const { token } = await connect(env, SLOP, PHONE_A, { scope: "membership:read" });
+    const url = `${origin(SLOP)}/mcp`;
+    const listed = (await rpc(env, url, "tools/list")).body!.result.tools as { name: string }[];
+    const publicOrMembership = ["app_info", "start_signup", "check_status", "get_context", "get_updates"];
+    const restricted = {
+      "profile:read": ["read_profile", "list_looking_for"],
+      "profile:write": ["submit_profile", "set_availability", "set_red_lines", "manage_domains", "prepare_signup", "pause_looking_for", "resume_looking_for"],
+      "photos:use": ["my_photos", "photo_request"],
+    };
+    expect(listed.map(t => t.name).sort()).toEqual([...publicOrMembership, ...Object.values(restricted).flat()].sort());
+    for (const name of publicOrMembership) {
+      const reply = await call(env, url, name, { app: "slop" }, { token: token.access_token });
+      expect(reply.res.status, name).toBe(200);
+      expect(reply.body?.result.isError, name).toBe(false);
+    }
+    for (const [scope, tools] of Object.entries(restricted)) {
+      for (const name of tools) {
+        const reply = await call(env, url, name, { app: "slop" }, { token: token.access_token });
+        expect(reply.res.status, name).toBe(403);
+        expect(reply.res.headers.get("www-authenticate"), name).toContain(`scope="${scope}"`);
+      }
+    }
+  });
+
   test("apps:read only: check_status answers 403 insufficient_scope; refresh cannot widen", async () => {
     const env = setup();
     const { client, token } = await connect(env, PEON, PHONE_A, { scope: "apps:read" });
@@ -261,6 +314,17 @@ describe("scopes", () => {
     expect(wider.body.error).toBe("invalid_scope");
     // app_info needs no scope.
     expect((await call(env, `${origin(PEON)}/mcp`, "app_info", { app: "peon" }, { token: token.access_token })).body!.result.isError).toBe(false);
+  });
+
+  test("an empty scope on refresh keeps the granted scopes, like an omitted scope", async () => {
+    const env = setup();
+    const narrow = await connect(env, PEON, PHONE_A, { scope: "apps:read" });
+    const keptNarrow = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: narrow.token.refresh_token, client_id: narrow.client.client_id, scope: "" });
+    expect([keptNarrow.res.status, keptNarrow.body.scope]).toEqual([200, "apps:read"]);
+    const wide = await connect(env, PEON, PHONE_B, { scope: "apps:read membership:read profile:write profile:read" });
+    expect(wide.token.scope).toBe("apps:read membership:read profile:write profile:read");
+    const keptWide = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: wide.token.refresh_token, client_id: wide.client.client_id, scope: " " });
+    expect([keptWide.res.status, keptWide.body.scope]).toEqual([200, "apps:read membership:read profile:write profile:read"]);
   });
 
   test("an unknown scope is refused at authorize", async () => {

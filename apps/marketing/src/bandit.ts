@@ -2,12 +2,23 @@ import { RealClock } from "../../../packages/core/src/clock.ts";
 import {
   banditDay15NoShowThresholdBps,
   banditMaxStepDeltaBps,
+  banditMinStopSamples,
   banditStepDeltaAllowed,
+  banditStopKillTriggered,
   shouldLockAgencyReserve,
-  stopRateExceedsCeiling,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { Rng } from "../../../packages/core/src/rng.ts";
+import {
+  evaluateCashflowThrottle,
+  type CashflowThrottleDecision,
+  type CashflowThrottleInput,
+} from "../../../packages/network/service/cost.ts";
 import { getCityPack } from "./city-registry.ts";
+import {
+  AGENCY_PAYOUT_HOLDBACK_RATE,
+  resolveBanditMaxCpaCents,
+  type BanditCpaPhase,
+} from "./constants.ts";
 import type { DesireLaneId } from "./desire-lanes.ts";
 import { evaluateBanditArmEligibility } from "./policy.ts";
 import type {
@@ -187,6 +198,8 @@ export interface BanditObservation {
   readonly stopCount?: number;
   readonly ftcFailCount?: number;
   readonly spentCents?: number;
+  readonly outcomeMaturityDays?: number;
+  readonly sybilQuarantined?: boolean;
 }
 
 export interface BanditPolicyParams {
@@ -200,6 +213,7 @@ export interface BanditPolicyParams {
   readonly maxStopRateForExploit: number;
   readonly hardStopRateKill: number;
   readonly maxCpaMultiplierKill: number;
+  readonly cpaPhase?: BanditCpaPhase;
   readonly t3QualityWeight: number;
   readonly day15AgencyNoShowThreshold: number;
   readonly agencyReserveCents: number;
@@ -212,7 +226,7 @@ export const DEFAULT_BANDIT_POLICY: BanditPolicyParams = {
   maxArmShareBps: 6_000,
   maxStepDeltaBps: banditMaxStepDeltaBps,
   minExposuresBeforeRoiKill: 100,
-  minExposuresBeforeStopKill: 20,
+  minExposuresBeforeStopKill: banditMinStopSamples,
   maxStopRateForExploit: 0.03,
   hardStopRateKill: 0.05,
   maxCpaMultiplierKill: 2.5,
@@ -234,6 +248,24 @@ export interface BanditRebalanceInput {
   readonly directNoShowRate?: number;
   readonly demandMultipliers?: Readonly<Record<string, number>>;
   readonly policy?: Partial<BanditPolicyParams>;
+  /**
+   * Optional autonomous treasury cashflow throttle input or precomputed decision.
+   * When this evaluates to `FREEZE_PAID_GROWTH` (`allowPaidGrowth === false`), paid acquisition
+   * spend is hard-frozen at 0 cents while minor safety review judging remains untouched.
+   */
+  readonly cashflowThrottle?: CashflowThrottleInput | CashflowThrottleDecision;
+}
+
+function isCashflowThrottleDecision(
+  value: CashflowThrottleInput | CashflowThrottleDecision,
+): value is CashflowThrottleDecision {
+  return "state" in value && "allowPaidGrowth" in value && "allowMinorSafetyReviewJudge" in value;
+}
+
+export function resolveBanditCashflowThrottle(
+  input: CashflowThrottleInput | CashflowThrottleDecision,
+): CashflowThrottleDecision {
+  return isCashflowThrottleDecision(input) ? input : evaluateCashflowThrottle(input);
 }
 
 /**
@@ -291,6 +323,8 @@ export interface BanditRebalanceResult {
   readonly exploreAllocatedCents: number;
   readonly agencySurgeTriggered: boolean;
   readonly agencyReserveReallocatedTo: string | null;
+  readonly cashflowThrottle?: CashflowThrottleDecision;
+  readonly paidGrowthFrozen?: boolean;
   readonly arms: readonly BanditArm[];
   readonly decisions: readonly BanditArmDecision[];
 }
@@ -347,6 +381,87 @@ export function observedStopRate(arm: Pick<BanditArm, "stopCount" | "exposures">
   return arm.stopCount / arm.exposures;
 }
 
+/**
+ * 95% Wilson score lower confidence bound for a binomial proportion (STOP rate).
+ * Prevents small-sample noise (e.g. 3 STOPs in 50 texts) from killing a healthy arm,
+ * while deterministically flagging statistically clear spikes (> 5% LCB).
+ */
+export function wilsonLowerConfidenceBound(
+  successes: number,
+  trials: number,
+  z = 1.959963984540054,
+): number {
+  if (
+    !Number.isFinite(successes) ||
+    !Number.isFinite(trials) ||
+    !Number.isFinite(z) ||
+    z < 0 ||
+    trials <= 0 ||
+    successes <= 0
+  ) {
+    return 0;
+  }
+  const k = Math.min(successes, trials);
+  const p = k / trials;
+  const z2 = z * z;
+  const denom = 1 + z2 / trials;
+  const center = p + z2 / (2 * trials);
+  const margin = z * Math.sqrt((p * (1 - p) + z2 / (4 * trials)) / trials);
+  return Math.max(0, (center - margin) / denom);
+}
+
+export interface AgencyHoldbackReleaseInput {
+  readonly grossPayoutCents: number;
+  readonly dayOfCampaign: number;
+  readonly directNoShowRate: number;
+  readonly holdbackRate?: number;
+}
+
+export interface AgencyHoldbackReleaseResult {
+  readonly holdbackLocked: boolean;
+  readonly immediatePayableCents: number;
+  readonly heldBackCents: number;
+  readonly releasedCents: number;
+}
+
+export function computeAgencyHoldbackRelease(
+  input: AgencyHoldbackReleaseInput,
+): AgencyHoldbackReleaseResult {
+  const gross = Number.isFinite(input.grossPayoutCents)
+    ? Math.max(0, Math.floor(input.grossPayoutCents))
+    : 0;
+  const rawRate = input.holdbackRate ?? AGENCY_PAYOUT_HOLDBACK_RATE;
+  const rate = Number.isFinite(rawRate)
+    ? Math.max(0, Math.min(1, rawRate))
+    : AGENCY_PAYOUT_HOLDBACK_RATE;
+  const invalidRetentionInputs =
+    !Number.isFinite(input.dayOfCampaign) ||
+    !Number.isFinite(input.directNoShowRate) ||
+    input.directNoShowRate < 0;
+  const holdbackLocked = invalidRetentionInputs
+    ? true
+    : shouldLockAgencyReserve(
+        Math.floor(input.dayOfCampaign),
+        Math.round(input.directNoShowRate * 10_000),
+        true,
+      );
+  if (holdbackLocked) {
+    const immediatePayableCents = Math.floor(gross * (1 - rate));
+    return {
+      holdbackLocked: true,
+      immediatePayableCents,
+      heldBackCents: gross - immediatePayableCents,
+      releasedCents: 0,
+    };
+  }
+  return {
+    holdbackLocked: false,
+    immediatePayableCents: gross,
+    heldBackCents: 0,
+    releasedCents: gross,
+  };
+}
+
 export function applyWeeklyDecay(
   arm: BanditArm,
   weeksElapsed = 1,
@@ -380,24 +495,47 @@ export function evaluateArmKillRules(
 
   const stopRate = observedStopRate(arm);
   const maxStopRateBps = Math.round(policy.hardStopRateKill * 10_000);
-  const maxAllowedCpa = Math.round(arm.targetCpaCents * policy.maxCpaMultiplierKill);
+  const maxAllowedCpa = policy.cpaPhase
+    ? resolveBanditMaxCpaCents(policy.cpaPhase)
+    : Math.round(arm.targetCpaCents * policy.maxCpaMultiplierKill);
 
-  if (arm.exposures >= policy.minExposuresBeforeStopKill) {
-    const metricsEligibility = evaluateBanditArmEligibility({
-      cpaCents: 0,
-      maxCpaCents: maxAllowedCpa,
-      stopRateBps: 0,
-      maxStopRateBps,
-    });
-    if (
-      !metricsEligibility.eligible || !Number.isFinite(stopRate) || stopRate < 0 ||
-      stopRateExceedsCeiling(arm.exposures, arm.stopCount, maxStopRateBps)
-    ) {
-      return {
-        state: "halted_safety",
-        killReason: `stop_rate_exceeded (${arm.stopCount}/${arm.exposures} contacts, limit ${maxStopRateBps} bps)`,
-      };
-    }
+  const metricsEligibility = evaluateBanditArmEligibility({
+    cpaCents: 0,
+    maxCpaCents: maxAllowedCpa,
+    stopRateBps: 0,
+    maxStopRateBps,
+  });
+  const countsValid =
+    Number.isSafeInteger(arm.exposures) &&
+    arm.exposures >= 0 &&
+    Number.isSafeInteger(arm.stopCount) &&
+    arm.stopCount >= 0 &&
+    Number.isSafeInteger(policy.minExposuresBeforeStopKill) &&
+    policy.minExposuresBeforeStopKill >= 0;
+
+  if (!metricsEligibility.eligible || !countsValid || !Number.isFinite(stopRate) || stopRate < 0) {
+    return {
+      state: "halted_safety",
+      killReason: "invalid_bandit_metrics",
+    };
+  }
+
+  const wilsonLcb = wilsonLowerConfidenceBound(arm.stopCount, arm.exposures);
+  const wilsonLcbExceedsCeiling = wilsonLcb > policy.hardStopRateKill;
+  const stopKillTriggered = banditStopKillTriggered(
+    arm.exposures,
+    arm.stopCount,
+    maxStopRateBps,
+    policy.minExposuresBeforeStopKill,
+    wilsonLcbExceedsCeiling,
+  );
+  if (stopKillTriggered) {
+    return {
+      state: "halted_safety",
+      killReason: wilsonLcbExceedsCeiling
+        ? `stop_rate_wilson_lcb_exceeded (${arm.stopCount}/${arm.exposures} contacts, wilsonLcb=${(wilsonLcb * 100).toFixed(2)}%, limit ${maxStopRateBps} bps)`
+        : `stop_rate_exceeded (${arm.stopCount}/${arm.exposures} contacts, limit ${maxStopRateBps} bps)`,
+    };
   }
 
   if (
@@ -436,15 +574,24 @@ export function recordBanditObservation(
   policy: BanditPolicyParams = DEFAULT_BANDIT_POLICY,
   activeHealthyCount = 2,
 ): BanditArm {
-  const addExposures = Math.max(0, Math.floor(obs.exposures ?? 0));
-  const addT2 = Math.max(0, Math.floor(obs.verifiedT2Joins ?? 0));
-  const addT3 = Math.max(0, Math.floor(obs.verifiedT3Matches ?? 0));
-  const addStops = Math.max(0, Math.floor(obs.stopCount ?? 0));
-  const addFtcFails = Math.max(0, Math.floor(obs.ftcFailCount ?? 0));
-  const addSpend = Math.max(0, Math.floor(obs.spentCents ?? 0));
+  const finiteNonNegInt = (v: number | undefined): number =>
+    typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+
+  const addExposures = finiteNonNegInt(obs.exposures);
+  const rewardEligible =
+    obs.sybilQuarantined !== true &&
+    (obs.outcomeMaturityDays === undefined ||
+      (Number.isFinite(obs.outcomeMaturityDays) && obs.outcomeMaturityDays >= 14));
+  const addT2 = rewardEligible ? finiteNonNegInt(obs.verifiedT2Joins) : 0;
+  const addT3 = rewardEligible ? finiteNonNegInt(obs.verifiedT3Matches) : 0;
+  const addStops = finiteNonNegInt(obs.stopCount);
+  const addFtcFails = finiteNonNegInt(obs.ftcFailCount);
+  const addSpend = finiteNonNegInt(obs.spentCents);
 
   const nextAlpha = Number((arm.alpha + addT2 + addT3 * policy.t3QualityWeight).toFixed(4));
-  const failures = Math.max(0, addExposures - addT2);
+  // Defer Beta failure updates whenever an observation is immature (< D14) or Sybil-quarantined,
+  // so withheld joins are never miscounted as failures that bias the arm's posterior downward.
+  const failures = rewardEligible ? Math.max(0, addExposures - addT2) : 0;
   const nextBeta = Number((arm.beta + failures).toFixed(4));
 
   const updated: BanditArm = {
@@ -678,16 +825,31 @@ export function computeBanditAllocations(
     ...DEFAULT_BANDIT_POLICY,
     ...input.policy,
   };
-  const safeAvailableCents = Math.max(0, Math.floor(input.availableCents));
+  const throttleDecision = input.cashflowThrottle
+    ? resolveBanditCashflowThrottle(input.cashflowThrottle)
+    : undefined;
+  const paidGrowthFrozen = throttleDecision ? !throttleDecision.allowPaidGrowth : false;
+  const rawAvailableCents = Math.max(0, Math.floor(input.availableCents));
+  const safeAvailableCents = throttleDecision
+    ? paidGrowthFrozen
+      ? 0
+      : Math.max(0, Math.floor(rawAvailableCents * throttleDecision.paidGrowthMultiplier))
+    : rawAvailableCents;
   const rootRng = new Rng(input.seed).fork("bandit", input.campaignId);
 
-  if (input.riskDial === "lockdown" || safeAvailableCents === 0) {
+  if (input.riskDial === "lockdown" || paidGrowthFrozen || safeAvailableCents === 0) {
     const lockedArms: BanditArm[] = input.arms.map((arm) => ({
       ...arm,
       allocatedShareBps: 0,
       allocatedCents: 0,
       updatedAt: input.nowIso,
     }));
+    const lockReason =
+      input.riskDial === "lockdown"
+        ? "campaign_lockdown"
+        : paidGrowthFrozen
+          ? "cashflow_throttle_freeze_paid_growth"
+          : null;
     const decisions: BanditArmDecision[] = input.arms.map((origArm) => ({
       armId: origArm.id,
       armKey: origArm.armKey,
@@ -703,7 +865,7 @@ export function computeBanditAllocations(
       stopRate: observedStopRate(origArm),
       bucket: "locked",
       state: origArm.state,
-      killReason: input.riskDial === "lockdown" ? "campaign_lockdown" : origArm.killReason,
+      killReason: lockReason ?? origArm.killReason,
     }));
     return {
       campaignId: input.campaignId,
@@ -715,6 +877,7 @@ export function computeBanditAllocations(
       exploreAllocatedCents: 0,
       agencySurgeTriggered: false,
       agencyReserveReallocatedTo: null,
+      ...(throttleDecision ? { cashflowThrottle: throttleDecision, paidGrowthFrozen } : {}),
       arms: lockedArms,
       decisions,
     };
@@ -1065,6 +1228,7 @@ export function computeBanditAllocations(
     exploreAllocatedCents: explorePoolCents,
     agencySurgeTriggered,
     agencyReserveReallocatedTo,
+    ...(throttleDecision ? { cashflowThrottle: throttleDecision, paidGrowthFrozen } : {}),
     arms: updatedArms,
     decisions,
   };

@@ -7,6 +7,7 @@ import {
   checkExchangeContraband,
   checkFhaCompliance,
   exchangeAgeAllowed,
+  exchangeCategoryMatchesSubCategory,
   exchangeCommandAllowed,
   exchangeContactRequiresReview,
   exchangeGenderPrefAllowed,
@@ -51,6 +52,23 @@ describe("Local Exchange Fair Housing (FHA) compliance", () => {
     const sharedRace = checkFhaCompliance("Shared 2BR, white only", "housing_room_shared");
     expect(sharedRace.ok).toBe(false);
     expect(sharedRace.violations).toContain("fha_race_or_national_origin");
+  });
+
+  test("blocks the plural, hyphenated, and not-accepted forms of the same statements", () => {
+    expect(checkFhaCompliance("Sunny 2BR, whites only", "housing_apt").violations).toContain("fha_race_or_national_origin");
+    expect(checkFhaCompliance("Quiet unit, Christians only", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Quiet unit, Muslims preferred", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Quiet unit, kosher-only", "housing_apt").violations).toContain("fha_religion");
+    expect(checkFhaCompliance("Adults-only building, 2BR", "housing_apt").violations).toContain("fha_familial_status");
+    expect(checkFhaCompliance("2BR sublet, children not welcome", "housing_sublet").violations).toContain("fha_familial_status");
+    expect(checkFhaCompliance("1BR Brooklyn, Section 8 not accepted", "housing_apt").violations).toContain("fha_source_of_income");
+    expect(checkFhaCompliance("1BR Brooklyn, vouchers not accepted", "housing_apt").violations).toContain("fha_source_of_income");
+    expect(checkFhaCompliance("1BR studio sublet, woman only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
+    expect(checkFhaCompliance("1BR studio sublet, female tenants only", "housing_apt").violations).toContain("fha_gender_non_shared_living");
+    // The shared-living carveout still applies to the new gender forms.
+    expect(checkFhaCompliance("Shared 2BR in Astoria, woman only", "housing_room_shared").ok).toBe(true);
+    // Ordinary listings stay clean.
+    expect(checkFhaCompliance("Sunny 2BR near the Christian school, kids welcome, vouchers accepted", "housing_apt").ok).toBe(true);
   });
 });
 
@@ -212,5 +230,22 @@ describe("Generated localExchange Quint policy wrappers", () => {
     expect(exchangeSubCategoryRefused(toSpecExchangeSubCategory("childcare_refused"))).toBe(true);
     expect(exchangeSubCategoryRefused(toSpecExchangeSubCategory("rideshare_refused"))).toBe(true);
     expect(exchangeSubCategoryRefused(toSpecExchangeSubCategory("items_general"))).toBe(false);
+  });
+});
+
+describe("exchange category subcategory pairing", () => {
+  test("accepts subcategories that belong to their category", () => {
+    expect(exchangeCategoryMatchesSubCategory("housing", "housing_apt")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("items", "items_general")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("services", "services_general")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("rentals", "rentals_gear")).toBe(true);
+    expect(exchangeCategoryMatchesSubCategory("community_adult", "community_adult")).toBe(true);
+  });
+
+  test("rejects subcategories from another category", () => {
+    expect(exchangeCategoryMatchesSubCategory("items", "housing_apt")).toBe(false);
+    expect(exchangeCategoryMatchesSubCategory("housing", "items_general")).toBe(false);
+    expect(exchangeCategoryMatchesSubCategory("rentals", "services_general")).toBe(false);
+    expect(exchangeCategoryMatchesSubCategory("services", "childcare_refused")).toBe(false);
   });
 });

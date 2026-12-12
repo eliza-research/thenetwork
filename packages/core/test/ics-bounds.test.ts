@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALENDAR_DEFAULT_DURATION_MS, buildMeetupIcs, isOwnCalendarIcsUrl, MeetupIcsLeakError } from "../src/ics.ts";
+import { CALENDAR_DEFAULT_DURATION_MS, buildMeetupIcs, checkMeetupIcsLeaks, isOwnCalendarIcsUrl, MeetupIcsLeakError } from "../src/ics.ts";
 
 describe("ics bounds and calendar URL hardening", () => {
   it("falls back to default duration when endMs is non-finite instead of throwing", () => {
@@ -44,6 +44,13 @@ describe("ics bounds and calendar URL hardening", () => {
     expect(buildMeetupIcs({ ...invite, leakOptions })).toContain(`LOCATION:${videoUrl}`);
     expect(() => buildMeetupIcs({ ...invite, location: `${videoUrl}0`, leakOptions })).toThrow(MeetupIcsLeakError);
     expect(() => buildMeetupIcs({ ...invite, leakOptions: { ...leakOptions, exact: [videoUrl] } })).toThrow(MeetupIcsLeakError);
+  });
+
+  it("blocks the newer internal record id prefixes the output gate already withholds", () => {
+    for (const id of ["inb_item1234", "pfr_factreq1", "pfc_factcand2", "tag_topic123", "lst_bike1234", "iso_sublet5678", "xrec_luma9012", "gig_task1234", "ex_swap1234"]) {
+      expect(checkMeetupIcsLeaks({ summary: `Coffee ${id}`, location: "Cafe" }), id).toContain("internal:id");
+    }
+    expect(checkMeetupIcsLeaks({ summary: "Coffee and a gig", location: "Cafe" })).not.toContain("internal:id");
   });
 
   it("rejects userinfo credentials, non-default ports and empty domains in isOwnCalendarIcsUrl", () => {

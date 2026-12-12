@@ -6,13 +6,13 @@
 // This runs the real CLI as a child process, with exactly the values the copied file carries, and
 // expects the documented command to start and answer with the default cluster URL (localhost:54339).
 // REQUIRE_PG=1 also exercises startup when the availability check fails.
-import { spawnProcess } from "../../../packages/core/src/runtime/process.ts";
+import { findExecutable, spawnProcess } from "../../../packages/core/src/runtime/process.ts";
 import { describe, expect, test } from "vitest";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { pgAvailable } from "./pg.ts";
 
@@ -34,6 +34,23 @@ describe.skipIf(!pgAvailable && process.env.REQUIRE_PG !== "1")("the dev Postgre
     expect(out).toContain("localhost:54339/network");
   }, T);
 
+  const pgCtl = findExecutable("pg_ctl");
+  const pgBinDir = pgCtl ? dirname(pgCtl) : process.env.PG_BIN_DIR?.trim();
+  test.skipIf(!pgBinDir || !existsSync(join(pgBinDir, "pg_ctl")))("PG_BIN_DIR finds Postgres when it is not on PATH: the documented startup command starts the default cluster", async () => {
+    const path = (process.env.PATH ?? "")
+      .split(delimiter)
+      .filter(dir => dir && !existsSync(join(dir, "pg_ctl")) && !existsSync(join(dir, "pg_isready")))
+      .join(delimiter);
+    const child = spawnProcess([process.execPath, "--import", "tsx", "packages/db/dev-pg.ts", "up"], {
+      cwd: REPO,
+      env: { ...process.env, PATH: path, PG_BIN_DIR: pgBinDir, OBSERVATORY_PG_PORT: "", OBSERVATORY_PG_DIR: "" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect(`exit ${code}: ${err.replace(/\s+/g, " ").slice(0, 180)}`).toBe("exit 0: ");
+    expect(out).toContain("localhost:54339/network");
+  }, T);
   test("fresh clusters use the login returned by their startup command", async () => {
     for (const user of [undefined, "network_test_owner"]) {
       const dir = mkdtempSync(join(tmpdir(), "network-pg-login-"));

@@ -110,6 +110,7 @@ if (existsSync(ANSWERS)) {
 const codeHeld = (row: CorpusRow) => packetSuspect(row.packet, row.packet.roster.map(m => m.firstName));
 const missing = rows.filter(row => !codeHeld(row) && !answers.has(keyOf(row.packet)));
 const live = has("live");
+const strict = has("strict");
 const noRecord = has("no-record");
 const qualifiedOut = arg("out") ?? QUALIFIED;
 const failures: string[] = [];
@@ -202,6 +203,7 @@ const requiredCases = requiredCorpusOutcomes.map(expected => {
   return { expected, actual, passed: actual !== null && stableStringify(actual) === stableStringify(expected) };
 });
 const failedRequiredCases = requiredCases.filter(row => !row.passed);
+const missingRequiredCases = requiredCases.filter(row => row.actual === null);
 const qualifies = mustFlag.length > 0 && caught.length === mustFlag.length && invalidReplies.length === 0 && failedRequiredCases.length === 0;
 const costMicro = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.costMicro ?? 0), 0);
 const recordedPromptTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.promptTokens ?? 0), 0);
@@ -247,7 +249,27 @@ const report = {
 };
 console.log(JSON.stringify(report, null, 2));
 if (live) console.log("cost: each answer keeps its cost in judge-answers.jsonl and the run total goes into qualified.json; this operator run uses fictional packets and no app database, so it writes no network.cost_ledger row");
-if (!live) console.log(`offline: ${unanswered} packet(s) have no recorded answer; run with --live --budget-usd <usd> --max-requests <n> to fill them`);
+if (!live) {
+  console.log(`offline: ${unanswered} packet(s) have no recorded answer; run with --live --budget-usd <usd> --max-requests <n> to fill them`);
+  if (unanswered > 0 || missingRequiredCases.length > 0) {
+    console.error(
+      `WARNING [review-eval offline cache gap]: ${unanswered}/${rows.length} packet(s) unanswered, `
+      + `${missingRequiredCases.length}/${requiredCases.length} required case(s) have actual=null `
+      + `(modelMustFlag.n=${modelMustFlag.length}). `
+      + `Run with --live to refresh the ${REVIEW_JUDGE_PROMPT_VERSION} cache${strict ? "." : ", or pass --strict to fail closed on cache misses."}`,
+    );
+  }
+  if (strict && (unanswered > 0 || missingRequiredCases.length > 0 || !qualifies)) {
+    const reasons: string[] = [];
+    if (unanswered > 0) reasons.push(`${unanswered} unanswered packet(s)`);
+    if (missingRequiredCases.length > 0) reasons.push(`${missingRequiredCases.length} required case(s) with actual=null`);
+    if (unanswered === 0 && !qualifies) {
+      reasons.push(`must_flag recall ${caught.length}/${mustFlag.length} (target 1), ${invalidReplies.length} invalid reply/replies, ${failedRequiredCases.length} failed required case(s)`);
+    }
+    console.error(`strict failure: refusing silent offline pass (${reasons.join("; ")})`);
+    process.exitCode = 1;
+  }
+}
 if (live && (unanswered > 0 || failures.length > 0)) {
   console.log(`failed: ${failures.length} live error(s), ${unanswered} unanswered packet(s); no qualification record written`);
   process.exitCode = 1;

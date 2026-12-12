@@ -437,9 +437,14 @@ export class OutboundQueue {
     return out;
   }
 
+  private ttlBudgetMs(row: QueueRow) {
+    return row.kind === "proactive"
+      ? Math.min(this.opt("ttlMs", 3 * DAY), this.opt("ttlProactiveMs", DAY))
+      : this.opt("ttlMs", 3 * DAY);
+  }
+
   private tooOld(row: QueueRow) {
-    const age = this.now - row.createdAt;
-    return age > this.opt("ttlMs", 3 * DAY) || (row.kind === "proactive" && age > this.opt("ttlProactiveMs", DAY));
+    return this.now - row.createdAt > this.ttlBudgetMs(row);
   }
 
   /**
@@ -780,6 +785,12 @@ export class OutboundQueue {
         status = "retry_scheduled";
         nextAttemptAt += e.retryAfterMs ?? this.backoff(attempts, row.id);
         note = e.code ?? "retry";
+        if (e.retryAfterMs !== undefined && (!Number.isFinite(nextAttemptAt) || nextAttemptAt - row.createdAt > this.ttlBudgetMs(row))) {
+          status = "expired";
+          note = "provider retry time past queue expiry";
+          nextAttemptAt = now;
+          terminal = true;
+        }
         break;
       case "WaitingForReply":
         status = "held_awaiting_reply";
@@ -809,7 +820,7 @@ export class OutboundQueue {
         and lease_owner = ${this.instance} and attempts = ${attempts} returning id`;
     if (!wrote.length) return this.currentStatus(row);
     if (alert) this.o.onAlert?.(row.id, alert);
-    if (row.personCap && returnsPersonSlot(phase)) await this.o.checks.capRelease?.(row).catch(() => {});
+    if (row.personCap && (returnsPersonSlot(phase) || status === "expired")) await this.o.checks.capRelease?.(row).catch(() => {});
     if (status === "held_awaiting_reply") return this.hold(row, note ?? "conversation limit", seenInbound, true);
     return { id: row.id, app: row.app, memberId: row.memberId, status };
   }
@@ -954,12 +965,17 @@ export class OutboundQueue {
       if (next === from) return undefined;
       if (next.phase === "ProviderFailed") {
         const error = `${u.errorCode ?? ""} ${u.errorMessage ?? ""}`.trim() || "failed";
-        const rows = await this.sql`update platform.outbound set status = 'failed',
-          transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
-          ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
-          to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
-          where id = ${row.id} and status = ${row.status} returning id`;
-        if (!rows.length) continue;
+        const changed = await this.sql.begin(async tx => {
+          const rows = await tx`update platform.outbound set status = 'failed',
+            transport = coalesce(${u.transport ?? null}, transport), note = 'receipt: failed', last_error = ${error},
+            ended_at = ${at}, updated_at = ${at}, lease_owner = null, lease_until = null,
+            to_address = case when member_id is null then null else to_address end, body = case when member_id is null then null else body end
+            where id = ${row.id} and status = ${row.status} returning id`;
+          if (!rows.length) return false;
+          await tx`delete from platform.outbound_recipient_window where outbound_id = ${row.id}`;
+          return true;
+        });
+        if (!changed) continue;
         if (row.personCap && returnsPersonSlot(next.phase)) await this.o.checks.capRelease?.(row).catch(() => {});
         return { id: row.id, app: row.app, memberId: row.memberId, status: "failed" };
       }

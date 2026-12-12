@@ -17,6 +17,7 @@
 
 import { createHash } from "node:crypto";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
+import { parseRetryAfterHeader } from "../../../../packages/core/src/pacing/aimd.ts";
 import { requireCityPack } from "../city-registry.ts";
 import { isDeployedEnvironment, resolveMockBaseUrl } from "../compliance-runtime.ts";
 import {
@@ -571,9 +572,8 @@ export class ApolloEnrichmentAdapter {
         signal: AbortSignal.timeout(APOLLO_HTTP_TIMEOUT_MS),
       });
       if (res.status === 429 && attempt < retries) {
-        const retryAfterRaw = res.headers?.get?.("retry-after");
-        const retrySec = retryAfterRaw ? Number.parseInt(retryAfterRaw, 10) : NaN;
-        const delayMs = Number.isFinite(retrySec) && retrySec > 0 ? Math.min(10_000, retrySec * 1_000) : 1_000 * (attempt + 1);
+        const retryAfterMs = parseRetryAfterHeader(res.headers?.get?.("retry-after"), this.clock.now());
+        const delayMs = retryAfterMs !== undefined ? Math.min(10_000, retryAfterMs) : 1_000 * (attempt + 1);
         await this.sleepFn(delayMs);
         continue;
       }

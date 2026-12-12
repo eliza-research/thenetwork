@@ -187,7 +187,7 @@ export class CapitalLedger {
         // Value only counts toward the vouch when an eligible adult member other than the voucher
         // provided it: a voucher cannot manufacture their invitee's value. Nor can the voucher's
         // close circle: providers tied to the voucher by member-controlled credits (help, needs,
-        // member-started plans) inside the pair window do not count.
+        // member-started plans) inside the controlled pair window do not count.
         const ties = this.tiesOf(m.vouchedBy, ev.t);
         const others = uniq(ev.with.filter(w => w !== m.vouchedBy && w !== ev.member && !ties.has(w) && this.isEligible(w)));
         // The invitee's own say-so is not proof (capital-1): a sybil can say "it was great" about
@@ -232,7 +232,9 @@ export class CapitalLedger {
       }
       case "plan_accepted": {
         const k = planKey(ev.member, ev.planId);
-        if (!this.plans.has(k)) this.plans.set(k, { accepted: true, startsAt: ev.startsAt, confirmed: false, resolved: false, feedback: false });
+        const existing = this.plans.get(k);
+        if (!existing) this.plans.set(k, { accepted: true, startsAt: ev.startsAt, confirmed: false, resolved: false, feedback: false });
+        else if (!existing.resolved) existing.startsAt = ev.startsAt;
         break;
       }
       case "plan_confirmed": {
@@ -358,10 +360,10 @@ export class CapitalLedger {
 
   // ---------------------------------------------------------------------------------------------- rules
 
-  /** Members tied to `member` by member-controlled credits (either direction) inside the pair window. */
+  /** Members tied to `member` by member-controlled credits (either direction) inside the controlled pair window. */
   private tiesOf(member: MemberId, t: number): Set<MemberId> {
     const ties = new Set<MemberId>();
-    const from = t - this.cfg.antiGaming.pairWindowDays * DAY;
+    const from = t - this.cfg.antiGaming.controlledPairWindowDays * DAY;
     for (let i = this.log.length - 1; i >= 0; i--) {
       const e = this.log[i]!;
       if (e.t < from) break;
@@ -437,7 +439,7 @@ export class CapitalLedger {
     const catMult = 1 / (1 + nCat / ag.categorySoftN[cat]);
     const room = capitalPeriodRoom(ag.periodCap - inPeriod);
     const amount = round(Math.min(base * pairMult * catMult, room));
-    return this.write(member, cat, 1, amount, base, base > 0 ? amount / base : 0, ev, { counterparts, confirmedBy, outcome, ...extra }, out);
+    return this.write(member, cat, 1, amount, base, pairMult * catMult, ev, { counterparts, confirmedBy, outcome, ...extra }, out);
   }
 
   private penalize(member: MemberId, cat: LoseCategory, size: number, ev: CapitalEvent, counterparts: MemberId[], outcome: string, out: LedgerEntry[]) {

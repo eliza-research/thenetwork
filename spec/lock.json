@@ -411,6 +411,11 @@
         "7a247e0b398d",
         "2e9486b41f04",
         "dfe1d21e46e9"
+      ],
+      "Story: Contact a member only after a recorded approval / Minor rosters require a frontier review judge and city-sharded quotas separate safety holds from capacity holds": [
+        "a1fb1bb9d36f",
+        "2f9e1d23dfb0",
+        "dfe1d21e46e9"
       ]
     },
     "spec/backendHealth.md": {
@@ -2068,82 +2073,117 @@
         "a1ef3c87cc9c",
         "1f1692dc23fc",
         "24b18d8cde59"
+      ],
+      "## Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability": [
+        "01a3093f1994"
+      ],
+      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Stage 2 ranking ignores merchant commissions and prefers unpaid organic candidates on exact utility ties": [
+        "2a2f6940b78a",
+        "4c9eb3dc5da2"
+      ],
+      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Passive settlement runs only after ranking completes for opted-in adults outside holdout within bounded rails": [
+        "61abb6a66aaf",
+        "fa2e42c6651d",
+        "58984198c64d"
+      ],
+      "Story: Rank unpaid organic candidates without commission bias, settle passive referrals only after selection, and gate rollout on holdout reliability / Rollout expansion requires holdout utility parity and bounded reliability calibration error": [
+        "bd8cfa6c6034",
+        "2bdeb1b70394",
+        "aa9286ff9477"
       ]
     },
     "spec/corpMissions.md": {
       "@document": [
-        "f0f1e721e3a7"
+        "7407a6306975"
       ],
-      "## Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay": [
-        "c7d6a0c0411f"
+      "## Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay": [
+        "fd42b3fb77c5"
       ],
-      "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay / Mission admission enforces adult 18+ eligibility, zero VoIP, FTC Part 465 compliance, and lifetime caps": [
-        "4927513907bc",
-        "d1a3f99acf88",
+      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Mission admission enforces adult 18+ eligibility, zero VoIP, outcome-only proof, FTC Part 465 compliance, CA AB 5, USD rail, and lifetime caps": [
+        "f9968678a8c1",
+        "4dd3756e07f3",
         "7c89a67a7dd8"
       ],
-      "Story: Verify growth missions without VoIP abuse, minor payouts, or sentiment-conditioned pay / Retention vesting unlocks cash payout across D7, D14, and D30 tiers and respects the lifetime cap": [
-        "25db7dd3ca17",
-        "3c2cde07bdf0",
-        "a9cf8b662cec"
+      "Story: Verify growth missions without photo-only gaming, VoIP abuse, minor payouts, or sentiment-conditioned pay / Retention vesting unlocks cash payout across D7, D14, and D30 tiers after outcome verification, W-9 clearance, and NYLL 191-d SLA": [
+        "e66d1313846f",
+        "3204b3897287",
+        "80597b653452"
       ]
     },
     "spec/corpModelFlywheel.md": {
       "@document": [
-        "aeb35c9fd154"
+        "5852bd1cdd3a"
       ],
       "## Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release": [
         "32ed7b0e7782"
       ],
       "Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release / Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200": [
         "26ca127fd77a",
-        "599eaf23a39c",
+        "7460d1a81db7",
         "7c89a67a7dd8"
       ],
-      "## Story: Gate model self-hosting strictly above 60,000 MAU and keep the minor-safety judge on frontier models": [
-        "56c1a1a49779"
+      "## Story: Gate model self-hosting on >60,000 MAU and >=$25,000/mo API spend while locking the minor-safety judge to frontier models": [
+        "6247274d4e5f"
       ],
-      "Story: Gate model self-hosting strictly above 60,000 MAU and keep the minor-safety judge on frontier models / Self-hosting activates strictly above 60,000 MAU and minor-safety review stays permanently on frontier models": [
-        "13c17eec578a",
-        "4eb466dcbe86",
-        "5aa2001d2521"
+      "Story: Gate model self-hosting on >60,000 MAU and >=$25,000/mo API spend while locking the minor-safety judge to frontier models / Self-hosting requires strictly >60,000 MAU and >=2,500,000 cents monthly API spend, and minor-safety review stays on frontier models": [
+        "ed66916a60f6",
+        "5029ad5e8603",
+        "c54699fa9f6b"
+      ],
+      "## Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation": [
+        "64bdd379ff04"
+      ],
+      "Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation / Model checkpoints require Apache-2.0 or MIT license, safetensors format, SHA-256 and Sigstore provenance, and a CA AB 2013 manifest": [
+        "cc53fa57bd75",
+        "d62b9e07df71",
+        "c54699fa9f6b"
+      ],
+      "Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation / Shadow soak runs for at least 72 hours with zero safety or LeakGuard regressions before graduating adult traffic only": [
+        "197b692a7dd5",
+        "ec563213fd9c",
+        "1d7701a7d767"
       ]
     },
     "spec/corpSelfEvolution.md": {
       "@document": [
-        "96e538d61a2e"
+        "b89fda631cfd"
       ],
-      "## Story: Synthesize and verify changes only from fenced, clustered demand": [
-        "9a95fc6f693e"
+      "## Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval": [
+        "936609c1e9c2"
       ],
-      "Story: Synthesize and verify changes only from fenced, clustered demand / Demand clustering requires k >= 10, prompt-injection fencing, and strict Tier-2 protection across all 6 immutable categories": [
-        "06e7774f323c",
-        "ac05427c1bf0"
+      "Story: Discover k >= 25 adult-only unmet demand and gate synthesis behind human scope approval / Demand clustering requires k >= 25 unique adults, zero minor or PII signals, prompt-injection fencing, and Tier 0/1/2 classification": [
+        "d6edf00ce15b",
+        "2f5746575a9d"
       ],
-      "## Story: Gate canary deployment on all 4 gates, protect all Tier-2 categories, and roll back failures": [
-        "9e1cbaeec965"
+      "## Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback": [
+        "04148f3ae19c"
       ],
-      "Story: Gate canary deployment on all 4 gates, protect all Tier-2 categories, and roll back failures / All 4 mandatory gates precede canary, Tier-2 protected categories never auto-merge, and canary failure triggers immediate rollback": [
-        "a0bf14eec7a0",
-        "5f7dbfd9a92f",
-        "9f5bc59d2c7e"
+      "Story: Gate canary deployment, bountied adult human QA, and human merge with 3-window hysteresis rollback / All 4 mandatory gates, 3-window hysteresis rollback, bountied adult human QA, and zero unsupervised auto-merge govern production graduation": [
+        "ec92c61484d8",
+        "d5c65bd2319e",
+        "d670ef1c40ee"
       ]
     },
     "spec/corpSponsorship.md": {
       "@document": [
-        "ba1084324b3a"
+        "c5bfca9483a4"
       ],
       "## Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships": [
-        "561ef5240955"
+        "bf574a3758cc"
       ],
       "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Sponsorship proposals enforce k >= 25 anonymity, zero pay-to-rank, zero PII, and venue age compliance": [
         "4531e0e60f95",
-        "a97317790e5c"
+        "6718692abe9a"
       ],
-      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Counter-offers update agreed escrow before activation, and settlement pays the final agreed amount after proof": [
-        "2da93fa67f08",
-        "7a054fa1d270",
-        "0628b5fda4cd"
+      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Activation requires a verified non-expired CGL and Host Liquor COI, and attendee lead sharing is off by default and adult-only": [
+        "db56e66df81b",
+        "e0fd4ac568a0",
+        "0886d7d6aa53"
+      ],
+      "Story: Propose, negotiate, and settle privacy-safe event and venue sponsorships / Counter-offers update agreed escrow before activation, and settlement pays the final agreed amount with 42% direct event COGS after proof": [
+        "7bdfe9ca318d",
+        "18bb8bfd3e20",
+        "e164178d7683"
       ]
     },
     "spec/corpTreasury.md": {
@@ -2155,7 +2195,7 @@
       ],
       "Story: Meter cashflow, enforce the Purpose Trust Golden Share, and route payouts fiat-first / Cash balance stays non-negative, Purpose Trust clauses govern DE PBC distributions, and payout rails stay fiat-first": [
         "395caa9e6c10",
-        "73dbcffaaeb7"
+        "2bbf1fb35de8"
       ],
       "## Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance": [
         "303f58ac0bd7"
@@ -2163,7 +2203,7 @@
       "Story: Enforce 50/50 ownership pool caps, Digital Member Assembly voting limits, and adult-only issuance / Pool issuance and Digital Member Assembly enforce 50/50 balance, vote caps, and adult-only ownership": [
         "2cd131dfb4b2",
         "3968dc9dfd83",
-        "7d5811fdc001"
+        "f2b0009d26ad"
       ],
       "## Story: Sequence securities offerings under SEC Rule 152": [
         "b806cbcac8f1"
@@ -2171,28 +2211,41 @@
       "Story: Sequence securities offerings under SEC Rule 152 / Rule 152 sequence lock forbids concurrent offerings across 506(b), 506(c), Reg CF, and Reg A+": [
         "45e8db765519",
         "dab6cbaf050e",
-        "afd895698840"
+        "0811f12c2d74"
+      ],
+      "## Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle": [
+        "64787a63cf3e"
+      ],
+      "Story: Reconcile six double-entry accounts, accrue 10% post-tax Commons surplus, and enforce the 4-state cashflow throttle / Every journal transfer balances across the six accounts, Commons accrues 10% of positive post-tax surplus, and the 4-state throttle freezes paid growth without throttling minor safety review": [
+        "7d729f6d98bd",
+        "44be2d5d33e9",
+        "0811f12c2d74"
       ]
     },
     "spec/corpVideoOutreach.md": {
       "@document": [
-        "f338cda0e99a"
+        "b166e19224d1"
       ],
       "## Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates": [
-        "3e3edaff8f16"
+        "b5b241b309d8"
       ],
       "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates / Scheduling enforces adult B2B, sponsor, or opt-in consent, bars AI 506(b) outreach, and requires 506(c) accreditation": [
         "b4c000ab4db0",
-        "62dfdda92068",
+        "fb8945a152f9",
         "7c89a67a7dd8"
       ],
-      "## Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, gate recording pre-buffer on two-party consent, and cap call spend": [
-        "978e6f42f154"
+      "Story: Schedule compliant adult outreach with strict Reg D 506(b) human-only and 506(c) accredited gates / Investor data-room copilot is strictly read-only over explicit approved documents and obeys 506(b) and 506(c) rules": [
+        "1dc266789cc8",
+        "075667ad85f8",
+        "27919d8e89c8"
       ],
-      "Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, gate recording pre-buffer on two-party consent, and cap call spend / Call connection requires verified upfront AI disclosure, recording buffer requires two-party consent, and spend stays within ceiling": [
-        "b393d102eb95",
-        "a78c71759e24",
-        "d4f54d8f1237"
+      "## Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, attach C2PA provenance, gate recording pre-buffer on two-party consent, and cap call spend": [
+        "32775a4f58a3"
+      ],
+      "Story: Disclose AI identity upfront under EU AI Act Art. 50 and CA SB 1001, attach C2PA provenance, gate recording pre-buffer on two-party consent, and cap call spend / Call connection requires verified upfront AI disclosure and C2PA provenance, recording buffer requires two-party consent, and spend stays within ceiling": [
+        "2e8e40654275",
+        "5b6cf3b635f9",
+        "27919d8e89c8"
       ]
     },
     "spec/costLedger.md": {
@@ -7586,6 +7639,55 @@
         "abeffc417360",
         "47229bf0b287",
         "b91960d57182"
+      ]
+    },
+    "spec/channelTransport.md": {
+      "@document": [
+        "a7d9fb767f27"
+      ],
+      "## Story: Isolate brand sender pools across apps": [
+        "dd770b7bb806"
+      ],
+      "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
+        "0de640438d6d",
+        "c13bddf00980"
+      ],
+      "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
+        "f43011c1c0ec"
+      ],
+      "Story: Enforce channel-scoped consent and universal cross-channel STOP / Channel-scoped express consent requires opt-in and yields to universal STOP": [
+        "79faf8578d43",
+        "d5301fca29df"
+      ],
+      "## Story: Fail over deterministically while preserving single delivery and LeakGuard clearance": [
+        "6f27d5be39a6"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Deterministic failover skips disabled Blooio and selects the first healthy consented channel": [
+        "cc68a7b26ea7",
+        "05fe5f4bd988",
+        "820fd843aa92"
+      ],
+      "Story: Fail over deterministically while preserving single delivery and LeakGuard clearance / Each approved message delivers at most once, only after LeakGuard passes and never while stopped": [
+        "e84ed13faa79",
+        "cd6ab0c448f4",
+        "820fd843aa92"
+      ]
+    },
+    "spec/corpHiringCompliance.md": {
+      "@document": [
+        "97024a0c5dad"
+      ],
+      "## Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards": [
+        "a1273209017e"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / Two-phase NY GBL Art. 11 billing gate permits flat SaaS in Phase 1A and blocks contingent placement until licensed and audited": [
+        "ed22d8dc536c",
+        "ff60d40bb630"
+      ],
+      "Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards / NYC LL 144 and CO SB 24-205 enforce 10-business-day candidate notice, human-review opt-out, and 18+ adult-only admission": [
+        "fe3d5d2eb0b6",
+        "2ff4c59cc501",
+        "c45c59178924"
       ]
     }
   },

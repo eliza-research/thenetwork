@@ -141,14 +141,29 @@ const KIN_AFTER = /^\s*(?:son|daughter|kid|kids|boy|girl|child|dog|cat|nephew|ni
 const readNumericPhrase = (value: string) => /^\d/.test(value) ? Number(value) : wordNum(value);
 const LETTER_FIRST_AGE = /(?:^|[\s,(])(f|m)\s*\/?\s*(\d{2})(?![\d'])(?!\s*(?:mi|miles|km|min))/;
 const AGE_RANGE_TAIL = /^\s*(?:-|to)\s*\d/;
-const SEEK_BEFORE_SHORTHAND = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to)[\s,(]*$/;
+const DIGIT_FIRST_AGE = /(?:^|[\s,(\/])(\d{2})\s*\/?\s*(?:f|m|nb|enby|w)(?![a-z0-9'])/;
+const SEEK_BEFORE_SHORTHAND = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to|meet(?:ing)?|want(?:ing)?|wanna (?:date|meet)|hoping (?:to meet|for)|down for)[\s,(]*(?:(?:an?|some(?:one|body)|(?:a )?person)\s+)*$/;
 
 function selfLetterAge(text: string, match: RegExpExecArray): boolean {
   return slopSelfShorthandAllowed(
     SEEK_BEFORE_SHORTHAND.test(text.slice(0, match.index + 1)),
     AGE_RANGE_TAIL.test(text.slice(match.index + match[0].length)),
+  );  
+}
+// Same seek phrases, but a gender word usually follows an article
+// ("looking for a woman 29", "seeking a man 30"), and the gender-word
+// match starts on the gender word itself, so the check looks at the text
+// strictly before the match.
+const SEEK_BEFORE_GENDER_WORD = /\b(?:seeking|look(?:ing|in'?)?\s+(?:for|4)|searching for|lf|into|interested in|attracted to|prefer|open to)(?:\s+(?:a|an))?[\s,(]*$/;
+
+function selfGenderWordAge(text: string, match: RegExpExecArray): boolean {
+  return slopSelfShorthandAllowed(
+    SEEK_BEFORE_GENDER_WORD.test(text.slice(0, match.index)),
+    AGE_RANGE_TAIL.test(text.slice(match.index + match[0].length)),
   );
 }
+
+const GENDER_WORD_AGE = new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`);
 
 const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: boolean; reading?: "part" | "conjunction" }[] = [
   { rx: new RegExp(`${SELF_AGE}(?!')(${AGE_PART})`), age: m => readNumericPhrase(m[1] ?? ""), strict: true, reading: "part" },
@@ -166,10 +181,10 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   { rx: new RegExp(`\\b(?:${ME}\\s+)?(?:almost|nearly|turning|about to (?:be|turn))\\s+(\\d{1,2}|${NUM_WORD_RX})\\b${NOT_DISTANT_BIRTHDAY}(?!\\s*(?:minutes|mins?|hours|hrs|blocks|miles|mi\\b|km|percent|%|feet|ft|times))`), age: m => precedingBirthdayAge(readNumericPhrase(m[1] ?? "")), strict: false },
   { rx: new RegExp(`\\bi(?:(?:'ll| will) be| turn)\\s+(\\d{1,2}|${NUM_WORD_RX})\\b${NOT_DISTANT_BIRTHDAY}\\s+(?:in|on|next|this|soon)\\b`), age: m => precedingBirthdayAge(readNumericPhrase(m[1] ?? "")), strict: false },
   // Shorthand "27f", "27 m", "27/nb", "f27", "m 31": an age and a gender together.
-  { rx: /(?:^|[\s,(\/])(\d{2})\s*\/?\s*(?:f|m|nb|enby|w)(?![a-z0-9'])/, age: m => Number(m[1]), strict: false },
+  { rx: DIGIT_FIRST_AGE, age: m => Number(m[1]), strict: false },
   { rx: LETTER_FIRST_AGE, age: m => Number(m[2]), strict: false },
   // "straight guy here, 34", "woman, 29", "29, woman", "m4w 31".
-  { rx: new RegExp(`(?:\\b(?:${G_WOMAN}|${G_MAN}|${G_NB})|\\bhere|\\b[mwf]4[mwfa])\\s*[,\\/:-]?\\s*(\\d{2})(?![\\d'])(?!\\s*(?:-|to)\\s*\\d)(?!\\s*(?:mi\\b|miles|km|min|mins|minutes|blocks|hours|%|(?:y(?:ears?|rs?)|months?)\\b(?![\\s-]+old)))`), age: m => Number(m[1]), strict: false },
+  { rx: GENDER_WORD_AGE, age: m => Number(m[1]), strict: false },
   { rx: new RegExp(`^\\W*(\\d{2})\\s*[,\\/]\\s*(?:(?:${ADJ_LITE})\\s+)?(?:${G_WOMAN}|${G_MAN}|${G_NB})\\b`), age: m => Number(m[1]), strict: false },
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
   { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
@@ -192,7 +207,8 @@ function readAge(t: string): { age?: Cand<number>; strict?: boolean; minor?: Can
   const out: { age?: Cand<number>; strict?: boolean; minor?: Cand<true> } = {};
   for (const s of sentences(normalizeAgeInitialism(t))) {
     for (const r of AGE_RULES) for (const m of all(r.rx, s.text)) {
-      if (r.rx === LETTER_FIRST_AGE && !selfLetterAge(s.text, m)) continue;
+      if ((r.rx === LETTER_FIRST_AGE || r.rx === DIGIT_FIRST_AGE) && !selfLetterAge(s.text, m)) continue;
+      if (r.rx === GENDER_WORD_AGE && !selfGenderWordAge(s.text, m)) continue;
       const lead = m[0].length - m[0].trimStart().length;
       const start = s.start + m.index;
       if (!unquotedOwnAgeEvidence(t, start + lead, start + m[0].length)
@@ -225,8 +241,9 @@ function readAge(t: string): { age?: Cand<number>; strict?: boolean; minor?: Can
 
 const SELF_G = `(${G_WOMAN}|${G_MAN}|${G_NB})`;
 const ADJ = "(?:straight|gay|bi|bisexual|pan|pansexual|queer|lesbian|cis|cisgender|trans|transgender|single|tall|short|young|youngish|older|divorced|widowed|chill|nice|normal|regular|working|busy|shy|nerdy|sporty|outdoorsy|friendly|funny|cute|grown|black|white|asian|latina|latino|latinx|brown|jewish|\\d{2}(?:\\s*(?:yo|y\\/o|year old|yr old))?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ]?\\w*|(?:20|30|40|50|60|70|80|90)\\s*something|happy|curious|fun|creative|kind|sweet|laid back|simple)";
+const SELF_TAIL = "(?:and|or|but|nor|who|whos|who's|that|which|with|w|to|in|from|of|here|there|looking|lookin|seeking|searching|hoping|wanting|tryna|trying|interested|into|for|lf|iso|not|lol|lmao|haha|too|also|myself|btw|tbh|fwiw|ngl|honestly|i|i'm|im|i've|ive|based|living|at|on|near|originally|attracted|open|aged|named|so|just|really|now|currently|mostly|if|because|since|than|like|seeks|wants|likes|loves|dating|pls|please|thanks|rn|irl)";
 const SELF_RULES: RegExp[] = [
-  new RegExp(`\\b(?:${ME}|as)\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)`),
+  new RegExp(`\\b(?:${ME}|as)\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)(?:(?<=\\b(?:fe)?male)|(?![\\s-]+(?!${SELF_TAIL}\\b)[a-z]))`),
   new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}\\b(?=\\s*(?:$|[,\\/(-]|here\\b|lookin|looking|seeking|lf\\b|in\\b|from\\b|\\d|tryna|wanting|into\\b|who\\s+likes?|4|for\\b|,))(?!\\s*,\\s*(?:this|that|it|i\\b|i'm|what|so|ugh|wow|why|how|you|these|those|lol|seriously))`),
   new RegExp(`\\b((?:${ADJ}\\s+){0,2})${SELF_G}(?:\\s+(?:person|human))?\\s+here\\b`),
 ];
@@ -281,7 +298,7 @@ function readGender(t: string, asked?: OnboardField): GenderReading {
       if (o) out.orientation = cand(ORIENT_WORDS[o]!, s, m, 0.95, { at: m.index + lead, len: m[0].length - lead });
       if (/^(?:mom|mother|mum|dad|father)$/.test(w) && /\bsingle\b/.test(adj)) out.hasKids = cand("yes" as const, s, m, 0.9);
     }
-    for (const m of all(/(?:^|[\s,(\/])\d{2}\s*\/?\s*(f|m|nb|enby)(?![a-z0-9'])/, s.text)) out.gender = cand(m[1] === "f" ? "woman" : m[1] === "m" ? "man" : "nonbinary", s, m, 0.9);
+    for (const m of all(/(?:^|[\s,(\/])\d{2}\s*\/?\s*(f|m|nb|enby)(?![a-z0-9'])/, s.text)) if (selfLetterAge(s.text, m)) out.gender = cand(m[1] === "f" ? "woman" : m[1] === "m" ? "man" : "nonbinary", s, m, 0.9);
     for (const m of all(LETTER_FIRST_AGE, s.text)) {
       if (selfLetterAge(s.text, m)) out.gender = cand(m[1] === "f" ? "woman" : "man", s, m, 0.9);
     }
@@ -442,7 +459,7 @@ function readSeeks(t0: string, asked?: OnboardField): SeekReading {
     }
     for (const m of all(/\b(?:cis(?:gender)? only|only cis(?:gender)?|(?:no|not into|not open to|not interested in|rather not date|(?:don'?t|wouldn'?t|won'?t) date) trans(?:gender)?(?: people| folks| partners)?)\b/, s.text)) transAt(cand("not_open" as const, s, m, 0.95));
     if (asked === "transOpenness") {
-      const bare = /^\s*(?:(?<declined>rather not say|i'?d rather not(?= say|\s*[,.!?]|\s*$)|prefer not to say|skip|pass|no comment|not saying)|(?<only>only (?:trans|other trans)|just trans|trans only|only t4t|t4t)|(?<indifferent>no preference|doesn'?t matter|does not matter|don'?t mind|do not mind|either way)|(?<notOpen>no|nah|nope|never|not really|not open|not for me|i'?m not|im not|i am not)|(?<open>yes|yeah|yep|yup|ya|sure|of course|absolutely|definitely|totally|open|i am|i'?m open))\b/.exec(s.text);
+      const bare = /^\s*(?:(?<declined>rather not say|i'?d rather not(?= say|\s*[,.!?]|\s*$)|prefer not to say|skip|pass|no comment|not saying)|(?<only>only (?:trans|other trans)|just trans|trans only|only t4t|t4t)|(?<indifferent>(?:honestly[,\s]+)?(?:(?:it|i)\s+)?(?:(?:have )?no pref(?:erence)?|(?:don'?t|do not) have a pref(?:erence)?|doesn'?t matter|does not matter|don'?t mind|do not mind|either way))|(?<notOpen>no|nah|nope|never|not really|not open|not for me|i'?m not|im not|i am not)|(?<open>yes|yeah|yep|yup|ya|sure|of course|absolutely|definitely|totally|open|i am|i'?m open))\b/.exec(s.text);
       const g = bare?.groups;
       if (g) transAt(cand(g.declined ? "declined" as const : g.only ? "only" as const : g.open || g.indifferent ? "open" as const : "not_open" as const, s, bare!, 0.9));
     }
@@ -886,11 +903,15 @@ const FREE_CTX = /\b(?:free|available|open|work(?:s)? for me|good for me|can do|
 function slotsIn(text: string): Slot[] {
   const out = new Set<Slot>();
   const day = /\b(?:day|days|daytime|afternoons?|mornings?|brunch)\b/.test(text), eve = /\b(?:nights?|evenings?|eves?|after work|after 6|after 7)\b/.test(text);
-  if (/\bweek ?nights?\b|\bweekday (?:evenings|nights)\b|\bafter work\b|\bweekdays?\b/.test(text)) WEEKNIGHTS.forEach(s => out.add(s));
+  const weekdayDay = /\bweekdays?\s+(?:mornings?|afternoons?|daytime)\b|\b(?:mornings?|afternoons?|daytime)\s+on\s+weekdays?\b/.test(text);
+  const weekdayEve = /\bweek ?nights?\b|\bweekdays?\s+(?:evenings?|nights?)\b|\bweekdays?\s+(?:mornings?|afternoons?)\s+and\s+(?:evenings?|nights?)\b|\b(?:evenings?|nights?)\s+on\s+weekdays?\b|\bafter work\b/.test(text);
+  if (weekdayEve || (/\bweekdays?\b/.test(text) && !weekdayDay)) WEEKNIGHTS.forEach(s => out.add(s));
   if (/\bweekends?\b/.test(text)) {
-    if (/\bweekend (?:days|afternoons|mornings)\b/.test(text)) { out.add("sat_day"); out.add("sun_day"); }
-    else if (/\bweekend (?:nights|evenings)\b/.test(text)) { out.add("sat_eve"); out.add("sun_eve"); }
-    else WEEKEND.forEach(s => out.add(s));
+    const weekendDay = /\bweekends?[\s,]+(?:days|afternoons?|mornings?|daytime)\b|\bweekends?[\s,]+(?:evenings?|nights?)\s+and\s+(?:days|afternoons?|mornings?|daytime)\b|\b(?:days|afternoons?|mornings?|daytime)\s+on\s+(?:the\s+)?weekends?\b/.test(text);
+    const weekendEve = /\bweekends?[\s,]+(?:nights?|evenings?)\b|\bweekends?[\s,]+(?:days|afternoons?|mornings?|daytime)\s+and\s+(?:evenings?|nights?)\b|\b(?:evenings?|nights?)\s+on\s+(?:the\s+)?weekends?\b/.test(text);
+    if (weekendDay) { out.add("sat_day"); out.add("sun_day"); }
+    if (weekendEve) { out.add("sat_eve"); out.add("sun_eve"); }
+    if (!weekendDay && !weekendEve) WEEKEND.forEach(s => out.add(s));
   }
   for (const [rx, slots] of DAY_SLOTS) if (rx.test(text)) {
     if (slots.length === 1) out.add(slots[0]!);
@@ -1155,11 +1176,15 @@ export function slopOnboardTags(p: SlopOnboarding): { tags: SlopTag[]; replaces:
   if (p.minor || p.declined || !canBeMatched(p.age?.value ?? 18)) return { tags, replaces };
   const add = (tag: string, kind: Facet["kind"], scope: Facet["scope"], c: number) => tags.push({ tag, kind, scope, confidence: c });
   if (p.gender) { add(`romance:is:${p.gender.value}`, "preference", "agent_private", p.gender.confidence); replaces.push("romance:is:"); }
-  if (p.seeks) { for (const g of seeksAnswerOf(p) ?? []) add(`romance:seeks:${g}`, "preference", "agent_private", p.seeks.confidence); replaces.push("romance:seeks:"); }
+  // The onboarding state is the whole truth: a correction that unsets
+  // seeks (e.g. straight -> bi) must clear the stored tag too.
+  replaces.push("romance:seeks:");
+  if (p.seeks) { for (const g of seeksAnswerOf(p) ?? []) add(`romance:seeks:${g}`, "preference", "agent_private", p.seeks.confidence); }
   if (p.ageRange) { add(`romance:age:${p.ageRange.value[0]}-${p.ageRange.value[1]}`, "preference", "agent_private", p.ageRange.confidence); replaces.push("romance:age:"); }
   if (p.identity) { add(`slop:identity:${p.identity.value}`, "fact", "agent_private", p.identity.confidence); replaces.push("slop:identity:"); }
   const trans = transStatusOf(p.identity?.value);
-  if (trans && p.identity) { add(`romance:trans:${trans}`, "fact", "agent_private", p.identity.confidence); replaces.push("romance:trans:"); }
+  replaces.push("romance:trans:");
+  if (trans && p.identity) { add(`romance:trans:${trans}`, "fact", "agent_private", p.identity.confidence); }
   if (p.transOpenness) {
     const answer = transAnswerOf(p);
     if (answer) add(`romance:open_trans:${answer}`, "preference", "agent_private", p.transOpenness.confidence);
@@ -1190,7 +1215,8 @@ export function slopOnboardTags(p: SlopOnboarding): { tags: SlopTag[]; replaces:
   for (const d of p.dealbreakers) add(`slop:dealbreaker:${d.value}`, "boundary", "agent_private", d.confidence);
   for (const i of p.interests) add(i.value, "interest", "matchable", i.confidence);
   for (const a of p.activities) add(`slop:activity:${a.value}`, "preference", "matchable", a.confidence);
-  if (p.free.length) replaces.push("slop:free:");
+  // Same whole-truth list: cancelling every free slot drops its tags too.
+  replaces.push("slop:free:");
   for (const f of p.free) add(`slop:free:${f.value}`, "availability_pattern", "agent_private", f.confidence);
   if (p.typeWants) { TASTE_DIMS.forEach((d, i) => add(`slop:wants:${d}=${p.typeWants!.value[i] ?? 0}`, "preference", "agent_private", p.typeWants!.confidence)); replaces.push("slop:wants:"); }
   if (p.typeSelf) { TASTE_DIMS.forEach((d, i) => add(`slop:self:${d}=${p.typeSelf!.value[i] ?? 0}`, "fact", "matchable", p.typeSelf!.confidence)); replaces.push("slop:self:"); }

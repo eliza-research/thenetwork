@@ -340,4 +340,9 @@ describe("Wave 1-B supporting core extensions", () => {
     expect(validateExternalUrl("https://www.meetup.com/find?q=%E0%A4%A")).toBeNull();
     expect(validateExternalUrl("https://www.meetup.com/find?q=climbing")).toBe("https://www.meetup.com/find?q=climbing");
   });
+
+  test("validateExternalUrl blocks non-default ports on allowlisted hosts", () => {
+    expect(validateExternalUrl("https://www.meetup.com:8443/find?q=climbing")).toBeNull();
+    expect(validateExternalUrl("https://www.meetup.com:443/find?q=climbing")).toBe("https://www.meetup.com/find?q=climbing");
+  });
 });

@@ -1,3 +1,4 @@
+import { caseTests, needsCaseEvidence } from "./case-evidence.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Option, Schema } from "effect";
 import {
@@ -34,7 +35,7 @@ import {
   matchesRecordedFriendsPlanPrompts,
 } from "./friends-plan-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
-import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, OBSERVATORY_READ_LOGIN_CASE_ID, OBSERVATORY_READ_LOGIN_TESTS, SIGNED_MEETUP_FEEDBACK_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
+import { getCaseById, MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, OBSERVATORY_READ_LOGIN_CASE_ID, OBSERVATORY_READ_LOGIN_TESTS, SIGNED_MEETUP_FEEDBACK_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import {
   readSignedVenueLiveReceipt, SIGNED_VENUE_CASE_ID, SIGNED_VENUE_LIMIT_TEST, type SignedVenueLiveReceipt,
 } from "./signed-venue-receipt.ts";
@@ -789,6 +790,22 @@ function verifiedStagedCalendarReceipt(checkpoint: CaseCheckpoint | undefined, n
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  const current = checkpoint?.status === "passed" ? getCaseById(checkpoint.id) : undefined;
+  if (current && checkpoint && needsCaseEvidence(current.probeKey)) {
+    if (current.probeKey !== checkpoint.probeKey) return "pending";
+    try {
+      const receipt = checkpoint.logFile && readCaseLog(checkpoint.logFile);
+      if (!receipt || receipt.id !== checkpoint.id || receipt.probeKey !== checkpoint.probeKey ||
+        receipt.finishedAt !== checkpoint.lastRunAt || receipt.status !== "passed" ||
+        receipt.details?.verifiedCase !== checkpoint.id) return "pending";
+      const required = caseTests[checkpoint.id];
+      const verified = receipt.details.verified;
+      if (required && (!Array.isArray(verified) || !required.every(([file, title]) =>
+        verified.some(row => Array.isArray(row) && row[0] === file && row[1] === title)))) return "pending";
+    } catch {
+      return "pending";
+    }
+  }
   if (checkpoint?.id === BACKEND_SHUTDOWN_CASE_ID && (checkpoint.status === "passed" ||
     (checkpoint.status === "manual_passed" && !stagedBackendShutdownReceipt(checkpoint.manualNotes ?? "")))) {
     return "manual_pending";

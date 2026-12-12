@@ -44,3 +44,9 @@
 {"text":"looking for women, not into trans","expect":{"seeks":["woman"],"transOpenness":"not_open"}}
 {"text":"i'd rather not date trans people","asked":"transOpenness","expect":{"transOpenness":"not_open"}}
 {"text":"I'd rather not","asked":"transOpenness","expect":{"transOpenness":"declined"}}
+{"text":"It doesn't matter","asked":"transOpenness","expect":{"transOpenness":"open"}}
+{"text":"I have no preference","asked":"transOpenness","expect":{"transOpenness":"open"}}
+{"text":"I don't have a preference","asked":"transOpenness","expect":{"transOpenness":"open"}}
+{"text":"No pref","asked":"transOpenness","expect":{"transOpenness":"open"}}
+{"text":"I don't mind","asked":"transOpenness","expect":{"transOpenness":"open"}}
+{"text":"It does matter","asked":"transOpenness","unset":["transOpenness"]}

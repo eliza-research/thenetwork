@@ -85,7 +85,7 @@ function hireMemberships(w: World, id: MemberId): Membership[] {
   }
   if (!workModeAllows(w, id, "jobsSeeking")) return [];
   if (!known(p.floor) || !memberOk(w, id, "seeker")) return [];
-  const capacity = laneLimits("Hire").weeklyCapacity;
+  const capacity = Math.max(0, laneLimits("Hire").weeklyCapacity - (w.get(id)?.recentProactive ?? 0));
   return p.families.map(f => ({ id: candidateEntityId(p, f), lane: "Hire" as const, side: "Seeking" as const, market: p.market, capacity }));
 }
 
@@ -196,8 +196,13 @@ function employerResponsivenessDelta(w: World, jobId: MemberId): number {
       const cand = r.participants.find(id => candidateOf(w, id) !== null);
       if (!seat || !cand) continue;
       const candAccepted = r.acceptedBy?.includes(cand) === true;
-      const empAnswered = r.acceptedBy?.includes(seat) === true || r.declinedBy?.includes(seat) === true;
-      const countsAsSent = candAccepted || empAnswered || r.outcome === "completed" || r.outcome === "expired";
+      // A completed interview or an accepted hire means the employer
+      // answered, even when the feedback record carries no acceptedBy.
+      // An expired probe the candidate never accepted is candidate
+      // silence, not an employer non-answer.
+      const empAnswered = r.acceptedBy?.includes(seat) === true || r.declinedBy?.includes(seat) === true
+        || r.outcome === "completed" || r.hireAcceptedAt !== undefined;
+      const countsAsSent = candAccepted || empAnswered;
       if (!countsAsSent) continue;
       let cur = stats.get(seat);
       if (!cur) { cur = { sent: 0, answered: 0 }; stats.set(seat, cur); }
