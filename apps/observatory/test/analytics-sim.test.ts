@@ -124,6 +124,15 @@ describe("SQL analytics guard", () => {
     // Valid multi-CTE and explicit JOIN queries remain allowed
     expect(validateReadOnlyAnalyticsSql("WITH a AS (SELECT day, app_id, event_count FROM analytics.funnel_daily), b AS (SELECT day, sent FROM analytics.outreach_hourly) SELECT a.day, a.event_count, b.sent FROM a JOIN b ON a.day = b.day").ok).toBe(true);
     expect(validateReadOnlyAnalyticsSql("SELECT sub.day FROM (SELECT day, event_count FROM analytics.funnel_daily) sub WHERE sub.event_count > 0").ok).toBe(true);
+    // Regression: parenthesized table references must face the same allowlist as bare ones
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM analytics.funnel_daily JOIN (members) ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members JOIN analytics.funnel_daily ON true)").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM ((members)) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (members AS m) JOIN analytics.funnel_daily ON true").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (SELECT * FROM (members) JOIN analytics.funnel_daily ON true) s").ok).toBe(false);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily) JOIN analytics.outreach_hourly ON true").ok).toBe(true);
+    expect(validateReadOnlyAnalyticsSql("SELECT * FROM (analytics.funnel_daily JOIN analytics.outreach_hourly ON true)").ok).toBe(true);
   });
 
   it("scopes validated analytics SQL queries to a single app via per-app CTEs", () => {
