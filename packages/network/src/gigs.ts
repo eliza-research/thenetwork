@@ -222,7 +222,7 @@ export function pickGigToClose(target: string, open: readonly GigPosting[]): Gig
 const GIG_AMOUNT = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
 const GIG_DOLLAR_UNIT = String.raw`(?:per|a|an)\s+(?:hr|hour|day)|hourly|daily|fixed|flat|total`;
 const GIG_DOLLAR_RATE = new RegExp(String.raw`\b(\d+(?:[.,]+\d+)*)(?:(?:\s+dollars?\s+(${GIG_DOLLAR_UNIT}))?\s*(?:-|–|—|to)\s*(\d+(?:[.,]+\d+)*))?\s+dollars?(?:\s+(${GIG_DOLLAR_UNIT}))?\b`, "i");
-const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:is|of))?\s*:?\s*$/i;
+const GIG_RATE_LEAD = /\b(hourly|daily|fixed|flat)\s+rate\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i;
 
 function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | { conflict: true } | undefined {
   let rateText = text;

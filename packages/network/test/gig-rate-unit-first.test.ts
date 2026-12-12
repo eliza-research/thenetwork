@@ -7,6 +7,10 @@ test("a gig rate unit stated before the amount is read", () => {
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, hourly rate $50-$60")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000, rateMaxCents: 6000 });
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, hourly rate is $50")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
   expect(parseGigPosting("post a gig: need a mover in Brooklyn, flat rate $500")).toMatchObject({ rateUnit: "fixed", rateMinCents: 50000 });
+  expect(parseGigPosting("hourly rate starts at $50")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
+  expect(parseGigPosting("hourly rate from $50")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
+  expect(parseGigPosting("hourly rate is around $50")).toMatchObject({ rateUnit: "hourly", rateMinCents: 5000 });
+  expect(parseGigPosting("daily rate starting at $300")).toMatchObject({ rateUnit: "daily", rateMinCents: 30000 });
 });
 
 test("a conflicting unit is a conflict, and suffix controls are unchanged", () => {
@@ -28,6 +32,7 @@ test.each([
   "daily rate 200-300 dollars an hour", "hourly rate 200 dollars total", "hourly rate $20-$30 per week",
   "hourly rate 50 dollars per week", "hourly rate $50--$60", "hourly rate $75-$50", "hourly rate .50 dollars",
   "no hourly rate $50", "daily rate $100 and hourly rate $50", "50 dollars per hour to 60 dollars",
+  "hourly rate starts at $50/day", "no hourly rate starts at $50",
 ])("a refused, conflicting or malformed rate is not a positive offer: %s", rate => {
   const draft = parseGigPosting(rate);
   expect(draft.rateConflict).toBe(true);
