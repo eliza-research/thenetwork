@@ -262,14 +262,29 @@ const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good|works?(?:\s
 const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|doesn'?t\s+work|won'?t\s+work|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
 const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|delay\s+(?:it|our|the|this)|postpone\s+(?:it|our|the|this)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
 /** Spelled-out shift amounts ("two hours", "thirty minutes") read as the same amounts the digit forms read. */
-const WORD_SHIFT_NUMBERS: Record<string, number> = {
-  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25, thirty: 30,
-  "thirty-five": 35, "thirty five": 35, forty: 40, "forty-five": 45, "forty five": 45, fifty: 50,
-  "fifty-five": 55, "fifty five": 55,
-};
+const WORD_SHIFT_NUMBERS: Record<string, number> = (() => {
+  const units = [
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+  ];
+  const tens: Record<string, number> = {
+    twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  };
+  const numbers: Record<string, number> = { a: 1, an: 1 };
+  units.forEach((word, index) => {
+    numbers[word] = index + 1;
+  });
+  for (const [word, value] of Object.entries(tens)) {
+    numbers[word] = value;
+    units.slice(0, 9).forEach((unit, index) => {
+      numbers[`${word}-${unit}`] = value + index + 1;
+      numbers[`${word} ${unit}`] = value + index + 1;
+    });
+  }
+  return numbers;
+})();
 const WORD_SHIFT_NUMBER =
-  "(?:twenty-five|twenty five|thirty-five|thirty five|forty-five|forty five|fifty-five|fifty five|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)";
+  "(?<!\\bhundred\\s+(?:and\\s+)?)(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
 const WORD_SHIFT_MINUTES = `((?<![\\d.])\\d{1,2}|${WORD_SHIFT_NUMBER})`;
 const wordShiftNumber = (token: string | undefined): number | undefined => {
   if (token === undefined) return undefined;
