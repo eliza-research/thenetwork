@@ -33,6 +33,17 @@ describe("sanitizeArrivalCue handles", () => {
     expect(sanitizeArrivalCue("wearing a red jacket @john_doe")).toBe("wearing a red jacket");
   });
 
+  test("an arrival relay cannot derive an outfit from a handle (spec/meetupArrival.md)", () => {
+    for (const prefix of ["ig:@red", "@.red"]) {
+      const text = `I'm here by the door.\n${prefix}\njacket is in the car.`;
+      expect(parseArrivalText(text)).toEqual({ state: "arrived", spotLandmark: "by the door" });
+    }
+    expect(sanitizeArrivalCue("by the door @.example_tag")).toBe("by the door");
+    expect(parseArrivalText("I'm here by the door in a red jacket")).toEqual({
+      state: "arrived", spotLandmark: "by the door", safeOutfitCue: "red jacket",
+    });
+  });
+
   test("keeps non-handle cues intact", () => {
     expect(sanitizeArrivalCue("meet @ 5 by the door")).toBe("meet @ 5 by the door");
     expect(sanitizeArrivalCue("table @5 near the bar")).toBe("table @5 near the bar");
