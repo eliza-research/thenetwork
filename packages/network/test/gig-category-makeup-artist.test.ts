@@ -1,0 +1,13 @@
+import { expect, test } from "vitest";
+import { parseGigPosting } from "../src/gigs.ts";
+
+test("a makeup artist gig reads as creative like a stylist", () => {
+  expect(parseGigPosting("post a gig: need a makeup artist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: makeup for a shoot in Brooklyn, $50/hr").category).toBe("creative");
+});
+
+test("existing gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a stylist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a photographer in Brooklyn, $50/hr").category).toBe("photography");
+  expect(parseGigPosting("post a gig: need movers in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
