@@ -286,13 +286,14 @@ function compensationUnit(unit: string | undefined): string {
   if (u === "hr" || u === "hourly") return "hour";
   if (u === "daily") return "day";
   if (u === "wk" || u === "weekly") return "week";
-  if (u === "bi-weekly" || u === "every two weeks" || u === "every 2 weeks") return "biweekly";
+  if (/^(?:bi[- ]?weekly|(?:every )?(?:two|2) weeks)$/.test(u)) return "biweekly";
   if (u === "mo" || u === "monthly") return "month";
   if (u === "yr" || u === "yearly" || u === "annually" || u === "annum") return "year";
   return u;
 }
 
-const COMP_UNIT = String.raw`(?:\s*(?:\/|\bper\s+|\s+(?=hourly\b|daily\b|weekly\b|bi-?weekly\b|monthly\b|yearly\b|annually\b|every\s+(?:two|2)\s+weeks\b))(hr|hour|hourly|day|daily|wk|week|weekly|bi-?weekly|every\s+(?:two|2)\s+weeks|mo|month|monthly|yr|year|yearly|annually|annum)\b)?`;
+const COMP_ADVERB = String.raw`(?:hourly|daily|weekly|bi[- ]?weekly|monthly|yearly|annually|every\s+(?:two|2)\s+weeks)`;
+const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:per|an?)\s+|\s+(?=${COMP_ADVERB}\b))(hr|hour|day|wk|week|(?:two|2)\s+weeks|mo|month|yr|year|annum|${COMP_ADVERB})\b)?`;
 
 function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
   if (unit === "week") return Math.round((dollars * 100 * 52) / 12);
@@ -365,7 +366,7 @@ function extractDepartmentName(job: Record<string, unknown>, categories?: { team
 }
 
 function structuredCompCents(midDollars: number, interval: string): number {
-  const unit = /bi-?week|every\s+(?:two|2)\s+weeks?|(?:^|[^a-z])2w(?:[^a-z]|$)/.test(interval) ? "biweekly"
+  const unit = /bi[-_ ]?week|(?:^|[^a-z0-9])(?:two|2)[-_ ]*(?:weeks?|w)(?:[^a-z]|$)/.test(interval) ? "biweekly"
     : /week|(?:^|[^a-z])1w(?:[^a-z]|$)/.test(interval) ? "week"
     : /month|(?:^|[^a-z])1m(?:[^a-z]|$)/.test(interval) ? "month"
     : /hour|(?:^|[^a-z])1h(?:[^a-z]|$)/.test(interval) ? "hour"

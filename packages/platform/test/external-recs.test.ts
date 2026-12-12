@@ -1738,6 +1738,12 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(parseCompensationCents("$2k - $3k bi-weekly")).toBe(Math.round((2_500 * 100 * 26) / 12));
     expect(parseCompensationCents("$6,000 monthly")).toBe(600_000);
     expect(parseCompensationCents("$5,000 year-end bonus")).toBe(500_000);
+    expect(parseCompensationCents("$500 week one bonus")).toBe(50_000);
+    expect(parseCompensationCents("$2,500 a week")).toBe(1_083_333);
+    expect(parseCompensationCents("$2k to $3k / week")).toBe(1_083_333);
+    expect(parseCompensationCents("$5,000 / 2 weeks")).toBe(1_083_333);
+    expect(parseCompensationCents("$1,000/wk - $1,400 / month")).toBeUndefined();
+    expect(parseCompensationCents("$1000/week - $1200/bi-weekly")).toBeUndefined();
     expect(parseCompensationCents("$2,500/week - $10,000/month")).toBeUndefined();
 
     const seenHnUrls: string[] = [];
@@ -2333,6 +2339,17 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                   ],
                 },
               },
+              {
+                id: "ash-2",
+                title: "TypeScript Infrastructure Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-2",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "2 weeks", minValue: 5_000, maxValue: 5_000 },
+                  ],
+                },
+              },
             ],
           });
         },
@@ -2341,7 +2358,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(5);
+    expect(res.candidates).toHaveLength(6);
     const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
     expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
     expect(gh.summary).toContain("Build TypeScript APIs");
@@ -2353,7 +2370,8 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(lvWeek.priceCents).toBe(Math.round((2_500 * 100 * 52) / 12));
     const lvBiWeek = res.candidates.find(c => c.id.includes("lv-3"))!;
     expect(lvBiWeek.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
-    const ash = res.candidates.find(c => c.id.includes("ashby"))!;
+    expect(res.candidates.find(c => c.id.endsWith(":ash-2"))?.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
+    const ash = res.candidates.find(c => c.id.endsWith(":ash-1"))!;
     // Must ignore EquityPercentage (0.5-1.5) and extract USD Salary ($210k/yr -> $17,500/mo)
     expect(ash.priceCents).toBe(Math.round((210_000 * 100) / 12));
   });
