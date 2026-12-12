@@ -1,4 +1,4 @@
-import { caseTests, needsCaseEvidence } from "./case-evidence.ts";
+import { caseTests, needsCaseEvidence, sharedSuites } from "./case-evidence.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Option, Schema } from "effect";
 import {
@@ -203,6 +203,8 @@ export function recordCaseResult(
   const costDelta = Math.max(0, update.costUsdDelta ?? 0);
   const reqDelta = Math.max(0, update.requestsDelta ?? 0);
   const tokDelta = Math.max(0, update.tokensDelta ?? 0);
+  const reviewed = update.status === "manual_passed" && requiresAutomatedEvidence(def) ? existing : undefined;
+  const memoizedFromCaseId = reviewed?.memoizedFromCaseId ?? update.memoizedFromCaseId;
 
   const next: CaseCheckpoint = {
     id: def.id,
@@ -212,7 +214,7 @@ export function recordCaseResult(
     mode: def.mode,
     status: update.status,
     attempts: (existing?.attempts ?? 0) + (update.incrementAttempt === false ? 0 : 1),
-    lastRunAt: now.toISOString(),
+    lastRunAt: reviewed?.lastRunAt ?? now.toISOString(),
     durationMs: update.durationMs ?? existing?.durationMs,
     costUsd: Number(((existing?.costUsd ?? 0) + costDelta).toFixed(6)),
     requests: (existing?.requests ?? 0) + reqDelta,
@@ -223,7 +225,7 @@ export function recordCaseResult(
     transcriptScore: update.transcriptScore ?? existing?.transcriptScore,
     needsScriptReview: update.needsScriptReview ?? existing?.needsScriptReview,
     manualNotes: update.manualNotes ?? existing?.manualNotes,
-    ...(update.memoizedFromCaseId ? { memoizedFromCaseId: update.memoizedFromCaseId } : {}),
+    ...(memoizedFromCaseId ? { memoizedFromCaseId } : {}),
   };
 
   state.cases[def.id] = next;
@@ -550,6 +552,37 @@ function hasLocalProxyRotationReceipt(checkpoint: CaseCheckpoint | undefined): b
   }
 }
 
+const requiresAutomatedEvidence = (def: CaseDefinition) =>
+  def.mode === "AUTO-LIVE" && needsCaseEvidence(def.probeKey);
+
+const readStagedSuppression = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
+  ...marketingReceiptFields,
+  caseId: Schema.Literals(["LT-MKT-07", "LT-MKT-08"]),
+})), { onExcessProperty: "error" });
+
+function hasCaseEvidence(def: CaseDefinition, checkpoint: CaseCheckpoint | undefined, notes?: string): boolean {
+  if (!checkpoint?.logFile || !checkpoint.lastRunAt || checkpoint.id !== def.id || checkpoint.probeKey !== def.probeKey) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    if (!log || log.id !== def.id || log.probeKey !== def.probeKey || log.finishedAt !== checkpoint.lastRunAt ||
+        log.memoizedFromCaseId !== checkpoint.memoizedFromCaseId ||
+        log.status !== (notes === undefined ? "passed" : "manual_pending")) return false;
+    const required = caseTests[def.id];
+    if (def.id === "LT-MKT-07" || def.id === "LT-MKT-08") {
+      if (!notes || !required || log.exitCode !== 0 || log.memoizedFromCaseId) return false;
+      const receipt = readStagedSuppression(notes);
+      if (Option.isNone(receipt) || receipt.value.caseId !== def.id) return false;
+    } else if (notes !== undefined) {
+      return sharedSuites.has(def.probeKey) && !required && !!notes.trim() && redactSensitive(notes) === notes;
+    }
+    const verified = log.details?.verified;
+    return log.details?.verifiedCase === def.id && (!required || (Array.isArray(verified) &&
+      required.every(([file, title]) => verified.some(row => Array.isArray(row) && row[0] === file && row[1] === title))));
+  } catch {
+    return false;
+  }
+}
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -558,6 +591,12 @@ export function markManualCase(
   now: Date = new Date(),
 ): CaseCheckpoint {
   let manualNotes = notes.trim();
+  if (outcome === "pass" && requiresAutomatedEvidence(def)) {
+    const prior = state.cases[def.id];
+    if ((prior?.status !== "manual_pending" && prior?.status !== "manual_passed") || !hasCaseEvidence(def, prior, manualNotes)) {
+      throw new Error(def.id + " requires current automated checks and any redacted evidence specified in the checklist.");
+    }
+  }
   if (def.id === BACKEND_SHUTDOWN_CASE_ID) {
     if (outcome === "pass") {
       const receipt = stagedBackendShutdownReceipt(manualNotes);
@@ -790,22 +829,10 @@ function verifiedStagedCalendarReceipt(checkpoint: CaseCheckpoint | undefined, n
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  const current = checkpoint?.status === "passed" ? getCaseById(checkpoint.id) : undefined;
-  if (current && checkpoint && needsCaseEvidence(current.probeKey)) {
-    if (current.probeKey !== checkpoint.probeKey) return "pending";
-    try {
-      const receipt = checkpoint.logFile && readCaseLog(checkpoint.logFile);
-      if (!receipt || receipt.id !== checkpoint.id || receipt.probeKey !== checkpoint.probeKey ||
-        receipt.finishedAt !== checkpoint.lastRunAt || receipt.status !== "passed" ||
-        receipt.details?.verifiedCase !== checkpoint.id) return "pending";
-      const required = caseTests[checkpoint.id];
-      const verified = receipt.details.verified;
-      if (required && (!Array.isArray(verified) || !required.every(([file, title]) =>
-        verified.some(row => Array.isArray(row) && row[0] === file && row[1] === title)))) return "pending";
-    } catch {
-      return "pending";
-    }
-  }
+  const current = checkpoint?.status === "passed" || checkpoint?.status === "manual_passed" ? getCaseById(checkpoint.id) : undefined;
+  if (current && checkpoint?.status === "manual_passed" && requiresAutomatedEvidence(current) &&
+      !hasCaseEvidence(current, checkpoint, checkpoint.manualNotes ?? "")) return "pending";
+  if (current && checkpoint?.status === "passed" && needsCaseEvidence(current.probeKey) && !hasCaseEvidence(current, checkpoint)) return "pending";
   if (checkpoint?.id === BACKEND_SHUTDOWN_CASE_ID && (checkpoint.status === "passed" ||
     (checkpoint.status === "manual_passed" && !stagedBackendShutdownReceipt(checkpoint.manualNotes ?? "")))) {
     return "manual_pending";
