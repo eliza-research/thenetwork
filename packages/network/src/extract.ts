@@ -162,6 +162,29 @@ function understandCacheSet(llm: LLM, key: string, value: Understood): void {
   }
 }
 
+const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** Largest grapheme boundary at or before `idx` (ASCII boundaries are already grapheme boundaries). */
+function graphemeFloor(text: string, idx: number): number {
+  if (idx <= 0 || idx >= text.length || text.charCodeAt(idx - 1) < 128) return idx;
+  let prev = 0;
+  for (const { index } of graphemeSegmenter.segment(text)) {
+    if (index >= idx) break;
+    prev = index;
+  }
+  return prev;
+}
+
+/** Smallest grapheme boundary at or after `idx`, so a tail never starts mid-cluster. */
+function graphemeCeil(text: string, idx: number): number {
+  if (idx <= 0 || idx >= text.length || text.charCodeAt(idx) < 128) return idx;
+  for (const { index, segment } of graphemeSegmenter.segment(text)) {
+    const end = index + segment.length;
+    if (end > idx) return index === idx ? idx : end;
+  }
+  return idx;
+}
+
 export function excerptForUnderstand(body: string, maxChars = MAX_UNDERSTAND_CHARS): string {
   const trimmed = body.trim();
   if (trimmed.length <= maxChars) return trimmed;
@@ -169,15 +192,13 @@ export function excerptForUnderstand(body: string, maxChars = MAX_UNDERSTAND_CHA
   const budget = Math.max(0, maxChars - divider.length);
   const headBudget = Math.floor(budget * 0.65);
   const tailBudget = budget - headBudget;
-  // Never split a surrogate pair at either cut: a lone half (an emoji straddling the
-  // budget) would reach the model prompt and the cache key as invalid text.
-  let headEnd = headBudget;
-  if (headEnd > 0 && trimmed.charCodeAt(headEnd - 1) >= 0xd800 && trimmed.charCodeAt(headEnd - 1) <= 0xdbff) headEnd--;
+  // Never split a grapheme cluster at either cut: half a flag, ZWJ sequence or
+  // combining sequence would reach the model prompt and the cache key as broken text.
+  const headEnd = graphemeFloor(trimmed, headBudget);
   let head = trimmed.slice(0, headEnd);
   const headBreak = head.lastIndexOf(" ");
   if (headBreak > Math.floor(headBudget * 0.7)) head = head.slice(0, headBreak);
-  let tailStart = trimmed.length - tailBudget;
-  if (tailStart < trimmed.length && trimmed.charCodeAt(tailStart) >= 0xdc00 && trimmed.charCodeAt(tailStart) <= 0xdfff) tailStart++;
+  const tailStart = graphemeCeil(trimmed, trimmed.length - tailBudget);
   let tail = trimmed.slice(tailStart);
   const tailBreak = tail.indexOf(" ");
   if (tailBreak >= 0 && tailBreak < Math.floor(tailBudget * 0.3)) tail = tail.slice(tailBreak + 1);
