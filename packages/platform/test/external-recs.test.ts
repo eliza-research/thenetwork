@@ -1534,6 +1534,34 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         "nyc",
       ),
     ).toBe(false);
+    expect(
+      eventPassesRedLines(
+        { title: "After Dark Market", summary: "Local makers and food stalls" },
+        { daytimeOnly: true },
+        "nyc",
+      ),
+    ).toBe(false);
+    expect(
+      eventPassesRedLines(
+        { title: "Book Club", summary: "We meet tonight at 7:30 pm" },
+        { daytimeOnly: true },
+        "nyc",
+      ),
+    ).toBe(false);
+    expect(
+      eventPassesRedLines(
+        { title: "Sunrise Walk", summary: "Meet at 6:30 am by the pier" },
+        { daytimeOnly: true },
+        "nyc",
+      ),
+    ).toBe(false);
+    expect(
+      eventPassesRedLines(
+        { title: "Reading Club", summary: "Book swap at 2:30 pm" },
+        { daytimeOnly: true },
+        "nyc",
+      ),
+    ).toBe(true);
 
     const clock = new SimClock(START_MS);
     const customEventsProvider: ExternalRecProvider = {
