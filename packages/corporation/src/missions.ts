@@ -257,6 +257,7 @@ export class MissionsEngine {
   private readonly promoterStates = new Map<string, MissionRecord>();
   private readonly promoterW9OnFile = new Set<string>();
   private readonly proofs = new Map<string, MissionProofSubmission>();
+  private readonly activeProofByPromoter = new Map<string, string>();
   private readonly agencyActivations = new Map<string, AgencyActivationRecord>();
   private readonly seenQrCodes = new Set<string>();
   private readonly seenNonces = new Set<string>();
@@ -706,6 +707,7 @@ export class MissionsEngine {
       state: { ...next },
     };
     this.proofs.set(proofId, proof);
+    this.activeProofByPromoter.set(input.promoterId, proofId);
     return { ok: true, proof: this.getProof(proofId)! };
   }
 
@@ -724,6 +726,9 @@ export class MissionsEngine {
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
+      return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
     const daysElapsed =
       opts.explicitDaysElapsed !== undefined
@@ -832,6 +837,9 @@ export class MissionsEngine {
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
+      return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
     const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
     const effectiveW9 = opts?.w9OnFile ?? (this.promoterW9OnFile.has(proof.promoterId) || current.w9OnFile);
@@ -1069,6 +1077,9 @@ export class MissionsEngine {
     const proof = this.proofs.get(proofId);
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
+    }
+    if (this.activeProofByPromoter.get(proof.promoterId) !== proofId) {
+      return { ok: false, code: "PROOF_NOT_ACTIVE", reason: `Proof '${proofId}' is not the promoter's active mission proof.` };
     }
     const current = this.promoterStates.get(proof.promoterId) ?? proof.state;
     const ev: MissionEvent = { type: "revokeMission" };
