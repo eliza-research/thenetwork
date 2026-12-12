@@ -186,6 +186,7 @@ export function knotCalibrator(knots: [number, number][] = DEFAULT_ENJOY_KNOTS, 
 }
 export function interpolate(knots: [number, number][], x: number): number {
   if (!knots.length) return x;
+  if (Number.isNaN(x)) return knots[0]![1];
   if (x <= knots[0]![0]) return knots[0]![1];
   for (let i = 1; i < knots.length; i++) {
     const [x1, y1] = knots[i]!, [x0, y0] = knots[i - 1]!;
