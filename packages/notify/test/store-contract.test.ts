@@ -25,6 +25,17 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(a.item.id).toMatch(/^inb_\d+$/);
     });
 
+    test("does not dedupe across a separator in a field", async () => {
+      const a = await s.addItem({ ...base, personId: "c6", subjectId: "a|b" }, T0);
+      const b = await s.addItem(
+        { ...base, personId: "c6", eventType: "plan|a", subjectId: "b" },
+        T0 + 1,
+      );
+      expect(a.created).toBe(true);
+      expect(b.created).toBe(true);
+      expect(b.item.id).not.toBe(a.item.id);
+    });
+
     test("unseen, expiry, pending people, markSeen", async () => {
       const a = (await s.addItem({ ...base, personId: "c2", subjectId: "a" }, T0)).item;
       await s.addItem({ ...base, personId: "c2", subjectId: "b", expiresAt: T0 + 10 }, T0 + 1);
