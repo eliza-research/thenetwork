@@ -18,11 +18,15 @@ describe("parseCompensationCents weekly and biweekly pay", () => {
     expect(parseCompensationCents("$2,500 per week")).toBe(monthly(2_500, 52));
     expect(parseCompensationCents("$2,500 weekly")).toBe(monthly(2_500, 52));
     expect(parseCompensationCents("$2,500/wk")).toBe(monthly(2_500, 52));
+    expect(parseCompensationCents("$2,500 a week")).toBe(monthly(2_500, 52));
+    expect(parseCompensationCents("$2k to $3k / week")).toBe(monthly(2_500, 52));
   });
 
   test("biweekly pay scales by 26 periods a year", () => {
     expect(parseCompensationCents("$5,000/biweekly")).toBe(monthly(5_000, 26));
     expect(parseCompensationCents("$5,000 every two weeks")).toBe(monthly(5_000, 26));
+    expect(parseCompensationCents("$5,000 bi-weekly")).toBe(monthly(5_000, 26));
+    expect(parseCompensationCents("$5,000 / 2 weeks")).toBe(monthly(5_000, 26));
   });
 
   test("existing units keep their scale", () => {
@@ -32,5 +36,7 @@ describe("parseCompensationCents weekly and biweekly pay", () => {
     expect(parseCompensationCents("$80/hr")).toBe(8_000);
     expect(parseCompensationCents("$80/hr - $100/day")).toBeUndefined();
     expect(parseCompensationCents("$2,500/week - $10,000/month")).toBeUndefined();
+    expect(parseCompensationCents("$1,000/wk - $1,400 / month")).toBeUndefined();
+    expect(parseCompensationCents("$1000/week - $1200/bi-weekly")).toBeUndefined();
   });
 });

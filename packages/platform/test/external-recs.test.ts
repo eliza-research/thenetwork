@@ -2282,6 +2282,13 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                 descriptionPlain: "TypeScript distributed services.",
                 salaryRange: { min: 180_000, max: 220_000, currency: "USD", interval: "per-year-salary" },
               },
+              {
+                id: "lv-2",
+                text: "TypeScript Platform Engineer",
+                categories: { location: "New York, NY" },
+                hostedUrl: "https://jobs.lever.co/plaid/lv-2",
+                salaryRange: { min: 4_000, max: 6_000, currency: "USD", interval: "bi-weekly" },
+              },
             ]);
           }
           return jsonResponse({
@@ -2302,6 +2309,17 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                   ],
                 },
               },
+              {
+                id: "ash-2",
+                title: "TypeScript Infrastructure Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-2",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "2 weeks", minValue: 5_000, maxValue: 5_000 },
+                  ],
+                },
+              },
             ],
           });
         },
@@ -2310,15 +2328,18 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(3);
+    expect(res.candidates).toHaveLength(5);
     const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
     expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
     expect(gh.summary).toContain("Build TypeScript APIs");
     expect(gh.summary).not.toContain("<p>");
     expect(gh.summary).not.toContain("<strong>");
-    const lv = res.candidates.find(c => c.id.includes("lever"))!;
+    const lv = res.candidates.find(c => c.id.endsWith(":lv-1"))!;
     expect(lv.priceCents).toBe(Math.round((200_000 * 100) / 12));
-    const ash = res.candidates.find(c => c.id.includes("ashby"))!;
+    const biweekly = Math.round((5_000 * 100 * 26) / 12);
+    expect(res.candidates.find(c => c.id.endsWith(":lv-2"))?.priceCents).toBe(biweekly);
+    expect(res.candidates.find(c => c.id.endsWith(":ash-2"))?.priceCents).toBe(biweekly);
+    const ash = res.candidates.find(c => c.id.endsWith(":ash-1"))!;
     // Must ignore EquityPercentage (0.5-1.5) and extract USD Salary ($210k/yr -> $17,500/mo)
     expect(ash.priceCents).toBe(Math.round((210_000 * 100) / 12));
   });

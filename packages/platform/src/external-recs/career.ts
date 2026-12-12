@@ -286,14 +286,14 @@ function compensationUnit(unit: string | undefined): string {
   if (u === "hr" || u === "hourly") return "hour";
   if (u === "daily") return "day";
   if (u === "wk" || u === "weekly") return "week";
-  if (u === "every two weeks" || u === "every 2 weeks") return "biweekly";
+  if (/^(?:bi[- ]?weekly|(?:every )?(?:two|2) weeks)$/.test(u)) return "biweekly";
   if (u === "mo" || u === "monthly") return "month";
   if (u === "yr" || u === "yearly" || u === "annually" || u === "annum") return "year";
   return u;
 }
 
 // A pay period after an amount: "/week", "per week", "weekly", "every two weeks".
-const COMP_UNIT = String.raw`(?:\s*(?:\/|\bper\s+|\s+)(hr|hour|hourly|day|daily|wk|week|weekly|biweekly|every\s+(?:two|2)\s+weeks|mo|month|monthly|yr|year|yearly|annually|annum)\b)?`;
+const COMP_UNIT = String.raw`(?:(?:\s*\/\s*|\s+(?:(?:per|an?)\s+)?)(hr|hour|hourly|day|daily|wk|week|weekly|bi[- ]?weekly|(?:every\s+)?(?:two|2)\s+weeks|mo|month|monthly|yr|year|yearly|annually|annum)\b)?`;
 
 /** Monthly cents for a salary-like amount: annual /12, weekly x52/12, biweekly x26/12. */
 function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean): number {
@@ -368,7 +368,7 @@ function extractDepartmentName(job: Record<string, unknown>, categories?: { team
 
 /** Monthly cents for a structured salary interval ("1Y", "per-year-salary", "1W", "per-week-salary"). */
 function structuredCompCents(midDollars: number, interval: string): number {
-  const unit = /biweek|every\s+(?:two|2)\s+weeks?|(?:^|[^a-z])2w(?:[^a-z]|$)/.test(interval) ? "biweekly"
+  const unit = /bi[-_ ]?week|(?:^|[^a-z0-9])(?:two|2)[-_ ]*(?:weeks?|w)(?:[^a-z]|$)/.test(interval) ? "biweekly"
     : /week|(?:^|[^a-z])1w(?:[^a-z]|$)/.test(interval) ? "week"
     : /month|(?:^|[^a-z])1m(?:[^a-z]|$)/.test(interval) ? "month"
     : /hour|(?:^|[^a-z])1h(?:[^a-z]|$)/.test(interval) ? "hour"
