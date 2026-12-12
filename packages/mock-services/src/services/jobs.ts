@@ -74,6 +74,20 @@ function filterJobs(
   return out;
 }
 
+function normalizeJobTags(raw: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== "string") continue;
+    const tag = value.trim();
+    if (!tag || seen.has(tag.toLowerCase())) continue;
+    seen.add(tag.toLowerCase());
+    out.push(tag);
+  }
+  return out;
+}
+
 function formatMcpJob(job: SeedJob) {
   const postedIso = new Date(job.postedAtMs).toISOString();
   return {
@@ -470,7 +484,7 @@ export async function handleJobsRequest(
       description: strField(body, "description", "Open role posted via Greenhouse."),
       url: `${ctx.baseUrl}/ats/greenhouse/v1/boards/${slug}/jobs/${id}`,
       postedAtMs: nowMs,
-      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["greenhouse", city],
+      tags: normalizeJobTags(body.tags, ["greenhouse", city]),
     };
     l2.jobs.set(id, created);
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
@@ -520,7 +534,7 @@ export async function handleJobsRequest(
       description: strField(body, "description") || strField(body, "descriptionPlain", "Open role posted via Lever."),
       url: `${ctx.baseUrl}/ats/lever/v0/postings/${slug}/${id}`,
       postedAtMs: nowMs,
-      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["lever", city],
+      tags: normalizeJobTags(body.tags, ["lever", city]),
     };
     l2.jobs.set(id, created);
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
@@ -572,7 +586,7 @@ export async function handleJobsRequest(
       description: strField(body, "description") || strField(body, "descriptionPlain", "Open role posted via Ashby."),
       url: `${ctx.baseUrl}/ats/ashby/posting-api/job-board/${boardSlug}#${id}`,
       postedAtMs: nowMs,
-      tags: Array.isArray(body.tags) ? body.tags.map(String) : ["ashby", city],
+      tags: normalizeJobTags(body.tags, ["ashby", city]),
     };
     l2.jobs.set(id, created);
     const deliveries = await ctx.webhooks.dispatch(ctx.state, "jobs", "job.created", {
