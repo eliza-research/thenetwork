@@ -968,6 +968,30 @@ export async function handleOpsRequest(
 
     const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const totalEscrowUsd = numField(args, "total_escrow_usd", 0);
+    const suppliedBudgetCents = "budget_cents" in args
+      ? numField(args, "budget_cents", Number.NaN)
+      : "budgetCents" in args
+        ? numField(args, "budgetCents", Number.NaN)
+        : Number.NaN;
+    const suppliedEscrowUsd = "total_escrow_usd" in args ? numField(args, "total_escrow_usd", Number.NaN) : Number.NaN;
+    if (
+      (typeof payObj.amount === "number" && payObj.amount <= 0) ||
+      (!Number.isNaN(suppliedBudgetCents) && suppliedBudgetCents <= 0) ||
+      (!Number.isNaN(suppliedEscrowUsd) && suppliedEscrowUsd <= 0)
+    ) {
+      return {
+        service: "rentahuman",
+        response: jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32602, message: "RentAHuman bounty amount must be a positive number" },
+          },
+          200,
+          mcpHeaders,
+        ),
+      };
+    }
     const payAmount = typeof payObj.amount === "number" && payObj.amount > 0 ? payObj.amount : 0;
     const explicitCents = numField(args, "budget_cents", 0) || numField(args, "budgetCents", 0);
     const budgetCents = Math.max(
