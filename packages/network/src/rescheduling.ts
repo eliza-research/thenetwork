@@ -339,8 +339,9 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const clock = parseClockTime(text, preferEvening);
   if (clock) return clock;
+  const daypartText = text.replace(/\b(?:not|never|no)\s+(?:morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|tonight|night)\b/gi, " ");
   for (const [rx, hour] of DAYPART_HOUR) {
-    if (rx.test(text)) return { hour, minute: 0 };
+    if (rx.test(daypartText)) return { hour, minute: 0 };
   }
   const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2}(?::[0-5]\d)?)\s*[.!?]*$/i.exec(text);
   if (bare) return parse12hClock(bare[1]!, preferEvening);
