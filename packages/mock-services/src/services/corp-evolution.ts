@@ -18,7 +18,7 @@
  * - POST /mock/corp/evolution/flywheel/export           Clean-room DP-synthetic export (epsilon <= 2.0, zero minor records, honors crypto-shredding)
  */
 
-import { ADULT_AGE } from "@thenetwork/core";
+import { ADULT_AGE, MAX_AGE } from "@thenetwork/core";
 import {
   beginCorpIdempotency,
   emitCorpWebhook,
@@ -638,11 +638,21 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
+    const memberAge = numField(body, "memberAge", ADULT_AGE);
     if (body.isMinor === true || memberAge < ADULT_AGE) {
       const reason = "Minor trajectories cannot be enrolled in the model-training flywheel.";
       st.blockedAttempts.push({ code: "MINOR_DATA_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_DATA_PROHIBITED", error: reason };
+      idem.save(403, errBody);
+      return {
+        service: "corp_evolution",
+        response: jsonResponse(errBody, 403),
+      };
+    }
+    if (memberAge > MAX_AGE) {
+      const reason = `Flywheel key enrollment requires a member age of ${MAX_AGE} or less.`;
+      st.blockedAttempts.push({ code: "INVALID_MEMBER_AGE", reason, atMs: nowMs });
+      const errBody = { ok: false, code: "INVALID_MEMBER_AGE", error: reason };
       idem.save(403, errBody);
       return {
         service: "corp_evolution",
@@ -716,7 +726,7 @@ export async function handleCorpEvolutionRequest(
     const records = Array.isArray(body.records) ? (body.records as Array<Record<string, unknown>>) : [];
     const hasMinorRecord =
       minorRecordCount > 0 ||
-      records.some((r) => r && (r.isMinor === true || (typeof r.age === "number" && r.age < ADULT_AGE)));
+      records.some((r) => r && (r.isMinor === true || numField(r, "age", ADULT_AGE) < ADULT_AGE));
 
     if (hasMinorRecord) {
       const reason = "Clean-room DP-synthetic export strictly requires zero minor records.";
