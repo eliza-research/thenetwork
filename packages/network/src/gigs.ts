@@ -248,6 +248,12 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   const secondUnit = toUnit(range[8] ?? range[9] ?? range[10]);
   if (firstUnit && secondUnit && firstUnit !== secondUnit) return { conflict: true };
   const unit: GigRateUnitSlug = secondUnit ?? firstUnit ?? "fixed";
+  if (!firstUnit && !secondUnit) {
+    const suffix = text.slice(range.index + range[0].length);
+    const prefix = text.slice(0, range.index);
+    if (/^\s*(?:\/\s*(?:wk|week|mo|month)|(?:per|a|an|each)\s+(?:week|month)|weekly|bi[- ]?weekly|monthly)\b/i.test(suffix)
+      || /\b(?:weekly|bi[- ]?weekly|monthly)(?:\s+(?:rate|pay))?\s*[:=]?\s*$/i.test(prefix)) return { conflict: true };
+  }
   return { unit, minCents: lo, maxCents: hi };
 }
 
