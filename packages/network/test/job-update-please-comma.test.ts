@@ -54,7 +54,8 @@ describe('job-post updates beginning "Please,"', () => {
       await say("yes");
       expect(saved).toHaveLength(1);
     }
-    await say(command + ", but don't change the pay");
+    await say("Please, update my data analyst post: not four openings, 3 openings, but don't change the pay");
+    expect(w.to("mgr").at(-1)?.body).toContain("3 openings");
     expect(saved).toHaveLength(1);
     await say("yes");
     expect(saved).toHaveLength(2);
