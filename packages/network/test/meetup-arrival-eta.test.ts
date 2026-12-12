@@ -13,6 +13,9 @@ describe("parseArrivalText reads an ETA text", () => {
     expect(parseArrivalText("ETA 1 hour")).toEqual({ state: "en_route", etaMinutes: 60 });
     expect(parseArrivalText("eta half an hour")).toEqual({ state: "en_route", etaMinutes: 30 });
     expect(parseArrivalText("eta 10m")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("my ETA is one and a quarter hours")).toEqual({ state: "en_route", etaMinutes: 75 });
+    expect(parseArrivalText("ETA: 0.5 hours")).toEqual({ state: "en_route", etaMinutes: 30 });
+    expect(parseArrivalText("omw, ETA an hour")).toEqual({ state: "en_route", etaMinutes: 60 });
   });
 
   test("a question about the ETA or an ETA without a unit is not a report", () => {
@@ -21,6 +24,23 @@ describe("parseArrivalText reads an ETA text", () => {
     expect(parseArrivalText("what is your ETA")).toBeUndefined();
     expect(parseArrivalText("ETA 15")).toBeUndefined();
     expect(parseArrivalText("beta 10 min")).toBeUndefined();
+  });
+
+  test.each([
+    "Is your ETA 10 min",
+    "ETA 10 min, right?",
+    "Don't share my ETA 10 min",
+    "My ETA is 10 min, please don't share",
+    "Yesterday I said my ETA is 10 min",
+    'She texted "ETA 10 min"',
+    "If my ETA is 10 min, can I still come?",
+    "Pizza ETA 10 min",
+    "ETA 0 min",
+    "ETA -5 min",
+    "ETA 1234 hours",
+    "ETA 1 hour 30 minutes",
+  ])("does not announce an indirect or invalid ETA: %s", text => {
+    expect(parseArrivalText(text)).toBeUndefined();
   });
 
   test("other arrival reports are unchanged", () => {
