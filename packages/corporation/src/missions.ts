@@ -725,6 +725,13 @@ export class MissionsEngine {
     if (!proof) {
       return { ok: false, code: "PROOF_NOT_FOUND", reason: `Unknown proof '${proofId}'.` };
     }
+    if (opts.explicitDaysElapsed !== undefined && !Number.isFinite(opts.explicitDaysElapsed)) {
+      return {
+        ok: false,
+        code: "INVALID_DAYS_ELAPSED",
+        reason: "explicitDaysElapsed must be a finite number of days.",
+      };
+    }
     const daysElapsed =
       opts.explicitDaysElapsed !== undefined
         ? Math.trunc(opts.explicitDaysElapsed)
