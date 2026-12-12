@@ -30,7 +30,7 @@ const YOUTH_MARKER = "a minor|under\\s*age|under 18|not (?:18|an adult) yet|in (
   + `|in (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grade|a (?:\\d{1,2}(?:st|nd|rd|th)|${GRADE_WORDS}) grader`;
 const AGE_REPORT = new RegExp(
   "\\b(?<subject>my (?:date|match)|(?:the|this) (?:guy|girl|person(?: i met)?|dude|man|woman)|[a-z][a-z'-]+?)"
-  + "(?:'s|'re| is| was| are| were| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|'s turning|'s just turned)[ \\t]+"
+  + "(?:'s|'re| is| was| are| were| turned out to be| turns out to be|(?: (?:just|recently|finally|already|also|actually|only))? (?:turned|turns|will turn)|(?:'s| is) turning|'s just turned)[ \\t]+"
   + "(?:(?:only|just|actually|literally|barely|like|still)[ \\t]+){0,2}"
   + "(?:(?:an?[ \\t]+)?(?<age>\\d{1,2}(?!\\d)|(?:" + SUBJECT_AGE_WORDS.join("|") + ")\\b)"
   + "(?:[ \\t-]*(?:years?[ \\t-]+old|yrs?[ \\t-]+old|y/?o)\\b)?"
@@ -48,20 +48,24 @@ export function otherAgeStated(body: string): number | undefined {
   for (const match of t.matchAll(AGE_REPORT)) {
     const { subject, age, youth } = match.groups!;
     let value = youth ? ADULT_AGE - 1 : age && /^\d/.test(age) ? Number(age) : SUBJECT_AGE_WORDS.indexOf(age?.toLowerCase() ?? "");
+    const after = t.slice(match.index + match[0].length);
+    let tail = after;
     if (!youth && age) {
-      const after = t.slice(match.index + match[0].length);
       if (/\bturned\b/i.test(match[0]) && /^\s*last year\b/i.test(after)) {
         value += 1;
-      } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|'s turning\b)/i.test(match[0])
-        && /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.test(after)) {
-        value -= 1;
+      } else if (/(?:\bturns\b(?!\s+out\b)|\bwill turn\b|(?:'s| is) turning\b)/i.test(match[0])) {
+        const when = /^\s*(?:tomorrow\b|next (?:week|month|year)\b|in (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)/i.exec(after);
+        if (when) {
+          value -= 1;
+          tail = after.slice(when[0].length);
+        }
       }
     }
     const adverbTurnSubject = !!subject && TURN_ADVERB_SUBJECT.test(subject) && BARE_TURN_VERB.test(match[0].slice(subject.length));
     const eligibleSubject = !!subject && !NON_COUNTERPART_SUBJECT.test(subject) && !adverbTurnSubject;
     const prefix = reportClauseBefore(t, match.index);
     const affirmative = !quoteStillOpen(t.slice(0, match.index)) && !ACTIVE_DENIAL.test(prefix)
-      && !AGE_REPORT_CONDITION.test(prefix) && !t.slice(match.index + match[0].length).trimStart().startsWith("?");
+      && !AGE_REPORT_CONDITION.test(prefix) && !/^\s*(?:\?|,?\s*(?:if|unless|whether)\b)/i.test(tail);
     if (acceptsMinorReportEvidence(eligibleSubject, validAge(value) && isMinor(value), affirmative)) {
       lowest = lowest === undefined ? value : Math.min(lowest, value);
     }
