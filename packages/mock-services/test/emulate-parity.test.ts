@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
@@ -23,6 +23,7 @@ import {
   extractShape,
   normalizeContentType,
   REDACTED,
+  validateCapturedExchange,
   verifyEmulatorParity,
   type CapturedExchange,
 } from "../../../tools/vibestack/vibestack/emulate/verify.ts";
@@ -80,6 +81,41 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
       body: JSON.stringify({ all: true }),
     });
     expect(res.status).toBe(200);
+  });
+
+  const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
+    entry.capturesDir ? [{ ...entry, capturesDir: entry.capturesDir }] : [],
+  );
+  it.each(captures)("replays the saved $service provider contract on loopback", async entry => {
+    const dir = path.join(REPO_ROOT, entry.capturesDir);
+    const files = readdirSync(dir).filter(file => file.endsWith(".json"));
+    expect(files.length).toBeGreaterThan(0);
+    const endpoints = entry.verifiedEndpoints ?? [];
+    expect(endpoints.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const capture = validateCapturedExchange(JSON.parse(readFileSync(path.join(dir, file), "utf8")), file);
+      assertNoSecrets(capture, file);
+      const query = new URL(capture.request.url).search;
+      for (const endpoint of endpoints) {
+        const [method, route] = endpoint.split(" ");
+        expect(method).toBe(capture.request.method);
+        if (!route?.startsWith("/")) throw new Error(`Invalid saved route for ${entry.service}`);
+        const parity = await verifyEmulatorParity({
+          realCapture: capture,
+          emulatorOrigin: mock.url,
+          path: route.replace(":accountId", "test-account") + query,
+          headers: { authorization: "Bearer twin-local", "content-type": "application/json" },
+          fetchImpl: async (input, init) => {
+            const response = await fetch(input, { ...init, redirect: "manual" });
+            if (response.status !== 303 || method !== "GET") return response;
+            const target = new URL(response.headers.get("location")!, response.url);
+            expect(target.origin).toBe(new URL(mock.url).origin);
+            return fetch(target, { ...init, redirect: "error" });
+          },
+        });
+        expect.soft(parity.issues, endpoint).toEqual([]);
+      }
+    }
   });
 
   it("handles OPTIONS CORS preflight and full /__control/{reset,requests,state,fault} lifecycle", async () => {

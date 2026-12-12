@@ -1877,9 +1877,9 @@ export async function handleDiscoveryRequest(
       readonly raw_ntee_code: string;
       readonly subseccd: number;
       readonly has_subseccd: boolean;
-      readonly have_filings: boolean;
-      readonly have_extracts: boolean;
-      readonly have_pdfs: boolean;
+      readonly have_filings: null;
+      readonly have_extracts: null;
+      readonly have_pdfs: null;
       readonly score: number;
     }> = [];
     let seq = 0;
@@ -1901,9 +1901,9 @@ export async function handleDiscoveryRequest(
           raw_ntee_code: "A20",
           subseccd: 3,
           has_subseccd: true,
-          have_filings: true,
-          have_extracts: true,
-          have_pdfs: true,
+          have_filings: null,
+          have_extracts: null,
+          have_pdfs: null,
           score: Math.max(1, 10 - i),
         });
       }

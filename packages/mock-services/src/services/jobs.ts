@@ -439,6 +439,7 @@ export async function handleJobsRequest(
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "greenhouse" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
+    const includeContent = url.searchParams.get("content") === "true";
     const jobs = matched.map((j, idx) => {
       const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
       const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
@@ -448,13 +449,14 @@ export async function handleJobsRequest(
         internal_job_id: numericId + 100_000,
         title: j.title,
         location: { name: j.location },
-        content: `<p>${j.description}</p>`,
+        ...(includeContent ? {
+          content: `<p>${j.description}</p>`,
+          departments: [{ name: j.team }],
+        } : {}),
         absolute_url: j.url,
         updated_at: iso,
         first_published: iso,
         language: "en",
-        departments: [{ name: j.team }],
-        company: j.company,
         company_name: j.company,
         data_compliance: [
           {
@@ -587,7 +589,7 @@ export async function handleJobsRequest(
   const ashbyMatch = /^\/ats\/ashby\/posting-api\/job-board\/([^/]+)\/?$/.exec(path);
   if (ashbyMatch && method === "GET") {
     const slug = decodeURIComponent(ashbyMatch[1]!).toLowerCase();
-    const includeComp = url.searchParams.get("includeCompensation") !== "false";
+    const includeComp = url.searchParams.get("includeCompensation") === "true";
     const matched = [...l2.jobs.values()].filter(
       (j) => j.platform === "ashby" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
     );
@@ -608,13 +610,8 @@ export async function handleJobsRequest(
       },
       secondaryLocations: [
         {
-          location: j.location,
-          address: {
-            postalAddress: {
-              addressLocality: j.location,
-              addressCountry: "US",
-            },
-          },
+          location: "United States",
+          address: { postalAddress: { addressCountry: "US" } },
         },
       ],
       descriptionHtml: `<p>${j.description}</p>`,
@@ -1086,7 +1083,7 @@ export async function handleJobsRequest(
 
   if (path === "/jobs/hn/api/v1/comments" && method === "POST") {
     const body = await parseJsonBody(req);
-    const objectID = ctx.registry.nextId(ctx.state, "hn_cmt");
+    const objectID = String(44_000_000 + l2.hnComments.size);
     const cityNorm = normalizeCityParam(strField(body, "city", "nyc"));
     const city = (cityNorm === "sf" || cityNorm === "la" || cityNorm === "chicago" || cityNorm === "miami" ? cityNorm : "nyc");
     const threadKind = strField(body, "threadKind", "hiring") === "seeking" ? "seeking" : "hiring";
@@ -1186,10 +1183,11 @@ export function buildHnAlgoliaSearchPayload(
     !tagsParam.includes("comment") &&
     !/story_\d+/.test(tagsParam);
 
-  if (wantsStoryOnly) {
+  const popularStory = !tagsParam && !isByDate && allComments.some(c => c.storyTitle.toLowerCase().includes(qLower));
+  if (wantsStoryOnly || popularStory) {
     const storiesById = new Map<
       number,
-      { storyId: number; storyTitle: string; threadKind: "hiring" | "seeking"; createdAtMs: number; points: number; count: number }
+      { storyId: number; storyTitle: string; threadKind: "hiring" | "seeking"; createdAtMs: number; points: number; children: number[] }
     >();
     for (const c of allComments) {
       const prev = storiesById.get(c.storyId);
@@ -1200,10 +1198,10 @@ export function buildHnAlgoliaSearchPayload(
           threadKind: c.threadKind,
           createdAtMs: c.createdAtMs,
           points: Math.max(100, c.points * 10),
-          count: 1,
+          children: [Number(c.objectID)],
         });
       } else {
-        prev.count += 1;
+        prev.children.push(Number(c.objectID));
         if (c.createdAtMs > prev.createdAtMs) prev.createdAtMs = c.createdAtMs;
       }
     }
@@ -1222,20 +1220,24 @@ export function buildHnAlgoliaSearchPayload(
     const slice = stories.slice(page * hitsPerPage, (page + 1) * hitsPerPage);
     const hits = slice.map((s) => {
       const iso = new Date(s.createdAtMs).toISOString();
+      const link = `https://news.ycombinator.com/item?id=${s.storyId}`;
+      const matchedWords = qLower.split(/\s+/).filter(word => word && s.storyTitle.toLowerCase().includes(word));
       return {
         objectID: String(s.storyId),
         story_id: s.storyId,
         title: s.storyTitle,
         author: "whoishiring",
-        url: `https://news.ycombinator.com/item?id=${s.storyId}`,
+        url: link,
         points: s.points,
-        num_comments: s.count,
+        num_comments: s.children.length,
+        children: s.children,
         created_at_i: Math.floor(s.createdAtMs / 1000),
         created_at: iso,
         updated_at: iso,
         _tags: ["story", "ask_hn", "author_whoishiring", `story_${s.storyId}`],
         _highlightResult: {
-          title: { value: s.storyTitle, matchLevel: "full", matchedWords: [] },
+          title: { value: s.storyTitle, matchLevel: matchedWords.length ? "full" : "none", matchedWords, fullyHighlighted: false },
+          url: { value: link, matchLevel: "none", matchedWords: [] },
           author: { value: "whoishiring", matchLevel: "none", matchedWords: [] },
         },
       };
