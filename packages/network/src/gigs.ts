@@ -227,6 +227,14 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   return { unit, minCents: lo, maxCents: hi };
 }
 
+const GIG_MODE = "remote|hybrid|on-?site|in[- ]office|in[- ]person|at\\s+the\\s+venue|work(?:ing)?[- ]from[- ]home|wfh";
+const GIG_REFUSED_MODE = new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:${GIG_MODE})\\b(?:\\s+(?:or|nor)\\s+(?:${GIG_MODE})\\b)*`, "gi");
+const GIG_REFUSED_REMOTE =
+  /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|work(?:ing)?[- ]from[- ]home|wfh)\b|\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can't|cannot|couldn't|won't)\s+work(?:ing)?[- ]from[- ]home\b/i;
+const GIG_REFUSED_WFH =
+  /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can't|cannot|couldn't|won't)\s+work(?:ing)?[- ]from[- ]home\b/gi;
+const GIG_REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in[- ]person|at\s+the\s+venue)\b/i;
+
 export function parseGigPosting(body: string): GigPostingDraft {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
   const d: GigPostingDraft = {};
@@ -241,9 +249,13 @@ export function parseGigPosting(body: string): GigPostingDraft {
   for (const [rx, cat] of CATEGORY_HINTS) {
     if (rx.test(t)) { d.category = cat; break; }
   }
-  if (/\bremote\b/i.test(t)) d.mode = "remote";
-  else if (/\bhybrid\b/i.test(t)) d.mode = "hybrid";
-  else if (/\b(?:on-?site|in[- ]person|at\s+the\s+venue)\b/i.test(t)) d.mode = "onsite";
+  // A refused work mode ("not remote") is removed before the mode is read, as in jobs.ts.
+  const modeText = t.replace(GIG_REFUSED_MODE, " ").replace(GIG_REFUSED_WFH, " ");
+  if (/\bremote\b/i.test(modeText)) d.mode = "remote";
+  else if (/\bhybrid\b/i.test(modeText)) d.mode = "hybrid";
+  else if (/\b(?:on-?site|in[- ]office|in[- ]person|at\s+the\s+venue)\b/i.test(modeText)) d.mode = "onsite";
+  else if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) d.mode = "remote";
+  else if (GIG_REFUSED_REMOTE.test(t) && !GIG_REFUSED_ONSITE.test(t)) d.mode = "onsite";
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const area = KNOWN_AREA_TERMS.find(a => lower.includes(` ${a} `));
