@@ -78,11 +78,22 @@ export const DEFAULT_CAPITAL: CapitalConfig = {
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
 export type CapitalConfigInput = DeepPartial<CapitalConfig>;
 
+function cloneConfigValue<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => cloneConfigValue(v)) as T;
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, cloneConfigValue(v)]),
+    ) as T;
+  }
+  return value;
+}
+
 function merge<T>(base: T, over: unknown, path: string): T {
-  if (over === undefined) return base;
-  if (Array.isArray(base) || typeof base !== "object" || base === null) return over as T;
+  if (over === undefined) return cloneConfigValue(base);
+  if (Array.isArray(base) || typeof base !== "object" || base === null) return cloneConfigValue(over) as T;
   if (typeof over !== "object" || over === null || Array.isArray(over)) throw new Error(`capital config: ${path} must be an object`);
-  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(base as Record<string, unknown>)) out[k] = cloneConfigValue(v);
   for (const [k, v] of Object.entries(over as Record<string, unknown>)) {
     if (!(k in out)) throw new Error(`capital config: unknown key ${path ? `${path}.` : ""}${k}`);
     out[k] = merge(out[k], v, path ? `${path}.${k}` : k);
