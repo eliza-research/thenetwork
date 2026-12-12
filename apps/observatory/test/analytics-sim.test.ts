@@ -17,7 +17,7 @@ import {
 } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { GameSource } from "../src/sources/game.ts";
-import { buildAnalyticsEngineFromState, computeTimeSeries, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
+import { buildAnalyticsEngineFromState, computeTimeSeries, normalizeSliceQuery, scopeAnalyticsSqlToApp, validateReadOnlyAnalyticsSql } from "../src/analytics.ts";
 import type { ObsState } from "../src/types.ts";
 
 const ADMIN_TOKEN = "a".repeat(36);
@@ -132,6 +132,23 @@ describe("SQL analytics guard", () => {
     const keepsLiteral = scopeAnalyticsSqlToApp("SELECT 'analytics.funnel_daily' AS tbl, day FROM analytics.funnel_daily", "ntwrk");
     expect(keepsLiteral).toContain("'analytics.funnel_daily'");
     expect(keepsLiteral).toContain("FROM _obs_funnel_daily");
+  });
+});
+
+describe("slice query filter normalization", () => {
+  it("keeps the entrySurface filter and normalizes city/campaign like the query-string filter", () => {
+    const norm = normalizeSliceQuery({
+      metric: "verified_signups",
+      groupBy: ["entrySurface"],
+      filter: { city: " NYC ", campaignId: "all", entrySurface: " sms " },
+    }, "ntwrk");
+    expect(norm.ok).toBe(true);
+    if (norm.ok) {
+      expect(norm.query.groupBy).toEqual(["entrySurface"]);
+      expect(norm.query.filter).toEqual({ appId: "ntwrk", city: "nyc", entrySurface: "sms" });
+    }
+    const all = normalizeSliceQuery({ metric: "verified_signups", filter: { entrySurface: "all" } }, "ntwrk");
+    expect(all.ok && all.query.filter).toEqual({ appId: "ntwrk" });
   });
 });
 

@@ -235,10 +235,11 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
   const filter: AnalyticsFilter = {
     appId,
-    ...(typeof rawFilter.city === "string" && rawFilter.city && rawFilter.city !== "all" ? { city: rawFilter.city } : {}),
-    ...(typeof rawFilter.desireLane === "string" && rawFilter.desireLane && rawFilter.desireLane !== "all" ? { desireLane: rawFilter.desireLane } : {}),
-    ...(typeof rawFilter.channel === "string" && rawFilter.channel && rawFilter.channel !== "all" ? { channel: rawFilter.channel } : {}),
-    ...(typeof rawFilter.campaignId === "string" && rawFilter.campaignId ? { campaignId: rawFilter.campaignId } : {}),
+    ...(typeof rawFilter.city === "string" && rawFilter.city.trim() && rawFilter.city.trim().toLowerCase() !== "all" ? { city: rawFilter.city.trim().toLowerCase() } : {}),
+    ...(typeof rawFilter.desireLane === "string" && rawFilter.desireLane.trim() && rawFilter.desireLane.trim() !== "all" ? { desireLane: rawFilter.desireLane.trim() } : {}),
+    ...(typeof rawFilter.channel === "string" && rawFilter.channel.trim() && rawFilter.channel.trim() !== "all" ? { channel: rawFilter.channel.trim() } : {}),
+    ...(typeof rawFilter.campaignId === "string" && rawFilter.campaignId.trim() && rawFilter.campaignId.trim() !== "all" ? { campaignId: rawFilter.campaignId.trim() } : {}),
+    ...(typeof rawFilter.entrySurface === "string" && rawFilter.entrySurface.trim() && rawFilter.entrySurface.trim() !== "all" ? { entrySurface: rawFilter.entrySurface.trim() } : {}),
     ...(rawFilter.ageBand === "18+" || rawFilter.ageBand === "13-17" || rawFilter.ageBand === "unknown" ? { ageBand: rawFilter.ageBand } : {}),
     ...(typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs) ? { fromMs: rawFilter.fromMs } : {}),
     ...(typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs) ? { toMs: rawFilter.toMs } : {}),
