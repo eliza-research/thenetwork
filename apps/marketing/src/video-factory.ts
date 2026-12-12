@@ -65,6 +65,21 @@ export interface PersonaVideoBible {
   readonly safetyRules: readonly string[];
 }
 
+export interface VideoLikenessRelease {
+  readonly releaseId: string;
+  readonly subjectAge: number;
+  readonly soberVerified: boolean;
+  readonly signedAtIso: string;
+  readonly mobileAttachmentRef: string;
+}
+
+export interface VideoStreetJurisdiction {
+  readonly city: string;
+  readonly sidewalkOnly?: boolean;
+  readonly w2AgencyRouted?: boolean;
+  readonly ukEpa1990PermitId?: string | null;
+}
+
 export interface VideoScriptManifest {
   readonly id: string;
   readonly personaId: PersonaId;
@@ -84,6 +99,12 @@ export interface VideoScriptManifest {
   readonly spokenFtcDisclosure?: string | null;
   readonly visualFtcOverlay?: string | null;
   readonly nativePaidToggle?: boolean;
+  readonly isConsumerTestimonial?: boolean;
+  readonly isSyntheticAvatar?: boolean;
+  readonly featuresRealHuman?: boolean;
+  readonly likenessRelease?: VideoLikenessRelease | null;
+  readonly isStreetProduction?: boolean;
+  readonly streetJurisdiction?: VideoStreetJurisdiction | null;
   readonly estimatedRenderCents: number;
 }
 
@@ -192,7 +213,36 @@ const GLOBAL_FORBIDDEN_SCRIPT_PATTERNS: ReadonlyArray<{
     pattern: /\b(wearable\s*billboard|led\s*backpack|led\s*vest|qr\s*backpack|portable\s*receipt\s*printer|thermal\s*printer\s*citation|smart\s*glasses)\b/i,
     message: "Hardware gimmicks are disallowed; keep formats to real humans, QR fliers, and clean screen UI.",
   },
+  {
+    code: "synthetic_ai_testimonial_violation",
+    pattern:
+      /\b(as\s+a\s+real\s+(?:customer|member|user)|real\s+customer\s+testimonial|verified\s+buyer\s+review|my\s+honest\s+5[- ]?star\s+review|i\s+personally\s+tried\s+(?:slop\.date|peon\.biz|friends\.help|ntwrk\.party)\s+and\s+(?:loved|met|found)|consumer\s+review\s+by\s+(?:chadwick|sloane|peon|venn|operator))\b/i,
+    message: "FTC 16 CFR Part 465 prohibits synthetic AI consumer testimonials and fake user reviews.",
+  },
+  {
+    code: "sentiment_conditioned_reward_violation",
+    pattern:
+      /\b(must\s+be\s+positive|only\s+5[- ]?star|positive\s+review\s+required|leave\s+a\s+5[- ]?star\s+review\s+(?:for|to\s+get)|favorable\s+sentiment\s+required|no\s+negative\s+reviews)\b/i,
+    message: "FTC 16 CFR Part 465 prohibits conditioning rewards on positive consumer sentiment or 5-star ratings.",
+  },
 ];
+
+const STREET_CA_CITIES = new Set([
+  "sf",
+  "san francisco",
+  "la",
+  "los angeles",
+  "sd",
+  "san diego",
+  "sj",
+  "san jose",
+  "oakland",
+  "sacramento",
+  "ca",
+  "california",
+]);
+const STREET_NYC_CITIES = new Set(["nyc", "new york", "new york city", "manhattan", "brooklyn"]);
+const STREET_LONDON_CITIES = new Set(["london", "uk", "greater london"]);
 
 const VENN_ROMANCE_FRAMING_PATTERN =
   /\b(hot\s*singles|hookup|blind\s*date|romantic\s*match|situationship|dating\s*app|swipe\s*right|find\s*a\s*girlfriend|find\s*a\s*boyfriend)\b/i;
@@ -819,6 +869,72 @@ export function lintVideoScript(
       warnings.push(
         `missing_ai_or_brand_disclosure: Persona video should disclose AI/brand affiliation (${bible.domain} or AI agent disclosure).`,
       );
+    }
+  }
+
+  // FTC 16 CFR Part 465: synthetic AI personas must never present consumer testimonials.
+  if (script.isConsumerTestimonial === true && script.isSyntheticAvatar !== false) {
+    errors.push(
+      "synthetic_ai_testimonial_violation: FTC 16 CFR Part 465 prohibits AI persona or synthetic avatar consumer testimonials.",
+    );
+  }
+
+  // NY Civil Rights §§ 50-51: real-human or street filming requires a verified sober 18+ likeness release.
+  if (
+    script.featuresRealHuman === true ||
+    script.isStreetProduction === true ||
+    script.likenessRelease !== undefined
+  ) {
+    const rel = script.likenessRelease;
+    if (!rel) {
+      errors.push(
+        "missing_likeness_release: Real-human or street video requires a verified sober 18+ mobile likeness release (NY Civil Rights §§ 50-51).",
+      );
+    } else {
+      if (!rel.releaseId.trim() || !rel.mobileAttachmentRef.trim() || !rel.signedAtIso.trim()) {
+        errors.push(
+          "missing_likeness_release: Likeness release must include releaseId, mobileAttachmentRef, and signedAtIso.",
+        );
+      }
+      if (!Number.isFinite(rel.subjectAge) || Math.floor(rel.subjectAge) < 18) {
+        errors.push(
+          `minor_likeness_release_violation: Featured subject age (${rel.subjectAge}) must be verified 18+ adult.`,
+        );
+      }
+      if (rel.soberVerified !== true) {
+        errors.push(
+          "unverified_sober_likeness_release: NY Civil Rights §§ 50-51 likeness release requires soberVerified === true.",
+        );
+      }
+    }
+  }
+
+  // Street & field production jurisdiction rules (NYC sidewalk-only, CA AB5 W-2, London EPA 1990 permit).
+  if (script.isStreetProduction === true || script.streetJurisdiction != null) {
+    const jur = script.streetJurisdiction;
+    const rawCity = (jur?.city ?? script.city ?? "").trim().toLowerCase();
+    if (!rawCity) {
+      errors.push(
+        "missing_street_jurisdiction_city: Street production requires an explicit city jurisdiction.",
+      );
+    } else if (STREET_NYC_CITIES.has(rawCity)) {
+      if (jur?.sidewalkOnly !== true) {
+        errors.push(
+          "nyc_sidewalk_only_violation: NYC street filming/distribution requires sidewalkOnly === true (no unauthorized private property).",
+        );
+      }
+    } else if (STREET_CA_CITIES.has(rawCity) || /,\s*ca\b|\bcalifornia\b/.test(rawCity)) {
+      if (jur?.w2AgencyRouted !== true) {
+        errors.push(
+          "ca_ab5_w2_agency_violation: California street/creator production requires CA AB5 vetted W-2 agency routing (w2AgencyRouted === true).",
+        );
+      }
+    } else if (STREET_LONDON_CITIES.has(rawCity)) {
+      if (!jur?.ukEpa1990PermitId || !jur.ukEpa1990PermitId.trim()) {
+        errors.push(
+          "london_epa1990_permit_violation: London street distribution requires a valid UK EPA 1990 Schedule 3A permit ID.",
+        );
+      }
     }
   }
 
