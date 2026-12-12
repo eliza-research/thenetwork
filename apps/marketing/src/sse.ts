@@ -44,6 +44,7 @@ interface SseClient {
 const ENCODER = new TextEncoder();
 const DEFAULT_MAX_CLIENTS = 64;
 const DEFAULT_KEEPALIVE_MS = 25_000;
+const MAX_QUEUED_BYTES = 256 * 1024;
 
 export class MarketingEventHub {
   private readonly clock: Clock;
@@ -110,6 +111,7 @@ export class MarketingEventHub {
         };
 
         const keepaliveTimer = setInterval(() => {
+        if (controller.desiredSize !== null && controller.desiredSize < 0) { removeClient(); return; }
           if (disposed) return;
           try {
             controller.enqueue(ENCODER.encode(": keepalive\n\n"));
@@ -150,7 +152,7 @@ export class MarketingEventHub {
           client.cleanup();
         }
       },
-    });
+    }, new ByteLengthQueuingStrategy({ highWaterMark: MAX_QUEUED_BYTES }));
 
     return new Response(stream, {
       status: 200,
@@ -177,6 +179,7 @@ export class MarketingEventHub {
 
     let delivered = 0;
     for (const client of [...this.clients.values()]) {
+      if (client.controller.desiredSize !== null && client.controller.desiredSize < 0) { client.cleanup(); continue; }
       try {
         client.controller.enqueue(frame);
         delivered += 1;
