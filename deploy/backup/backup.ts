@@ -42,13 +42,19 @@ export function resolveBackupHeartbeatUrl(raw: string | undefined, env: DevLoopb
 export function pgEnv(url: string): Record<string, string> {
   const u = new URL(url);
   const q = u.searchParams;
-  const env: Record<string, string> = {
-    PGHOST: q.get("host") || u.hostname.replace(/^\[|\]$/g, ""),
-    PGPORT: q.get("port") || (u.port || "5432"),
-    PGDATABASE: q.get("dbname") || decodeURIComponent(u.pathname.slice(1)),
-    PGUSER: q.get("user") || decodeURIComponent(u.username),
+  // libpq reads the last occurrence of a repeated parameter; a trailing empty one does not override.
+  const last = (name: string): string | null => {
+    let value: string | null = null;
+    for (const candidate of q.getAll(name)) if (candidate) value = candidate;
+    return value;
   };
-  const password = q.get("password") || (u.password ? decodeURIComponent(u.password) : null);
+  const env: Record<string, string> = {
+    PGHOST: last("host") || u.hostname.replace(/^\[|\]$/g, ""),
+    PGPORT: last("port") || (u.port || "5432"),
+    PGDATABASE: last("dbname") || decodeURIComponent(u.pathname.slice(1)),
+    PGUSER: last("user") || decodeURIComponent(u.username),
+  };
+  const password = last("password") || (u.password ? decodeURIComponent(u.password) : null);
   if (password) env.PGPASSWORD = password;
   const params: Record<string, string> = {
     sslmode: "PGSSLMODE", sslrootcert: "PGSSLROOTCERT", sslcert: "PGSSLCERT",
@@ -59,7 +65,7 @@ export function pgEnv(url: string): Record<string, string> {
     sslpassword: "PGSSLPASSWORD", passfile: "PGPASSFILE", service: "PGSERVICE",
   };
   for (const [param, name] of Object.entries(params)) {
-    const value = q.get(param);
+    const value = last(param);
     if (value) env[name] = value;
   }
   return env;
