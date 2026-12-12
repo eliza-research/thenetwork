@@ -146,6 +146,33 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     }
   });
 
+  test("parseExchangeCommand reads a $0 listing as free and a sub-dollar price as paid", () => {
+    const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
+    for (const text of ["list couch $0", "list couch $0.00", "list couch $ 0"]) {
+      const result = parseExchangeCommand(text, ctx);
+      expect(result.kind, text).toBe("command");
+      if (result.kind !== "command") throw new Error(text);
+      expect(result.command.kind, text).toBe("create");
+      if (result.command.kind !== "create") throw new Error(text);
+      expect(result.command.draft.mode, text).toBe("free");
+      expect(result.command.draft.subCategory, text).toBe("items_free");
+      expect(result.command.draft.priceCents, text).toBe(0);
+    }
+    const stickers = parseExchangeCommand("sell stickers $0.50", ctx);
+    expect(stickers.kind).toBe("command");
+    if (stickers.kind !== "command") throw new Error("sell stickers $0.50");
+    expect(stickers.command.kind).toBe("create");
+    if (stickers.command.kind !== "create") throw new Error("sell stickers $0.50");
+    expect(stickers.command.draft.mode).toBe("paid_in_person");
+    expect(stickers.command.draft.priceCents).toBe(50);
+    expect(parseExchangeCommand("sell bike $300, $0 delivery", ctx)).toMatchObject({
+      command: { kind: "create", draft: { mode: "paid_in_person", priceCents: 30000 } },
+    });
+    expect(parseExchangeCommand("sell bike $0,500", ctx)).toMatchObject({
+      command: { kind: "create", draft: { mode: "paid_in_person", priceCents: 50000 } },
+    });
+  });
+
   test("parseExchangeCommand reads selling gear as an item sale, not a rental", () => {
     const ctx = { age: 29, source: "thread", defaultCity: "nyc" } as const;
     const sale = parseExchangeCommand("selling my drill $40", ctx);
