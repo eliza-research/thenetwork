@@ -194,21 +194,30 @@ export function normalizeTimeSeriesGranularity(raw: unknown): "hour" | "day" | "
   return "day";
 }
 
+function analyticsDimensions(appId: AppId, get: (key: string) => unknown): AnalyticsFilter {
+  const read = (key: string) => {
+    const value = get(key);
+    return typeof value === "string" ? value.trim() : undefined;
+  };
+  const filter: AnalyticsFilter = { appId };
+  const city = read("city")?.toLowerCase();
+  if (city && city !== "all") filter.city = city;
+  const desireLane = read("desireLane");
+  if (desireLane && desireLane !== "all") filter.desireLane = desireLane;
+  const channel = read("channel");
+  if (channel && channel !== "all") filter.channel = channel;
+  const campaignId = read("campaignId");
+  if (campaignId && campaignId !== "all") filter.campaignId = campaignId;
+  const entrySurface = read("entrySurface");
+  if (entrySurface && entrySurface !== "all") filter.entrySurface = entrySurface;
+  const ageBand = read("ageBand");
+  if (ageBand === "18+" || ageBand === "13-17" || ageBand === "unknown") filter.ageBand = ageBand;
+  return filter;
+}
+
 export function parseAnalyticsFilter(url: URL, appId: AppId): AnalyticsFilter {
   const sp = url.searchParams;
-  const filter: AnalyticsFilter = { appId };
-  const city = sp.get("city")?.trim().toLowerCase();
-  if (city && city !== "all") filter.city = city;
-  const desireLane = sp.get("desireLane")?.trim();
-  if (desireLane && desireLane !== "all") filter.desireLane = desireLane;
-  const channel = sp.get("channel")?.trim();
-  if (channel && channel !== "all") filter.channel = channel;
-  const campaignId = sp.get("campaignId")?.trim();
-  if (campaignId && campaignId !== "all") filter.campaignId = campaignId;
-  const entrySurface = sp.get("entrySurface")?.trim();
-  if (entrySurface && entrySurface !== "all") filter.entrySurface = entrySurface;
-  const ageBand = sp.get("ageBand")?.trim();
-  if (ageBand === "18+" || ageBand === "13-17" || ageBand === "unknown") filter.ageBand = ageBand;
+  const filter = analyticsDimensions(appId, key => sp.get(key));
   const fromMs = Number(sp.get("fromMs"));
   if (Number.isFinite(fromMs) && fromMs > 0) filter.fromMs = fromMs;
   const toMs = Number(sp.get("toMs"));
@@ -233,16 +242,9 @@ export function normalizeSliceQuery(raw: Record<string, unknown>, appId: AppId):
     }
   }
   const rawFilter = raw.filter && typeof raw.filter === "object" ? (raw.filter as Record<string, unknown>) : {};
-  const filter: AnalyticsFilter = {
-    appId,
-    ...(typeof rawFilter.city === "string" && rawFilter.city && rawFilter.city !== "all" ? { city: rawFilter.city } : {}),
-    ...(typeof rawFilter.desireLane === "string" && rawFilter.desireLane && rawFilter.desireLane !== "all" ? { desireLane: rawFilter.desireLane } : {}),
-    ...(typeof rawFilter.channel === "string" && rawFilter.channel && rawFilter.channel !== "all" ? { channel: rawFilter.channel } : {}),
-    ...(typeof rawFilter.campaignId === "string" && rawFilter.campaignId ? { campaignId: rawFilter.campaignId } : {}),
-    ...(rawFilter.ageBand === "18+" || rawFilter.ageBand === "13-17" || rawFilter.ageBand === "unknown" ? { ageBand: rawFilter.ageBand } : {}),
-    ...(typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs) ? { fromMs: rawFilter.fromMs } : {}),
-    ...(typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs) ? { toMs: rawFilter.toMs } : {}),
-  };
+  const filter = analyticsDimensions(appId, key => rawFilter[key]);
+  if (typeof rawFilter.fromMs === "number" && Number.isFinite(rawFilter.fromMs)) filter.fromMs = rawFilter.fromMs;
+  if (typeof rawFilter.toMs === "number" && Number.isFinite(rawFilter.toMs)) filter.toMs = rawFilter.toMs;
   return {
     ok: true,
     query: {
@@ -649,7 +651,7 @@ export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
   "analytics.trajectory_manifests",
 ]);
 
-const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
+const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|into|nextval|setval|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
 
 const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|oauth|notify|auth|extensions|pg_[a-z0-9_]+|information_schema)\s*\./i;
 

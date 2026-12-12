@@ -569,10 +569,17 @@ function asksForDifferentGroup(s: string): boolean {
   return false;
 }
 
+export function opposesRepeat(text: string): boolean {
+  if (!text.includes("against")) return false;
+  return text.split(/[.!?,;\n]+|\b(?:but|so)\b|\band\s+(?=(?:i'd|i would|would|let's)\s)/)
+    .some(clause => /\bagainst\b.*\bagain\b|\b(?:i'?m|i am|decided)\s+against\s+(?:it|another meeting)\s*$/.test(clause));
+}
+
 export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   const t = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
   if (/\b(couldn'?t make it|didn'?t (go|make it)|nobody else|no one else|never showed|didn'?t show)\b/.test(t)) return "unclear";
   const afterCourtesy = t.replace(PLAN_REPEAT_COURTESY, "");
+  if (opposesRepeat(t)) return "no";
   const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ");
   if (/\b(probably not|not really|no\b|nah|nope|wouldn'?t|won'?t|would not|will not|not again|never again|don'?t think|(?:don'?t|do not) (?:really )?(?:want|wanna|sign me up)|(?:never|not) (?:\w+ ){0,4}again|once was enough|i'?ll pass|not for me|rather not|not (?:with (?:this|that|the|these|those|them)|(?:(?:to|for) )?(?:(?:this|that) (?:group|crowd|crew|table|bunch|lineup)|(?:these|those) (?:people|folks|guys|ones|members)))|(?:wasn'?t|not) (?:really )?my (?:thing|crowd|scene|vibe))\b/.test(s)) return "no";
   if (asksForDifferentGroup(s)) return "unclear";
