@@ -4578,6 +4578,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               (typeof dataObj.eventId === "string" && dataObj.eventId) ||
               (typeof payload.eventId === "string" && payload.eventId) ||
               "";
+            const lumaType = (typeof payload.type === "string" ? payload.type : typeof payload.event === "string" ? payload.event : "").trim().toLowerCase();
+            if (/^event\.cancell?(?:ed|ation)$/.test(lumaType)) {
+              const canceledId = eventId || (typeof dataObj.id === "string" && dataObj.id.trim()) || (typeof dataObj.api_id === "string" && dataObj.api_id.trim()) || "";
+              return jsonResponse({ ok: true, source: "luma", eventId: canceledId, ignored: true, reason: "event_canceled" });
+            }
             const rawGuestId =
               (typeof dataObj.api_id === "string" && dataObj.api_id.trim()) ||
               (typeof dataObj.guest_api_id === "string" && dataObj.guest_api_id.trim()) ||
@@ -4600,6 +4605,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const guestId = rawGuestEmail
               ? `guest:${(keyedContactHash("email", rawGuestEmail, env) ?? createHash("sha256").update(rawGuestEmail.toLowerCase()).digest("hex")).slice(0, 24)}`
               : rawGuestId || `luma-${clock.now()}`;
+            const rawApprovalStatus =
+              typeof dataObj.approval_status === "string" ? dataObj.approval_status
+              : typeof guestObj?.approval_status === "string" ? guestObj.approval_status
+              : typeof dataObj.status === "string" ? dataObj.status
+              : typeof guestObj?.status === "string" ? guestObj.status : "";
+            if (lumaType === "guest.refunded" || /^(?:declined|rejected|cancell?ed)$/i.test(rawApprovalStatus.trim())) {
+              return jsonResponse({ ok: true, source: "luma", eventId, guestId, ignored: true, reason: "guest_declined" });
+            }
             const rawLumaId =
               (typeof payload.id === "string" && payload.id.trim()) ||
               (typeof dataObj.id === "string" && dataObj.id.trim()) ||
