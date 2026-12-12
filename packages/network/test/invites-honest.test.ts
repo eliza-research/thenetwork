@@ -366,6 +366,18 @@ test("inviteVouchEvidence reads spelled amounts past twelve at their stated leng
   expect(inviteVouchEvidence("twelve years, know her well")).toEqual({ durationMonths: 144, depth: "well" });
 });
 
+test("inviteVouchEvidence reads decades as ten-year durations", () => {
+  expect(inviteVouchEvidence("a decade, know her well")).toEqual({ durationMonths: 120, depth: "well" });
+  expect(inviteVouchEvidence("two decades, close friends")).toEqual({ durationMonths: 240, depth: "well" });
+  expect(inviteVouchEvidence("half a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("a decade and a half, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("one and a half decades, close friends")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("a couple of decades, know her well")).toEqual({ durationMonths: 240, depth: "well" });
+  expect(inviteVouchEvidence("a decade and 6 months, know her well")).toEqual({ durationMonths: 126, depth: "well" });
+  expect(inviteVouchEvidence("a decade and a quarter, know her well")).toEqual({ durationMonths: 150, depth: "well" });
+  expect(inviteVouchEvidence("fifteen years, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+});
+
 test("inviteVouchEvidence does not count a bare couple tail or a past-time tail as a second duration", () => {
   expect(inviteVouchEvidence("known her 2 years and a couple of times she helped me move, close")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("known her 3 years and a couple of us hike every week, close")).toEqual({ durationMonths: 36, depth: "well" });
