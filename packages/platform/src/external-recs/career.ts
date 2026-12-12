@@ -275,10 +275,10 @@ export function extractCareerTags(
   return cleanFallback ? [cleanFallback] : [];
 }
 
-function parseDollarToken(raw: string, hasKSuffix: boolean): number | undefined {
+function parseDollarToken(raw: string, suffix: string | undefined): number | undefined {
   const num = Number(raw.replace(/,/g, ""));
   if (!Number.isFinite(num) || num <= 0) return undefined;
-  return hasKSuffix ? num * 1000 : num;
+  return suffix === "m" ? num * 1_000_000 : suffix === "k" ? num * 1000 : num;
 }
 
 function compensationUnit(unit: string | undefined): string {
@@ -288,33 +288,33 @@ function compensationUnit(unit: string | undefined): string {
 
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+  const rangeRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
   const rangeMatch = rangeRe.exec(text);
   let midpointDollars: number | undefined;
   let unit = "";
   let impliedK = false;
   if (rangeMatch) {
-    const k2 = Boolean(rangeMatch[5]);
-    const k1 = Boolean(rangeMatch[2]) || (k2 && !rangeMatch[1]!.includes(",") && Number(rangeMatch[1]) < 1000);
-    const low = parseDollarToken(rangeMatch[1]!, k1);
-    const high = parseDollarToken(rangeMatch[4]!, k2);
+    const suffix2 = rangeMatch[5]?.toLowerCase();
+    const suffix1 = rangeMatch[2]?.toLowerCase() ?? (suffix2 && !rangeMatch[1]!.includes(",") && Number(rangeMatch[1]) < 1000 ? suffix2 : undefined);
+    const low = parseDollarToken(rangeMatch[1]!, suffix1);
+    const high = parseDollarToken(rangeMatch[4]!, suffix2);
     const firstUnit = compensationUnit(rangeMatch[3]);
     const secondUnit = compensationUnit(rangeMatch[6]);
     if (low !== undefined && high !== undefined && high >= low && (!firstUnit || !secondUnit || firstUnit === secondUnit)) {
       midpointDollars = (low + high) / 2;
       unit = secondUnit || firstUnit;
-      impliedK = k1 || k2;
+      impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
+    const singleRe = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?:\s*(?:\/|\bper\s+)(hr|hour|day|mo|month|yr|year)\b)?/i;
     const singleMatch = singleRe.exec(text);
     if (singleMatch) {
-      const hasK = Boolean(singleMatch[2]);
-      const val = parseDollarToken(singleMatch[1]!, hasK);
+      const suffix = singleMatch[2]?.toLowerCase();
+      const val = parseDollarToken(singleMatch[1]!, suffix);
       if (val !== undefined) {
         midpointDollars = val;
         unit = (singleMatch[3] ?? "").toLowerCase();
-        impliedK = hasK;
+        impliedK = Boolean(suffix);
       }
     }
   }

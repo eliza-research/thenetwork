@@ -1719,6 +1719,8 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
   test("PublicAtsJobsProvider extracts real role/skill tags, filters unrelated roles, parses compensation into priceCents, and prefers recent postings; HnHiringProvider filters stale and non-hiring hits", async () => {
     const clock = new SimClock(START_MS);
     expect(parseCompensationCents("$210k - $250k + equity")).toBe(Math.round((230_000 * 100) / 12));
+     expect(parseCompensationCents("$0.4M - $0.5M + equity")).toBe(Math.round((450_000 * 100) / 12));
+      expect(parseCompensationCents("$1.5M - $2M per year")).toBeUndefined();
     expect(parseCompensationCents("$80 - $100/hr")).toBe(9_000);
     expect(parseCompensationCents("$12,000/mo")).toBe(1_200_000);
     expect(parseCompensationCents("$80/hr - $100/hr")).toBe(9_000);
