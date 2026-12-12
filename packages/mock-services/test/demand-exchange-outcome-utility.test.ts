@@ -1,21 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { startMockServices, type MockServicesHandle } from "../src/index.ts";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-let mock: MockServicesHandle;
+let mock: MockServicesServer;
 let base: string;
 
 beforeAll(async () => {
-  mock = await startMockServices({ port: 0 });
+  mock = await startMockServices({ port: 0, seed: 42 });
   base = mock.url;
 });
 afterAll(async () => {
-  await mock.close();
+  await mock.stop(true);
 });
 beforeEach(async () => {
-  await fetch(`${base}/__mock/reset`, {
+  await fetch(`${base}/_mock/reset`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ seed: "demand-exchange-outcome-utility-test" }),
+    body: JSON.stringify({ seed: 42 }),
   });
 });
 
