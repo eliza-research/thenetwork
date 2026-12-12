@@ -55,7 +55,8 @@ test("text home-area change is saved and feeds venue travel math",async()=>{
   console.log("AREA442 before area=",before,"presence=",JSON.stringify(await presenceAreas(fromId)));
   expect(before).toBe("Greenpoint");
   const spotBefore=meetingSpot([before,"Astoria"],"social",[],false,"nyc");
-  console.log("AREA442 spotBefore=",spotBefore.venue.name,spotBefore.venue.neighborhood,"worst=",spotBefore.worst);
+  expect(spotBefore).toBeDefined();
+  console.log("AREA442 spotBefore=",spotBefore!.venue.name,spotBefore!.venue.neighborhood,"worst=",spotBefore!.worst);
 
   await say(a,"move-1","I moved to Williamsburg");
   const after=await areaOfMember(fromId);
@@ -63,8 +64,9 @@ test("text home-area change is saved and feeds venue travel math",async()=>{
   expect(after).toBe("Williamsburg");
 
   const spotAfter=meetingSpot([after,"Astoria"],"social",[],false,"nyc");
-  console.log("AREA442 spotAfter=",spotAfter.venue.name,spotAfter.venue.neighborhood,"worst=",spotAfter.worst);
-  expect(travelMinutesInCity("nyc","Williamsburg",spotAfter.venue.neighborhood)).toBeLessThanOrEqual(spotAfter.worst);
+  expect(spotAfter).toBeDefined();
+  console.log("AREA442 spotAfter=",spotAfter!.venue.name,spotAfter!.venue.neighborhood,"worst=",spotAfter!.worst);
+  expect(travelMinutesInCity("nyc","Williamsburg",spotAfter!.venue.neighborhood)).toBeLessThanOrEqual(spotAfter!.worst);
 
   await say(a,"move-2","I live in Greenpoint now");
   const back=await areaOfMember(fromId);
