@@ -299,8 +299,6 @@ export class Inbox {
     const sealed = await this.o.sql`update platform.inbound set status='unresolved',response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null,action_receipts='{}'::jsonb,
       sender=null,event=null,sender_hash=null,member_id=null,app_id=null
       where request_hash is not null and status='done' and handled_at<${new Date(before)} returning id`;
-    // spec/signedInbox.md: a signed turn that did not finish keeps its sender key until staff
-    // resolve it or the account is erased, so the orphan scrub must not null sender_hash.
     const orphans = await this.o.sql`update platform.inbound set status='unresolved',sender=null,event=null,member_id=null,app_id=null,replies='[]'::jsonb
       where request_hash is not null and status='processing' and coalesce(lease_at,arrived_at)<${new Date(before)} returning id`;
     const removed = await this.o.sql`delete from platform.inbound where request_hash is null and status not in ('pending','processing','unresolved') and arrived_at < ${new Date(before)} returning id`;

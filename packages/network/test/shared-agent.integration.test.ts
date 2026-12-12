@@ -2471,16 +2471,17 @@ test("retention keeps a stuck signed turn until staff resolve it, then removes i
   expect(await sql`select id from platform.inbound where id=${id}`).toEqual([]);
 }, 60_000);
 
-// spec/signedInbox.md, "A completed signed row is later scrubbed and then removed": the same
-// sender-key rule covers a turn still 'processing' when retention runs, not only 'unresolved'.
 test("retention keeps the sender key of a signed turn left processing until staff resolve it", async () => {
   const at = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
   await sql`insert into platform.inbound (id, received_at, arrived_at, lease_at, status, request_hash, sender_hash)
     values ('msg:blooio:orphan-processing', ${at}, ${at}, ${at}, 'processing', 'fixture-orphan-hash', 'fixture-orphan-sender-key')`;
   await service.purge();
   const [kept] = await sql`select status,sender_hash from platform.inbound where id='msg:blooio:orphan-processing'`;
-  expect(kept?.status).toBe("unresolved");expect(kept?.sender_hash).toBe("fixture-orphan-sender-key");
+  expect(kept).toEqual({ status: "unresolved", sender_hash: "fixture-orphan-sender-key" });
+  await service.purge();
   expect(await service.inbox.resolve("msg:blooio:orphan-processing")).toBe(true);
+  await service.purge();
+  expect(await sql`select id from platform.inbound where id='msg:blooio:orphan-processing'`).toEqual([]);
 }, 60_000);
 
 test("account erasure clears the sender key of a signed turn that staff never resolved", async () => {
@@ -2488,13 +2489,22 @@ test("account erasure clears the sender key of a signed turn that staff never re
   await joinFriendsByText(phone, "erase-stuck");
   const person = (await service.accounts.personFor(phone))!;
   const at = new Date(clock.now() - DAY);
+  const expired = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
+  const key = service.accounts.phoneHash(phone);
   await sql`insert into platform.inbound (id, received_at, arrived_at, status, request_hash, sender_hash)
-    values ('msg:blooio:erase-stuck', ${at}, ${at}, 'unresolved', 'fixture-erase-hash', ${service.accounts.phoneHash(phone)})`;
+    values ('msg:blooio:erase-stuck', ${at}, ${at}, 'unresolved', 'fixture-erase-hash', ${key}),
+      ('msg:blooio:erase-orphan', ${expired}, ${expired}, 'processing', 'fixture-erase-orphan-hash', ${key})`;
+  await service.purge();
+  expect(await sql`select status, sender_hash from platform.inbound where id='msg:blooio:erase-orphan'`)
+    .toEqual([{ status: "unresolved", sender_hash: key }]);
   expect(await service.accounts.deleteAll({ e164: phone, personId: person.id })).toBe(true);
   expect(await sql`select status, sender_hash, sender, event from platform.inbound where id='msg:blooio:erase-stuck'`)
     .toEqual([{ status: "unresolved", sender_hash: null, sender: null, event: null }]);
+  expect(await sql`select status, sender_hash, sender, event from platform.inbound where id='msg:blooio:erase-orphan'`)
+    .toEqual([{ status: "unresolved", sender_hash: null, sender: null, event: null }]);
   await service.purge();
-  expect(await sql`select id from platform.inbound where id='msg:blooio:erase-stuck'`).toEqual([{ id: "msg:blooio:erase-stuck" }]);
+  expect(await sql`select id from platform.inbound where id in ('msg:blooio:erase-stuck','msg:blooio:erase-orphan')`)
+    .toEqual([{ id: "msg:blooio:erase-stuck" }]);
 }, 60_000);
 
 // spec/memberAge.md, "Commit a stated age before projecting it across apps".
