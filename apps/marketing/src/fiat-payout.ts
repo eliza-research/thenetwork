@@ -201,10 +201,19 @@ export function createLiveFiatPayoutTransport(
         return { kind: "unknown" };
       }
       if (!res.ok) return classifyLiveHttpFailure(claim, res.status);
-      const body = (await res.json().catch(() => ({}))) as { id?: string };
-      const ref = typeof body.id === "string" ? body.id.trim() : "";
+      const body = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      amount_reversed?: number;
+      reversed?: boolean;
+    };
+    const ref = typeof body.id === "string" ? body.id.trim() : "";
       if (!ref) return { kind: "unknown" };
-      rememberSettled(claim.correlation, ref);
+        const amountReversed = typeof body.amount_reversed === "number" ? body.amount_reversed : 0;
+        if (body.reversed === true || amountReversed >= claim.amountCents) {
+          return { kind: "no_effect", claim, externalRef: "rejected:fiat_stripe:transfer_reversed" };
+        }
+        if (amountReversed > 0) return { kind: "unknown" };
+        rememberSettled(claim.correlation, ref);
       return { kind: "settled", claim, externalRef: ref };
     },
 
@@ -261,6 +270,8 @@ export function createLiveFiatPayoutTransport(
         data?: Array<{
           id?: string;
           destination?: string;
+        amount_reversed?: number;
+        reversed?: boolean;
           amount?: number;
           currency?: string;
           metadata?: Record<string, string>;
@@ -273,12 +284,14 @@ export function createLiveFiatPayoutTransport(
               t.id.trim().length > 0 &&
               t.metadata?.correlation === claim.correlation &&
               t.destination === claim.destinationRef &&
-              t.amount === claim.amountCents,
+            t.reversed !== true &&
+            !(typeof t.amount_reversed === "number" && t.amount_reversed > 0) &&
+            t.amount === claim.amountCents,
           )
         : undefined;
       if (!match?.id) return { kind: "unknown" };
       const ref = match.id.trim();
-      rememberSettled(claim.correlation, ref);
+        rememberSettled(claim.correlation, ref);
       return { kind: "settled", claim, externalRef: ref };
     },
   };
