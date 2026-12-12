@@ -193,7 +193,7 @@ test("a reversed Stripe transfer never settles on dispatch or lookup", async () 
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              data: [{ ...transfer, destination: "acct_123", transfer_group: stripeClaim.correlation }],
+              data: [{ ...transfer, destination: stripeClaim.destinationRef, transfer_group: stripeClaim.correlation }],
             }),
             { status: 200 },
           ),
