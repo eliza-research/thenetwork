@@ -10,5 +10,7 @@ describe("posting sponsorship refusal", () => {
     expect(parsePosting("We won't offer sponsorship.").sponsors).toBe(false);
     expect(parsePosting("Visa sponsorship is available.").sponsors).toBe(true);
     expect(parsePosting("We can sponsor H-1B visas.").sponsors).toBe(true);
+    expect(parsePosting("Sponsorship is available elsewhere. We do not offer sponsorship for this role.").sponsors).toBe(false);
+    expect(parsePosting("Discuss visa sponsorship at the interview.").sponsors).toBeUndefined();
   });
 });
