@@ -167,4 +167,40 @@ describe("slopAssignment rounds, inbox bounds, and backup degree gating", () => 
     expect(emptyRun.apply({ type: "configureAssignment", totalRounds: 0, baseRounds: 0 })).toBe(true);
     expect(emptyRun.currentPhase).toBe("Finished");
   });
+
+  test("slopAssign counts asks already planned this run (extraProactive) against the inbox budget", () => {
+    const input = emptyInput();
+    for (const id of ["w1", "m1", "m2"] as const) {
+      const isWoman = id.startsWith("w");
+      input.members.push(baseMember(id, {
+        homeCity: "nyc",
+        state: "normal",
+        prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] },
+      }));
+      input.facets.push(facet(id, 0, "preference", "Dating prefs", [
+        `romance:is:${isWoman ? "woman" : "man"}`,
+        `romance:seeks:${isWoman ? "man" : "woman"}`,
+        "romance:age:18-65",
+        "slop:zip:11222",
+        "slop:max_miles:10",
+      ], "agent_private"));
+    }
+    const opts = slopOptions({ minValue: 0.4, congestion: { perMemberPerTick: 1, backupMaxDegree: 1, scarceDegree: 1 } });
+    const w = new World(input, SLOP_ENGINE_DEFAULTS, localEmbed, slopPack);
+    const scored: Scored[] = [scoredDatePair("w1", "m1", 0.9), scoredDatePair("w1", "m2", 0.8)];
+
+    // Normal budget is 2. Two asks already planned for w1 this run leave no room for a proposal.
+    const full = slopAssign(opts, w, scored, {
+      rng: new EngineRng(1), debt: {}, exclude: new Set(),
+      extraProactive: new Map<MemberId, number>([["w1", 2]]),
+    });
+    expect(full.selected.filter(s => s.s.c.participants.includes("w1"))).toHaveLength(0);
+
+    // One planned ask leaves room for at most one proposal to w1.
+    const partial = slopAssign(opts, w, scored, {
+      rng: new EngineRng(1), debt: {}, exclude: new Set(),
+      extraProactive: new Map<MemberId, number>([["w1", 1]]),
+    });
+    expect(partial.selected.filter(s => s.s.c.participants.includes("w1"))).toHaveLength(1);
+  });
 });
