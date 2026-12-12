@@ -505,6 +505,19 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
     const n = Number(explicitAge[1]);
     return canBeMatched(n) && !isMinor(n);
   }
+  // A spelled adult age ("I'm twenty-five", "age: twenty-one", "over eighteen")
+  // is the same confirmation as its digits; spelled minor ages already failed
+  // closed above, and a third person's age does not match the anchored prefix.
+  const spelledAge = s.match(
+    /(?:^(?:yes|y|yeah|yep|yup|si|claro|sure|absolutely|of\s+course|certainly|indeed)?[\s,.:;-]*(?:i(?:'m| am)|im|age)?[\s:]*(?:over\s+)?|^)(eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)(?:\s*(?:y(?:ears?|rs?)?(?:[\s-]*(?:old|of\s+age))?|y\/?o|\+))?(?![- ](?:one|two|three|four|five|six|seven|eight|nine)\b)(?!\s+(?:ago|in|of)\b)(?!\s+(?:years?|yrs?)\s+(?:ago|in|of)\b)(?=$|[\s,.:;!?)/-])/i,
+  );
+  if (spelledAge) {
+    const ones: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, eighteen: 18, nineteen: 19 };
+    const tens: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+    const parts = spelledAge[1]!.toLowerCase().split(/[- ]+/);
+    const n = parts.length === 2 ? tens[parts[0]!]! + ones[parts[1]!]! : (tens[parts[0]!] ?? ones[parts[0]!]!);
+    return canBeMatched(n) && !isMinor(n);
+  }
   return false;
 }
 
