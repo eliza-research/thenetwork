@@ -24,8 +24,13 @@ export function timeZoneLabel(tz?: string): string {
   if (tz === "UTC") return "UTC";
   if (tz === "America/Los_Angeles") return "Pacific time";
   if (tz === "America/Chicago") return "Central time";
-  if (tz === "America/Denver") return "Mountain time";
-  if (tz === "America/New_York") return "Eastern time";
+  if (tz === "America/Denver" || tz === "America/Edmonton") return "Mountain time";
+  if (tz === "America/Phoenix") return "Arizona time";
+  if (tz === "America/Anchorage") return "Alaska time";
+  if (tz === "Pacific/Honolulu") return "Hawaii time";
+  if (tz === "America/New_York" || tz === "America/Detroit" || tz === "America/Toronto") return "Eastern time";
+  if (tz === "America/Vancouver") return "Pacific time";
+  if (tz === "America/Winnipeg") return "Central time";
   return tz ? `${tz} time` : "local time";
 }
 
