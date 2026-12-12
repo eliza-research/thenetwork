@@ -227,6 +227,12 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   return { unit, minCents: lo, maxCents: hi };
 }
 
+const SPELLED_SLOTS: Readonly<Record<string, number>> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+  eighteen: 18, nineteen: 19, twenty: 20,
+};
+
 export function parseGigPosting(body: string): GigPostingDraft {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
   const d: GigPostingDraft = {};
@@ -257,8 +263,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
     if (resolved && isCity(resolved)) d.city = resolved;
   }
 
-  const slotsHit = /\b(\d{1,2})\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
-  if (slotsHit) d.slots = Number(slotsHit[1]);
+  const slotsHit = /(?<!-|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ])\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
+  if (slotsHit) d.slots = /^\d+$/.test(slotsHit[1]!) ? Number(slotsHit[1]) : SPELLED_SLOTS[slotsHit[1]!.toLowerCase()];
 
   if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
     d.privateHome = true;
