@@ -82,7 +82,7 @@ describe("extractCofounderDetails: non-technical is the business role, never tec
   });
 
   test("a non-technical founder's own role is business, in every spelling", () => {
-    for (const spelling of ["non-technical", "non technical", "nontechnical"]) {
+    for (const spelling of ["non-technical", "non technical", "nontechnical", "non‑technical", "non  technical"]) {
       expect(extractCofounderDetails(`I'm a ${spelling} founder looking for a technical cofounder`)).toEqual({
         role: "business",
         seekingRole: "technical",
@@ -94,6 +94,28 @@ describe("extractCofounderDetails: non-technical is the business role, never tec
     expect(extractCofounderDetails("I'm a non-engineer looking for a technical cofounder")).toEqual({
       seekingRole: "technical",
     });
+  });
+
+  test("the speaker can state their role after the role they seek", () => {
+    expect(extractCofounderDetails("Looking for a non-technical cofounder and I'm a developer")).toEqual({
+      role: "technical",
+      seekingRole: "business",
+    });
+    expect(extractCofounderDetails("I'm a business cofounder searching for a designer")).toEqual({
+      role: "business",
+      seekingRole: "design",
+    });
+    expect(extractCofounderDetails("I'd like a non-technical cofounder")).toEqual({ seekingRole: "business" });
+  });
+
+  test("a denied role does not replace a stated role", () => {
+    expect(extractCofounderDetails("I'm a designer not an engineer, looking for a non-technical cofounder")).toEqual({
+      role: "design",
+      seekingRole: "business",
+    });
+    expect(extractCofounderDetails("I'm not looking for a technical cofounder")).toEqual({});
+    expect(extractCofounderDetails("I don't want a developer, I want a designer")).toEqual({ seekingRole: "design" });
+    expect(extractCofounderDetails("I want a designer not a developer")).toEqual({ seekingRole: "design" });
   });
 
   test("plain technical statements are unchanged", () => {
