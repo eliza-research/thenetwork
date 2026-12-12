@@ -365,6 +365,7 @@ export class MemoryPhotoStore implements PhotoStore {
     return this.locked(r.personId, async () => {
       const refused = await admit();
       if (refused) return refused;
+      if (this.rows.has(r.id)) throw new Error(`duplicate photo id ${r.id}`);
       const held = [...this.rows.values()].filter(x => x.personId === r.personId && x.hiddenAt === null).length;
       if (photoSlotsFull(held)) return "too_many";
       const last = Math.max(-Infinity, ...[...this.rows.values()].filter(x => x.personId === r.personId).map(x => x.createdAt));
@@ -375,7 +376,7 @@ export class MemoryPhotoStore implements PhotoStore {
   async confirm(row: PhotoRow, at: number, admit: PhotoAdmission) {
     return this.locked(row.personId, async () => {
       const r = this.rows.get(row.id);
-      if (!r || r.storedAt !== null || r.hiddenAt !== null || await admit()) return false;
+      if (!r || r.personId !== row.personId || r.app !== row.app || r.storedAt !== null || r.hiddenAt !== null || await admit()) return false;
       r.storedAt = at;
       return true;
     });
@@ -425,7 +426,7 @@ export class MemoryPhotoStore implements PhotoStore {
     });
   }
   async isBannedMediaHash(sha256Hex: string): Promise<boolean> {
-    return this.bannedMediaHashes.has(sha256Hex.toLowerCase());
+    return this.bannedMediaHashes.has(sha256Hex.trim().toLowerCase());
   }
   async banMediaHashes(hashes: readonly string[], personId: string | null, at: number): Promise<number> {
     let added = 0;
