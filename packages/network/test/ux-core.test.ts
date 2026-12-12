@@ -447,6 +447,13 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(parseGigPosting("post a gig for a photographer, hybrid, not remote, in Brooklyn, $200 fixed").mode).toBe("hybrid");
     expect(parseGigPosting("need a mover, WFH not available, in Brooklyn, $50/hr").mode).toBe("onsite");
     expect(parseGigPosting("need a React developer, hybrid, 2 days WFH, $75/hr").mode).toBe("hybrid");
+    for (const refusal of ["cannot WFH", "WFH unavailable", "WFH is no longer available", "remote isn't possible"]) {
+      expect(parseGigPosting("need a developer, " + refusal + ", $75/hr").mode).toBe("onsite");
+    }
+    expect(parseGigPosting("need a developer, remote unavailable, hybrid, $75/hr").mode).toBe("hybrid");
+    expect(parseGigPosting("need a developer, onsite unavailable, WFH, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("need a developer, not remote or onsite, $75/hr").mode).toBeUndefined();
+    expect(parseGigPosting("need a developer, onsite or WFH not available, $75/hr").mode).toBeUndefined();
   });
 
   test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
