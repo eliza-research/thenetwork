@@ -483,6 +483,15 @@ export class SponsorshipEngine {
     const rankBoostBps = Math.trunc(input.rankBoostBps ?? 0);
     const piiFieldsShared = Math.trunc(input.piiFieldsShared ?? 0);
     const escrowCents = Math.trunc(input.escrowCents);
+    // The formal guard only requires escrow > 0, so Infinity (or an unsafe integer) was
+    // stored as the deal escrow and only blew up later in exact-integer settlement math.
+    if (!Number.isSafeInteger(escrowCents)) {
+      return {
+        ok: false,
+        code: "INVALID_ESCROW_AMOUNT",
+        reason: "Sponsorship escrowCents must be a finite whole number of cents within exact integer range.",
+      };
+    }
 
     if (rankBoostBps !== 0) {
       return {
@@ -602,7 +611,7 @@ export class SponsorshipEngine {
 
     if (msg.kind === "counter_offer") {
       const amt = Math.trunc(msg.amountCents ?? 0);
-      if (amt <= 0) {
+      if (!Number.isSafeInteger(amt) || amt <= 0) {
         return { ok: false, code: "INVALID_AMOUNT", reason: "Counter-offer amountCents must be positive." };
       }
       const ev: SponsorshipEvent = { type: "counterOfferSponsorship", counterAmountCents: amt };
@@ -617,7 +626,7 @@ export class SponsorshipEngine {
       deal.negotiatedAmountCents = deal.state.escrowCents;
     } else if (msg.kind === "accept" && msg.amountCents !== undefined && Math.trunc(msg.amountCents) !== deal.state.escrowCents) {
       const amt = Math.trunc(msg.amountCents);
-      if (amt <= 0) {
+      if (!Number.isSafeInteger(amt) || amt <= 0) {
         return { ok: false, code: "INVALID_AMOUNT", reason: "Accepted amountCents must be positive." };
       }
       const ev: SponsorshipEvent = { type: "counterOfferSponsorship", counterAmountCents: amt };
