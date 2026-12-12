@@ -42,16 +42,14 @@ test("returning to All cities drops only a Zone that is no longer offered", () =
   }
 });
 
-test("counts feed scrubbing removes first names with non-ASCII letters", () => {
-  const jose = { ...member("jose", "nyc", "West Village"), name: "José García" };
-  const lukasz = { ...member("lukasz", "nyc", "West Village"), name: "Łukasz Nowak" };
+test("counts feed hides earlier names after a rename, including non-ASCII names", () => {
   const delta = shapeDelta({
-    version: 1,
+    version: 1, members: [member("m1", "nyc", "West Village")],
     clock: { now: 0, start: 0, day: 0, playing: false, speed: 1, waitingForPlayer: false },
     feed: [
-      { seq: 1, t: 0, kind: "join", text: "José joined" },
-      { seq: 2, t: 0, kind: "join", text: "Łukasz joined" },
+      { seq: 1, t: 0, kind: "join", text: "José joined the Network", members: ["m1"] },
+      { seq: 2, t: 0, kind: "join", text: "Łukasz joined the Network", members: ["m2"] },
     ],
-  }, "counts", false, () => [jose, lukasz]);
-  expect(delta.feed?.map(item => item.text)).toEqual(["a member joined", "a member joined"]);
+  }, "counts", false);
+  expect(delta.feed?.map(item => item.text)).toEqual(["a member joined the Network", "a member joined the Network"]);
 });

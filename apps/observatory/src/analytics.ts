@@ -651,7 +651,7 @@ export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
   "analytics.trajectory_manifests",
 ]);
 
-const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
+const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|into|nextval|setval|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*)\b/i;
 
 const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|oauth|notify|auth|extensions|pg_[a-z0-9_]+|information_schema)\s*\./i;
 
