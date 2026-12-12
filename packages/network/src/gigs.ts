@@ -251,8 +251,8 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   return { unit, minCents: lo, maxCents: hi };
 }
 
-const GIG_WFH = /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i;
-const GIG_ONSITE = /\b(?:on-?site|in[- ]office|in[- ]person|at\s+the\s+venue)\b/i;
+const GIG_WFH = /\b(?:work(?:ing)?[- ]from[- ]home|work(?:ing)?[- ]from[- ]anywhere|telecommut(?:e|ing)|wfh)\b/i;
+const GIG_ONSITE = /\b(?:on-?site|in[- ]office|in[- ]person|office[- ]based|on[- ]premises|at\s+the\s+venue)\b/i;
 const GIG_MODE = `(?:remote|hybrid|${GIG_ONSITE.source}|${GIG_WFH.source})`;
 const GIG_MODE_LIST = String.raw`${GIG_MODE}(?:\s+(?:or|nor)\s+${GIG_MODE})*`;
 const GIG_REFUSED_MODE = new RegExp(
