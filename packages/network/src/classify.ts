@@ -89,6 +89,17 @@ const ROLE_PATTERNS: ReadonlyArray<readonly [CofounderRole, RegExp]> = [
 
 export function extractCofounderDetails(body: string): CofounderDetails {
   const low = normText(body);
+  // A refused cue is not evidence for it: "not full time", "not launched yet" and
+  // "remote is not ok" must not read as full-time, launched or remote-friendly.
+  // Strip refused commitment/stage/remote cues (including coordinated ones, as in
+  // "can't do full time or nights and weekends") before matching those fields.
+  const refusedRemote = /\b(?:no|not|never)\s+(?:fully\s+)?remote\b|\bremote\s+(?:is\s+)?(?:not|isn't|is not)\b/i.test(low);
+  const affirmed = low
+    .replace(
+      /\b(?:not|no|never|can't|cannot|can not|won't|will not|don't|do not|isn't|is not|aren't|are not|without)\b[^.!?;]{0,40}?\b(?:full[\s-]?time|all[\s-]?in|nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|exploring|revenue|paying\s+customers?|launched|prototype|mvp|idea|local[\s-]?only|in[\s-]?person\s+only|same\s+city|remote)(?:\s*(?:,|or|and)\s*(?:full[\s-]?time|nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|remote|launched))*\b/gi,
+      " ",
+    )
+    .replace(/\b(?:full[\s-]?time|launched|remote)\s+(?:is\s+)?(?:not|isn't|is not)\b[^.!?;]*/gi, " ");
   let role: CofounderRole | undefined;
   let seekingRole: CofounderRole | undefined;
   const seekingClause = /\b(?:looking\s+for|need|seeking|want|find(?:\s+me)?)\s+(?:a|an)?\s*([^.!?,;]{1,80})/i.exec(low)?.[1];
@@ -106,19 +117,19 @@ export function extractCofounderDetails(body: string): CofounderDetails {
     }
   }
   let commitment: CofounderCommitment | undefined;
-  if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(low)) commitment = "full_time";
-  else if (/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?)\b/i.test(low)) commitment = "nights_and_weekends";
-  else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(low)) commitment = "exploring";
+  if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(affirmed)) commitment = "full_time";
+  else if (/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?)\b/i.test(affirmed)) commitment = "nights_and_weekends";
+  else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(affirmed)) commitment = "exploring";
 
   let stage: CofounderStage | undefined;
-  if (/\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(low)) stage = "revenue";
-  else if (/\b(?:launched|live\s+(?:product|users?|in\s+prod)|beta\s+users?|customers?)\b/i.test(low)) stage = "launched";
-  else if (/\b(?:prototype|mvp|demo|working\s+build|built\s+a\s+v1)\b/i.test(low)) stage = "prototype";
-  else if (/\b(?:idea\s+stage|just\s+an\s+idea|pre[\s-]?product|brainstorming|concept)\b/i.test(low)) stage = "idea";
+  if (/\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(affirmed)) stage = "revenue";
+  else if (/\b(?:launched|live\s+(?:product|users?|in\s+prod)|beta\s+users?|customers?)\b/i.test(affirmed)) stage = "launched";
+  else if (/\b(?:prototype|mvp|demo|working\s+build|built\s+a\s+v1)\b/i.test(affirmed)) stage = "prototype";
+  else if (/\b(?:idea\s+stage|just\s+an\s+idea|pre[\s-]?product|brainstorming|concept)\b/i.test(affirmed)) stage = "idea";
 
   let remoteOk: boolean | undefined;
-  if (/\b(?:local[\s-]?only|in[\s-]?person\s+only|same\s+city|no\s+remote|must\s+be\s+in)\b/i.test(low)) remoteOk = false;
-  else if (/\b(?:remote[\s-]?ok|open\s+to\s+remote|remote[\s-]?friendly|anywhere|hybrid|remote)\b/i.test(low)) remoteOk = true;
+  if (refusedRemote || /\b(?:local[\s-]?only|in[\s-]?person\s+only|same\s+city|no\s+remote|must\s+be\s+in)\b/i.test(affirmed)) remoteOk = false;
+  else if (/\b(?:remote[\s-]?ok|open\s+to\s+remote|remote[\s-]?friendly|anywhere|hybrid|remote)\b/i.test(affirmed)) remoteOk = true;
 
   return {
     ...(role ? { role } : {}),
