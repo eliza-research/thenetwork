@@ -716,6 +716,8 @@ describe("funnel drop-off reasons", () => {
     expect(funnel.dropOffReasons).toEqual([
       { reason: "churn_explicit_stop", count: 1, share: 1, suppressed: false },
     ]);
+  });
+});
 
 describe("trajectory trace across flush chunks", () => {
   it("readTrace returns spans from every chunk and the manifest aggregates them", async () => {

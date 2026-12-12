@@ -29,8 +29,6 @@ import {
   SinglesCuratedEventsProvider,
   TaskRabbitThumbtackGigProvider,
   cleanExternalSnippet,
-
-  YcCofounderAndStartupProvider,
   createCareerExternalProviders,
   eventPassesRedLines,
   extractJsonLdEvents,
@@ -2448,40 +2446,12 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       return textResponse(liveHtml);
     };
     const ctx = {
-
-  test("structured annual salaries below $30k still convert to monthly priceCents (Adzuna + YC)", async () => {
-    const ctxBase = {
-
-  test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
-    const liveEntries = {
-      entries: [
-        {
-          event: {
-            api_id: "evt-live-1",
-            name: "Rooftop Board Games",
-            url: "https://lu.ma/rooftop-board-games",
-            start_at: "2026-11-20T23:00:00Z",
-            geo_address_info: { city: "New York", full_address: "Williamsburg, New York" },
-          },
-        },
-      ],
-    };
-    const fetchImpl: ExternalRecFetchFn = async (input) => {
-      const url = String(input);
-      if (url.includes("cal-deleted")) return jsonResponse({ error: "not found" }, 404);
-      if (url.includes("cal-garbled")) return textResponse("<html>not json</html>");
-      if (url.includes("cal-empty")) return jsonResponse({ entries: [] });
-      return jsonResponse(liveEntries);
-    };
-    const ctx = {
       clock: new SimClock(START_MS),
       allowLiveNetwork: true,
       timeoutMs: 5_000,
       maxResponseBytes: 512 * 1024,
       userAgent: "TestAgent/1.0",
       env: {},
-
-      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-garbled,cal-live" },
       fetchImpl,
     };
     const query = {
@@ -2511,6 +2481,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(allDead.ok).toBe(false);
     expect(allDead.candidates).toEqual([]);
     expect(allDead.errorReason).toBe("partiful_http_404");
+  });
 
   test("Indeed MCP falls back to the viewjob URL when the row URL is off the external allowlist", async () => {
     const provider = new IndeedMcpJobsProvider();
@@ -2551,7 +2522,15 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(res.candidates).toHaveLength(1);
     expect(res.candidates[0]!.url).toBe("https://www.indeed.com/viewjob?jk=jk_employer_1");
     expect(validateExternalUrl(res.candidates[0]!.url)).toBe(res.candidates[0]!.url);
+  });
 
+  test("structured annual salaries below $30k still convert to monthly priceCents (Adzuna + YC)", async () => {
+    const ctxBase = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
     };
     const query = { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
 
@@ -2589,7 +2568,46 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
     expect(ycRes.ok).toBe(true);
     expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
+  });
 
+  test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
+    const liveEntries = {
+      entries: [
+        {
+          event: {
+            api_id: "evt-live-1",
+            name: "Rooftop Board Games",
+            url: "https://lu.ma/rooftop-board-games",
+            start_at: "2026-11-20T23:00:00Z",
+            geo_address_info: { city: "New York", full_address: "Williamsburg, New York" },
+          },
+        },
+      ],
+    };
+    const fetchImpl: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("cal-deleted")) return jsonResponse({ error: "not found" }, 404);
+      if (url.includes("cal-garbled")) return textResponse("<html>not json</html>");
+      if (url.includes("cal-empty")) return jsonResponse({ entries: [] });
+      return jsonResponse(liveEntries);
+    };
+    const ctx = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-garbled,cal-live" },
+      fetchImpl,
+    };
+    const query = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
     const res = await new LumaEventsProvider().fetchCandidates(query, ctx);
     expect(res.ok).toBe(true);
     expect(res.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);

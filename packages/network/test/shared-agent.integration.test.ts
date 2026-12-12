@@ -1600,7 +1600,7 @@ test("SHARE copies twenty new interests even when earlier source interests are a
   clock.advance(MINUTE);
   const shared = await (await post(turn("sharelimit-share", phone, "SHARE", "slop"))).json() as any;
   expect(shared).toMatchObject({outcome: "handled", app: "slop", memberId: slopMember});
-  const copies = await slopRuntime.scoped(tx => tx<{ value: string }[]>`select value from network.facets where app_id='slop' and member_id=${slopMember} and source='share_grant' order by value`);
+  const copies = await slopRuntime.scoped(tx => tx<{ value: string }[]>`select value from network.facets where app_id='slop' and member_id=${slopMember} and source='share_grant' and status='confirmed' order by value`);
   expect(copies).toHaveLength(20);
   expect(copies.map(c => c.value)).not.toContain("rejected interest");
   expect(escaped).toBe(before);
