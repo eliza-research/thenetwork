@@ -295,16 +295,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
           sessionRef: `${authMode}:${provider}:personal`,
           sessionHealthy: true,
         });
-        const oauthRunner = vi.fn().mockResolvedValue({
-          ok: true,
-          text: "should never run",
-          model: "blocked",
-          inputTokens: 1,
-          outputTokens: 1,
-          costMicros: 0,
-        });
-        const cliRunner = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "should never run", stderr: "" });
-        const browserRunner = vi.fn().mockResolvedValue({
+        const apiRunner = vi.fn().mockResolvedValue({
           ok: true,
           text: "should never run",
           model: "blocked",
@@ -317,9 +308,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
           clock,
           env,
           dryRun: false,
-          oauthOrApiRunner: oauthRunner,
-          cliRunner,
-          browserRunner,
+          apiRunner,
         });
         const turn = await manager.dispatchTurn(agent.id, "Draft an outreach note.", {
           dryRun: false,
@@ -328,9 +317,7 @@ describe("Wave 1 Platform / Marketing / Messaging / Observatory P0/P1 fixes", ()
         });
         expect(turn.ok).toBe(false);
         expect(turn.blockedReason).toContain("red_mode_blocked_consumer_cli_subscription");
-        expect(oauthRunner).not.toHaveBeenCalled();
-        expect(cliRunner).not.toHaveBeenCalled();
-        expect(browserRunner).not.toHaveBeenCalled();
+        expect(apiRunner).not.toHaveBeenCalled();
       }
     }
   });
