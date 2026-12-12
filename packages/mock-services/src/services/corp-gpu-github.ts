@@ -581,6 +581,12 @@ export async function handleCorpGpuGithubRequest(
     const idem = beginCorpIdempotency(ctx, "corp_gpu_github", req, path, body);
     if (idem.hit) return idem.hit;
 
+    if (deployment.state === "success" || deployment.state === "failure") {
+      const errBody = { ok: false, code: "DEPLOYMENT_ALREADY_RESOLVED", error: `Deployment ${id} is already ${deployment.state}.` };
+      idem.save(409, errBody);
+      return { service: "corp_gpu_github", response: jsonResponse(errBody, 409) };
+    }
+
     const rawState = strField(body, "state", "in_progress").trim().toLowerCase();
     const state: CorpGithubDeploymentRecord["state"] =
       rawState === "pending" || rawState === "in_progress" || rawState === "success" || rawState === "failure" || rawState === "inactive"
