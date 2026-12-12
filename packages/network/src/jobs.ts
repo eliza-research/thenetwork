@@ -87,12 +87,14 @@ const NEW_GRAD = "(?:new|recent)[- ]grad(?:uate)?s?";
 const SENIORITY: [RegExp, number][] = [[/\b(interns?|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5], [new RegExp(String.raw`\b${NEW_GRAD}\b`, "i"), 1]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
 function refusedRole(role: string): RegExp {
-  return new RegExp(String.raw`\b(?:(?:(?:no[- ]+(?:longer\s+)?|(?:not|never|non)[- ]+)|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+|(?:don['’]?t|do not|won['’]?t|will not|doesn['’]?t|does not)\s+(?:want|hire|accept)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role} (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|available|wanted|needed))\b`, "gi");
+  return new RegExp(String.raw`\b(?:(?:(?:no[- ]+(?:longer\s+)?|(?:not|never|non)[- ]+)|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+|(?:don['’]?t|do not|won['’]?t|will not|doesn['’]?t|does not)\s+(?:want|hire|accept)\s+)(?:(?:looking for|seeking|hiring) )?(?:an? )?${role}|${role}(?: (?:workers?|staff|employees?|people))? (?:(?:(?:are|is) )?not|isn['’]?t|aren['’]?t) (?:allowed|accepted|considered|eligible|available|wanted|needed))\b`, "gi");
 }
-const REFUSED_CONTRACT = refusedRole("(?:independent )?contract(?:ors?)?");
+const CONTRACT_ROLE = "(?:(?:independent )?contract(?:[- ]to[- ]hire|ors?)?|freelanc(?:e|ers?)|temporary|fixed[- ]term)";
+const CONTRACT_TYPE = new RegExp(String.raw`\b${CONTRACT_ROLE}\b(?! (?:visa|housing|accommodation|relocation|work permit|sponsorship|schedule|office|location)\b)`, "i");
+const REFUSED_CONTRACT = refusedRole(CONTRACT_ROLE);
 const REFUSED_INTERN = refusedRole("(?:(?:paid|unpaid|spring|summer|fall|winter) ){0,2}intern(?:ship)?s?");
 const REFUSED_NEW_GRAD = refusedRole(NEW_GRAD);
-const ROLE_NAME = `(?:intern(?:ship)?s?|contractors?|${NEW_GRAD})`;
+const ROLE_NAME = `(?:intern(?:ship)?s?|contractors?|freelancers?|(?:freelance|temporary|fixed[- ]term)(?: (?:workers?|staff))?|${NEW_GRAD})`;
 const COLLEAGUE = String.raw`(?:(?!(?:and|or)\b)[\w-]+ ){0,3}${ROLE_NAME}\b`;
 const OTHER_ROLES = new RegExp(
   String.raw`\b(?:mentor(?:s|ing)?|train(?:s|ing)?|support(?:s|ing)|(?:to|will) support|manag(?:es?|ing)|supervis(?:es?|ing)|(?:manager|supervisor) for|work(?:s|ing)? with|previous|prior|former) ${COLLEAGUE}(?: (?:and|or) ${COLLEAGUE})*|\b${ROLE_NAME} (?:experience|program|mentor|supervisor|coordinator)\b`,
@@ -336,7 +338,7 @@ export function parsePosting(body: string): PostingDraft {
     .replace(/\b(?:work(?:ing)? with|manag(?:e|ing)|supervis(?:e|ing)) (?:independent )?contractors?\b/gi, " ");
   if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
   else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
-  else if (/\bcontract(?:[- ]to[- ]hire|ors?)?\b/i.test(typeText)) d.jobType = "contract";
+  else if (CONTRACT_TYPE.test(typeText)) d.jobType = "contract";
   else if (/\bintern(?:ship)?s?\b/i.test(typeText)) d.jobType = "internship";
   const zoneText = t
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
