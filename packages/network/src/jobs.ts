@@ -289,6 +289,19 @@ export function parsePosting(body: string): PostingDraft {
     const end = start + section.length;
     roleText = roleText.slice(0, label.index) + " ".repeat(end - label.index) + roleText.slice(end);
   }
+  for (const label of t.matchAll(/\b(?:key\s+|core\s+)?skills\s*:\s*/gi)) {
+    const start = label.index + label[0].length;
+    const section = t.slice(start).split(/[.;]/, 1)[0]!;
+    const skills = list(section);
+    if (!skills.length) continue;
+    const known = new Set((d.must ?? []).map(x => x.skill));
+    d.must = [...(d.must ?? []), ...skills.map(x => {
+      const level = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x);
+      return { skill: slug(level?.[1] || x), level: level?.[2] ? Number(level[2]) : 2 };
+    }).filter(x => x.skill && !known.has(x.skill))];
+    const end = start + section.length;
+    roleText = roleText.slice(0, label.index) + " ".repeat(end - label.index) + roleText.slice(end);
+  }
   if (!pay && STATED_PAY.test(roleText)) {
     d.payMin = undefined;
     d.payMax = undefined;
