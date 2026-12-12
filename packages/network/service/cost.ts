@@ -28,6 +28,11 @@ import {
   dailyCostIncludesLine, defaultBlooioLines, defaultClefPhotoMicros, defaultSmsMicros, defaultTwilioVerifyMicros,
   llmAttemptIsPriced, meteredPhotoQuantity, otpCostBasis, photoRaterIsMetered, photoResultIsBillable, relayCostBasis,
 } from "../../core/src/generated/costLedger.ts";
+import {
+  classifyCashflowThrottle,
+  paidGrowthAllowed,
+  type ThrottleState,
+} from "../../core/src/generated/corpTreasury.ts";
 import type { Clock } from "@thenetwork/core";
 import type { ClientOptions, FallbackInfo, ResponseInfo, TrajectorySpanMeta } from "@thenetwork/core";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
@@ -35,13 +40,58 @@ import type { OtpProvider } from "../../platform/src/otp.ts";
 import { retryParts, withRetry, type PhotoRater } from "../../platform/src/photos.ts";
 import { estimateRelayClefTokens, relayClefCost, type RelayClefEvent } from "../../engine/src/relayClef.ts";
 
-export type CostKind = "llm" | "photo_rating" | "otp_verify" | "blooio_line" | "sms_fallback" | "other";
+export type CostKind =
+  | "llm"
+  | "photo_rating"
+  | "otp_verify"
+  | "blooio_line"
+  | "sms_fallback"
+  | "video_avatar"
+  | "meeting_bot"
+  | "gpu_cluster"
+  | "channel_rcs"
+  | "ts_human_escalation"
+  | "other";
+export type CostTier = "free" | "paid" | "vip" | "enterprise" | "unknown";
+export type CostAgeBand = "adult" | "minor" | "unknown";
+/** Minor cohorts carry a 1.35x safety and frontier-judge load multiplier in rolling 30-day COGS views. */
+export const MINOR_COGS_LOAD_MULTIPLIER = 1.35;
+
 /** An app, or "shared" for a cost no single app owns (the line). */
 export type CostApp = AppId | "shared";
 
 export interface CostRow {
   id: string; app: CostApp; day: string; at: number; kind: CostKind; provider: string;
-  quantity: number; unitCostUsd: number | null; costUsd: number; estimated: boolean; detail: Record<string, string | number | boolean>;
+  quantity: number; unitCostUsd: number | null; costUsd: number; estimated: boolean;
+  cohortId?: string; tier?: CostTier; ageBand?: CostAgeBand;
+  detail: Record<string, string | number | boolean>;
+}
+
+const VALID_COST_TIERS: ReadonlySet<CostTier> = new Set(["free", "paid", "vip", "enterprise", "unknown"]);
+const VALID_COST_AGE_BANDS: ReadonlySet<CostAgeBand> = new Set(["adult", "minor", "unknown"]);
+
+/** Reject raw email addresses or E.164 phone numbers in anonymized cohort labels. */
+export function isAnonymizedCohortId(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 64) return false;
+  if (trimmed.includes("@")) return false;
+  if (/^\+?[0-9]{7,}$/.test(trimmed.replace(/[\s().-]/g, ""))) return false;
+  return true;
+}
+
+export function sanitizeCohortId(value: string | undefined): string {
+  if (!value) return "unassigned";
+  const normalized = value.trim().toLowerCase();
+  if (!isAnonymizedCohortId(normalized)) return "unassigned";
+  return normalized;
+}
+
+function normalizeCostTier(value: CostTier | undefined): CostTier {
+  return value && VALID_COST_TIERS.has(value) ? value : "unknown";
+}
+
+function normalizeCostAgeBand(value: CostAgeBand | undefined): CostAgeBand {
+  return value && VALID_COST_AGE_BANDS.has(value) ? value : "unknown";
 }
 
 export interface CostRates {
@@ -112,14 +162,17 @@ export class MemoryCostSink implements CostSink {
   }
 }
 
-/** network.cost_ledger (migration 0020). The service login writes it (row-level security: network_service sees every row). */
+/** network.cost_ledger (migrations 0020 and 0131). The service login writes it (row-level security: network_service sees every row). */
 export class PgCostSink implements CostSink {
   constructor(private sql: SQL) {}
   async write(rows: CostRow[]) {
     for (const r of rows) {
-      await this.sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, quantity, unit_cost_usd, cost_usd, estimated, detail)
-        values (${r.id}, ${r.app}, ${r.day}, ${new Date(r.at)}, ${r.kind}, ${r.provider}, ${r.quantity}, ${r.unitCostUsd}, ${r.costUsd}, ${r.estimated}, ${r.detail}::jsonb)
-        on conflict (id) do update set at = excluded.at, quantity = excluded.quantity, unit_cost_usd = excluded.unit_cost_usd, cost_usd = excluded.cost_usd, detail = excluded.detail`;
+      const cohortId = sanitizeCohortId(r.cohortId);
+      const tier = normalizeCostTier(r.tier);
+      const ageBand = normalizeCostAgeBand(r.ageBand);
+      await this.sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, quantity, unit_cost_usd, cost_usd, estimated, cohort_id, tier, age_band, detail)
+        values (${r.id}, ${r.app}, ${r.day}, ${new Date(r.at)}, ${r.kind}, ${r.provider}, ${r.quantity}, ${r.unitCostUsd}, ${r.costUsd}, ${r.estimated}, ${cohortId}, ${tier}, ${ageBand}, ${r.detail}::jsonb)
+        on conflict (id) do update set at = excluded.at, quantity = excluded.quantity, unit_cost_usd = excluded.unit_cost_usd, cost_usd = excluded.cost_usd, cohort_id = excluded.cohort_id, tier = excluded.tier, age_band = excluded.age_band, detail = excluded.detail`;
     }
   }
   async totals(day: string) {
@@ -131,7 +184,9 @@ export class PgCostSink implements CostSink {
 
 export interface CostEvent {
   app: CostApp; kind: CostKind; provider: string; costUsd: number;
-  quantity?: number; unitCostUsd?: number; estimated?: boolean; detail?: CostRow["detail"];
+  quantity?: number; unitCostUsd?: number; estimated?: boolean;
+  cohortId?: string; tier?: CostTier; ageBand?: CostAgeBand;
+  detail?: CostRow["detail"];
 }
 
 export class CostLedger {
@@ -154,7 +209,12 @@ export class CostLedger {
     const at = this.o.clock.now();
     const row: CostRow = {
       id: `cost_${randomUUID()}`, app: e.app, day: dayOf(at), at, kind: e.kind, provider: e.provider,
-      quantity: e.quantity ?? 1, unitCostUsd: e.unitCostUsd ?? null, costUsd: costAmountWithFloor(e.costUsd), estimated: e.estimated ?? true, detail: e.detail ?? {},
+      quantity: e.quantity ?? 1, unitCostUsd: e.unitCostUsd ?? null, costUsd: costAmountWithFloor(e.costUsd),
+      estimated: e.estimated ?? true,
+      cohortId: sanitizeCohortId(e.cohortId),
+      tier: normalizeCostTier(e.tier),
+      ageBand: normalizeCostAgeBand(e.ageBand),
+      detail: e.detail ?? {},
     };
     const captured = this.reviewCharges.getStore();
     if (captured && row.kind === "llm" && row.detail.purpose === "review_judge") {
@@ -328,12 +388,16 @@ export type PerMauCostCategory =
   | "llm"
   | "review_judge"
   | "video_avatar"
+  | "meeting_bot"
   | "compute"
+  | "gpu_cluster"
   | "messaging_sms"
+  | "messaging_rcs"
   | "messaging_whatsapp"
   | "messaging_imessage"
   | "messaging_email"
-  | "messaging_telegram";
+  | "messaging_telegram"
+  | "ts_human_escalation";
 
 export interface PerMauCostInput {
   app: CostApp;
@@ -342,6 +406,9 @@ export interface PerMauCostInput {
   provider: string;
   costUsd: number;
   activeMau: number;
+  cohortId?: string;
+  tier?: CostTier;
+  ageBand?: CostAgeBand;
   quantity?: number;
   unitCostUsd?: number;
   estimated?: boolean;
@@ -353,20 +420,32 @@ export interface PerMauCostSnapshot {
   app: CostApp;
   city: string;
   category: PerMauCostCategory;
+  kind: CostKind;
+  cohortId: string;
+  tier: CostTier;
+  ageBand: CostAgeBand;
   costUsd: number;
   activeMau: number;
   costPerMauUsd: number;
+  minorLoadMultiplier: number;
+  effectiveCostPerMauUsd: number;
 }
 
-function ledgerKindForPerMauCategory(category: PerMauCostCategory): CostKind {
+export function ledgerKindForPerMauCategory(category: PerMauCostCategory): CostKind {
   if (category === "llm" || category === "review_judge") return "llm";
+  if (category === "video_avatar") return "video_avatar";
+  if (category === "meeting_bot") return "meeting_bot";
+  if (category === "compute" || category === "gpu_cluster") return "gpu_cluster";
   if (category === "messaging_sms") return "sms_fallback";
+  if (category === "messaging_rcs") return "channel_rcs";
+  if (category === "ts_human_escalation") return "ts_human_escalation";
   return "other";
 }
 
 /**
- * Record a city- and category-scoped cost event with per-MAU metering across LLM, review judge,
- * video avatar, compute, and multi-channel messaging. Never writes PII or member IDs.
+ * Record a city- and cohort-attributed cost event with per-MAU metering across LLM, review judge,
+ * video avatar, meeting bot, GPU compute, multi-channel messaging, and T&S human escalations.
+ * Never writes raw PII or member IDs.
  */
 export async function recordPerMauCost(
   ledger: CostLedger,
@@ -374,9 +453,14 @@ export async function recordPerMauCost(
   nowMs?: number,
 ): Promise<PerMauCostSnapshot> {
   const city = input.city.trim().toLowerCase() || "global";
+  const cohortId = sanitizeCohortId(input.cohortId ?? `${city}_${input.app}`);
+  const tier = normalizeCostTier(input.tier);
+  const ageBand = normalizeCostAgeBand(input.ageBand);
   const activeMau = Math.max(1, Math.floor(Number.isFinite(input.activeMau) ? input.activeMau : 1));
   const costUsd = costAmountWithFloor(Number.isFinite(input.costUsd) ? input.costUsd : 0);
+  const minorLoadMultiplier = ageBand === "minor" ? MINOR_COGS_LOAD_MULTIPLIER : 1;
   const costPerMauUsd = Math.round((costUsd / activeMau) * 1_000_000) / 1_000_000;
+  const effectiveCostPerMauUsd = Math.round(((costUsd * minorLoadMultiplier) / activeMau) * 1_000_000) / 1_000_000;
   const kind = ledgerKindForPerMauCategory(input.category);
   const purpose = input.category === "review_judge" ? "review_judge" : `per_mau_${input.category}`;
   await ledger.record({
@@ -384,6 +468,9 @@ export async function recordPerMauCost(
     kind,
     provider: input.provider,
     costUsd,
+    cohortId,
+    tier,
+    ageBand,
     ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
     ...(input.unitCostUsd !== undefined ? { unitCostUsd: input.unitCostUsd } : {}),
     estimated: input.estimated ?? true,
@@ -392,8 +479,13 @@ export async function recordPerMauCost(
       purpose,
       costCategory: input.category,
       city,
+      cohortId,
+      tier,
+      ageBand,
       activeMau,
       costPerMauUsd,
+      minorLoadMultiplier,
+      effectiveCostPerMauUsd,
     },
   });
   return {
@@ -401,10 +493,271 @@ export async function recordPerMauCost(
     app: input.app,
     city,
     category: input.category,
+    kind,
+    cohortId,
+    tier,
+    ageBand,
     costUsd,
     activeMau,
     costPerMauUsd,
+    minorLoadMultiplier,
+    effectiveCostPerMauUsd,
   };
+}
+
+export interface Rolling30dPerMauCohortRow {
+  asOfDay: string;
+  appId: CostApp;
+  cohortId: string;
+  tier: CostTier;
+  ageBand: CostAgeBand;
+  eventCount30d: number;
+  activeMau: number;
+  totalCost30dUsd: number;
+  minorLoadMultiplier: number;
+  costPerMau30dUsd: number;
+  effectiveCostPerMau30dUsd: number;
+}
+
+export interface AgeBandCogsSummary {
+  ageBand: CostAgeBand;
+  totalCost30dUsd: number;
+  activeMau: number;
+  minorLoadMultiplier: number;
+  costPerMau30dUsd: number;
+  effectiveCostPerMau30dUsd: number;
+}
+
+export interface Rolling30dPerMauCogsReport {
+  asOfDay: string;
+  windowStartDay: string;
+  cohorts: Rolling30dPerMauCohortRow[];
+  adult: AgeBandCogsSummary;
+  minor: AgeBandCogsSummary;
+  unknown: AgeBandCogsSummary;
+  blended: {
+    totalCost30dUsd: number;
+    effectiveTotalCost30dUsd: number;
+    activeMau: number;
+    costPerMau30dUsd: number;
+    effectiveCostPerMau30dUsd: number;
+  };
+  byKind: Partial<Record<CostKind, number>>;
+}
+
+function roundUsd6(n: number): number {
+  return Math.round(n * 1_000_000) / 1_000_000;
+}
+
+function subtractUtcDays(dayIso: string, days: number): string {
+  const parsed = Date.parse(`${dayIso}T00:00:00.000Z`);
+  if (!Number.isFinite(parsed)) throw new Error(`Invalid UTC day: ${dayIso}`);
+  return new Date(parsed - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+function summarizeAgeBand(
+  ageBand: CostAgeBand,
+  cohorts: readonly Rolling30dPerMauCohortRow[],
+  mauOverride?: number,
+): AgeBandCogsSummary {
+  const matching = cohorts.filter(c => c.ageBand === ageBand);
+  const totalCost30dUsd = roundUsd6(matching.reduce((s, c) => s + c.totalCost30dUsd, 0));
+  const rawMau = mauOverride !== undefined ? Math.max(0, Math.floor(mauOverride)) : matching.reduce((s, c) => s + c.activeMau, 0);
+  const minorLoadMultiplier = ageBand === "minor" ? MINOR_COGS_LOAD_MULTIPLIER : 1;
+  const costPerMau30dUsd = rawMau > 0 ? roundUsd6(totalCost30dUsd / rawMau) : 0;
+  const effectiveCostPerMau30dUsd = rawMau > 0 ? roundUsd6((totalCost30dUsd * minorLoadMultiplier) / rawMau) : 0;
+  return {
+    ageBand,
+    totalCost30dUsd,
+    activeMau: rawMau,
+    minorLoadMultiplier,
+    costPerMau30dUsd,
+    effectiveCostPerMau30dUsd,
+  };
+}
+
+function buildRolling30dReport(
+  asOfDay: string,
+  windowStartDay: string,
+  cohorts: Rolling30dPerMauCohortRow[],
+  byKind: Partial<Record<CostKind, number>>,
+  mauOverrides?: { adultMau?: number; minorMau?: number },
+): Rolling30dPerMauCogsReport {
+  const adult = summarizeAgeBand("adult", cohorts, mauOverrides?.adultMau);
+  const minor = summarizeAgeBand("minor", cohorts, mauOverrides?.minorMau);
+  const unknown = summarizeAgeBand("unknown", cohorts);
+  const totalCost30dUsd = roundUsd6(adult.totalCost30dUsd + minor.totalCost30dUsd + unknown.totalCost30dUsd);
+  const effectiveTotalCost30dUsd = roundUsd6(
+    adult.totalCost30dUsd * adult.minorLoadMultiplier +
+    minor.totalCost30dUsd * minor.minorLoadMultiplier +
+    unknown.totalCost30dUsd * unknown.minorLoadMultiplier,
+  );
+  const activeMau = adult.activeMau + minor.activeMau + unknown.activeMau;
+  return {
+    asOfDay,
+    windowStartDay,
+    cohorts,
+    adult,
+    minor,
+    unknown,
+    blended: {
+      totalCost30dUsd,
+      effectiveTotalCost30dUsd,
+      activeMau,
+      costPerMau30dUsd: activeMau > 0 ? roundUsd6(totalCost30dUsd / activeMau) : 0,
+      effectiveCostPerMau30dUsd: activeMau > 0 ? roundUsd6(effectiveTotalCost30dUsd / activeMau) : 0,
+    },
+    byKind,
+  };
+}
+
+/** Pure in-memory rolling 30-day per-MAU COGS aggregator separating adult vs minor (1.35x load). */
+export function computeRolling30dPerMauCogs(
+  rows: readonly CostRow[],
+  opts: { asOfDay: string; appId?: CostApp; cohortId?: string; ageBand?: CostAgeBand; adultMau?: number; minorMau?: number },
+): Rolling30dPerMauCogsReport {
+  const windowStartDay = subtractUtcDays(opts.asOfDay, 29);
+  const grouped = new Map<string, {
+    appId: CostApp; cohortId: string; tier: CostTier; ageBand: CostAgeBand;
+    totalCostUsd: number; eventCount: number; activeMau: number;
+  }>();
+  const byKind: Partial<Record<CostKind, number>> = {};
+
+  for (const r of rows) {
+    if (r.day < windowStartDay || r.day > opts.asOfDay) continue;
+    if (opts.appId && r.app !== opts.appId) continue;
+    const cohortId = sanitizeCohortId(r.cohortId);
+    const tier = normalizeCostTier(r.tier);
+    const ageBand = normalizeCostAgeBand(r.ageBand);
+    if (opts.cohortId && cohortId !== sanitizeCohortId(opts.cohortId)) continue;
+    if (opts.ageBand && ageBand !== opts.ageBand) continue;
+
+    byKind[r.kind] = roundUsd6((byKind[r.kind] ?? 0) + r.costUsd);
+    const key = `${r.app}|${cohortId}|${tier}|${ageBand}`;
+    const existing = grouped.get(key);
+    const rowMau = typeof r.detail.activeMau === "number" && Number.isFinite(r.detail.activeMau)
+      ? Math.max(1, Math.floor(r.detail.activeMau))
+      : 1;
+    if (existing) {
+      existing.totalCostUsd += r.costUsd;
+      existing.eventCount += 1;
+      existing.activeMau = Math.max(existing.activeMau, rowMau);
+    } else {
+      grouped.set(key, {
+        appId: r.app,
+        cohortId,
+        tier,
+        ageBand,
+        totalCostUsd: r.costUsd,
+        eventCount: 1,
+        activeMau: rowMau,
+      });
+    }
+  }
+
+  const cohorts: Rolling30dPerMauCohortRow[] = [...grouped.values()]
+    .sort((a, b) =>
+      a.appId.localeCompare(b.appId) ||
+      a.ageBand.localeCompare(b.ageBand) ||
+      a.cohortId.localeCompare(b.cohortId) ||
+      a.tier.localeCompare(b.tier),
+    )
+    .map(g => {
+      const minorLoadMultiplier = g.ageBand === "minor" ? MINOR_COGS_LOAD_MULTIPLIER : 1;
+      const totalCost30dUsd = roundUsd6(g.totalCostUsd);
+      return {
+        asOfDay: opts.asOfDay,
+        appId: g.appId,
+        cohortId: g.cohortId,
+        tier: g.tier,
+        ageBand: g.ageBand,
+        eventCount30d: g.eventCount,
+        activeMau: g.activeMau,
+        totalCost30dUsd,
+        minorLoadMultiplier,
+        costPerMau30dUsd: roundUsd6(totalCost30dUsd / g.activeMau),
+        effectiveCostPerMau30dUsd: roundUsd6((totalCost30dUsd * minorLoadMultiplier) / g.activeMau),
+      };
+    });
+
+  return buildRolling30dReport(opts.asOfDay, windowStartDay, cohorts, byKind, {
+    adultMau: opts.adultMau,
+    minorMau: opts.minorMau,
+  });
+}
+
+/** Query the Postgres rolling 30-day per-MAU COGS view (`network.cost_ledger_rolling_30d_per_mau`). */
+export async function queryRolling30dPerMauCogs(
+  sql: SQL,
+  opts: { asOfDay: string; appId?: CostApp; cohortId?: string; ageBand?: CostAgeBand },
+): Promise<Rolling30dPerMauCogsReport> {
+  const windowStartDay = subtractUtcDays(opts.asOfDay, 29);
+  const appFilter = opts.appId ?? null;
+  const cohortFilter = opts.cohortId ? sanitizeCohortId(opts.cohortId) : null;
+  const ageBandFilter = opts.ageBand ?? null;
+
+  const cohortRows = await sql`
+    select
+      as_of_day::text as as_of_day,
+      app_id,
+      cohort_id,
+      tier,
+      age_band,
+      event_count_30d::int as event_count_30d,
+      active_mau::int as active_mau,
+      total_cost_30d_usd::float8 as total_cost_30d_usd,
+      minor_load_multiplier::float8 as minor_load_multiplier,
+      cost_per_mau_30d_usd::float8 as cost_per_mau_30d_usd,
+      effective_cost_per_mau_30d_usd::float8 as effective_cost_per_mau_30d_usd
+    from network.cost_ledger_rolling_30d_per_mau
+    where as_of_day = ${opts.asOfDay}::date
+      and (${appFilter}::text is null or app_id = ${appFilter}::text)
+      and (${cohortFilter}::text is null or cohort_id = ${cohortFilter}::text)
+      and (${ageBandFilter}::text is null or age_band = ${ageBandFilter}::text)
+    order by app_id, age_band, cohort_id, tier
+  ` as Array<{
+    as_of_day: string; app_id: CostApp; cohort_id: string; tier: CostTier; age_band: CostAgeBand;
+    event_count_30d: number; active_mau: number; total_cost_30d_usd: number;
+    minor_load_multiplier: number; cost_per_mau_30d_usd: number; effective_cost_per_mau_30d_usd: number;
+  }>;
+
+  const kindRows = await sql`
+    select kind, sum(cost_usd)::float8 as usd
+    from network.cost_ledger
+    where day between ${windowStartDay}::date and ${opts.asOfDay}::date
+      and (${appFilter}::text is null or app_id = ${appFilter}::text)
+      and (${cohortFilter}::text is null or cohort_id = ${cohortFilter}::text)
+      and (${ageBandFilter}::text is null or age_band = ${ageBandFilter}::text)
+    group by kind
+  ` as Array<{ kind: CostKind; usd: number }>;
+
+  const byKind: Partial<Record<CostKind, number>> = {};
+  for (const r of kindRows) byKind[r.kind] = roundUsd6(r.usd);
+
+  const cohorts: Rolling30dPerMauCohortRow[] = cohortRows.map(r => ({
+    asOfDay: r.as_of_day,
+    appId: r.app_id,
+    cohortId: r.cohort_id,
+    tier: r.tier,
+    ageBand: r.age_band,
+    eventCount30d: r.event_count_30d,
+    activeMau: r.active_mau,
+    totalCost30dUsd: roundUsd6(r.total_cost_30d_usd),
+    minorLoadMultiplier: r.minor_load_multiplier,
+    costPerMau30dUsd: roundUsd6(r.cost_per_mau_30d_usd),
+    effectiveCostPerMau30dUsd: roundUsd6(r.effective_cost_per_mau_30d_usd),
+  }));
+
+  return buildRolling30dReport(opts.asOfDay, windowStartDay, cohorts, byKind);
+}
+
+export type CashflowThrottleState = "NORMAL" | "CAUTIOUS" | "CONSERVE" | "FREEZE_PAID_GROWTH";
+
+export function toCashflowThrottleState(throttle: ThrottleState): CashflowThrottleState {
+  if (throttle === "ThrottleFreezePaidGrowth") return "FREEZE_PAID_GROWTH";
+  if (throttle === "ThrottleConserve") return "CONSERVE";
+  if (throttle === "ThrottleCautious") return "CAUTIOUS";
+  return "NORMAL";
 }
 
 export interface CashflowThrottleInput {
@@ -415,16 +768,29 @@ export interface CashflowThrottleInput {
   maxCostPerMauDailyUsd?: number;
   minRunwayDays?: number;
   burnRatioLimit?: number;
+  /** Optional rolling 30-day per-MAU COGS override (USD). Defaults to projectedMonthlyCostPerMauUsd. */
+  rolling30dCogsPerMauUsd?: number;
+  /** Optional explicit runway in months. Defaults to floor(runwayDays / 30) when net burn > 0. */
+  runwayMonths?: number | null;
+  /** Optional human Trust & Safety escalation ratio in [0, 1] (target <= 0.10, kill > 0.15). */
+  tsEscalationRatio?: number;
   categorySpendUsd?: Partial<Record<PerMauCostCategory, number>>;
 }
 
 export interface CashflowThrottleDecision {
   mode: "normal" | "conserve" | "critical";
+  state: CashflowThrottleState;
+  specThrottle: ThrottleState;
   throttleFactor: number;
+  paidGrowthMultiplier: number;
+  allowPaidGrowth: boolean;
   costPerMauDailyUsd: number;
   projectedMonthlyCostPerMauUsd: number;
+  rolling30dCogsPerMauUsd: number;
   netCashflowDailyUsd: number;
   runwayDays: number | null;
+  runwayMonths: number | null;
+  tsEscalationRatio: number;
   allowVideoAvatar: boolean;
   allowPaidCompute: boolean;
   /** Minor safety review judge is NEVER throttled by cashflow controls. */
@@ -433,9 +799,10 @@ export interface CashflowThrottleDecision {
 }
 
 /**
- * Evaluate cashflow-aware throttling from daily spend, revenue, treasury runway, and per-MAU cost.
- * Discretionary spend (video avatars, paid external compute) sheds load first; minor safety review
- * judging is always exempt.
+ * Evaluate cashflow-aware throttling from daily spend, revenue, treasury runway, rolling 30-day
+ * per-MAU COGS, and human T&S escalation ratio using the formal `corpTreasury` 4-state throttle
+ * (`NORMAL -> CAUTIOUS -> CONSERVE -> FREEZE_PAID_GROWTH`). Discretionary spend and paid growth
+ * shed load first; minor safety review judging is always exempt.
  */
 export function evaluateCashflowThrottle(input: CashflowThrottleInput): CashflowThrottleDecision {
   const dailySpendUsd = Math.max(0, Number.isFinite(input.dailySpendUsd) ? input.dailySpendUsd : 0);
@@ -447,11 +814,23 @@ export function evaluateCashflowThrottle(input: CashflowThrottleInput): Cashflow
 
   const costPerMauDailyUsd = Math.round((dailySpendUsd / activeMau) * 1_000_000) / 1_000_000;
   const projectedMonthlyCostPerMauUsd = Math.round(costPerMauDailyUsd * 30 * 10_000) / 10_000;
+  const rolling30dCogsPerMauUsd =
+    input.rolling30dCogsPerMauUsd !== undefined && Number.isFinite(input.rolling30dCogsPerMauUsd)
+      ? Math.max(0, Math.round(input.rolling30dCogsPerMauUsd * 10_000) / 10_000)
+      : projectedMonthlyCostPerMauUsd;
   const netCashflowDailyUsd = Math.round((dailyRevenueUsd - dailySpendUsd) * 10_000) / 10_000;
   const dailyNetBurn = Math.max(0, dailySpendUsd - dailyRevenueUsd);
   const runwayDays = dailyNetBurn > 0 && input.treasuryBalanceUsd !== undefined && Number.isFinite(input.treasuryBalanceUsd)
     ? Math.max(0, Math.floor(input.treasuryBalanceUsd / dailyNetBurn))
     : null;
+  const runwayMonths =
+    input.runwayMonths !== undefined
+      ? (input.runwayMonths !== null && Number.isFinite(input.runwayMonths) ? Math.max(0, Math.floor(input.runwayMonths)) : null)
+      : (runwayDays !== null ? Math.floor(runwayDays / 30) : null);
+  const tsEscalationRatio =
+    input.tsEscalationRatio !== undefined && Number.isFinite(input.tsEscalationRatio)
+      ? Math.max(0, Math.min(1, input.tsEscalationRatio))
+      : 0;
 
   const reasons: string[] = [];
   let mode: CashflowThrottleDecision["mode"] = "normal";
@@ -480,20 +859,60 @@ export function evaluateCashflowThrottle(input: CashflowThrottleInput): Cashflow
     reasons.push("burn_ratio_elevated");
   }
 
+  const cogsCents = Math.round(rolling30dCogsPerMauUsd * 100);
+  const runwayMonthsArg = runwayMonths === null ? -1 : runwayMonths;
+  const tsEscalationBps = Math.round(tsEscalationRatio * 10_000);
+  let specThrottle: ThrottleState = classifyCashflowThrottle(cogsCents, runwayMonthsArg, tsEscalationBps);
+
+  if (tsEscalationBps > 1500) reasons.push("ts_escalation_kill");
+  else if (tsEscalationBps > 1250) reasons.push("ts_escalation_conserve");
+  else if (tsEscalationBps > 1000) reasons.push("ts_escalation_cautious");
+
+  if (cogsCents > 250) reasons.push("rolling_30d_cogs_kill");
+  else if (cogsCents > 215) reasons.push("rolling_30d_cogs_conserve");
+  else if (cogsCents > 180) reasons.push("rolling_30d_cogs_cautious");
+
+  if (runwayMonths !== null && runwayMonths < 3) reasons.push("runway_months_freeze");
+  else if (runwayMonths !== null && runwayMonths < 6) reasons.push("runway_months_conserve");
+  else if (runwayMonths !== null && runwayMonths < 12) reasons.push("runway_months_cautious");
+
+  // Reconcile formal 4-state throttle and legacy 3-level mode so neither can weaken the other.
+  if (mode === "critical") {
+    specThrottle = "ThrottleFreezePaidGrowth";
+  } else if (specThrottle === "ThrottleFreezePaidGrowth") {
+    mode = "critical";
+  } else if (specThrottle === "ThrottleConserve" && mode === "normal") {
+    mode = "conserve";
+  } else if (mode === "conserve" && (specThrottle === "ThrottleNormal" || specThrottle === "ThrottleCautious")) {
+    specThrottle = "ThrottleConserve";
+  }
+
+  const state = toCashflowThrottleState(specThrottle);
+  const allowPaidGrowth = paidGrowthAllowed(specThrottle);
+  const paidGrowthMultiplier =
+    state === "NORMAL" ? 1 : state === "CAUTIOUS" ? 0.75 : state === "CONSERVE" ? 0.35 : 0;
+
   const videoSpend = Math.max(0, input.categorySpendUsd?.video_avatar ?? 0);
   const videoShareHigh = dailySpendUsd > 0 && videoSpend / dailySpendUsd > 0.3;
 
   return {
     mode,
+    state,
+    specThrottle,
     throttleFactor: mode === "normal" ? 1 : mode === "conserve" ? 0.5 : 0.15,
+    paidGrowthMultiplier,
+    allowPaidGrowth,
     costPerMauDailyUsd,
     projectedMonthlyCostPerMauUsd,
+    rolling30dCogsPerMauUsd,
     netCashflowDailyUsd,
     runwayDays,
+    runwayMonths,
+    tsEscalationRatio,
     allowVideoAvatar: mode === "normal" || (mode === "conserve" && !videoShareHigh),
     allowPaidCompute: mode !== "critical",
     allowMinorSafetyReviewJudge: true,
-    reasons,
+    reasons: [...new Set(reasons)],
   };
 }
 

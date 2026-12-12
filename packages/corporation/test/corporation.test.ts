@@ -1213,6 +1213,100 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(autoVoteCorp.verifyAllInvariants()).toBe(true);
   });
 
+  it("F65 TreasuryEngine (#1680): 6-account double-entry balance invariant, 10% post-tax Commons accrual, and 4-state cashflow throttle", () => {
+    const clock = new SimClock(START_MS);
+    const treasury = new TreasuryEngine({ clock });
+
+    // Fund operating cash via metered cashflow
+    expect(treasury.meterCashflow(1_000_000, 200_000, 10_000).ok).toBe(true);
+    expect(treasury.getAccountBalances()).toEqual({
+      cash_operating: 800_000,
+      ar_net60: 0,
+      stripe_reserve: 0,
+      tax_reserve_26pct: 0,
+      commons_payable_10pct: 0,
+      ap_payouts: 0,
+      totalDebitsCents: 1_200_000,
+      totalCreditsCents: 1_200_000,
+      balanced: true,
+    });
+
+    // Double-entry transfers across all 6 named accounts
+    expect(
+      treasury.postDoubleEntry({ fromAccount: "CashOperating", toAccount: "ArNet60", entryCents: 50_000 }).ok,
+    ).toBe(true);
+    expect(
+      treasury.postDoubleEntry({ fromAccount: "CashOperating", toAccount: "StripeReserve", entryCents: 40_000 }).ok,
+    ).toBe(true);
+    expect(
+      treasury.postDoubleEntry({ fromAccount: "CashOperating", toAccount: "ApPayouts", entryCents: 30_000 }).ok,
+    ).toBe(true);
+
+    // Same-account and overdraft transfers must be refused
+    const sameAcc = treasury.postDoubleEntry({
+      fromAccount: "CashOperating",
+      toAccount: "CashOperating",
+      entryCents: 1_000,
+    });
+    expect(sameAcc.ok).toBe(false);
+    const overdraft = treasury.postDoubleEntry({
+      fromAccount: "StripeReserve",
+      toAccount: "CashOperating",
+      entryCents: 99_999,
+    });
+    expect(overdraft.ok).toBe(false);
+
+    // 10% positive post-tax operating surplus Commons accrual:
+    // Negative/zero EBIT and Purpose Trust veto are refused
+    const negSurplus = treasury.accrueCommonsSurplus({ preTaxSurplusCents: -50_000 });
+    expect(negSurplus.ok).toBe(false);
+    if (!negSurplus.ok) expect(negSurplus.code).toBe("NON_POSITIVE_OPERATING_SURPLUS");
+
+    const vetoedCommons = treasury.accrueCommonsSurplus({
+      preTaxSurplusCents: 100_000,
+      purposeTrustClauses: {
+        freeConsumerBelonging: true,
+        zeroPayToRank: true,
+        minorCommercialWallIntact: false,
+        zeroRawPiiSale: true,
+      },
+    });
+    expect(vetoedCommons.ok).toBe(false);
+    if (!vetoedCommons.ok) expect(vetoedCommons.code).toBe("PURPOSE_TRUST_VETO");
+
+    // Pre-tax $1,000 (100,000c) -> 26% tax = 26,000c -> post-tax = 74,000c -> 10% Commons = 7,400c
+    const accrued = treasury.accrueCommonsSurplus({ preTaxSurplusCents: 100_000 });
+    expect(accrued.ok).toBe(true);
+    if (accrued.ok) {
+      expect(accrued.accrual.taxReserve26PctCents).toBe(26_000);
+      expect(accrued.accrual.postTaxSurplusCents).toBe(74_000);
+      expect(accrued.accrual.commonsPayable10PctCents).toBe(7_400);
+      expect(accrued.accounts.tax_reserve_26pct).toBe(26_000);
+      expect(accrued.accounts.commons_payable_10pct).toBe(7_400);
+      expect(accrued.accounts.balanced).toBe(true);
+      expect(accrued.accounts.totalDebitsCents).toBe(accrued.accounts.totalCreditsCents);
+    }
+
+    // 4-state cashflow/margin throttle transitions: NORMAL -> CAUTIOUS -> CONSERVE -> FREEZE_PAID_GROWTH
+    const normal = treasury.updateThrottle({ rolling30dCogsPerMauCents: 150, runwayMonths: 18, tsEscalationBps: 700 });
+    expect(normal.ok && normal.throttle === "ThrottleNormal" && normal.paidGrowthAllowed && normal.minorSafetyReviewJudgeAllowed).toBe(true);
+
+    const cautious = treasury.updateThrottle({ rolling30dCogsPerMauCents: 195, runwayMonths: 14, tsEscalationBps: 800 });
+    expect(cautious.ok && cautious.throttle === "ThrottleCautious" && cautious.paidGrowthAllowed && cautious.minorSafetyReviewJudgeAllowed).toBe(true);
+
+    const conserve = treasury.updateThrottle({ rolling30dCogsPerMauCents: 230, runwayMonths: 10, tsEscalationBps: 900 });
+    expect(conserve.ok && conserve.throttle === "ThrottleConserve" && conserve.paidGrowthAllowed && conserve.minorSafetyReviewJudgeAllowed).toBe(true);
+
+    const frozen = treasury.updateThrottle({ rolling30dCogsPerMauCents: 260, runwayMonths: 10, tsEscalationBps: 900 });
+    expect(frozen.ok).toBe(true);
+    if (frozen.ok) {
+      expect(frozen.throttle).toBe("ThrottleFreezePaidGrowth");
+      expect(frozen.paidGrowthAllowed).toBe(false);
+      expect(frozen.minorSafetyReviewJudgeAllowed).toBe(true);
+    }
+    expect(treasury.verifyInvariants()).toBe(true);
+  });
+
   it("F66 SponsorshipEngine: fixes counter-offer settlement bug, enforces 21+ alcohol gate, and screens all outbound comms", () => {
     const clock = new SimClock(START_MS);
     const engine = new SponsorshipEngine({ clock });

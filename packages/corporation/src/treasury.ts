@@ -1,14 +1,22 @@
 import { DAY, RealClock, type Clock } from "../../core/src/clock.ts";
 import {
+  accountBalance,
   assemblyVoterEligible,
+  canAccrueCommonsSurplus,
   canCastAssemblyVote,
   canCloseOffering,
   canCompleteRule152Cooldown,
   canDisbursePayout,
   canIssuePoolUnits,
   canMeterCashflow,
+  canPostDoubleEntry,
   canSpendTreasury,
   canStartOffering,
+  canUpdateThrottle,
+  classifyCashflowThrottle,
+  commonsAllocationCents,
+  commonsSurplusRatePct,
+  corporateTaxRatePct,
   enabled as treasuryEnabled,
   initial as initialTreasuryState,
   inv as treasuryInv,
@@ -16,20 +24,26 @@ import {
   maxHumanVoteBps,
   maxPoolShareBps,
   minAssemblyTenureDays,
+  minorSafetyReviewJudgeAllowed,
+  paidGrowthAllowed,
   payoutRailAllowed,
   pbcSpendAllowed,
+  postTaxSurplusCents,
   purposeTrustClausesIntact,
   rule152ConcurrentAllowed,
   rule152CooldownDays,
   step as stepTreasury,
   surplusPerMauCents,
+  taxAccrualCents,
   totalAuthorizedPoolBps,
   voteWeightAllowed,
   type Event as TreasuryEvent,
   type HolderKind,
+  type LedgerAccount,
   type OfferingTrack,
   type PayoutRail,
   type PoolSide,
+  type ThrottleState,
   type TreasurySpendKind,
   type TreasuryState,
 } from "../../core/src/generated/corpTreasury.ts";
@@ -43,28 +57,96 @@ import {
 } from "./http.ts";
 
 export {
+  accountBalance,
   assemblyVoterEligible,
+  classifyCashflowThrottle,
+  commonsAllocationCents,
+  commonsSurplusRatePct,
+  corporateTaxRatePct,
   maxEntityVoteBps,
   maxHumanVoteBps,
   maxPoolShareBps,
   minAssemblyTenureDays,
+  minorSafetyReviewJudgeAllowed,
+  paidGrowthAllowed,
   payoutRailAllowed,
   pbcSpendAllowed,
+  postTaxSurplusCents,
   purposeTrustClausesIntact,
   rule152ConcurrentAllowed,
   rule152CooldownDays,
   surplusPerMauCents,
+  taxAccrualCents,
   totalAuthorizedPoolBps,
   treasuryInv,
   voteWeightAllowed,
   type HolderKind,
+  type LedgerAccount,
   type OfferingTrack,
   type PayoutRail,
   type PoolSide,
+  type ThrottleState,
   type TreasuryEvent,
   type TreasurySpendKind,
   type TreasuryState,
 };
+
+export type TreasuryAccountName =
+  | "cash_operating"
+  | "ar_net60"
+  | "stripe_reserve"
+  | "tax_reserve_26pct"
+  | "commons_payable_10pct"
+  | "ap_payouts";
+
+export const LEDGER_ACCOUNT_NAMES: Readonly<Record<LedgerAccount, TreasuryAccountName>> = {
+  CashOperating: "cash_operating",
+  ArNet60: "ar_net60",
+  StripeReserve: "stripe_reserve",
+  TaxReserve26Pct: "tax_reserve_26pct",
+  CommonsPayable10Pct: "commons_payable_10pct",
+  ApPayouts: "ap_payouts",
+};
+
+export interface TreasuryAccountBalances {
+  cash_operating: number;
+  ar_net60: number;
+  stripe_reserve: number;
+  tax_reserve_26pct: number;
+  commons_payable_10pct: number;
+  ap_payouts: number;
+  totalDebitsCents: number;
+  totalCreditsCents: number;
+  balanced: boolean;
+}
+
+export interface PostDoubleEntryInput {
+  fromAccount: LedgerAccount;
+  toAccount: LedgerAccount;
+  entryCents: number;
+  memo?: string;
+}
+
+export interface AccrueCommonsSurplusInput {
+  preTaxSurplusCents: number;
+  purposeTrustClear?: boolean;
+  purposeTrustClauses?: PurposeTrustClauses;
+  memo?: string;
+}
+
+export interface AccrueCommonsSurplusReceipt {
+  preTaxSurplusCents: number;
+  taxReserve26PctCents: number;
+  postTaxSurplusCents: number;
+  commonsPayable10PctCents: number;
+  atMs: number;
+}
+
+export interface UpdateThrottleInput {
+  rolling30dCogsPerMauCents: number;
+  runwayMonths: number;
+  tsEscalationBps: number;
+}
 
 export interface PurposeTrustClauses {
   freeConsumerBelonging: boolean;
@@ -325,6 +407,178 @@ export class TreasuryEngine {
 
   getSponsorshipBookings(): readonly SponsorshipSettlementBookingRecord[] {
     return this.sponsorshipBookings;
+  }
+
+  getAccountBalances(): TreasuryAccountBalances {
+    return {
+      cash_operating: this.state.cashCents,
+      ar_net60: this.state.arNet60Cents,
+      stripe_reserve: this.state.stripeReserveCents,
+      tax_reserve_26pct: this.state.taxReserve26PctCents,
+      commons_payable_10pct: this.state.commonsPayable10PctCents,
+      ap_payouts: this.state.apPayoutsCents,
+      totalDebitsCents: this.state.totalDebitsCents,
+      totalCreditsCents: this.state.totalCreditsCents,
+      balanced: this.state.totalDebitsCents === this.state.totalCreditsCents,
+    };
+  }
+
+  /**
+   * Post a balanced double-entry transfer between two of the six named treasury accounts
+   * (`cash_operating`, `ar_net60`, `stripe_reserve`, `tax_reserve_26pct`, `commons_payable_10pct`, `ap_payouts`).
+   */
+  postDoubleEntry(input: PostDoubleEntryInput): TreasuryResult<{ accounts: TreasuryAccountBalances }> {
+    const entryCents = Math.trunc(input.entryCents);
+    if (!Number.isSafeInteger(entryCents) || entryCents <= 0 || input.fromAccount === input.toAccount) {
+      const code = input.fromAccount === input.toAccount ? "SAME_ACCOUNT_TRANSFER" : "INVALID_ENTRY_AMOUNT";
+      const reason =
+        code === "SAME_ACCOUNT_TRANSFER"
+          ? "Double-entry transfer requires distinct source and destination accounts."
+          : "Double-entry transfer amount must be a positive safe integer.";
+      this.recordAudit("postDoubleEntry", false, { ...input, entryCents }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+    const ev: TreasuryEvent = {
+      type: "postDoubleEntry",
+      fromAccount: input.fromAccount,
+      toAccount: input.toAccount,
+      entryCents,
+    };
+    if (
+      !canPostDoubleEntry(this.state, input.fromAccount, input.toAccount, entryCents) ||
+      !treasuryEnabled(this.state, ev)
+    ) {
+      const available = accountBalance(this.state, input.fromAccount);
+      const reason = `Account ${LEDGER_ACCOUNT_NAMES[input.fromAccount]} balance (${available}c) is below transfer (${entryCents}c).`;
+      this.recordAudit("postDoubleEntry", false, { ...input, entryCents, available }, "INSUFFICIENT_ACCOUNT_BALANCE");
+      return { ok: false, code: "INSUFFICIENT_ACCOUNT_BALANCE", reason, state: this.getState() };
+    }
+    this.state = stepTreasury(this.state, ev);
+    this.recordLedger(
+      LEDGER_ACCOUNT_NAMES[input.toAccount],
+      LEDGER_ACCOUNT_NAMES[input.fromAccount],
+      entryCents,
+      "USD",
+      input.memo ?? `Transfer ${LEDGER_ACCOUNT_NAMES[input.fromAccount]} -> ${LEDGER_ACCOUNT_NAMES[input.toAccount]}`,
+    );
+    const accounts = this.getAccountBalances();
+    this.recordAudit("postDoubleEntry", true, {
+      fromAccount: LEDGER_ACCOUNT_NAMES[input.fromAccount],
+      toAccount: LEDGER_ACCOUNT_NAMES[input.toAccount],
+      entryCents,
+      accounts,
+    });
+    return { ok: true, state: this.getState(), accounts };
+  }
+
+  /**
+   * Accrue the 26% corporate tax reserve and 10% positive post-tax operating surplus Commons allocation
+   * (`tax_reserve_26pct` and `commons_payable_10pct`) subject to all 4 Purpose Trust Golden Share clauses.
+   */
+  accrueCommonsSurplus(
+    input: AccrueCommonsSurplusInput,
+  ): TreasuryResult<{ accrual: AccrueCommonsSurplusReceipt; accounts: TreasuryAccountBalances }> {
+    const preTax = Math.trunc(input.preTaxSurplusCents);
+    const clauses = input.purposeTrustClauses ?? DEFAULT_PURPOSE_TRUST_CLAUSES;
+    const clausesOk = purposeTrustClausesIntact(
+      clauses.freeConsumerBelonging,
+      clauses.zeroPayToRank,
+      clauses.minorCommercialWallIntact,
+      clauses.zeroRawPiiSale,
+    );
+    const purposeTrustClear = (input.purposeTrustClear ?? true) && clausesOk;
+
+    if (!purposeTrustClear) {
+      const reason = "Perpetual Purpose Trust 4-clause Golden Share veto blocked Commons surplus accrual.";
+      this.recordAudit("accrueCommonsSurplus", false, { preTaxSurplusCents: preTax }, "PURPOSE_TRUST_VETO");
+      return { ok: false, code: "PURPOSE_TRUST_VETO", reason, state: this.getState() };
+    }
+
+    if (!Number.isSafeInteger(preTax) || preTax <= 0) {
+      const reason = "Commons surplus accrual applies strictly to positive post-tax operating surplus (never negative EBIT or zero).";
+      this.recordAudit("accrueCommonsSurplus", false, { preTaxSurplusCents: preTax }, "NON_POSITIVE_OPERATING_SURPLUS");
+      return { ok: false, code: "NON_POSITIVE_OPERATING_SURPLUS", reason, state: this.getState() };
+    }
+
+    const ev: TreasuryEvent = {
+      type: "accrueCommonsSurplus",
+      preTaxSurplusCents: preTax,
+      purposeTrustClear,
+    };
+    if (
+      !canAccrueCommonsSurplus(this.state, preTax, purposeTrustClear) ||
+      !treasuryEnabled(this.state, ev)
+    ) {
+      const taxCents = taxAccrualCents(preTax);
+      const commonsCents = commonsAllocationCents(preTax);
+      const code = taxCents + commonsCents <= 0 ? "NON_POSITIVE_OPERATING_SURPLUS" : "INSUFFICIENT_TREASURY_CASH";
+      const reason =
+        code === "NON_POSITIVE_OPERATING_SURPLUS"
+          ? "Pre-tax surplus is too small to accrue non-zero tax or Commons reserves."
+          : `Required tax + Commons reserve (${taxCents + commonsCents}c) exceeds cash_operating (${this.state.cashCents}c).`;
+      this.recordAudit("accrueCommonsSurplus", false, { preTaxSurplusCents: preTax, taxCents, commonsCents }, code);
+      return { ok: false, code, reason, state: this.getState() };
+    }
+
+    const taxCents = taxAccrualCents(preTax);
+    const postTax = postTaxSurplusCents(preTax);
+    const commonsCents = commonsAllocationCents(preTax);
+    this.state = stepTreasury(this.state, ev);
+    if (taxCents > 0) {
+      this.recordLedger("tax_reserve_26pct", "cash_operating", taxCents, "USD", input.memo || "26% corporate tax reserve accrual");
+    }
+    if (commonsCents > 0) {
+      this.recordLedger("commons_payable_10pct", "cash_operating", commonsCents, "USD", input.memo || "10% post-tax operating surplus Commons allocation");
+    }
+    const accrual: AccrueCommonsSurplusReceipt = {
+      preTaxSurplusCents: preTax,
+      taxReserve26PctCents: taxCents,
+      postTaxSurplusCents: postTax,
+      commonsPayable10PctCents: commonsCents,
+      atMs: this.clock.now(),
+    };
+    const accounts = this.getAccountBalances();
+    this.recordAudit("accrueCommonsSurplus", true, { accrual, accounts });
+    return { ok: true, state: this.getState(), accrual, accounts };
+  }
+
+  /**
+   * Update the formal 4-state cashflow & margin throttle (`ThrottleNormal -> ThrottleCautious ->
+   * ThrottleConserve -> ThrottleFreezePaidGrowth`) using `corpTreasury` pure rules.
+   */
+  updateThrottle(input: UpdateThrottleInput): TreasuryResult<{
+    throttle: ThrottleState;
+    paidGrowthAllowed: boolean;
+    minorSafetyReviewJudgeAllowed: boolean;
+  }> {
+    const cogs = Math.trunc(input.rolling30dCogsPerMauCents);
+    const runway = Math.trunc(input.runwayMonths);
+    const tsBps = Math.trunc(input.tsEscalationBps);
+    if (!Number.isSafeInteger(cogs) || !Number.isSafeInteger(runway) || !Number.isSafeInteger(tsBps)) {
+      const reason = "Throttle metrics must be finite integers.";
+      this.recordAudit("updateThrottle", false, { ...input }, "INVALID_THROTTLE_INPUT");
+      return { ok: false, code: "INVALID_THROTTLE_INPUT", reason, state: this.getState() };
+    }
+    const ev: TreasuryEvent = {
+      type: "updateThrottle",
+      rolling30dCogsPerMauCents: cogs,
+      runwayMonths: runway,
+      tsEscalationBps: tsBps,
+    };
+    if (!canUpdateThrottle(this.state, cogs, runway, tsBps) || !treasuryEnabled(this.state, ev)) {
+      const reason = "Throttle inputs out of bounds (cogs >= 0, runwayMonths >= -1, tsEscalationBps in [0, 10000]).";
+      this.recordAudit("updateThrottle", false, { cogs, runway, tsBps }, "INVALID_THROTTLE_INPUT");
+      return { ok: false, code: "INVALID_THROTTLE_INPUT", reason, state: this.getState() };
+    }
+    this.state = stepTreasury(this.state, ev);
+    const throttle = this.state.throttle;
+    const result = {
+      throttle,
+      paidGrowthAllowed: paidGrowthAllowed(throttle),
+      minorSafetyReviewJudgeAllowed: minorSafetyReviewJudgeAllowed(throttle),
+    };
+    this.recordAudit("updateThrottle", true, { cogs, runway, tsBps, ...result });
+    return { ok: true, state: this.getState(), ...result };
   }
 
   getAuditLog(): readonly TreasuryAuditEntry[] {

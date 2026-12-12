@@ -178,6 +178,32 @@ export const driver: Driver<ObservedTreasury> = {
         const res = engine.completeCooldown(event.elapsedDays);
         return res.ok ? "accepted" : "refused";
       }
+
+      case "postDoubleEntry": {
+        const res = engine.postDoubleEntry({
+          fromAccount: event.fromAccount,
+          toAccount: event.toAccount,
+          entryCents: event.entryCents,
+        });
+        return res.ok ? "accepted" : "refused";
+      }
+
+      case "accrueCommonsSurplus": {
+        const res = engine.accrueCommonsSurplus({
+          preTaxSurplusCents: event.preTaxSurplusCents,
+          purposeTrustClear: event.purposeTrustClear,
+        });
+        return res.ok ? "accepted" : "refused";
+      }
+
+      case "updateThrottle": {
+        const res = engine.updateThrottle({
+          rolling30dCogsPerMauCents: event.rolling30dCogsPerMauCents,
+          runwayMonths: event.runwayMonths,
+          tsEscalationBps: event.tsEscalationBps,
+        });
+        return res.ok ? "accepted" : "refused";
+      }
     }
   },
 
