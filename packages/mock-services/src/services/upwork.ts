@@ -252,6 +252,33 @@ export async function handleUpworkRequest(
       };
     }
     const job = l2.upworkJobs.get(proposal.jobId);
+    const openProposal = proposal.status === "submitted" || proposal.status === "shortlisted";
+    const allowed =
+      verb === "milestone" ? proposal.status === "awarded" : openProposal;
+    if (!allowed) {
+      return {
+        service: "upwork",
+        response: jsonResponse(
+          {
+            ok: false,
+            error: "invalid_proposal_transition",
+            proposalId,
+            status: proposal.status,
+            verb,
+          },
+          409,
+        ),
+      };
+    }
+    if (verb === "award" && job && job.status !== "open") {
+      return {
+        service: "upwork",
+        response: jsonResponse(
+          { ok: false, error: "job_not_open", jobId: job.id, status: job.status },
+          409,
+        ),
+      };
+    }
     let eventType = "proposal.updated";
     if (verb === "award") {
       proposal.status = "awarded";
