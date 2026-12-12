@@ -14,3 +14,7 @@ test("existing title forms are unchanged and a mode is not a title", () => {
   expect(parsePosting("Role: data analyst, $90k-$120k, remote").title).toBe("data analyst");
   expect(parsePosting("Position: remote, $90k-$120k").title).toBeUndefined();
 });
+
+test("a combined position title label reads the title it labels", () => {
+  expect(parsePosting("Position title: data analyst, $90k-$120k, remote").title).toBe("data analyst");
+});
