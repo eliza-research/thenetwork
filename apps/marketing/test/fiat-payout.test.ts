@@ -178,7 +178,37 @@ describe("createLiveFiatPayoutTransport", () => {
     }
   });
 
-  test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {
+test("a reversed Stripe transfer never settles on dispatch or lookup", async () => {
+  const reversed = { id: "tr_live_abc123", amount: 2500, amount_reversed: 2500, reversed: true };
+  const partial = { id: "tr_live_abc123", amount: 2500, amount_reversed: 1000, reversed: false };
+  const clean = { id: "tr_live_abc123", amount: 2500, amount_reversed: 0, reversed: false };
+  const transportFor = (transfer: typeof reversed) =>
+    createLiveFiatPayoutTransport({
+      env: { STRIPE_SECRET_KEY: "sk_live_test_key" },
+      fetchFn: (input, init) => {
+        const method = init?.method ?? "GET";
+        if (method === "POST") {
+          return Promise.resolve(new Response(JSON.stringify(transfer), { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              data: [{ ...transfer, destination: "acct_123", transfer_group: stripeClaim.correlation }],
+            }),
+            { status: 200 },
+          ),
+        );
+      },
+    });
+  expect((await transportFor(reversed).dispatch(stripeClaim)).kind).toBe("no_effect");
+  expect((await transportFor(reversed).lookup(stripeClaim)).kind).toBe("unknown");
+  expect((await transportFor(partial).dispatch(stripeClaim)).kind).toBe("unknown");
+  expect((await transportFor(partial).lookup(stripeClaim)).kind).toBe("unknown");
+  expect((await transportFor(clean).dispatch(stripeClaim)).kind).toBe("settled");
+  expect((await transportFor(clean).lookup(stripeClaim)).kind).toBe("settled");
+});
+
+test("classifies 4xx/429 and missing credentials as no_effect, and 408/5xx/network errors as unknown", async () => {
     const missing = createLiveFiatPayoutTransport({ env: {} });
     expect((await missing.dispatch(stripeClaim)).kind).toBe("no_effect");
     expect((await missing.dispatch(tremendousClaim)).kind).toBe("no_effect");
