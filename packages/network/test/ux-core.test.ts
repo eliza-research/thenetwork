@@ -440,6 +440,15 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(conflict.rateMinCents).toBeUndefined();
   });
 
+  test("parseGigPosting reads work from home as remote and a refused mode as not remote", () => {
+    expect(parseGigPosting("need a React developer, work from home, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("need a React developer, WFH, $75/hr").mode).toBe("remote");
+    expect(parseGigPosting("post a gig for a photographer, not remote, in Brooklyn, $200 fixed").mode).toBe("onsite");
+    expect(parseGigPosting("post a gig for a photographer, hybrid, not remote, in Brooklyn, $200 fixed").mode).toBe("hybrid");
+    expect(parseGigPosting("need a mover, WFH not available, in Brooklyn, $50/hr").mode).toBe("onsite");
+    expect(parseGigPosting("need a React developer, hybrid, 2 days WFH, $75/hr").mode).toBe("hybrid");
+  });
+
   test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
     expect(parseGigPosting("post a gig for a mural $100000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
     expect(parseGigPosting("post a gig for a mural $500000 fixed in Williamsburg").rateMinCents).toBe(50_000_000);
