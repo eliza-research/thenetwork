@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { recordReliabilityChange } from "../src/member-reliability.ts";
+import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";
 
 describe("first no-show grace", () => {
   test("first no-show adds two strikes even with late-cancel strikes", () => {
