@@ -59,6 +59,8 @@ const ALIAS_TRIE = buildAliasTrie();
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
 const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|allergic\s+to|without|mustn'?t|hard\s+no|dealbreaker)\b/i;
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
+const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
+const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
@@ -89,9 +91,9 @@ function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText
   return facet === "skill" || facet === "service_type" ? "offers" : "has";
 }
 
-function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string): TagFilterMode {
+function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string, afterTag: string): TagFilterMode {
   if (target.defaultFilter) return target.defaultFilter;
-  if (HARD_FILTER_RE.test(clauseText)) return "hard";
+  if (HARD_FILTER_RE.test(clauseText.replace(NEGATED_DEALBREAKER_RE, "")) || DEALBREAKER_AFTER_TAG_RE.test(afterTag)) return "hard";
   if (polarity === "avoids") return "hard";
   return "soft";
 }
@@ -174,7 +176,8 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       }
 
       const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
-      const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment);
+      const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
+      const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
 
       const allowed = isTagAllowedInContext(
         nodeMeta.id,
@@ -193,14 +196,14 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
 
       const key = `${nodeMeta.id}|${polarity}`;
       const existingAt = seen.get(key);
-    if (existingAt !== undefined) {
-      // A later dealbreaker mention upgrades an earlier soft want
-      // instead of being deduped away.
-      if (filterMode === "hard" && tags[existingAt].filterMode === "soft") {
-        tags[existingAt] = { ...tags[existingAt], filterMode };
-      }
-    } else if (tags.length < maxTags) {
-      seen.set(key, tags.length);
+      const confidencePm = best.end > i ? 930 : 880;
+      if (existingAt !== undefined) {
+        const existing = tags[existingAt]!;
+        if (filterMode === "hard" && existing.filterMode === "soft") {
+          tags[existingAt] = { ...existing, filterMode, confidencePm };
+        }
+      } else if (tags.length < maxTags) {
+        seen.set(key, tags.length);
         tags.push({
           tagId: nodeMeta.id,
           facet: nodeMeta.facet,
@@ -208,7 +211,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
           filterMode,
           privacyScope: privacyScopeForTag(nodeMeta.id),
           provenance: "explicit_user",
-          confidencePm: best.end > i ? 930 : 880,
+          confidencePm,
           confirmedByMember: false,
         });
       }
