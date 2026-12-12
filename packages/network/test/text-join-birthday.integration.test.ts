@@ -199,6 +199,25 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect((await birthRowOf(zed)).birth_date).toBeNull();
   }, T);
 
+  test("a shared line keeps an unclear birthday with the pending app and accepts the selected month and day", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const sam = newPhone();
+    const other = await agelessMember(s, clock, "slop", sam, "Sam");
+    expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, sam, "Sam, 05/12/92")).toBe("join_asked");
+    expect(directs.at(-1)).toEqual({ app: "friends", to: sam, body: friendsCopy.birthdayWhich("May 12, 1992", "December 5, 1992") });
+    expect(await birthDateOf(sam)).toBeNull();
+    expect(await text(s, clock, sam, "December 6")).toBe("join_asked");
+    expect(directs.at(-1)).toEqual({ app: "friends", to: sam, body: friendsCopy.birthdayWhich("May 12, 1992", "December 5, 1992") });
+    expect(await birthDateOf(sam)).toBeNull();
+    expect(await text(s, clock, sam, "December 5")).toBe("joined");
+    await expectExactBirth(sam, 19921205);
+    expect((await s.people.getMembership((await personOf(sam))!, "friends"))?.firstName).toBe("Sam");
+    expect(await sql`select id from network.messages where member_id = ${other} and direction = 'inbound'`).toEqual([]);
+  }, T);
+
   test("a past date in a join answer that a typed age or another number contradicts is no birthday: nothing is declined or stored, and the line asks again", async () => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
@@ -411,6 +430,20 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(await friends.readState(n => n.memberList().find(x => x.id === moId)?.olderReported === true)).toBe(true);
   }, T);
 
+  test("a previous age does not choose a month for a later birthday", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const sam = newPhone();
+    expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, sam, "33")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(friendsCopy.joinNeedName);
+    expect(await text(s, clock, sam, "Sam, 05/12/92")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(friendsCopy.birthdayWhich("May 12, 1992", "December 5, 1992"));
+    expect(await text(s, clock, sam, "December 5")).toBe("joined");
+    await expectExactBirth(sam, 19921205);
+  }, T);
+
   test("a birthday without a name waits in the pending join with its birth date, and the name completes the join", async () => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
@@ -440,6 +473,10 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, sam, "Sam 12")).toBe("under_age");
     expect(await personOf(sam)).toBeUndefined();
+    const may = newPhone();
+    expect(await text(s, clock, may, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, may, "May 6")).toBe("under_age");
+    expect(await personOf(may)).toBeUndefined();
   }, T);
 
   test("on slop.date an adult record that says \"I'm 15\" opens a person signal and hears the slop sentence", async () => {
