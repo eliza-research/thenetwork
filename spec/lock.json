@@ -2107,23 +2107,36 @@
     },
     "spec/corpModelFlywheel.md": {
       "@document": [
-        "aeb35c9fd154"
+        "5852bd1cdd3a"
       ],
       "## Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release": [
         "32ed7b0e7782"
       ],
       "Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release / Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200": [
         "26ca127fd77a",
-        "599eaf23a39c",
+        "7460d1a81db7",
         "7c89a67a7dd8"
       ],
-      "## Story: Gate model self-hosting strictly above 60,000 MAU and keep the minor-safety judge on frontier models": [
-        "56c1a1a49779"
+      "## Story: Gate model self-hosting on >60,000 MAU and >=$25,000/mo API spend while locking the minor-safety judge to frontier models": [
+        "6247274d4e5f"
       ],
-      "Story: Gate model self-hosting strictly above 60,000 MAU and keep the minor-safety judge on frontier models / Self-hosting activates strictly above 60,000 MAU and minor-safety review stays permanently on frontier models": [
-        "13c17eec578a",
-        "4eb466dcbe86",
-        "5aa2001d2521"
+      "Story: Gate model self-hosting on >60,000 MAU and >=$25,000/mo API spend while locking the minor-safety judge to frontier models / Self-hosting requires strictly >60,000 MAU and >=2,500,000 cents monthly API spend, and minor-safety review stays on frontier models": [
+        "ed66916a60f6",
+        "5029ad5e8603",
+        "c54699fa9f6b"
+      ],
+      "## Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation": [
+        "64bdd379ff04"
+      ],
+      "Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation / Model checkpoints require Apache-2.0 or MIT license, safetensors format, SHA-256 and Sigstore provenance, and a CA AB 2013 manifest": [
+        "cc53fa57bd75",
+        "d62b9e07df71",
+        "c54699fa9f6b"
+      ],
+      "Story: Enforce permissive open-weight artifact provenance and 72-hour zero-regression shadow-soak graduation / Shadow soak runs for at least 72 hours with zero safety or LeakGuard regressions before graduating adult traffic only": [
+        "197b692a7dd5",
+        "ec563213fd9c",
+        "1d7701a7d767"
       ]
     },
     "spec/corpSelfEvolution.md": {

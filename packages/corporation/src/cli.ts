@@ -720,6 +720,7 @@ export async function runCorpDemoSimulation(
       city,
       appId: "shared",
       activeMau: currentMau,
+      monthlyApiSpendCents: Math.round(currentMau * 45),
       baseRevenueCents,
       infraCostCents,
       fixedMonthlyBurnCents: profile.fixedMonthlyBurnCents,

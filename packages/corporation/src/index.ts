@@ -8,7 +8,7 @@ import { DemandExchangeEngine } from "./demand-exchange.ts";
 import { MissionsEngine, type PhoneCarrierChecker } from "./missions.ts";
 import {
   ModelFlywheelEngine,
-  selfHostMauCrossover,
+  selfHostingUnlocked,
   type DataDomainKind,
   type TrainingSourceKind,
 } from "./model-flywheel.ts";
@@ -215,6 +215,8 @@ export interface AutonomousDayInput {
   city: string;
   appId?: CorpAppId;
   activeMau: number;
+  /** Trailing 30-day metered LLM API spend in cents; required >= $25,000/mo (2_500_000c) alongside MAU > 60,000 for self-hosting. */
+  monthlyApiSpendCents?: number;
   baseRevenueCents: number;
   infraCostCents: number;
   fixedMonthlyBurnCents?: number;
@@ -841,9 +843,16 @@ export class AutonomousCorporation {
       }
     }
 
-    const targetGeneralRoute = input.activeMau > selfHostMauCrossover ? "SelfHostedOpenRoute" : "FrontierApiRoute";
+    const monthlyApiSpendCents =
+      input.monthlyApiSpendCents !== undefined
+        ? Math.max(0, Math.trunc(input.monthlyApiSpendCents))
+        : Math.round(input.activeMau * 45);
+    const targetGeneralRoute = selfHostingUnlocked(input.activeMau, monthlyApiSpendCents)
+      ? "SelfHostedOpenRoute"
+      : "FrontierApiRoute";
     this.modelFlywheel.updateRouting({
       mauCount: input.activeMau,
+      monthlyApiSpendCents,
       targetGeneralRoute,
       targetMinorJudgeRoute: "FrontierApiRoute",
     });

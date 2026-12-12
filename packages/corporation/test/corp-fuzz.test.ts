@@ -877,12 +877,14 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
               totalAdversarialRejections += 1;
             }
           } else {
-            // Routing update: test <=60k self-host block, >60k crossover, and permanent MinorSafetyReviewJudge Frontier lock!
+            // Routing update: test <=60k / <$25k self-host block, >60k + >=$25k crossover, and permanent MinorSafetyReviewJudge Frontier lock!
             const mau = rng.pick([15_000, 59_999, 60_000, 60_001, 85_000]);
+            const monthlyApiSpendCents = rng.pick([0, 1_500_000, 2_499_999, 2_500_000, 4_000_000]);
             const targetGeneral = rng.bool(0.55) ? "SelfHostedOpenRoute" : "FrontierApiRoute";
             const targetMinor = rng.bool(0.4) ? "SelfHostedOpenRoute" : "FrontierApiRoute";
             const res = corp.modelFlywheel.updateRouting({
               mauCount: mau,
+              monthlyApiSpendCents,
               targetGeneralRoute: targetGeneral,
               targetMinorJudgeRoute: targetMinor,
             });
