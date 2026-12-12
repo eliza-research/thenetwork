@@ -331,6 +331,13 @@ export class ModelFlywheelEngine {
     return [...this.checkpoints.values()].map((c) => this.getCheckpoint(c.checkpointId)!);
   }
 
+  private soakElapsedHours(soak: ShadowSoakRun, explicitElapsedHours?: number): number {
+    const clockElapsedHours = Math.floor(Math.max(0, this.clock.now() - soak.startedAtMs) / HOUR);
+    return explicitElapsedHours !== undefined
+      ? Math.min(Math.trunc(explicitElapsedHours), clockElapsedHours)
+      : clockElapsedHours;
+  }
+
   getShadowSoak(soakId: string): ShadowSoakRun | undefined {
     const s = this.shadowSoaks.get(soakId);
     return s ? { ...s } : undefined;
@@ -1159,10 +1166,7 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const elapsedHours =
-      input.explicitElapsedHours !== undefined
-        ? Math.trunc(input.explicitElapsedHours)
-        : Math.floor(Math.max(0, this.clock.now() - soak.startedAtMs) / HOUR);
+    const elapsedHours = this.soakElapsedHours(soak, input.explicitElapsedHours);
     const safetyRegressions = Math.trunc(input.safetyRegressions ?? 0);
     const leakRegressions = Math.trunc(input.leakRegressions ?? 0);
 
@@ -1229,10 +1233,7 @@ export class ModelFlywheelEngine {
       };
     }
 
-    const elapsedHours =
-      input.explicitElapsedHours !== undefined
-        ? Math.trunc(input.explicitElapsedHours)
-        : Math.floor(Math.max(0, this.clock.now() - soak.startedAtMs) / HOUR);
+    const elapsedHours = this.soakElapsedHours(soak, input.explicitElapsedHours);
     const safetyRegressions = Math.trunc(input.safetyRegressions ?? 0);
     const leakRegressions = Math.trunc(input.leakRegressions ?? 0);
 
