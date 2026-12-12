@@ -67,16 +67,13 @@ export function venueBookingLink(
   city?: CityId,
 ): string | undefined {
   if (typeof bookingOrVenueName === "string") {
-    const query = bookingOrVenueName.trim().toLowerCase();
+    const norm = (value: string) => value.trim().toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").replace(/[.!]+$/, "");
+    const query = norm(bookingOrVenueName);
     if (!query) return undefined;
-    const nyc = !recipientOrCity || recipientOrCity === "nyc"
-      ? VENUES.find(venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query)
-      : undefined;
+    const matches = (venue: { name: string; id: string }) => norm(venue.name) === query || norm(venue.id) === query;
+    const nyc = !recipientOrCity || recipientOrCity === "nyc" ? VENUES.find(matches) : undefined;
     if (nyc?.bookingUrl) return nyc.bookingUrl;
-    return seedBookingUrl(
-      venue => venue.name.trim().toLowerCase() === query || venue.id.trim().toLowerCase() === query,
-      recipientOrCity,
-    );
+    return seedBookingUrl(matches, recipientOrCity);
   }
   const booking = bookingOrVenueName;
   if (booking.publicEventRevision || booking.plan?.eventId || booking.seat) return;
