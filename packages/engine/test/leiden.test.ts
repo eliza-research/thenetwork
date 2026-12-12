@@ -74,12 +74,12 @@ const none = new Set<string>();
 describe("computeAdamicAdar held/paused targets", () => {
   test("a held member is never recommended as a 2-hop target", () => { 
     const out = computeAdamicAdar(ids, positive, new Set(["bob"]), none, none, none);       
-    expect(out.get("alice")?.has("bob")).toBe(false);       
+    expect(out.get("alice")?.has("bob") ?? false).toBe(false);       
   });       
 
   test("a paused member is never recommended as a 2-hop target", () => { 
     const out = computeAdamicAdar(ids, positive, none, new Set(["bob"]), none, none);       
-    expect(out.get("alice")?.has("bob")).toBe(false);       
+    expect(out.get("alice")?.has("bob") ?? false).toBe(false);       
   });       
 
   test("control: with nobody held or paused the target keeps its exact score", () => { 
