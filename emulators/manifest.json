@@ -1030,7 +1030,7 @@
         "test/twins/services/llm.ts"
       ],
       "status": "verified",
-      "contractHash": "9590f44c7b23586852140db6ae7572d1c16bd3d53ea97257073884f668e12999",
+      "contractHash": "101a1f4bc68fcb6bb0891c47d9e8f6946ebb53a167218d36141517a55fadd132",
       "verifiedAt": "2026-12-06T10:31:14.068Z",
       "verifiedEndpoints": [
         "GET /llm/openai/v1/models"
@@ -1372,7 +1372,7 @@
         "test/twins/services/llm.ts"
       ],
       "status": "verified",
-      "contractHash": "9590f44c7b23586852140db6ae7572d1c16bd3d53ea97257073884f668e12999",
+      "contractHash": "101a1f4bc68fcb6bb0891c47d9e8f6946ebb53a167218d36141517a55fadd132",
       "verifiedAt": "2026-12-06T10:31:14.110Z",
       "verifiedEndpoints": [
         "POST /llm/surplus/v1/chat/completions"
