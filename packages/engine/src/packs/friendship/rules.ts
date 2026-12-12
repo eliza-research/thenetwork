@@ -24,7 +24,26 @@ export function attendedGroup(w: World, id: MemberId): boolean {
   let s = groupVeterans.get(w);
   if (!s) {
     s = new Set();
-    for (const r of w.interactions) if (r.outcome === "completed" && r.participants.length >= 3) for (const p of r.participants) s.add(p);
+    // A completed record names every booked seat, not who came: each attendee's
+    // feedback writes one such record, and a member who said they did not come
+    // writes a sibling no_show record for the same opportunity. group_first
+    // credits attending a group, so a member any record for that opportunity
+    // marks absent (noShowBy or declinedBy) earns no credit from it.
+    const absent = new Map<string, Set<MemberId>>();
+    const keyOf = (r: World["interactions"][number]) => r.opportunityId ?? r.id.split(":fb:")[0]!;
+    for (const r of w.interactions) {
+      const marks = [...(r.noShowBy ?? []), ...(r.declinedBy ?? [])];
+      if (!marks.length) continue;
+      const k = keyOf(r);
+      let gone = absent.get(k);
+      if (!gone) absent.set(k, gone = new Set());
+      for (const m of marks) gone.add(m);
+    }
+    for (const r of w.interactions) {
+      if (r.outcome !== "completed" || r.participants.length < 3 || r.at > w.now) continue;
+      const gone = absent.get(keyOf(r));
+      for (const p of r.participants) if (!gone?.has(p)) s.add(p);
+    }
     groupVeterans.set(w, s);
   }
   return s.has(id);
