@@ -407,7 +407,12 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     return true;
   };
   const out: FriendsWeek = { sessions: [], offers: [], repeats: [], plans: [], partners: [] };
-  const templates = candidateSlots(tz, now, { window: { start: now + pcfg.minLeadHours * HOUR, end: now + pcfg.horizonDays * DAY } }, att);
+  const templates = candidateSlots(
+    tz,
+    now,
+    { window: { start: now + pcfg.minLeadHours * HOUR, end: now + pcfg.horizonDays * DAY + att.availability.slotHours * HOUR } },
+    att,
+  );
   const windowsByDuration = new Map<number, TimeSlot[]>();
   const activityWindow = (start: number, durationMinutes: number): TimeSlot => ({ start, end: planActivityWindowEnd(start, durationMinutes) });
   const slotsFor = (activity: ActivityType): TimeSlot[] => {

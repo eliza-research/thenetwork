@@ -341,7 +341,7 @@ export function planProposals(w: World, inp: PlannerInput, pcfg: PlansConfig = D
   type When = { slot: TimeSlot; event?: NetworkEvent; acts: ActivityType[] };
   const whens: When[] = [];
   const window = { start: now + pcfg.minLeadHours * HOUR, end: now + pcfg.horizonDays * DAY };
-  for (const slot of candidateSlots(tz, now, { window }, att)) {
+  for (const slot of candidateSlots(tz, now, { window: { start: window.start, end: window.end + att.availability.slotHours * HOUR } }, att)) {
     const dp = daypartOf(slot.start, tz, att);
     whens.push({ slot, acts: ACTIVITIES.filter(a => (a.dayparts as string[]).includes(dp) && planActivityOffered(false, a)) });
   }
