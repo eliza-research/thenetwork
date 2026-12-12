@@ -2481,5 +2481,45 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(allDead.ok).toBe(false);
     expect(allDead.candidates).toEqual([]);
     expect(allDead.errorReason).toBe("partiful_http_404");
+
+  test("Indeed MCP falls back to the viewjob URL when the row URL is off the external allowlist", async () => {
+    const provider = new IndeedMcpJobsProvider();
+    const res = await provider.fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp" },
+        fetchImpl: async (_input, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+          if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
+          if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: "search-1",
+            result: {
+              structuredContent: {
+                results: [
+                  {
+                    job_key: "jk_employer_1",
+                    title: "Operations Manager",
+                    company: "Harbor Labs",
+                    snippet: "Run operations in NYC.",
+                    url: "https://careers.harborlabs.example/jobs/123",
+                  },
+                ],
+              },
+            },
+          });
+        },
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.url).toBe("https://www.indeed.com/viewjob?jk=jk_employer_1");
+    expect(validateExternalUrl(res.candidates[0]!.url)).toBe(res.candidates[0]!.url);
   });
 });
