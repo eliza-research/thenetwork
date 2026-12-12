@@ -55,7 +55,12 @@ export interface HexCell {
   key: string;
 }
 
-export function latLonToHex(lat: number, lon: number, res: HexResolution = 6): HexCell {
+export function latLonToHex(rawLat: number, rawLon: number, res: HexResolution = 6): HexCell {
+  if (!Number.isFinite(rawLat) || !Number.isFinite(rawLon)) {
+    throw new RangeError(`latLonToHex needs finite coordinates (got lat=${rawLat}, lon=${rawLon})`);
+  }
+  const lat = Math.max(-90, Math.min(90, rawLat));
+  const lon = ((((rawLon + 180) % 360) + 360) % 360) - 180;
   const edgeKm = HEX_EDGE_KM[res];
   const yKm = lat * 111.32;
   const xKm = lon * 111.32 * Math.cos(lat * DEG_TO_RAD);
