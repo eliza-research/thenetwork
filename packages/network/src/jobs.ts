@@ -233,9 +233,9 @@ export function parsePosting(body: string): PostingDraft {
     }
   }
   const list = (s: string) => s.split(/,|\band\b|\/|;/i).map(x => x.trim().toLowerCase()).filter(x => x && x.length <= 40 && !/^(?:a|an|the|some)$/.test(x));
-  const must = /\bmust(?:[- ]haves?|\s+have|\s+know)?\s*:?\s*([^.;]+?)(?=\.|;|\bnice[- ]to[- ]haves?\b|$)/i.exec(t);
+  const must = /\b(?:must(?:[- ]haves?|\s+have|\s+know)?\s*:?|(?:requirements?|qualifications?)\s*:)\s*([^.;]+?)(?=\.|;|\bnice[- ]to[- ]haves?\b|\bpreferred(?:\s+qualifications?)?\s*:|$)/i.exec(t);
   if (must) d.must = list(must[1]!).map(x => { const m = /^(.*?)\s*(?:\(?(?:level\s*)?([0-5])\)?)$/i.exec(x); return { skill: slug(m?.[1] || x), level: m?.[2] ? Number(m[2]) : 2 }; }).filter(x => x.skill);
-  const nice = /\bnice[- ]to[- ]haves?\s*:?\s*([^.;]+)/i.exec(t);
+  const nice = /\b(?:nice[- ]to[- ]haves?\s*:?|preferred(?:\s+qualifications?)?\s*:)\s*([^.;]+)/i.exec(t);
   if (nice) d.nice = list(nice[1]!).map(slug).filter(Boolean);
   // Skill lists can carry levels and seniority words that do not describe the role.
   let roleText = t;
