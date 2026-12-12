@@ -54,6 +54,9 @@ export {
 };
 
 export const CANARY_TRAFFIC_STAGES = [1, 10, 50, 100] as const;
+
+/** Identity key for named human approvers: respelling case/spacing must not create a second approver. */
+const approverKey = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
 export const MAX_ROLLBACK_LATENCY_MS = 2 * MINUTE;
 
 const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
@@ -724,7 +727,7 @@ export class SelfEvolutionEngine {
         reason: "Explicit CEO/CTO and Compliance Officer approval (spec/lock.json) is required to advance past PROPOSED_MEMO.",
       };
     }
-    if (ceoName === compName) {
+    if (approverKey(ceoName) === approverKey(compName)) {
       return {
         ok: false,
         code: "DUPLICATE_SCOPE_APPROVER",
@@ -1124,7 +1127,7 @@ export class SelfEvolutionEngine {
     const ageCheck = this.verifyReviewerAge(trimmedReviewer, input.reviewerAgeEvidence);
     if (!ageCheck.ok) return ageCheck;
 
-    const existing = proposal.approvals.find((a) => a.reviewer === trimmedReviewer);
+    const existing = proposal.approvals.find((a) => approverKey(a.reviewer) === approverKey(trimmedReviewer));
     if (existing) {
       return {
         ok: false,
@@ -1169,7 +1172,7 @@ export class SelfEvolutionEngine {
 
     const nowMs = this.clock.now();
     const candidateApprovals: HumanApprovalRecord[] = [...proposal.approvals];
-    if (!candidateApprovals.some((a) => a.reviewer === trimmedReviewer)) {
+    if (!candidateApprovals.some((a) => approverKey(a.reviewer) === approverKey(trimmedReviewer))) {
       candidateApprovals.push({ reviewer: trimmedReviewer, role: reviewerRole, approvedAtMs: nowMs });
     }
 
@@ -1185,7 +1188,7 @@ export class SelfEvolutionEngine {
       }
       const coAge = this.verifyReviewerAge(coName, coApprover.reviewerAgeEvidence);
       if (!coAge.ok) return coAge;
-      if (candidateApprovals.some((a) => a.reviewer === coName)) {
+      if (candidateApprovals.some((a) => approverKey(a.reviewer) === approverKey(coName))) {
         return {
           ok: false,
           code: "DUPLICATE_REVIEWER",
