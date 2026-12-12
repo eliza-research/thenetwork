@@ -20,13 +20,28 @@ export function isLateArrivalAdmitted(opts: { panicTriggered?: boolean; blocked?
 }
 
 /** Spelled-out amounts ("ten minutes", "two hours") read as their digits, so the existing amount grammar applies unchanged. Only a word directly before a time unit (or "and a half") is rewritten. */
-const LATE_WORD_NUMBERS: Record<string, number> = {
-  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, "twenty-five": 25, "twenty five": 25,
-  thirty: 30, "thirty-five": 35, "thirty five": 35, forty: 40, "forty-five": 45, "forty five": 45,
-  fifty: 50, "fifty-five": 55, "fifty five": 55,
-};
-const LATE_WORD_NUMBER_RX = /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty(?:[- ]five)?|thirty(?:[- ]five)?|forty(?:[- ]five)?|fifty(?:[- ]five)?)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?half))/gi;
+const LATE_WORD_NUMBERS: Record<string, number> = (() => {
+  const units = [
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+  ];
+  const tens: Record<string, number> = {
+    twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  };
+  const numbers: Record<string, number> = {};
+  units.forEach((word, index) => {
+    numbers[word] = index + 1;
+  });
+  for (const [word, value] of Object.entries(tens)) {
+    numbers[word] = value;
+    units.slice(0, 9).forEach((unit, index) => {
+      numbers[`${word}-${unit}`] = value + index + 1;
+      numbers[`${word} ${unit}`] = value + index + 1;
+    });
+  }
+  return numbers;
+})();
+const LATE_WORD_NUMBER_RX = /(?<!\bhundred\s+(?:and\s+)?)\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b(?=\s+(?:min|mins|minutes?|hours?|hrs?|and\s+(?:a\s+)?half))/gi;
 
 function normalizeLateArrivalWords(body: string): string {
   return body.replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word));
