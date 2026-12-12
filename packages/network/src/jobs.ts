@@ -69,7 +69,7 @@ const WORDS: Record<string, number> = {
 };
 const COUNT_UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)";
 const COUNT_UNDER_HUNDRED = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:(?:-|\\s+)${COUNT_UNIT})?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|${COUNT_UNIT})`;
-const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
+export const SPELLED_COUNT = `(?:(?:a|${COUNT_UNIT})(?:-|\\s+)hundred(?:(?:-|\\s+)(?:and(?:-|\\s+))?${COUNT_UNDER_HUNDRED})?|${COUNT_UNDER_HUNDRED})`;
 const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|${SPELLED_COUNT})`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
@@ -190,7 +190,7 @@ const POSTING_SITE = /\b(?:hybrid|on-?site)\s+(?:in|at|near)\s+([^,.;!?]+)|\b(?:
 const SITE_CLAUSE_END = /\b(?:but|where|paying|must have|nice to have|and (?:i|we|you|must))\b|\$/i;
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
-function readOpeningCount(text: string): number {
+export function readOpeningCount(text: string): number {
   const words = text.toLowerCase().split(/[-\s]+/).filter(word => word !== "and");
   const count = words.every(word => WORDS[word] !== undefined || word === "hundred")
     ? words.reduce((sum, word) => word === "hundred" ? sum * 100 : sum + WORDS[word]!, 0)
@@ -258,8 +258,8 @@ export function parsePosting(body: string): PostingDraft {
   const lvl = /\blevel\s*([1-5])\b/i.exec(levelText);
   if (lvl) d.seniority = Number(lvl[1]);
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
-  if (/\bno (?:visa )?sponsorship\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
-  else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:available|ok|yes)\b/i.test(t)) d.sponsors = true;
+  if (/\bno (?:visa )?sponsorship\b|\b(?:visa )?sponsorship (?:is )?(?:not available|unavailable)\b|\b(?:do not|don't|does not|doesn't|cannot|can't|can not|unable to|won't|will not) (?:offer (?:visa )?sponsorship|sponsor)\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
+  else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:is )?(?:available|ok|yes)\b/i.test(t)) d.sponsors = true;
   if (/\bfull[- ]time\b/i.test(roleText)) d.jobType = "full_time";
   else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
   else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
