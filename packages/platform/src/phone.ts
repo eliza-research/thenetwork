@@ -5,7 +5,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export function normalizePhone(input: unknown): string | undefined {
   if (typeof input !== "string" || input.length > 40) return undefined;
   if (/[^0-9+().\-\s]/.test(input)) return undefined;
-  const plus = input.trim().startsWith("+");
+  const trimmed = input.trim();
+  // A `+` is only the international prefix when it is the single first character
+  // (the same rule packages/blooio/src/phone.ts applies): "212+5550101" is not a
+  // spelling of +12125550101, and "++1..." is not a spelling of +1....
+  if (trimmed.includes("+") && !/^\+[^+]*$/.test(trimmed)) return undefined;
+  const plus = trimmed.startsWith("+");
   let d = input.replace(/\D/g, "");
   if (plus && !d.startsWith("1")) return undefined; // another country code
   if (d.length === 11 && d.startsWith("1")) d = d.slice(1);
