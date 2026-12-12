@@ -453,6 +453,19 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(conflict.rateMinCents).toBeUndefined();
   });
 
+  test("parseGigPosting reads spelled-out slot counts like digit counts", () => {
+    expect(parseGigPosting("post a gig for movers in Brooklyn, need two movers, $50/hr").slots).toBe(2);
+    expect(parseGigPosting("post a gig for event staff in Brooklyn, three spots, $200 fixed").slots).toBe(3);
+    expect(parseGigPosting("post a gig for bartenders in Brooklyn, twelve bartenders, $40/hr").slots).toBe(12);
+    expect(parseGigPosting("post a gig for event staff in Brooklyn, twenty spots, $200 fixed").slots).toBe(20);
+    // Controls: digit counts keep their values, and a spelled count with no
+    // slot noun is not a slot count.
+    expect(parseGigPosting("post a gig for movers in Brooklyn, 2 spots, $50/hr").slots).toBe(2);
+    expect(parseGigPosting("post a gig for a mural in Williamsburg, two days, $500 fixed").slots).toBeUndefined();
+    // A compound count above the slot cap is not truncated to its unit word.
+    expect(parseGigPosting("post a gig for movers in Brooklyn, twenty-one spots, $50/hr").slots).toBeUndefined();
+  });
+
   test("parseGigPosting reads a six-digit fixed rate in full instead of truncating it", () => {
     expect(parseGigPosting("post a gig for a mural $100000 fixed in Williamsburg").rateMinCents).toBe(10_000_000);
     expect(parseGigPosting("post a gig for a mural $500000 fixed in Williamsburg").rateMinCents).toBe(50_000_000);
