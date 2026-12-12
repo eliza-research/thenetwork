@@ -64,6 +64,10 @@ describe("sanitizeArrivalCue handles", () => {
       expect(parseArrivalText(`I'm here by the door.\n${link}\njacket is in the car.`), link)
         .toEqual({ state: "arrived", spotLandmark: "by the door" });
     }
+    expect(sanitizeArrivalCue("by the door harvard.edu/john_doe")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.technology/red")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.company/john")).toBe("by the door");
+    expect(sanitizeArrivalCue("by the door example.museum/x")).toBe("by the door");
     expect(sanitizeArrivalCue("by the door word.completely")).toBe("by the door word.completely");
     expect(sanitizeArrivalCue("meet at 5.30 by the door")).toBe("meet at 5.30 by the door");
     expect(sanitizeArrivalCue("e.g. by the door")).toBe("e.g. by the door");
