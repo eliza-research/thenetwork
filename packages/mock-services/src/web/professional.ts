@@ -279,11 +279,9 @@ export async function handleProfessionalWeb(
             : [];
 
       let banner: string | undefined;
-      const existingConn = [...ctx.state.linkedinConnections.values()].find(
-        (c) => c.handle === displayHandle || c.urn === worldPerson?.linkedin.urn,
-      );
+      const existingConn = ctx.state.linkedinConnections.get(displayHandle);
       const latestInv = [...ctx.state.linkedinInvitations.values()]
-        .filter((i) => i.handle === displayHandle || i.invitee === worldPerson?.linkedin.urn)
+        .filter((i) => (i.handle ?? i.toHandle ?? "").toLowerCase() === displayHandle.toLowerCase())
         .pop();
       let connStatus =
         citizen?.state.linkedinConnection ??
