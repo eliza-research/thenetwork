@@ -22,3 +22,9 @@ test("a loose label does not override or invent an opening count", () => {
   expect(parsePosting(base + "Position: 3 days onsite").openings).toBeUndefined();
   expect(parsePosting(base + "Role: no degree needed").openings).toBeUndefined();
 });
+
+test("an openings range is not a single opening count", () => {
+  expect(parsePosting(base + "openings: 2-3").openings).toBeUndefined();
+  expect(parsePosting(base + "2-3 openings").openings).toBeUndefined();
+  expect(parsePosting(base + "twenty-one openings").openings).toBe(21);
+});
