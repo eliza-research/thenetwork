@@ -203,6 +203,43 @@ describe("5-stage deterministic external recommendation safety screener", () => 
     }, "nyc", clock)).toMatchObject({ ok: false, stage: 3 });
   });
 
+  test("Stage 3: folds Unicode look-alikes before scam, SHAFT, contraband, and Fair Housing checks", () => {
+    const housing = {
+      ...baseCandidate,
+      provider: "craigslist",
+      kind: "ExtClassifiedExchange" as const,
+      domain: "exchange" as const,
+      url: "https://newyork.craigslist.org/mnh/apa/88888.html",
+      category: "housing_apt",
+      title: "Sunny 1BR East Village",
+      priceCents: 250_000,
+    };
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit, pay by \uFF57\uFF49\uFF52\uFF45 \uFF54\uFF52\uFF41\uFF4E\uFF53\uFF46\uFF45\uFF52 only.",
+    }, "nyc", clock)).toMatchObject({ ok: false, stage: 3, reason: "scam_pattern" });
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit near an \u0435scort service.",
+    }, "nyc", clock)).toMatchObject({ ok: false, stage: 3, reason: "shaft_blocked" });
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit, selling a gl\u043Eck 19 with the lease.",
+    }, "nyc", clock)).toMatchObject({ ok: false, stage: 3, reason: "contraband:weapons_firearms" });
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit, \uFF4E\uFF4F \uFF4B\uFF49\uFF44\uFF53 in the building.",
+    }, "nyc", clock)).toMatchObject({ ok: false, stage: 3, reason: "fha_violation:fha_familial_status" });
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit, whi\u200Btes only.",
+    }, "nyc", clock)).toMatchObject({ ok: false, stage: 3, reason: "fha_violation:fha_race_or_national_origin" });
+    expect(screenExternalRecommendation({
+      ...housing,
+      summary: "Great unit near the Christian school, kids welcome, vouchers accepted.",
+    }, "nyc", clock).ok).toBe(true);
+  });
+
   test("Stage 4: rejects city x category price outliers", () => {
     const scamRent = screenExternalRecommendation({
       ...baseCandidate,
