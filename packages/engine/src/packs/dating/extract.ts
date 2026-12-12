@@ -903,11 +903,19 @@ const FREE_CTX = /\b(?:free|available|open|work(?:s)? for me|good for me|can do|
 function slotsIn(text: string): Slot[] {
   const out = new Set<Slot>();
   const day = /\b(?:day|days|daytime|afternoons?|mornings?|brunch)\b/.test(text), eve = /\b(?:nights?|evenings?|eves?|after work|after 6|after 7)\b/.test(text);
-  if (/\bweek ?nights?\b|\bweekday (?:evenings|nights)\b|\bafter work\b|\bweekdays?\b/.test(text)) WEEKNIGHTS.forEach(s => out.add(s));
+  const weekdayDayPart = /\bweekdays?\s+(?:mornings?|afternoons?|daytime|days?)\b/.test(text);
+  const weekdayEvening = /\bweekdays?\s+(?:evenings?|nights?)\b/.test(text)
+    || /\bweekdays?\s+(?:mornings?|afternoons?|daytime|days?)\s+and\s+(?:evenings?|nights?)\b/.test(text)
+    || /\bweekdays?\s+(?:evenings?|nights?)\s+and\s+(?:mornings?|afternoons?|daytime|days?)\b/.test(text);
+  if (/\bweek ?nights?\b|\bafter work\b/.test(text) || weekdayEvening || (/\bweekdays?\b/.test(text) && !weekdayDayPart)) WEEKNIGHTS.forEach(s => out.add(s));
   if (/\bweekends?\b/.test(text)) {
-    if (/\bweekend (?:days|afternoons|mornings)\b/.test(text)) { out.add("sat_day"); out.add("sun_day"); }
-    else if (/\bweekend (?:nights|evenings)\b/.test(text)) { out.add("sat_eve"); out.add("sun_eve"); }
-    else WEEKEND.forEach(s => out.add(s));
+    const weekendDay = /\bweekends?\s+(?:days?|afternoons?|mornings?|daytime)\b/.test(text)
+      || /\bweekends?\s+(?:nights?|evenings?)\s+and\s+(?:days?|afternoons?|mornings?|daytime)\b/.test(text);
+    const weekendEvening = /\bweekends?\s+(?:nights?|evenings?)\b/.test(text)
+      || /\bweekends?\s+(?:days?|afternoons?|mornings?|daytime)\s+and\s+(?:nights?|evenings?)\b/.test(text);
+    if (weekendDay) { out.add("sat_day"); out.add("sun_day"); }
+    if (weekendEvening) { out.add("sat_eve"); out.add("sun_eve"); }
+    if (!weekendDay && !weekendEvening) WEEKEND.forEach(s => out.add(s));
   }
   for (const [rx, slots] of DAY_SLOTS) if (rx.test(text)) {
     if (slots.length === 1) out.add(slots[0]!);
