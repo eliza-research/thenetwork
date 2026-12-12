@@ -87,7 +87,7 @@ function durationAmount(raw: string): number {
   if (/^(?:a )?half\b/.test(text)) return 0.5;
   if (/^(?:a )?couple\b/.test(text)) return 2;
   if (text === "a" || text === "an") return 1;
-  return /^\d/.test(text) ? Number(text) : spelledAmountValue(text);
+  return /^\d/.test(text) ? Number(text.replace(/\+$/, "")) : spelledAmountValue(text);
 }
 const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12, decade: 120 };
 const recurringAfterOnce = String.raw`\s+(?:(?:per|every)\s+(?:(?:\d+|two|three|four|few|couple(?:\s+of)?|other)\s+)?(?:day|week|weekend|fortnight|month|quarter|semester|year)s?\b|a\s+(?:day|week|weekend|fortnight|month|quarter|semester|year)\b(?![^.!?;,\n]{0,30}\b(?:ago|back|earlier|before|prior|previously)\b)|or\s+twice\b)`;
