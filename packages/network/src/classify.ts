@@ -1227,10 +1227,10 @@ const TARGET_CITY_STOP = new Set([
 
 /** Extract a non-launch target city explicitly stated by the member (e.g. "I just moved to Austin"). */
 export function extractTargetCity(body: string): string | undefined {
-  const eventCity = /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu;
+  const eventCity = /\b(?:events?|things\s+to\s+do|plans?)\s+(?:in|around)\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu;
   const patterns = [
-    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
-    /\b(?:new\s+to|new\s+in|visiting)\s+(\p{Lu}[\p{Ll}\p{M}]+(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?)(?![\p{L}\p{M}0-9])/gu,
+    /\b(?:just\s+)?(?:moved|moving|relocated|relocating)\s+to\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu,
+    /\b(?:new\s+to|new\s+in|visiting)\s+((?:(?:St|Ft|Mt)\.\s+)?\p{Lu}[\p{Ll}\p{M}]+(?:-\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+\p{Lu}[\p{Ll}\p{M}]+)?(?:\s+City)?)(?![\p{L}\p{M}0-9])/gu,
     eventCity,
   ];
   const lower = body.replace(/[\s\S]/gu, ch => { const l = ch.toLowerCase(); return l.length === ch.length ? l : ch; });
