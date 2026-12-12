@@ -583,6 +583,12 @@ export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ");
   if (/\b(probably not|not really|no\b|nah|nope|wouldn'?t|won'?t|would not|will not|not again|never again|don'?t think|(?:don'?t|do not) (?:really )?(?:want|wanna|sign me up)|(?:never|not) (?:\w+ ){0,4}again|once was enough|i'?ll pass|not for me|rather not|not (?:with (?:this|that|the|these|those|them)|(?:(?:to|for) )?(?:(?:this|that) (?:group|crowd|crew|table|bunch|lineup)|(?:these|those) (?:people|folks|guys|ones|members)))|(?:wasn'?t|not) (?:really )?my (?:thing|crowd|scene|vibe))\b/.test(s)) return "no";
   if (asksForDifferentGroup(s)) return "unclear";
+  // Plain first-person opt-outs and emphatic opt-ins carry no yes/no word for the scans below:
+  // "count me out" mirrors the accepted "count me in", and "i'm so/all in" mirrors "i'm in".
+  // "don't count me out" asks to stay in, and "i'm out of town" is a trip, not an answer.
+  if (!/\b(?:don't|do not|never) count me out\b/.test(s)
+    && /\b(?:count me out|i'?ll sit this one out|i have to sit this one out|i'?m out(?=$|[.!?,;]|\s+(?:for|on)\s+(?:this|that|the next)\b))/.test(s)) return "no";
+  if (/\bi(?:'?m| am) (?:so|all|totally|fully|definitely) in\b/.test(s)) return "yes";
   if (afterCourtesy !== t) {
     // After a courtesy opener, require a direct answer to this plan. Ignore plain attendance and sentiment.
     const answers = s.split(/[.!;,:\n—–]+/).map(clause => clause.trim())
