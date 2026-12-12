@@ -1013,13 +1013,34 @@ export interface AvailabilityEvidence {
 }
 
 const daypart = (h: number) => (h < 17 ? "day" : "evening");
+
+/** True if any part of [slot.start, slot.end) falls in local quiet hours [qs, qe) (wrapping past midnight; qs === qe means none). */
+function slotIntersectsQuietHours(tz: string, slot: TimeSlot, [qs, qe]: [number, number]): boolean {
+  if (qs === qe) return false;
+  if (slot.end <= slot.start) return inQuietHours(slot.start, tz, [qs, qe]);
+  const quietLen = (qe - qs + 24) % 24;
+  // A span longer than the longest possible non-quiet stretch (wall length plus a fall-back hour) must cross quiet hours.
+  if (slot.end - slot.start > (25 - quietLen) * HOUR) return true;
+  const lp = localParts(slot.start, tz);
+  // The slot is now shorter than ~a day, so only quiet intervals starting on the local day
+  // before, of, or just after the slot start can overlap it (a wrapping interval starts the evening before).
+  for (let k = -1; k <= 2; k++) {
+    const d = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + k));
+    const qStart = fromLocal(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), qs, tz);
+    const e = qs < qe ? d : new Date(Date.UTC(lp.year, lp.month - 1, lp.day + k + 1));
+    const qEnd = fromLocal(e.getUTCFullYear(), e.getUTCMonth() + 1, e.getUTCDate(), qe, tz);
+    if (qStart < slot.end && slot.start < qEnd) return true;
+  }
+  return false;
+}
+
 /** P(the member is free for `slot`), from all evidence. Pure; deterministic. */
 export function availabilityProb(ev: AvailabilityEvidence, slot: TimeSlot, now: number, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const A = cfg.availability;
   const lp = localParts(slot.start, ev.tz);
   const day = (lp.weekday + 1) % 7;
   const weekend = cfg.sendTime.weekendDays.includes(day);
-  if (ev.quietHours && withinQuietHours(lp.hour + lp.minute / 60, ...ev.quietHours)) return 0;
+  if (ev.quietHours && slotIntersectsQuietHours(ev.tz, slot, ev.quietHours)) return 0;
   if (ev.away?.some(a => a.start < slot.end && a.end > slot.start)) return 0;
   const calendar = calendarAvailability(ev.calendar, slot, now);
   if (calendar === "busy") return 0;
