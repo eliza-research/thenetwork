@@ -515,7 +515,7 @@ function twoDigitBirthDateIn(text: string, dayKey: number): { birthDate?: number
   const keySecond = second >= 1 && second <= 12 && first >= 1 && first <= 31 ? BirthDay.birthKeyOfParts(year, second, first) : undefined;
   const usableFirst = keyFirst !== undefined && birthKeyUsable(keyFirst, dayKey) ? keyFirst : undefined;
   const usableSecond = keySecond !== undefined && birthKeyUsable(keySecond, dayKey) ? keySecond : undefined;
-  const chosen = usableFirst ?? usableSecond;
+  if (usableFirst && usableSecond && usableFirst !== usableSecond) return { unclear: { monthFirst: `${TWO_DIGIT_MONTHS[first - 1]} ${second}, ${year}`, dayFirst: `${TWO_DIGIT_MONTHS[second - 1]} ${first}, ${year}`, monthFirstKey: usableFirst, dayFirstKey: usableSecond }, rest }; const chosen = usableFirst ?? usableSecond;
   if (chosen === undefined) return { rest: text };
   return { birthDate: chosen, birthAge: ageOnDay(chosen, dayKey), rest };
 }
