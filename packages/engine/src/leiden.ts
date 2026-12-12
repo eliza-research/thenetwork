@@ -464,7 +464,12 @@ function finalizePartition(graph: CsrAdultGraph, base: InternalGraph, rawComm: I
   return { gamma, modularity, communityOf, membersOf: buckets, communityCount: buckets.size };
 }
 
+function assertValidGamma(gamma: number): void {
+  if (!Number.isFinite(gamma) || gamma < 0) throw new RangeError(`Leiden gamma must be finite and >= 0 (got ${gamma})`);
+}
+
 export function detectLeidenCommunities(graph: CsrAdultGraph, gamma = 1.0): LeidenPartition {
+  assertValidGamma(gamma);
   const V = graph.ids.length;
   const base: InternalGraph = {
     V,
@@ -515,6 +520,7 @@ export function updateLeidenLocalDynamic(
   graph: CsrAdultGraph,
   dirtyMembers: readonly MemberId[],
 ): LeidenPartition {
+  assertValidGamma(prev.gamma);
   const V = graph.ids.length;
   const base: InternalGraph = {
     V,
@@ -561,30 +567,28 @@ export function computeBurtBrokerage(
   for (let idx = 0; idx < adultIds.length; idx++) {
     const i = adultIds[idx]!;
     if (minors.has(i)) continue;
-    const nbrs = positive.get(i);
-    if (!nbrs || nbrs.size <= 1) {
+    const rawNbrs = positive.get(i);
+    const nbrs = new Map<MemberId, number>();
+    if (rawNbrs) {
+      for (const [j, w] of rawNbrs) {
+        if (j !== i && !minors.has(j) && Number.isFinite(w) && w > 0) nbrs.set(j, w);
+      }
+    }
+    if (nbrs.size <= 1) {
       out.set(i, 0);
       continue;
     }
     let totalI = 0;
-    for (const [j, w] of nbrs) {
-      if (!minors.has(j)) totalI += w;
-    }
-    if (totalI <= 0) {
-      out.set(i, 0);
-      continue;
-    }
+    for (const w of nbrs.values()) totalI += w;
 
     const pFromI = new Map<MemberId, number>();
-    for (const [j, w] of nbrs) {
-      if (!minors.has(j)) pFromI.set(j, w / totalI);
-    }
+    for (const [j, w] of nbrs) pFromI.set(j, w / totalI);
 
     const totalOfQ = new Map<MemberId, number>();
     for (const [q] of pFromI) {
       let sq = 0;
       const qNbrs = positive.get(q);
-      if (qNbrs) for (const [k, wk] of qNbrs) if (!minors.has(k)) sq += wk;
+      if (qNbrs) for (const [k, wk] of qNbrs) if (!minors.has(k) && Number.isFinite(wk) && wk > 0) sq += wk;
       totalOfQ.set(q, sq);
     }
 
@@ -596,7 +600,7 @@ export function computeBurtBrokerage(
         const sq = totalOfQ.get(q) ?? 0;
         if (sq <= 0) continue;
         const wqj = positive.get(q)?.get(j) ?? 0;
-        if (wqj > 0) indirect += piq * (wqj / sq);
+        if (Number.isFinite(wqj) && wqj > 0) indirect += piq * (wqj / sq);
       }
       const sum = pij + indirect;
       constraint += sum * sum;
@@ -628,6 +632,7 @@ export function computeAdamicAdar(
     for (const x of [...direct.keys()].sort()) {
       if (minors.has(x) || holds.has(x) || paused.has(x)) continue;
       const sx = direct.get(x)!;
+      if (!Number.isFinite(sx) || sx <= 0) continue;
       const xNbrs = positive.get(x);
       if (!xNbrs || xNbrs.size <= 1) continue;
       const invLogDeg = 1 / Math.log(1 + xNbrs.size);
@@ -635,6 +640,7 @@ export function computeAdamicAdar(
       const cap = Math.min(entries.length, MAX_HUB_FANOUT);
       for (let k = 0; k < cap; k++) {
         const [b, sb] = entries[k]!;
+        if (!Number.isFinite(sb) || sb <= 0) continue;
         if (b === a || minors.has(b) || holds.has(b) || paused.has(b) || direct.has(b)) continue;
         if (blocked.has(canonicalPairKey(a, b))) continue;
         scores.set(b, (scores.get(b) ?? 0) + sx * sb * invLogDeg);
