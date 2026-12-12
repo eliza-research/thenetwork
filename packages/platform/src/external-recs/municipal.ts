@@ -274,7 +274,9 @@ export class MunicipalOpenDataProvider implements ExternalRecProvider {
     }
     const fetchFn = ctx.fetchImpl ?? fetch;
     const url = new URL(baseUrl);
-    url.searchParams.set("$limit", String(Math.min(50, Math.max(10, query.limit * 3))));
+    url.searchParams.set("$select", "guid,link,title,description,location,parknames,starttime,endtime,categories");
+    url.searchParams.set("$order", "starttime,guid");
+    url.searchParams.set("$limit", "5000");
     const headers: Record<string, string> = { accept: "application/json", "user-agent": ctx.userAgent };
     const appToken = ctx.env.SOCRATA_APP_TOKEN?.trim();
     if (appToken) headers["x-app-token"] = appToken;
