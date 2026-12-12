@@ -78,19 +78,28 @@ const TITLE_OPENING_COUNT = new RegExp(`\\bhiring\\s+(\\d+|${SPELLED_COUNT})\\s+
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
-const MODE = "remote|hybrid|on-?site|in[- ]office|in person|office[- ]based|on[- ]premises|work(?:ing)?[- ]from[- ]home|work(?:ing)?[- ]from[- ]anywhere|telecommut(?:e|ing)|wfh";
+const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
 const REFUSED_MODE = new RegExp(`\\b(?:(?:not|no)(?:\\s+longer)?\\s+(?:fully\\s+)?|non[- ])(?:${MODE})\\b(?:\\s+(?:or|nor)\\s+(?:${MODE})\\b)*`, "gi");
 const REFUSED_REMOTE =
-  /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|work(?:ing)?[- ]from[- ]home|work(?:ing)?[- ]from[- ]anywhere|telecommut(?:e|ing)|wfh)\b|\b(?:work(?:ing)?[- ]from[- ]home|work(?:ing)?[- ]from[- ]anywhere|telecommut(?:e|ing)|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+(?:work(?:ing)?[- ]from[- ]home|telecommute)\b/i;
+  /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|work(?:ing)?[- ]from[- ]home|wfh)\b|\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/i;
 const REFUSED_WFH =
-  /\b(?:work(?:ing)?[- ]from[- ]home|work(?:ing)?[- ]from[- ]anywhere|telecommut(?:e|ing)|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+(?:work(?:ing)?[- ]from[- ]home|telecommute)\b/gi;
-const REFUSED_ONSITE = /\b(?:(?:not|no)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:on-?site|in[- ]office|in person|office[- ]based|on[- ]premises)\b/i;
+  /\b(?:work(?:ing)?[- ]from[- ]home|wfh)\s+(?:is\s+)?(?:not|isn't|isnt)\s+(?:available|possible|offered|allowed|an option)\b|\b(?:can['’]t|cannot|couldn['’]t|won['’]t)\s+work(?:ing)?[- ]from[- ]home\b/gi;
 
-export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person|office[- ]based|on[- ]premises)\b/i): PeonMode | undefined {
+export function normalizeWorkMode(text: string): string {
+  return text
+    .replace(/\b(?:on site|office[- ]based|on[- ]premises)\b/gi, "onsite")
+    .replace(/\b(?:telecommut(?:e|ing)|work(?:ing)?[- ]from[- ]anywhere)\b/gi, "wfh")
+    .replace(/\b(?:can['’]?t|can ?not|couldn['’]?t|won['’]?t|will not|not allowed to)(?: be able to)? (?:(?:work )?remotely|wfh)\b/gi, "not remote")
+    .replace(/\b((?:work(?:ing)? )?remotely|remote(?: work)?|wfh|onsite) (?:is )?(?:unavailable|(?:not|isn['’]?t|no longer) (?:available|possible|offered|allowed|an option))\b/gi,
+      (_, mode: string) => mode.toLowerCase() === "onsite" ? "not onsite" : "not remote")
+    .replace(/\b(?:work(?:ing)? )?remotely\b/gi, "remote");
+}
+
+export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
   if (/\bremote\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
   if (onsite.test(modeText)) return "onsite";
-  if (/\b(?:work(?:ing)?[- ]from[- ]home|work(?:ing)?[- ]from[- ]anywhere|telecommut(?:e|ing)|wfh)\b/i.test(modeText)) return "remote";
+  if (/\b(?:work(?:ing)?[- ]from[- ]home|wfh)\b/i.test(modeText)) return "remote";
   return fallbackOnsite ? "onsite" : undefined;
 }
 
@@ -169,7 +178,7 @@ function isBareHiringPost(t: string): boolean {
   if (!d.title || /\b(?:is|was|are|were)\b/.test(d.title) || d.payMin === undefined || d.payMax === undefined) return false;
   const titleAt = t.toLowerCase().indexOf(d.title);
   const afterTitle = titleAt >= 0 ? t.slice(titleAt + d.title.length) : "";
-  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|\b(?:in|at|for|with|remote|hybrid|on-?site|in[- ]office)\b)/i.test(afterTitle);
+  return /^\s*(?:(?:role|position|job)\b\s*)?(?:[,:;—–-]|\$|\b(?:in|at|for|with|remote|wfh|hybrid|on-?site|in[- ]office)\b)/i.test(normalizeWorkMode(afterTitle).replace(REFUSED_MODE, ","));
 }
 
 /** A text that starts, updates or closes a job post (a posting command). */
@@ -193,11 +202,11 @@ export function readOpeningCount(text: string): number {
 
 /** Read job-post fields from one text (rules only). Fields not in the text stay undefined. */
 export function parsePosting(body: string): PostingDraft {
-  const t = commandText(body).replace(/\s+/g, " ").trim();
+  const t = normalizeWorkMode(commandText(body).replace(/\s+/g, " ").trim());
   const d: PostingDraft = {};
   const counted = TITLE_OPENING_COUNT.exec(t);
   const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
-  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office|office[- ]based|on[- ]premises|telecommut(?:e|ing)|work(?:ing)?[- ]from[- ]home|work(?:ing)?[- ]from[- ]anywhere|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText);
+  const title = /\b(?:hiring|hire|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\b\s*(?:for\b|:|is\b|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;:(—–]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office|work(?:ing)?[- ]from[- ]home|wfh)\b|x\s?\d|\$|\d))/i.exec(titleText.replace(REFUSED_MODE, ","));
   if (title) {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
@@ -208,7 +217,7 @@ export function parsePosting(body: string): PostingDraft {
   if (pay) [d.payMin, d.payMax] = pay;
   // A refused work mode ("not remote") is removed before the mode is read.
   const modeText = t.replace(REFUSED_MODE, " ").replace(REFUSED_WFH, " ");
-  const mode = readWorkMode(modeText, REFUSED_REMOTE.test(t) && !REFUSED_ONSITE.test(t));
+  const mode = readWorkMode(modeText, REFUSED_REMOTE.test(t) && !refusesDraftMode(t, { mode: "onsite" }));
   if (mode) d.mode = mode;
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
   const site = POSTING_SITE.exec(modeText);
@@ -386,7 +395,7 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
   const mode = draft.mode ?? "onsite";
   for (const hit of text.matchAll(REFUSED_MODE)) {
     const phrase = hit[0];
-    if (mode === "remote" && /\bremote\b/i.test(phrase)) return true;
+    if (mode === "remote" && /\b(?:remote|wfh|work(?:ing)?[- ]from[- ]home)\b/i.test(phrase)) return true;
     if (mode === "hybrid" && /\bhybrid\b/i.test(phrase)) return true;
     if (mode === "onsite" && /\b(?:on-?site|in[- ]office|in person)\b/i.test(phrase)) return true;
   }
@@ -394,7 +403,7 @@ function refusesDraftMode(text: string, draft: PostingDraft): boolean {
 }
 
 export function postingReplyQualified(body: string, draft: PostingDraft, open: readonly PostingRef[] = []): boolean {
-  const t = commandText(body).replace(/\s+/g, " ").trim();
+  const t = normalizeWorkMode(commandText(body).replace(/\s+/g, " ").trim());
   if (!draft.close && refusesDraftMode(t, draft)) return true;
   if (draft.close && namedPostings(t, open).some(p => p.id !== draft.id)) return true;
   let stripped = t.replace(BENIGN_POSTING_CONFIRM, " ");
