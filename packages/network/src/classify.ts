@@ -289,12 +289,24 @@ const NO_MATCH_GENERIC_TARGET = /^(?:anyone|anybody|everyone|everybody|someone|s
 
 const PITCH_SLAP_RX = /\b(?:book\s+(?:a\s+)?(?:\d{1,2}[- ]?min(?:ute)?\s+)?(?:demo|discovery\s+call|sales\s+call|intro\s+call)|hop\s+on\s+a\s+(?:quick\s+)?(?:demo|discovery\s+call|sales\s+call)|here'?s\s+my\s+(?:calendly|cal\.com|pitch\s+deck|sales\s+deck)|(?:looking|hunting)\s+for\s+(?:b2b\s+)?(?:leads|clients|customers|buyers)|sign\s+up\s+for\s+my\s+(?:course|cohort|mastermind|coaching|newsletter|agency)|buy\s+my\s+(?:course|product|program|book|service)|use\s+(?:my\s+)?(?:promo|discount|referral)\s+code|\d+%\s+off\s+for\s+(?:network\s+)?members|pitch(?:ing)?\s+my\s+(?:agency|services|saas|coaching|product)|selling\s+(?:my|our)\s+(?:b2b|saas|agency|coaching|services?))\b/i;
 
+// A pitch phrase under a negation in the same clause ("I'm not selling my
+// services", "not looking for clients") disavows the pitch rather than making it.
+function negatedPitchAt(text: string, at: number): boolean {
+  const clause = text.slice(0, at).split(/[,;:]|\b(?:but|however|yet)\b/i).pop() ?? "";
+  const before = clause.trim().split(/\s+/).slice(-8).join(" ");
+  return /\b(?:not(?!\s+only\b)|never|cannot|n't|no\s+longer)\b/i.test(before) || /\bno\s*$/i.test(before);
+}
+
 export function isPitchSlapMessage(body: string): boolean {
   const t = body.trim().replace(/[‘’ʼ`´]/g, "'");
   if (!t) return false;
   for (const s of sentencesOf(t)) {
     if (describesAnotherPerson(s.text)) continue;
-    if (PITCH_SLAP_RX.test(s.text) || RX.sales.test(s.text)) return true;
+    for (const rx of [PITCH_SLAP_RX, RX.sales]) {
+      for (const m of s.text.matchAll(new RegExp(rx.source, rx.flags.includes("g") ? rx.flags : rx.flags + "g"))) {
+        if (!negatedPitchAt(s.text, m.index ?? 0)) return true;
+      }
+    }
   }
   return false;
 }
