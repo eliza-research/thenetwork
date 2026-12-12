@@ -112,7 +112,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
 
   if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs, env);
 
-  const type = str(body.type) ?? "unknown";
+  const type = (str(body.type) ?? "unknown").toLowerCase();
   const eventId = str(body.id);
   const at = toMs(num(body.created_at), nowMs);
   const d = isPlainObject(body.data) ? body.data : {};
@@ -130,7 +130,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     if (!text.trim() && media.length === 0) return { kind: "ignored", eventId, type, reason: "empty message" };
     const msg: InboundMessage = {
       kind: "message",
-      channel: d.channel_type === "twilio" ? "twilio" : "blooio",
+      channel: str(d.channel_type)?.toLowerCase() === "twilio" ? "twilio" : "blooio",
       messageId,
       eventId,
       from,
@@ -153,7 +153,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
     const err = isPlainObject(d.error) ? d.error : {};
     return {
       kind: "status",
-      channel: d.channel_type === "twilio" ? "twilio" : "blooio",
+      channel: str(d.channel_type)?.toLowerCase() === "twilio" ? "twilio" : "blooio",
       eventId,
       providerMessageId,
       chatId: str(d.chat_id),
@@ -168,7 +168,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type === "message.reaction") {
     const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier);
-    if (d.direction === "outbound" || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
+    if ((typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outbound") || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
     return {
       kind: "reaction", channel: "blooio", eventId, chatId: str(d.chat_id) ?? from, from,
       reaction: str(d.reaction) ?? "", targetMessageId: str(d.target_message_id) ?? str(d.message_id), at,
@@ -196,7 +196,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
 }
 
 function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
-  const type = String(b.event);
+  const type = String(b.event).trim().toLowerCase();
   const messageId = str(b.message_id);
   const at = toMs(num(b.received_at) ?? num(b.timestamp), nowMs);
   if (type === "message.received") {
