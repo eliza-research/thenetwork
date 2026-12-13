@@ -547,7 +547,29 @@ function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
   });
 }
 
-function servePrecompressedAsset(request: Request, asset: PrecompressedMarketingAsset): Response {
+/** True when Accept-Encoding allows gzip. The header is a weighted list (RFC 9110
+ * section 12.5.3): "gzip;q=0" refuses gzip, and a "*" entry covers codings not
+ * listed explicitly. A malformed weight refuses the coding it rides on. */
+function acceptsGzip(acceptEncoding: string): boolean {
+  let gzip: number | undefined;
+  let wildcard: number | undefined;
+  for (const entry of acceptEncoding.split(",")) {
+    const [coding, ...params] = entry.split(";");
+    const token = coding?.trim().toLowerCase();
+    if (token !== "gzip" && token !== "*") continue;
+    let weight = 1;
+    for (const param of params) {
+      const [name, value] = param.split("=", 2).map((part) => part.trim().toLowerCase());
+      if (name !== "q") continue;
+      weight = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(value ?? "") ? Number(value) : 0;
+    }
+    if (token === "gzip") gzip = Math.min(gzip ?? weight, weight);
+    else wildcard = Math.min(wildcard ?? weight, weight);
+  }
+  return (gzip ?? wildcard ?? 0) > 0;
+}
+
+export function servePrecompressedAsset(request: Request, asset: PrecompressedMarketingAsset): Response {
   const headers: Record<string, string> = {
     "Content-Type": asset.contentType,
     "Cache-Control": asset.cacheControl,
@@ -558,8 +580,7 @@ function servePrecompressedAsset(request: Request, asset: PrecompressedMarketing
   if (etagMatches(request.headers.get("if-none-match"), asset.etag)) {
     return new Response(null, { status: 304, headers });
   }
-  const acceptEncoding = request.headers.get("accept-encoding") ?? "";
-  if (/\bgzip\b/i.test(acceptEncoding)) {
+  if (acceptsGzip(request.headers.get("accept-encoding") ?? "")) {
     return new Response(new Uint8Array(asset.gzipped), {
       status: 200,
       headers: { ...headers, "Content-Encoding": "gzip" },
