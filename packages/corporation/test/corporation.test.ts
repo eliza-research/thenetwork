@@ -76,6 +76,26 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     }
   });
 
+  it("lets a birthDate-only age rise on the birthday instead of freezing at first sight", () => {
+    // Born 2005-06-01: 20 on 2026-01-15, 21 on 2027-01-15. No stated age and
+    // no minor signal, so nothing but the derived age itself can hold them back.
+    const clock = new SimClock(Date.UTC(2026, 0, 15));
+    const auth = new AgeAuthority({ clock });
+    const evidence = { personId: "p_turns_21", birthDate: "2005-06-01" };
+
+    const at20 = auth.assertAdult(evidence, "Alcohol venue", 21);
+    expect(at20.ok).toBe(false);
+    if (!at20.ok) expect(at20.code).toBe("AGE_FLOOR_NOT_MET");
+    // The derived age must not be persisted as a reading: the birthDate is
+    // stored and re-derived at Clock time on the next resolve.
+    expect(auth.getRecord("p_turns_21")?.priorReadings).toEqual([]);
+
+    clock.set(Date.UTC(2027, 0, 15));
+    const at21 = auth.assertAdult(evidence, "Alcohol venue", 21);
+    expect(at21.ok).toBe(true);
+    if (at21.ok) expect(at21.age).toBe(21);
+  });
+
   it("keeps the engine's own person id and stated age when the caller adds age evidence", () => {
     const clock = new SimClock(START_MS);
     const treasury = new TreasuryEngine({ clock });
