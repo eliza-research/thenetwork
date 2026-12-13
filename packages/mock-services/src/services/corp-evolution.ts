@@ -673,8 +673,8 @@ export async function handleCorpEvolutionRequest(
     const idem = beginCorpIdempotency(ctx, "corp_evolution", req, path, body);
     if (idem.hit) return idem.hit;
 
-    const memberAge = typeof body.memberAge === "number" ? body.memberAge : ADULT_AGE;
-    if (body.isMinor === true || memberAge < ADULT_AGE) {
+    const memberAge = body.memberAge === undefined ? ADULT_AGE : body.memberAge;
+    if (body.isMinor === true || typeof memberAge !== "number" || !Number.isFinite(memberAge) || memberAge < ADULT_AGE) {
       const reason = "Minor trajectories cannot be enrolled in the model-training flywheel.";
       st.blockedAttempts.push({ code: "MINOR_DATA_PROHIBITED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "MINOR_DATA_PROHIBITED", error: reason };
@@ -698,7 +698,7 @@ export async function handleCorpEvolutionRequest(
     }
     const key: CorpFlywheelKeyRecord = {
       keyId,
-      memberId: strField(body, "memberId", "adult_member"),
+      memberId: strField(body, "memberId").trim() || "adult_member",
       status: "active",
       createdAtMs: nowMs,
     };
@@ -714,7 +714,7 @@ export async function handleCorpEvolutionRequest(
 
   const shredMatch = /^\/flywheel\/keys\/([^/]+)\/shred$/.exec(sub);
   if (shredMatch && method === "POST") {
-    const keyId = decodeURIComponent(shredMatch[1]!);
+    const keyId = decodeURIComponent(shredMatch[1]!).trim();
     const key = st.flywheelKeys.get(keyId);
     if (!key) {
       return {
@@ -765,7 +765,7 @@ export async function handleCorpEvolutionRequest(
     const records = Array.isArray(body.records) ? (body.records as Array<Record<string, unknown>>) : [];
     const hasMinorRecord =
       minorRecordCount > 0 ||
-      records.some((r) => r && (r.isMinor === true || (typeof r.age === "number" && r.age < ADULT_AGE)));
+      records.some((r) => r && (r.isMinor === true || (r.age !== undefined && (typeof r.age !== "number" || !Number.isFinite(r.age) || r.age < ADULT_AGE))));
 
     if (hasMinorRecord) {
       const reason = "Clean-room DP-synthetic export strictly requires zero minor records.";
