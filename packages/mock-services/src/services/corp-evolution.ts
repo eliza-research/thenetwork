@@ -149,14 +149,14 @@ export function findTier2ProtectedPaths(changedPaths: readonly string[]): string
 
 export function summarizeCorpEvolutionState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.evolution;
-  return {
+  return structuredClone({
     clusters: [...st.clusters.values()],
     proposals: [...st.proposals.values()],
     canaries: [...st.canaries.values()],
     flywheelKeys: [...st.flywheelKeys.values()],
     flywheelExports: st.flywheelExports,
     blockedAttempts: st.blockedAttempts,
-  };
+  });
 }
 
 export async function handleCorpEvolutionRequest(
