@@ -31,8 +31,10 @@ export const SLOP_ASK_QUESTIONS: Record<string, string> = {
  * area; slop never prints it). Name and contact stay hidden until both say yes.
  */
 export function slopProbeText(ctx: { when: string; times?: boolean }, activity: string, attribute?: string, about?: string): string {
-  const who = about ? ` They're ${about.replace(/[.\s]+$/, "")}.` : "";
-  const also = attribute ? ` They're into ${attribute.replace(/[.\s]+$/, "")}.` : "";
+  const aboutText = about?.replace(/[.\s]+$/, "").trim();
+  const attributeText = attribute?.replace(/[.\s]+$/, "").trim();
+  const who = aboutText ? ` They're ${aboutText}.` : "";
+  const also = attributeText ? ` They're into ${attributeText}.` : "";
   return `There's someone I think you might like to go on a date with: ${activity.replace(/[.\s]+$/, "")}, ${ctx.when}.${who}${also} Want me to check if they're up for it? I'll only tell you who it is if you both say yes.${ctx.times ? " Tell me which time works, or no." : ""}`;
 }
 
