@@ -469,6 +469,8 @@ const CITY_TZ_LABEL: Record<string, string> = {
   la: "Los Angeles time",
   chicago: "Chicago time",
   miami: "Miami time",
+  UTC: "UTC",
+  "Etc/UTC": "UTC",
   "America/New_York": "New York time",
   "America/Los_Angeles": "Pacific time",
   "America/Chicago": "Central time",
