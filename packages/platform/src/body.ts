@@ -13,9 +13,19 @@ export async function readCapped(req: Pick<Request, "headers" | "body">, max: nu
   const reader = req.body.getReader();
   const parts: Uint8Array[] = [];
   let size = 0;
+  let chunks = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    // The byte cap never trips on empty chunks, so a stream of them is
+    // read without bound. More than max + 1 chunks cannot carry a body
+    // within the cap without empty-chunk padding (a cap-sized body in
+    // one-byte chunks is max chunks), so refuse past that count too.
+    chunks += 1;
+    if (chunks > max + 1) {
+      await reader.cancel().catch(() => {});
+      return "too_large";
+    }
     size += value.byteLength;
     if (size > max) {
       await reader.cancel().catch(() => {});
