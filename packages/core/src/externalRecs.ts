@@ -904,7 +904,7 @@ export function rankExternalRecs(
       const candHoodName = resolveRecNeighborhood(rec.city, rec);
       if (memberHood && candHoodName) {
         const minutes = estimateTravelMinutes(rec.city, memberHood.name, candHoodName);
-        const maxMin = Math.max(10, memberCtx.maxTravelMinutes ?? 45);
+        const maxMin = Math.max(10, Number.isFinite(memberCtx.maxTravelMinutes) ? memberCtx.maxTravelMinutes! : 45);
         proximity = minutes <= 10
           ? 1000
           : Math.max(0, Math.min(1000, Math.round(1000 * (1 - minutes / (maxMin * 1.5)))));
