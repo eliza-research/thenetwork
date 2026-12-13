@@ -147,6 +147,7 @@ export function findTier2ProtectedPaths(changedPaths: readonly string[]): string
   });
 }
 
+const flagTrue = (v: unknown): boolean => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
 export function summarizeCorpEvolutionState(state: MockSessionState): Record<string, unknown> {
   const st = state.corp.evolution;
   return {
@@ -802,13 +803,13 @@ export async function handleCorpEvolutionRequest(
       const kId = typeof rec?.keyId === "string" ? rec.keyId.trim() : "";
       const key = kId ? st.flywheelKeys.get(kId) : undefined;
       if (key?.status === "shredded") {
-        excludedShreddedKeyIds.push(kId);
+        if (!excludedShreddedKeyIds.includes(kId)) excludedShreddedKeyIds.push(kId);
         continue;
       }
       includedRecords.push(rec);
     }
 
-    if (body.failOnShredded === true && excludedShreddedKeyIds.length > 0) {
+    if (flagTrue(body.failOnShredded) && excludedShreddedKeyIds.length > 0) {
       const reason = `Export aborted because ${excludedShreddedKeyIds.length} record(s) reference crypto-shredded keys.`;
       st.blockedAttempts.push({ code: "KEY_CRYPTO_SHREDDED", reason, atMs: nowMs });
       const errBody = { ok: false, code: "KEY_CRYPTO_SHREDDED", excludedShreddedKeyIds, error: reason };
