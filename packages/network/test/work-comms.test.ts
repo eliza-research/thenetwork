@@ -501,6 +501,8 @@ describe("work-comms transports", () => {
     for (const text of [
       "I tutor a high school student twice a week, so evenings work best.",
       "I work in high school admissions and can meet after 5pm.",
+      "I am in high school admissions and can meet after 5pm.",
+      "I am in high school staff and can meet after 5pm.",
       "My daughter is 17 years old and I need a tutor for her.",
       "The 17 year old I mentor needs a math tutor.",
       "Note: no one under 18 may operate the forklift.",
@@ -513,6 +515,9 @@ describe("work-comms transports", () => {
       "I am 17 years old and want this job.",
       "I'm in high school and looking for work.",
       "I'm 16yo and in high school.",
+      "I'm a 16-year-old looking for work.",
+      "I am a 17-year-old senior looking for work.",
+      "I'm 16-year-old and looking for work.",
     ]) {
       expect(reply(text), text).toBe("underage");
     }
