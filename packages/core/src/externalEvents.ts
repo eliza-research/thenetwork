@@ -343,11 +343,13 @@ export function fenceExternalEventText(text: string, label = "external_event"): 
   return fenceUntrusted(text, label);
 }
 
+const NAME_HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev)\.?$/i;
+
 function extractFirstName(rawName: unknown): string {
   if (typeof rawName !== "string") return "";
-  const cleaned = rawName.trim();
-  if (!cleaned) return "";
-  return cleaned.split(/\s+/)[0] ?? "";
+  const parts = rawName.trim().split(/\s+/).filter(Boolean);
+  while (parts.length > 1 && NAME_HONORIFIC_RE.test(parts[0]!)) parts.shift();
+  return (parts[0] ?? "").replace(/,$/, "");
 }
 
 const DEFAULT_ADULT_CHECK_YEAR = 2026;
