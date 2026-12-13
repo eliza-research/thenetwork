@@ -167,4 +167,23 @@ describe("MultiSignalCircuitBreaker half-open probe lease", () => {
     expect(restored.snapshot().halfOpenProbeInFlight).toBe(false);
     expect(restored.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
   });
+
+  test("a released probe grant frees the lease at once, and a stale release does not", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = trippedBreaker(clock);
+
+    const first = breaker.canDispatch();
+    expect(first).toMatchObject({ allowed: true, state: "half_open" });
+    breaker.releaseProbe(first.probeGrant);
+    expect(breaker.snapshot().halfOpenProbeInFlight).toBe(false);
+
+    const second = breaker.canDispatch();
+    expect(second).toMatchObject({ allowed: true, state: "half_open" });
+    expect(second.probeGrant).not.toBe(first.probeGrant);
+
+    // Releasing the already-returned grant must not free the live lease.
+    breaker.releaseProbe(first.probeGrant);
+    expect(breaker.snapshot().halfOpenProbeInFlight).toBe(true);
+    expect(breaker.canDispatch().allowed).toBe(false);
+  });
 });
