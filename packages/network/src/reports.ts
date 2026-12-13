@@ -276,7 +276,8 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
     if (/^(?:nobody|no one) else (?:came|showed(?: up)?|turned up)$/i.test(statement)) return attendees.map(attendee => attendee.id);
     const [match] = statement.matchAll(ABSENCE_PHRASE);
     if (!match || !match.index || statement.slice(match.index + match[0].length).trim()) continue;
-    const subjects = statement.slice(0, match.index).trim().toLowerCase().split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i);
+    const subjects = statement.slice(0, match.index).trim().toLowerCase().split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i)   
+            .map(subject => subject.replace(/^both\s+/, "").replace(/\s+both$/, "").replace(/\s+(?:was|were|is|are)(?:\s+(?:a|an|the))?$/, ""));
     const ids = subjects.map(subject => {
       const names = attendees.filter(attendee => attendee.names.some(name => name.normalize("NFKC").trim().toLowerCase() === subject));
       return names.length === 1 ? names[0]!.id : undefined;
