@@ -71,11 +71,10 @@ export function bridgeSupplyDemandToCorporation(
   corp: Pick<AutonomousCorporation, "sponsorship" | "selfEvolution">,
   opts: SupplyDemandBridgeOptions = {},
 ): SupplyDemandBridgeResult {
-  const sponsorshipMinGapK = Math.max(1, Math.trunc(opts.sponsorshipMinGapK ?? DEFAULT_SPONSORSHIP_GAP_MIN_K));
-  const evolutionMinClusterK = Math.max(
-    minClusterWantK,
-    Math.trunc(opts.evolutionMinClusterK ?? DEFAULT_EVOLUTION_CLUSTER_MIN_K),
-  );
+  const boundedK = (value: number | undefined, fallback: number, min: number): number =>
+    Math.max(min, Math.trunc(value !== undefined && Number.isFinite(value) ? value : fallback));
+  const sponsorshipMinGapK = boundedK(opts.sponsorshipMinGapK, DEFAULT_SPONSORSHIP_GAP_MIN_K, 1);
+  const evolutionMinClusterK = boundedK(opts.evolutionMinClusterK, DEFAULT_EVOLUTION_CLUSTER_MIN_K, minClusterWantK);
   const category: SponsorCategory = opts.sponsorshipCategory ?? "SponsorAdultGeneral";
   const venueTier: SponsorVenueTier = opts.sponsorshipVenueTier ?? "VenueAdult18";
   const changedPaths = opts.defaultChangedPaths?.length
@@ -89,10 +88,9 @@ export function bridgeSupplyDemandToCorporation(
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
   for (const signal of supplyDemand) {
-    const unmatched = Math.max(0, Math.trunc(signal.unmatchedIntents));
-    const belowThreshold = Math.max(0, Math.trunc(signal.belowThresholdIntents));
-    const unmetGap = unmatched + belowThreshold;
-    const activeAdults = Math.max(0, Math.trunc(signal.activeAdults));
+    const count = (value: number): number => Number.isFinite(value) ? Math.max(0, value) : 0;
+    const unmetGap = Math.trunc(count(signal.unmatchedIntents) + count(signal.belowThresholdIntents));
+    const activeAdults = Math.trunc(count(signal.activeAdults));
 
     if (unmetGap >= sponsorshipMinGapK) {
       const cohortRes = corp.sponsorship.createCohortCard({
