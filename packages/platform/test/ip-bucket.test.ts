@@ -38,7 +38,10 @@ describe("ipBucket", () => {
     expect(ipBucket("2001:db8:1:2:3:4:198.51.100.2")).toBe("2001:db8:1:2::/64");
     expect(ipBucket("2001:db8:1:2::198.51.100.1")).toBe("2001:db8:1:2::/64");
     expect(ipBucket("2001:db8::1:2:3:198.51.100.1")).toBe("2001:db8:0:1::/64");
-    expect(ipBucket("64:ff9b::198.51.100.1")).toBe("64:ff9b:0:0::/64");
+    expect(ipBucket("64:ff9b::198.51.100.1")).toBe("198.51.100.1");
+    expect(ipBucket("64:ff9b::cb00:7105")).toBe("203.0.113.5");
+    expect(ipBucket("64:ff9b:0:0:0:0:c633:6401")).toBe("198.51.100.1");
+    expect(ipBucket("64:ff9b:1::198.51.100.1")).toBe("64:ff9b:1:0::/64");
     expect(ipBucket("2001:0DB8:0001:0002:abcd:ef01:2345:6789")).toBe("2001:db8:1:2::/64");
     expect(ipBucket("[2001:db8:1:2::1]")).toBe("2001:db8:1:2::/64");
     expect(ipBucket("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
