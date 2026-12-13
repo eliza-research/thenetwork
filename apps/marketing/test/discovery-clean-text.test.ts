@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseHnStories } from "../src/discovery.ts";
+import { parseHnStories, parseLumaEvents } from "../src/discovery.ts";
 
 describe("discovery cleanText entity decoding", () => {
   test("double-encoded entities decode once, not twice", () => {
@@ -28,5 +28,23 @@ describe("discovery cleanText entity decoding", () => {
       "NYC &lt;tag&gt; &amp; more",
       "NYC a < b & c",
     ]);
+  });
+});
+
+describe("discovery JSON-LD event types", () => {
+  const page = (obj: Record<string, unknown>) =>
+    `<html><head><script type="application/ld+json">${JSON.stringify(obj)}</script></head></html>`;
+  const titles = (obj: Record<string, unknown>) =>
+    parseLumaEvents(page(obj), "2026-12-14T00:00:00.000Z").map((lead) => lead.title);
+
+  test("array @type containing Event is read", () => {
+    expect(titles({ "@type": ["Event", "Thing"], name: "Array Event" })).toEqual(["Array Event"]);
+    expect(titles({ "@type": ["MusicEvent"], name: "Array Music" })).toEqual(["Array Music"]);
+  });
+
+  test("string @type still works and non-events are dropped", () => {
+    expect(titles({ "@type": "Event", name: "String Event" })).toEqual(["String Event"]);
+    expect(titles({ "@type": ["Thing"], name: "Thing Only" })).toEqual([]);
+    expect(titles({ "@type": [123, null], name: "Bad Types" })).toEqual([]);
   });
 });
