@@ -1151,6 +1151,6 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
     return decide("in_network", uIn, "in_network_above_floor");
   }
 
-  const emptyWaitHours = (input.emptyWaitDays ?? emptyIntentDefaultWaitDays) * 24;
+  const emptyWaitHours = (input.emptyWaitDays !== undefined && Number.isFinite(input.emptyWaitDays) && input.emptyWaitDays >= 0 ? input.emptyWaitDays : emptyIntentDefaultWaitDays) * 24;
   return decide("honest_wait", 0, waitHours >= emptyWaitHours ? "empty_intent_followup_ready" : "awaiting_supply");
 }
