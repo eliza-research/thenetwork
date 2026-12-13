@@ -38,14 +38,15 @@ export type FriendsInfo = FriendshipInfo;
 const FRIEND_GENDER: Readonly<Record<string, StatedGender>> = { woman: "GenderWoman", man: "GenderMan", nonbinary: "GenderNonbinary" };
 const FRIEND_OPENNESS: Readonly<Record<string, FriendOpenness>> = { women: "FriendsWithWomen", men: "FriendsWithMen", anyone: "FriendsWithAnyone" };
 function friendStatementOf(gender: string | undefined, openGender: string | undefined): FriendStatement {
-  return { friendGender: FRIEND_GENDER[gender ?? ""] ?? "GenderUnstated", friendOpenness: FRIEND_OPENNESS[openGender ?? ""] ?? friendOpennessUnanswered };
+  return { friendGender: FRIEND_GENDER[gender?.trim().toLowerCase() ?? ""] ?? "GenderUnstated", friendOpenness: FRIEND_OPENNESS[openGender?.trim().toLowerCase() ?? ""] ?? friendOpennessUnanswered };
 }
 
 export const VERIFY_PASS = "pass";
 export const verifyTag = (r: "passed" | "failed" | "pending" | "pass" | "fail") => (r === "passed" || r === "pass" ? "pass" : r === "failed" || r === "fail" ? "fail" : "pending");
 export function friendshipStaffVerified(tags: readonly string[]): boolean {
-  return tags.find(t => t.startsWith(FT.age)) === `${FT.age}${VERIFY_PASS}`
-    && tags.find(t => t.startsWith(FT.liveness)) === `${FT.liveness}${VERIFY_PASS}`;
+  const canonical = tags.map(t => t.trim().toLowerCase());
+  return canonical.find(t => t.startsWith(FT.age)) === `${FT.age}${VERIFY_PASS}`
+    && canonical.find(t => t.startsWith(FT.liveness)) === `${FT.liveness}${VERIFY_PASS}`;
 }
 export const friendsStaffVerified = friendshipStaffVerified;
 
@@ -67,7 +68,8 @@ function facetsBy(w: World): Map<MemberId, Facet[]> {
 function standingFromTags(tags: readonly string[], statedAt: number): StandingAvailability[] {
   const out: StandingAvailability[] = [];
   for (const t of tags) {
-    const raw = t.startsWith(FTT.free) ? t.slice(FTT.free.length) : t.startsWith(FT.free) ? t.slice(FT.free.length) : undefined;
+    const tag = t.trim().toLowerCase();
+    const raw = tag.startsWith(FTT.free) ? tag.slice(FTT.free.length) : tag.startsWith(FT.free) ? tag.slice(FT.free.length) : undefined;
     if (raw === undefined) continue;
     const s = SLOT_TIME[raw as FriendshipSlot];
     if (s) out.push({ byDay: [s.day], startHour: s.hour, endHour: s.hour + 3, source: "onboarding", statedAt });
@@ -91,14 +93,14 @@ export function friendshipInfo(w: World): Map<MemberId, FriendshipInfo> {
     const home = hoodForCity(city, homeP?.areas[0]);
     const often = pres.flatMap(p => (p === homeP ? p.areas.slice(1) : p.areas)).map(a => hoodForCity(city, a)).filter((x): x is Neighborhood => !!x);
     const val = (k: keyof typeof FT) =>
-      ts.find(t => t.startsWith(FTT[k]))?.slice(FTT[k].length) ?? ts.find(t => t.startsWith(FT[k]))?.slice(FT[k].length);
+      (ts.find(t => t.startsWith(FTT[k]))?.slice(FTT[k].length) ?? ts.find(t => t.startsWith(FT[k]))?.slice(FT[k].length))?.trim().toLowerCase();
     const matchVal = (k: keyof typeof FT) =>
-      matchableTs.find(t => t.startsWith(FTT[k]))?.slice(FTT[k].length) ?? matchableTs.find(t => t.startsWith(FT[k]))?.slice(FT[k].length);
+      (matchableTs.find(t => t.startsWith(FTT[k]))?.slice(FTT[k].length) ?? matchableTs.find(t => t.startsWith(FT[k]))?.slice(FT[k].length))?.trim().toLowerCase();
     const tol = Number(val("maxTravel"));
     m.set(id, {
       city, home, often, tolerance: Number.isFinite(tol) && tol > 0 ? tol : DEFAULT_TOLERANCE,
       verified: friendshipStaffVerified(ts),
-      safetyCue: ts.some(t => t.startsWith(FT.safety)) && !ts.includes(FT.reviewCleared),
+      safetyCue: ts.some(t => t.trim().toLowerCase().startsWith(FT.safety)) && !ts.some(t => t.trim().toLowerCase() === FT.reviewCleared),
       groupPref: val("groupPref"), energy: val("energy"), lifeStage: matchVal("lifeStage"),
       friend: friendStatementOf(val("gender"), val("openGender")),
       standing: fs.flatMap(f => standingFromTags(f.tags, f.observedAt ?? f.validFrom ?? mi.m.joinedAt)),
