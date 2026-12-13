@@ -436,7 +436,7 @@ export async function handleSocialRequest(
 
   const dmReqActionMatch = /^\/dm_requests\/([^/]+)\/(accept|ignore|block)$/.exec(subPath);
   if (req.method === "POST" && dmReqActionMatch) {
-    const reqId = decodeURIComponent(dmReqActionMatch[1]!);
+    const reqId = decodeURIComponent(dmReqActionMatch[1]!).trim();
     const verb = dmReqActionMatch[2] as "accept" | "ignore" | "block";
     const dmReq = ctx.state.socialDmRequests.get(reqId);
     if (!dmReq || dmReq.platform !== platform) {
@@ -518,7 +518,7 @@ export async function handleSocialRequest(
       };
     }
     if (req.method === "GET" && /^\/2\/tweets\/[^/]+$/.test(subPath) && subPath !== "/2/tweets/search") {
-      const id = subPath.slice("/2/tweets/".length);
+      const id = decodeURIComponent(subPath.slice("/2/tweets/".length)).trim();
       const post = ctx.state.socialPosts.get(id);
       if (!post || post.platform !== "x") {
         return { service: "x", response: jsonResponse({ errors: [{ title: "Not Found Error", detail: `Could not find tweet ${id}` }] }, 404, rateHeaders), rateLimit: rateMeta };
