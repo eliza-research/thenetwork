@@ -307,6 +307,7 @@ const EVE_UTC_HOUR_BY_TZ: Record<string, number> = {
 };
 
 export function publicEvents(snap: Pick<WorldSnapshot, "now" | "members" | "facets">, perWeek: number): SimEvent[] {
+  const per = Number.isFinite(perWeek) ? Math.max(0, Math.floor(perWeek)) : 0;
   const events: SimEvent[] = [];
   for (const city of CITY_IDS) {
     const ids = new Set(snap.members.filter(m => m.homeCity === city && m.age >= 18).map(m => m.id));
@@ -316,8 +317,8 @@ export function publicEvents(snap: Pick<WorldSnapshot, "now" | "members" | "face
     const tags = [...counts.entries()].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
     const week = Math.floor(snap.now / (7 * DAY));
     const eveHour = EVE_UTC_HOUR_BY_TZ[CITY_TZ[city]] ?? 23;
-    for (let w = 0; w < 2; w++) for (let k = 0; k < perWeek; k++) {
-      const tag = tags[(k + (week + w) * perWeek) % Math.max(1, tags.length)];
+    for (let w = 0; w < 2; w++) for (let k = 0; k < per; k++) {
+      const tag = tags[(k + (week + w) * per) % Math.max(1, tags.length)];
       if (!tag) continue;
       const start = (week + w) * 7 * DAY + ((k % 6) + 1) * DAY + eveHour * HOUR; // ~7pm local
       if (start < snap.now) continue;
