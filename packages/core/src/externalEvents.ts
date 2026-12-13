@@ -950,7 +950,7 @@ export function normalizeMeetupRsvpPoll(
       platform: "meetup",
       source: "official_api",
       eventExternalId,
-      guestExternalId: String(member.id ?? node.id ?? ""),
+      guestExternalId: [member.id, node.id].map(v => typeof v === "string" || typeof v === "number" ? String(v).trim() : "").find(Boolean) ?? "",
       firstName: extractFirstName(member.name),
       status: mapMeetupRsvpStatus(node.status),
       confirmedAdult18Plus,
