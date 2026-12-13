@@ -101,6 +101,11 @@ const POSITIVE_INTENT_RE =
   /\b(?:sounds\s+(?:great|good|interesting|awesome|cool|fun)|let'?s\s+(?:chat|talk|connect|do\s+it|meet)|love\s+to|happy\s+to|count\s+me\s+in|send\s+(?:me\s+)?(?:the\s+)?(?:link|details|invite)|sign\s+me\s+up|open\s+to\s+(?:chatting|hearing|connecting|meeting)|yes\b|i(?:'m|\s+am)\s+(?:in|down|interested)|can\s+we\s+talk|tell\s+me\s+more)\b/i;
 const READY_TO_JOIN_RE =
   /\b(?:send\s+(?:me\s+)?(?:the\s+)?link|sign\s+me\s+up|where\s+do\s+i\s+join|count\s+me\s+in|i(?:'m|\s+am)\s+(?:in|down)|ready\s+to\s+join|let'?s\s+do\s+it)\b/i;
+// The same join phrases under an explicit negation ("don't sign me up",
+// "not ready to join", "never count me in") are refusals, not readiness;
+// READY_TO_JOIN_RE alone matches the bare phrase inside them.
+const NEGATED_JOIN_RE =
+  /\b(?:(?:do\s+not|don['’]?t|never)\s+(?:ever\s+)?(?:sign\s+me\s+up|count\s+me\s+in|send\s+(?:me\s+)?(?:the\s+)?link)|let['’]?s\s+not\s+do\s+it|not\s+(?:quite\s+|really\s+)?ready\s+to\s+join)\b/i;
 
 const SKEPTICAL_OBJECTION_KEYS = new Set<SocialObjectionKey>([
   "are_you_ai",
@@ -401,7 +406,9 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
   }
 
   const bareNo = cleanedText.length > 0 && isBareNoText(cleanedText);
-  const refusalDecline = cleanedText.length > 0 && isSoftDeclineText(cleanedText);
+  const refusalDecline =
+    cleanedText.length > 0 &&
+    (isSoftDeclineText(cleanedText) || NEGATED_JOIN_RE.test(cleanedText));
   if (refusalDecline || bareNo) {
     return makeClassification("soft_decline", cleanedText, refusalDecline ? "soft_decline_refusal" : "soft_decline_bare_no", {
       isRefusalDecline: refusalDecline,
