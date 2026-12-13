@@ -16,6 +16,12 @@ test("more trailing clause forms are not must-have skills", () => {
   }
 });
 
+test("reviewer-flagged trailing clause forms are not must-have skills", () => {
+  for (const tail of ["fertility benefits", "fertility benefit", "family-forming coverage", "family-forming reimbursement", "surrogacy benefits", "family building benefits"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+});
+
 test("adjacent real skills survive", () => {
   expect(post("fertility counseling").must).toEqual([...onlySql, { skill: "fertility_counseling", level: 2 }]);
   expect(post("family services").must).toEqual([...onlySql, { skill: "family_services", level: 2 }]);
