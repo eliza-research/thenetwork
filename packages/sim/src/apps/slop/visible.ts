@@ -25,7 +25,26 @@ export interface VisibleProfile {
 /** Defaults a matcher may assume for a field the agent has not learned yet (documented in the doc). */
 export const UNKNOWN_DEFAULTS = { ageSpread: 7, maxMiles: 25 };
 
-const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
+const tagNumber = (v: string | undefined): number | undefined => {
+  if (v === undefined || v.trim() === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
+const positiveTagNumber = (v: string | undefined): number | undefined => {
+  const n = tagNumber(v);
+  return n !== undefined && n > 0 ? n : undefined;
+};
+const parseAgeRange = (age: string | undefined): [number, number] | undefined => {
+  if (!age) return undefined;
+  const parts = age.split("-");
+  if (parts.length !== 2) return undefined;
+  const lo = tagNumber(parts[0]), hi = tagNumber(parts[1]);
+  return lo !== undefined && hi !== undefined && lo > 0 && hi >= lo ? [lo, hi] : undefined;
+};
+const traitVector = (tags: readonly string[]): number[] | undefined => {
+  const values = tags.map(t => (t.includes("=") ? tagNumber(t.slice(t.indexOf("=") + 1)) : undefined));
+  return values.every((v): v is number => v !== undefined) ? values : undefined;
+};
 
 export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> {
   const byMember = new Map<MemberId, Facet[]>();
@@ -37,9 +56,11 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
     const zip = has("slop:zip:")[0] ?? "";
     const age = has("romance:age:")[0];
     const sc = has("slop:scope:")[0];
+    const radiusMiles = sc?.startsWith("radius:") ? positiveTagNumber(sc.slice(7)) : undefined;
     const scope: LocationScope | undefined = !sc ? undefined : sc === "city" ? { mode: "city" }
-      : sc.startsWith("radius:") ? { mode: "radius", zip, miles: Number(sc.slice(7)) }
-      : { mode: "multi_city", cities: sc.slice(6).split(",") as SlopCity[] };
+      : sc.startsWith("radius:") ? (radiusMiles !== undefined ? { mode: "radius", zip, miles: radiusMiles } : undefined)
+      : sc.startsWith("multi:") ? { mode: "multi_city", cities: [...new Set(sc.slice(6).split(",").map(c => c.trim().toLowerCase()).filter(Boolean))] as SlopCity[] }
+      : undefined;
     const values: Record<string, string> = {};
     for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) {
       const v = has(`slop:${k}:`)[0];
@@ -52,14 +73,14 @@ export function visibleProfiles(s: SlopSnapshot): Map<MemberId, VisibleProfile> 
       homeZip: zip, homeCity: (zipInfo.get(zip)?.city ?? m.homeCity) as SlopCity,
       matchGender: has("romance:is:")[0] as MatchGender | undefined, seeks: has("romance:seeks:") as MatchGender[],
       dating: datingStatementOf(datingFactsOf(tags.map(x => x.t))),
-      ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,
-      scope, maxMiles: has("slop:max_miles:")[0] ? Number(has("slop:max_miles:")[0]) : undefined,
+      ageRange: parseAgeRange(age),
+      scope, maxMiles: positiveTagNumber(has("slop:max_miles:")[0]),
       goal: has("slop:goal:")[0] as Goal | undefined, values,
       dealbreakers: has("slop:dealbreaker:") as Dealbreaker[],
       interests: interestFacets.map(f => f.tags[0]!), shareableInterests: interestFacets.filter(f => f.scope === "shareable").map(f => f.tags[0]!),
       activities: has("slop:activity:") as DateActivity[], usuallyFree: has("slop:free:") as Slot[],
-      wantsTraits: wants.length === TASTE_DIMS.length ? wants.map(num) : undefined,
-      selfTraits: self.length === TASTE_DIMS.length ? self.map(num) : undefined,
+      wantsTraits: wants.length === TASTE_DIMS.length ? traitVector(wants) : undefined,
+      selfTraits: self.length === TASTE_DIMS.length ? traitVector(self) : undefined,
       safetySignals: tags.filter(x => x.t.startsWith("safety:")).map(x => x.t),
       visiting: s.presence.filter(p => p.memberId === m.id && p.type === "temporary" && (p.from ?? 0) <= s.now && s.now < (p.to ?? Infinity)).map(p => p.city as unknown as SlopCity),
     });
