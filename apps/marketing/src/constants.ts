@@ -1340,6 +1340,13 @@ export const MARKETING_EMAIL_TEMPLATES: Record<EmailTemplateId, AutomatedEmailTe
   },
 };
 
+for (const template of Object.values(MARKETING_EMAIL_TEMPLATES)) {
+  Object.freeze(template.requiredVariables);
+  Object.freeze(template.legalGuardrails);
+  Object.freeze(template);
+}
+Object.freeze(MARKETING_EMAIL_TEMPLATES);
+
 export function renderMarketingEmailTemplate(
   templateId: EmailTemplateId,
   variables: Record<string, string>,
