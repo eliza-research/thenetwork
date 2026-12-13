@@ -186,8 +186,10 @@ export function formatBackupVenuePivot(
   const p = cleanPhrase(primaryVenue);
   const b = cleanPhrase(backupVenue);
   const why = reason === "full" ? "is full" : "is closed";
-  const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
-  const landmark = opts.landmark ? ` Meet ${cleanPhrase(opts.landmark)}.` : "";
+  const address = opts.address ? cleanPhrase(opts.address) : "";
+  const addr = address ? ` (${address})` : "";
+  const landmarkText = opts.landmark ? cleanPhrase(opts.landmark) : "";
+  const landmark = landmarkText ? ` Meet ${landmarkText}.` : "";
   return clampSms(
     `Quick pivot: ${p} ${why}, so let's meet at ${b}${addr} instead.${landmark} Reply if your plans change.`,
     `Quick pivot: ${p} ${why}, so let's meet at ${b} instead. Reply if your plans change.`
