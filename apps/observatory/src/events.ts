@@ -23,7 +23,23 @@ export interface EventRow {
 }
 
 /** Network log kinds stored as events (packages/network ctx.log). "learned" and "feedback" hold member facts or words: never stored. */
-export const NETWORK_EVENT_KINDS: ReadonlySet<string> = new Set([
+class ImmutableNetworkEventKinds extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("NETWORK_EVENT_KINDS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("NETWORK_EVENT_KINDS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("NETWORK_EVENT_KINDS is immutable");
+  }
+}
+
+export const NETWORK_EVENT_KINDS: ReadonlySet<string> = new ImmutableNetworkEventKinds([
   "review_queued", "review_decision", "review_expired", "review_invalidated", "review_refused", "review_mode", "matching_switch",
   "review_judgment", "review_exception", "review_stopped", "photo_review_expired", "relay_classifier_failed",
   "probe_started", "probe_sent", "probe_answer", "probe_unclear", "probe_replaced", "probe_closed", "proposal_skipped", "opportunity_closed", "venue",
