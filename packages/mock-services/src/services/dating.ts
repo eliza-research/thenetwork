@@ -294,11 +294,11 @@ export async function handleDatingRequest(
   if (likeMatch && method === "POST") {
     const body = await parseJsonBody(req);
     const profileId = likeMatch[1]
-      ? decodeURIComponent(likeMatch[1])
-      : strField(body, "profileId", "") || strField(body, "id", "");
-    const direction = strField(body, "direction", "like").toLowerCase();
-    const promptId = strField(body, "promptId", "") || undefined;
-    const comment = strField(body, "comment", "") || undefined;
+      ? decodeURIComponent(likeMatch[1]).trim()
+      : strField(body, "profileId", "").trim() || strField(body, "id", "").trim();
+    const direction = strField(body, "direction", "like").trim().toLowerCase();
+    const promptId = strField(body, "promptId", "").trim() || undefined;
+    const comment = strField(body, "comment", "").trim() || undefined;
 
     const profile = l2.datingProfiles.get(profileId);
     if (!profile || profile.app !== app) {
@@ -435,7 +435,7 @@ export async function handleDatingRequest(
 
   if (subPath === "match" && method === "POST") {
     const body = await parseJsonBody(req);
-    const profileId = strField(body, "profileId", "");
+    const profileId = strField(body, "profileId", "").trim();
     const profile = l2.datingProfiles.get(profileId);
     if (!profile || profile.app !== app) {
       return {
@@ -463,7 +463,7 @@ export async function handleDatingRequest(
 
   const msgMatch = /^matches\/([^/]+)\/messages$/.exec(subPath);
   if (msgMatch) {
-    const matchId = decodeURIComponent(msgMatch[1]!);
+    const matchId = decodeURIComponent(msgMatch[1]!).trim();
     const match = l2.datingMatches.get(matchId);
     if (!match || match.app !== app) {
       return {
@@ -557,7 +557,7 @@ export async function handleDatingRequest(
 
   const modMatch = /^matches\/([^/]+)\/(unmatch|report)$/.exec(subPath);
   if (modMatch && method === "POST") {
-    const matchId = decodeURIComponent(modMatch[1]!);
+    const matchId = decodeURIComponent(modMatch[1]!).trim();
     const action = modMatch[2]!;
     const match = l2.datingMatches.get(matchId);
     if (!match || match.app !== app) {
