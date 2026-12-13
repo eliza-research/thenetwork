@@ -51,6 +51,7 @@ const REPORT_SAFETY_HINT = " If you're ever in danger, call 911 first.";
 
 /** Every member-facing text for one app. No text asks a member to reply "cancel" (a bare CANCEL is STOP). */
 export function copyFor(b: CopyBrand, defaultCity?: CityId) {
+  b = { agent: b.agent.trim() || "the Network's agent", name: b.name.trim() || "the Network" };
   const tzLabel = (city?: CityId) => cityTzLabel(city ?? defaultCity);
   const cancelDateLabel = (city?: CityId) => (city ?? defaultCity) ? cityTzLabel(city ?? defaultCity) : "local";
   const resolveTzLabel = (cityOrLabel?: CityId | string) => {
