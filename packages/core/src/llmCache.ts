@@ -77,11 +77,13 @@ const DEFAULT_TTL_MS = 15 * 60_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export function defaultLLMCacheKey(messages: readonly ChatMessage[], opts?: ChatOptions): string {
+  const numKey = (v: number | undefined): number | string | null =>
+    v === undefined ? null : Number.isFinite(v) ? v : String(v);
   const payload = JSON.stringify([
     messages.map(m => [m.role, m.content]),
     opts?.json === true,
-    opts?.maxTokens ?? null,
-    opts?.temperature ?? null,
+    numKey(opts?.maxTokens),
+    numKey(opts?.temperature),
     opts?.reasoningEffort ?? null,
     opts?.promptCacheKey ?? null,
     // fallback permission changes the answer, so it is part of the key
