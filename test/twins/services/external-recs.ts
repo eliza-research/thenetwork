@@ -5,6 +5,7 @@ import {
   greenhouseJob,
   leverPosting,
 } from "../../../packages/mock-services/src/services/jobs-wire.ts";
+import { rentAHumanListPage, rentAHumanRestList } from "../../../packages/mock-services/src/services/rentahuman.ts";
 import {
   createTwinServer,
   jsonResponse,
@@ -970,22 +971,16 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : "";
         const args = rpc.params?.arguments ?? {};
         if (toolName === "list_bounties") {
-          const cityFilter = normalizeCityKey(typeof args.city === "string" ? args.city : "");
-          const keywords = typeof args.keywords === "string" ? args.keywords.trim().toLowerCase() : "";
-          const limit = Math.max(1, Math.min(25, typeof args.limit === "number" ? args.limit : 15));
-          const all = [...st.rentahumanBounties.values()].filter((b) => !cityFilter || b.city === cityFilter);
-          const matched = keywords
-            ? all.filter((b) => `${b.title} ${b.summary} ${b.description} ${b.location}`.toLowerCase().includes(keywords))
-            : all;
-          const bounties = (matched.length > 0 ? matched : all).slice(0, limit);
+          const limit = Math.min(25, typeof args.limit === "number" ? args.limit : 15);
+          const payload = rentAHumanListPage(st.rentahumanBounties.values(), { ...args, limit });
           return jsonResponse(
             {
               jsonrpc: "2.0",
               id: rpcId,
               result: {
-                bounties,
-                structuredContent: { bounties, total: bounties.length },
-                content: [{ type: "text", text: JSON.stringify({ bounties, total: bounties.length }) }],
+                bounties: payload.bounties,
+                structuredContent: payload,
+                content: [{ type: "text", text: JSON.stringify(payload) }],
               },
             },
             200,
@@ -1171,9 +1166,7 @@ export async function createExternalRecsTwin(opts: ExternalRecsTwinOptions = {})
         req.method === "GET" &&
         (url.pathname === "/ops/rentahuman/bounties" || url.pathname === "/ops/rentahuman/api/bounties")
       ) {
-        const cityFilter = normalizeCityKey(url.searchParams.get("city") ?? "");
-        const bounties = [...st.rentahumanBounties.values()].filter((b) => !cityFilter || b.city === cityFilter);
-        return jsonResponse({ bounties, total: bounties.length });
+        return rentAHumanRestList(req, url, () => st.rentahumanBounties.values()).response;
       }
 
       if (
