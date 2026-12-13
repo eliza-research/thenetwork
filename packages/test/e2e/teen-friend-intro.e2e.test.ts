@@ -155,7 +155,8 @@ describe.skipIf(!pgAvailable)("spec/friendIntroAge.md and spec/teenIntroSwitch.m
     expect((await st.staff("/apps/ntwrk/matching", { on: false })).status).toBe(200);
     for (const [phone, name, birthday] of [[firstPhone, "Lena", "2010-03-15"], [secondPhone, "Rhea", "2009-06-01"]] as const) {
       expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
-      expect((await birthdateJoin("ntwrk", phone, name, birthday, { homeCity: "nyc" })).status).toBe(200);
+      const joined = await birthdateJoin("ntwrk", phone, name, birthday, { homeCity: "nyc" });
+      expect(joined.status, JSON.stringify({ error: joined.body.error, code: joined.body.code })).toBe(200);
       await signedTurn("ntwrk", phone, `signed-ntwrk-teen-area-${name}`, "Weekends mostly, I'm around Greenpoint. I like climbing and board games.");
       await signedTurn("ntwrk", phone, `signed-ntwrk-teen-size-${name}`, "One-on-one is good.");
     }
