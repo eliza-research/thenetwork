@@ -40,6 +40,7 @@ export const SUPPORTED_CITIES = [
   "austin",
   "london",
 ] as const;
+Object.freeze(SUPPORTED_CITIES);
 
 export type SupportedCity = (typeof SUPPORTED_CITIES)[number];
 export type CityId = string;
@@ -176,6 +177,8 @@ export const CITY_CONFIGS: Readonly<Record<SupportedCity, CityLaunchConfig>> = {
   austin: withLaunchStatus(requireCityPack("austin")),
   london: withLaunchStatus(requireCityPack("london")),
 };
+for (const config of Object.values(CITY_CONFIGS)) Object.freeze(config);
+Object.freeze(CITY_CONFIGS);
 
 export function isSupportedCity(city: string): city is SupportedCity {
   const normalized = city.trim().toLowerCase();
