@@ -78,25 +78,25 @@ const WORK_CHANNEL_TO_DB: Record<WorkIntroChannelValue, PersistedWorkIntroChanne
 };
 
 export function venueStatusToDb(status: VenueStatus): string {
-  return STATUS_TO_DB[status] ?? "active";
+  return STATUS_TO_DB[String(status).trim().toLowerCase() as VenueStatus] ?? "active";
 }
 
 export function venueStatusFromDb(raw: unknown): VenueStatus {
-  const key = String(raw ?? "active");
+  const key = String(raw ?? "active").trim().toLowerCase();
   return STATUS_FROM_DB[key] ?? "active";
 }
 
 export function noiseLevelToDb(noise: NoiseLevel): string {
-  return NOISE_TO_DB[noise] ?? "conversational";
+  return NOISE_TO_DB[String(noise).trim().toLowerCase() as NoiseLevel] ?? "conversational";
 }
 
 export function noiseLevelFromDb(raw: unknown): NoiseLevel {
-  const key = String(raw ?? "conversational");
+  const key = String(raw ?? "conversational").trim().toLowerCase();
   return NOISE_FROM_DB[key] ?? "conversational";
 }
 
 export function workIntroChannelToDb(channel: WorkIntroChannelValue): PersistedWorkIntroChannel {
-  return WORK_CHANNEL_TO_DB[channel];
+  return WORK_CHANNEL_TO_DB[String(channel).trim() as WorkIntroChannelValue];
 }
 
 async function withApp<T>(pool: SQL, appId: AppId, fn: (tx: SQL) => Promise<T>): Promise<T> {
@@ -246,10 +246,12 @@ function computeDefaultGroupScore(v: VenueRecord): number {
 }
 
 export function venueProviderIds(venue: VenueRecord): Pick<VenueRecord, "googlePlaceId" | "yelpId"> {
-  const legacyId = venue.googlePlaceId || venue.yelpId ? undefined : venue.externalPlaceId;
+  const googlePlaceId = venue.googlePlaceId?.trim() || undefined;
+  const yelpId = venue.yelpId?.trim() || undefined;
+  const legacyId = googlePlaceId || yelpId ? undefined : venue.externalPlaceId?.trim() || undefined;
   return {
-    googlePlaceId: venue.googlePlaceId ?? (venue.source === "google_places" || venue.source === "places_api" ? legacyId : undefined),
-    yelpId: venue.yelpId ?? (venue.source === "listing" ? legacyId : undefined),
+    googlePlaceId: googlePlaceId ?? (venue.source === "google_places" || venue.source === "places_api" ? legacyId : undefined),
+    yelpId: yelpId ?? (venue.source === "listing" ? legacyId : undefined),
   };
 }
 
