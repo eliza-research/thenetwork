@@ -329,6 +329,27 @@ describe.skipIf(!pgAvailable)("monthly gathering match authority hardening (Post
       pausedStoredState,
     ))).toBe(false);
 
+    await sql`insert into network.network_state (id, version, state)
+      values ('ntwrk:sf', 1, '{"members": null}'::jsonb)
+      on conflict (id) do update set state = excluded.state`;
+    try {
+      await directTx(async tx => {
+        const accounts = service.accountsFor(tx);
+        expect(await currentGatheringRepeatSources(tx, accounts, app, clock.now())).toEqual([validEpoch]);
+        expect(await currentGatheringRepeatSources(tx, accounts, app, clock.now(), baselineState)).toEqual([validEpoch]);
+        expect(await gatheringMatchSourceCurrent(tx, accounts, app, validEpoch, clock.now(), {
+          memberId: ari.memberId,
+          e164: ari.e164,
+        })).toBe(true);
+        expect(await gatheringMatchSourceCurrent(tx, accounts, app, validEpoch, clock.now(), {
+          memberId: ari.memberId,
+          e164: ari.e164,
+        }, baselineState)).toBe(true);
+      });
+    } finally {
+      await sql`delete from network.network_state where id = 'ntwrk:sf'`;
+    }
+
     await sql`update network.network_state set state = '{"members": null}'::jsonb where app_id = 'ntwrk' and id = 'ntwrk:nyc'`;
     try {
       await directTx(async tx => {
