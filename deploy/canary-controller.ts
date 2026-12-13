@@ -163,13 +163,13 @@ export function evaluateWindowBreaches(
   thresholds: CanaryThresholds = DEFAULT_CANARY_THRESHOLDS,
 ): string[] {
   const breaches: string[] = [];
-const unreadable = (value: number | undefined, threshold: number) => !Number.isFinite(threshold) || threshold < 0 || (value !== undefined && (!Number.isFinite(value) || value < 0));
-if (unreadable(metrics.error5xxRate, thresholds.maxError5xxRate)) breaches.push("unreadable_error_rate");
-if (unreadable(metrics.p95LatencyMs, thresholds.maxP95LatencyMs)) breaches.push("unreadable_p95_latency");
-if (unreadable(metrics.leakGuardAnomalies, thresholds.maxLeakGuardAnomalies)) breaches.push("unreadable_leak_guard_refusals");
-if (unreadable(metrics.stopRate, thresholds.maxStopRate)) breaches.push("unreadable_stop_violations");
-if (unreadable(metrics.heldForStaffRate, thresholds.maxHeldForStaffRate)) breaches.push("unreadable_held_outbound");
-if (unreadable(metrics.http429Rate, thresholds.maxHttp429Rate)) breaches.push("unreadable_http_429_rate");
+const unreadable = (value: number | undefined, threshold: number) => !Number.isFinite(threshold) || threshold < 0 || (value === undefined || (!Number.isFinite(value) || value < 0));
+  if (unreadable(metrics.error5xxRate, thresholds.maxError5xxRate)) breaches.push("unreadable_error_rate");
+  if (unreadable(metrics.p95LatencyMs, thresholds.maxP95LatencyMs)) breaches.push("unreadable_p95_latency");
+  if (unreadable(metrics.leakGuardAnomalies, thresholds.maxLeakGuardAnomalies)) breaches.push("unreadable_leak_guard_refusals");
+  if (unreadable(metrics.stopRate, thresholds.maxStopRate)) breaches.push("unreadable_stop_violations");
+  if (unreadable(metrics.heldForStaffRate, thresholds.maxHeldForStaffRate)) breaches.push("unreadable_held_outbound");
+  if (unreadable(metrics.http429Rate ?? 0, thresholds.maxHttp429Rate)) breaches.push("unreadable_http_429_rate");
   if (metrics.error5xxRate > thresholds.maxError5xxRate) {
     breaches.push(`5xx_rate=${metrics.error5xxRate}>${thresholds.maxError5xxRate}`);
   }
