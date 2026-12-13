@@ -36,6 +36,19 @@ const SENSITIVE_KEYS = new Set([
   "birth_date",
   "birthdate",
   "ssn",
+  "authtoken",
+  "auth_token",
+  "sessiontoken",
+  "session_token",
+  "bearertoken",
+  "bearer_token",
+  "passwordhash",
+  "password_hash",
+  "otp",
+  "otpcode",
+  "otp_code",
+  "verificationcode",
+  "verification_code",
 ]);
 
 const STATUS_SEVERITY: Record<TrajectoryStatus, number> = {
