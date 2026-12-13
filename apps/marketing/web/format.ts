@@ -9,10 +9,13 @@ export function formatMicrosUsd(micros: number | undefined | null): string {
 }
 
 export function formatDurationMs(ms: number | null | undefined): string | undefined {
-  if (ms === null || ms === undefined || !Number.isFinite(ms)) return undefined;
-  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`;
-  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
-  if (ms < 86_400_000) return `${(ms / 3_600_000).toFixed(1)}h`;
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = (ms / 3_600_000).toFixed(1);
+  if (Number(hours) < 24) return `${hours}h`;
   return `${(ms / 86_400_000).toFixed(1)}d`;
 }
 
