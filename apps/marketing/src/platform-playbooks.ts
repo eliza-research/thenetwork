@@ -51,6 +51,8 @@ export const EXTENDED_OUTREACH_PLATFORMS = [
   "github",
 ] as const;
 
+Object.freeze(EXTENDED_OUTREACH_PLATFORMS);
+
 export type OutreachPlaybookPlatform = (typeof EXTENDED_OUTREACH_PLATFORMS)[number];
 
 export type PlatformCategory = "social" | "dating" | "events";
@@ -320,6 +322,9 @@ export const PLATFORM_PLAYBOOKS: Readonly<Record<OutreachPlaybookPlatform, Platf
     valueFirstRule: "Proof-of-work maintainer note referencing a specific repo or PR; upfront anti-recruiter disarm; zero spam.",
   },
 };
+
+for (const playbook of Object.values(PLATFORM_PLAYBOOKS)) Object.freeze(playbook);
+Object.freeze(PLATFORM_PLAYBOOKS);
 
 export function getPlatformPlaybook(platform: OutreachPlaybookPlatform): PlatformPlaybookSpec {
   return PLATFORM_PLAYBOOKS[platform];
