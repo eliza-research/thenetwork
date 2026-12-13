@@ -14,11 +14,13 @@ export class InvitationUnavailable extends Error {
 }
 
 export function memberInvitationHash(key: string, app: AppId, token: string): string | undefined {
+  if (!key?.trim()) return;
   if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) return;
   return keyedHash(key, `member_invitation:${app}:${token}`);
 }
 
 export function newMemberInvitation(key: string, app: AppId): { token: string; tokenHash: string } {
+  if (!key?.trim()) throw new Error("member invitation key must be non-empty");
   const token = randomBytes(32).toString("base64url");
   return { token, tokenHash: keyedHash(key, `member_invitation:${app}:${token}`) };
 }
