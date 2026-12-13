@@ -31,7 +31,7 @@ export interface QuietWindow {
   endHour: number;
 }
 
-export const DEFAULT_QUIET: QuietWindow = { startHour: 21, endHour: 9 };
+export const DEFAULT_QUIET: QuietWindow = Object.freeze({ startHour: 21, endHour: 9 });
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 function fmt(tz: string): Intl.DateTimeFormat {
@@ -81,11 +81,11 @@ export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_Q
   return openAt;
 }
 
-export const CITY_TZ: Record<string, string> = {
+export const CITY_TZ: Record<string, string> = Object.freeze({
   ...CORE_CITY_TZ,
   chicago: "America/Chicago",
   miami: "America/New_York",
-};
+});
 
 /** True if `tz` is an IANA zone this runtime understands. Never throws. */
 export function isValidTimeZone(tz: string | undefined | null): tz is string {
