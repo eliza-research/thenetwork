@@ -97,6 +97,28 @@ function tikTokErrorReason(json: Record<string, unknown>): string {
   return `tiktok_ads error code ${String(json.code)}${typeof json.message === "string" ? `: ${json.message}` : ""}`;
 }
 
+function isGoogleAdsPartialFailure(platform: AdPlatform, json: Record<string, unknown>): boolean {
+  if (platform !== "google_ads") return false;
+  const pfe = json.partialFailureError;
+  if (!pfe || typeof pfe !== "object" || Array.isArray(pfe)) return false;
+  const obj = pfe as Record<string, unknown>;
+  if (typeof obj.code === "number") return obj.code !== 0;
+  return (
+    (typeof obj.message === "string" && obj.message.trim().length > 0) ||
+    (Array.isArray(obj.details) && obj.details.length > 0)
+  );
+}
+
+function googleAdsPartialFailureReason(json: Record<string, unknown>): string {
+  const obj = (json.partialFailureError ?? {}) as Record<string, unknown>;
+  const codePart = typeof obj.code === "number" ? ` code ${String(obj.code)}` : "";
+  const msgPart =
+    typeof obj.message === "string" && obj.message.trim().length > 0
+      ? `: ${obj.message.trim()}`
+      : "";
+  return `google_ads partialFailureError${codePart}${msgPart}`;
+}
+
 function formatGoogleAdsDateTime(epochSec: number): string {
   const iso = new Date(epochSec * 1000).toISOString();
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)}+00:00`;
@@ -288,19 +310,25 @@ export class AdAdapterRegistry {
       };
     }
 
-    const spendOk = canAuthorizeSpend(
-      input.spend.tier,
-      input.spend.amountCents,
-      input.spend.perTaskCapCents,
-      input.spend.dailySpentCents,
-      input.spend.dailyCapCents,
-      input.spend.monthlySpentCents,
-      input.spend.monthlyCapCents,
-      input.spend.billingArmed,
-      input.spend.lockdown,
-      input.spend.useSlopCash,
-      input.spend.slopCashEnabled,
-    );
+    const validDailyBudget =
+      Number.isInteger(input.dailyBudgetCents) &&
+      input.dailyBudgetCents > 0 &&
+      input.dailyBudgetCents <= input.spend.amountCents;
+    const spendOk =
+      validDailyBudget &&
+      canAuthorizeSpend(
+        input.spend.tier,
+        input.spend.amountCents,
+        input.spend.perTaskCapCents,
+        input.spend.dailySpentCents,
+        input.spend.dailyCapCents,
+        input.spend.monthlySpentCents,
+        input.spend.monthlyCapCents,
+        input.spend.billingArmed,
+        input.spend.lockdown,
+        input.spend.useSlopCash,
+        input.spend.slopCashEnabled,
+      );
     if (!spendOk) {
       return {
         ok: false,
@@ -310,6 +338,26 @@ export class AdAdapterRegistry {
         externalRef: null,
         reason: "spend_not_authorized_by_marketing_policy",
         data: null,
+        executedAt,
+      };
+    }
+
+    const resolved = this.resolveEndpoints(input.platform, input.accountId);
+    const liveAllowed =
+      resolved.mockMode || (resolved.token !== null && this.env.MARKETING_LIVE_BILLING === "1");
+    if (!liveAllowed) {
+      return {
+        ok: true,
+        platform: input.platform,
+        mode: "dry_run",
+        status: 200,
+        externalRef: `dryrun:${input.platform}:${input.idempotencyKey}`,
+        reason: `Dry-run ad launch for ${input.platform}.`,
+        data: {
+          campaignName: input.campaignName,
+          dailyBudgetCents: input.dailyBudgetCents,
+          city: input.city,
+        },
         executedAt,
       };
     }
@@ -342,26 +390,6 @@ export class AdAdapterRegistry {
         externalRef: null,
         reason: "gcra_rate_limited",
         data: null,
-        executedAt,
-      };
-    }
-
-    const resolved = this.resolveEndpoints(input.platform, input.accountId);
-    const liveAllowed =
-      resolved.mockMode || (resolved.token !== null && this.env.MARKETING_LIVE_BILLING === "1");
-    if (!liveAllowed) {
-      return {
-        ok: true,
-        platform: input.platform,
-        mode: "dry_run",
-        status: 200,
-        externalRef: `dryrun:${input.platform}:${input.idempotencyKey}`,
-        reason: `Dry-run ad launch for ${input.platform}.`,
-        data: {
-          campaignName: input.campaignName,
-          dailyBudgetCents: input.dailyBudgetCents,
-          city: input.city,
-        },
         executedAt,
       };
     }
@@ -453,8 +481,9 @@ export class AdAdapterRegistry {
       });
       const json = await parseJsonSafe(res);
       const tiktokError = isTikTokBusinessError(input.platform, json);
+      const googlePartialError = isGoogleAdsPartialFailure(input.platform, json);
       this.compliance.recordHttpOutcome(scopeKey, {
-        ok: res.ok && !tiktokError,
+        ok: res.ok && !tiktokError && !googlePartialError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
         retryAfterHeader: res.headers.get("retry-after"),
@@ -471,14 +500,14 @@ export class AdAdapterRegistry {
           executedAt,
         };
       }
-      if (tiktokError) {
+      if (tiktokError || googlePartialError) {
         return {
           ok: false,
           platform: input.platform,
           mode: resolved.mockMode ? "mock_http" : "live",
           status: res.status,
           externalRef: null,
-          reason: tikTokErrorReason(json),
+          reason: tiktokError ? tikTokErrorReason(json) : googleAdsPartialFailureReason(json),
           data: json,
           executedAt,
         };
@@ -530,9 +559,96 @@ export class AdAdapterRegistry {
     }
   }
 
+  private inspectConversionContactSuppression(input: AdConversionEventInput): {
+    readonly suppressed: boolean;
+    readonly isMinor: boolean;
+    readonly reason?: string;
+  } {
+    const rawCandidates: Array<{
+      readonly value: string;
+      readonly kinds: readonly ("email" | "phone" | "handle")[];
+    }> = [];
+    if (input.contactHash?.trim()) {
+      rawCandidates.push({
+        value: input.contactHash.trim(),
+        kinds: ["email", "phone", "handle"],
+      });
+    }
+    if (input.hashedEmail?.trim()) {
+      rawCandidates.push({
+        value: input.hashedEmail.trim(),
+        kinds: ["email"],
+      });
+    }
+    if (input.hashedPhone?.trim()) {
+      rawCandidates.push({
+        value: input.hashedPhone.trim(),
+        kinds: ["phone"],
+      });
+    }
+    if (rawCandidates.length === 0) {
+      return { suppressed: false, isMinor: false };
+    }
+
+    let matchedReason: string | undefined;
+    let matchedSuppressed = false;
+
+    for (const candidate of rawCandidates) {
+      for (const kind of candidate.kinds) {
+        const direct = this.compliance.isContactSuppressedValue({
+          kind,
+          value: candidate.value,
+          scope: "marketing",
+        });
+        if (direct.suppressed) {
+          if (direct.isMinor) {
+            return { suppressed: true, isMinor: true, reason: direct.reason };
+          }
+          matchedSuppressed = true;
+          matchedReason ??= direct.reason;
+        }
+      }
+    }
+
+    const candidateDigests = new Set<string>();
+    const candidateBareDigests = new Set<string>();
+    for (const candidate of rawCandidates) {
+      const lowered = candidate.value.toLowerCase();
+      candidateDigests.add(lowered);
+      const bare = lowered.replace(/^v\d+s?:/, "");
+      if (bare) {
+        candidateBareDigests.add(bare);
+      }
+    }
+
+    const records = this.compliance.suppression.exportDelta(0);
+    for (const rec of records) {
+      if (!rec.isMinor && rec.scope !== "global" && rec.scope !== "marketing") {
+        continue;
+      }
+      const recHash = rec.hash.trim().toLowerCase();
+      const recBare = recHash.replace(/^v\d+s?:/, "");
+      if (candidateDigests.has(recHash) || (recBare.length > 0 && candidateBareDigests.has(recBare))) {
+        if (rec.isMinor) {
+          return { suppressed: true, isMinor: true, reason: rec.reason };
+        }
+        matchedSuppressed = true;
+        matchedReason ??= rec.reason;
+      }
+    }
+
+    return matchedSuppressed
+      ? { suppressed: true, isMinor: false, reason: matchedReason }
+      : { suppressed: false, isMinor: false };
+  }
+
   async sendConversionEvent(input: AdConversionEventInput): Promise<AdAdapterReceipt> {
     const executedAt = new Date(this.clock.now()).toISOString();
-    const gate = this.compliance.evaluateGate("paid_ads_api", { officialApiApproved: true });
+    const contactSuppression = this.inspectConversionContactSuppression(input);
+    const gate = this.compliance.evaluateGate("paid_ads_api", {
+      officialApiApproved: true,
+      ...(contactSuppression.isMinor ? { recipientIsMinor: true } : {}),
+    });
     if (!gate.allowed) {
       return {
         ok: false,
@@ -541,6 +657,18 @@ export class AdAdapterRegistry {
         status: 403,
         externalRef: null,
         reason: `${gate.code}: ${gate.reason}`,
+        data: null,
+        executedAt,
+      };
+    }
+    if (contactSuppression.suppressed) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "blocked_policy",
+        status: 403,
+        externalRef: null,
+        reason: `contact_suppressed: ${contactSuppression.reason ?? "suppressed_contact"}`,
         data: null,
         executedAt,
       };
@@ -728,8 +856,9 @@ export class AdAdapterRegistry {
       });
       const json = await parseJsonSafe(res);
       const tiktokError = isTikTokBusinessError(input.platform, json);
+      const googlePartialError = isGoogleAdsPartialFailure(input.platform, json);
       this.compliance.recordHttpOutcome(scopeKey, {
-        ok: res.ok && !tiktokError,
+        ok: res.ok && !tiktokError && !googlePartialError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
         retryAfterHeader: res.headers.get("retry-after"),
@@ -746,14 +875,14 @@ export class AdAdapterRegistry {
           executedAt,
         };
       }
-      if (tiktokError) {
+      if (tiktokError || googlePartialError) {
         return {
           ok: false,
           platform: input.platform,
           mode: resolved.mockMode ? "mock_http" : "live",
           status: res.status,
           externalRef: null,
-          reason: tikTokErrorReason(json),
+          reason: tiktokError ? tikTokErrorReason(json) : googleAdsPartialFailureReason(json),
           data: json,
           executedAt,
         };
@@ -967,8 +1096,9 @@ export class AdAdapterRegistry {
       });
       const json = await parseJsonSafe(res);
       const tiktokError = isTikTokBusinessError(input.platform, json);
+      const googlePartialError = isGoogleAdsPartialFailure(input.platform, json);
       this.compliance.recordHttpOutcome(scopeKey, {
-        ok: res.ok && !tiktokError,
+        ok: res.ok && !tiktokError && !googlePartialError,
         status: res.status,
         latencyMs: Math.max(0, this.clock.now() - startMs),
         retryAfterHeader: res.headers.get("retry-after"),
@@ -985,14 +1115,14 @@ export class AdAdapterRegistry {
           executedAt,
         };
       }
-      if (tiktokError) {
+      if (tiktokError || googlePartialError) {
         return {
           ok: false,
           platform: input.platform,
           mode: resolved.mockMode ? "mock_http" : "live",
           status: res.status,
           externalRef: null,
-          reason: tikTokErrorReason(json),
+          reason: tiktokError ? tikTokErrorReason(json) : googleAdsPartialFailureReason(json),
           data: json,
           executedAt,
         };
