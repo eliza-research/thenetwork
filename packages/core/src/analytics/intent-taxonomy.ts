@@ -243,12 +243,14 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
 
 const TAXONOMY_BY_ID = new Map<string, IntentTaxonomyEntry>(INTENT_TAXONOMY.map(entry => [entry.id, entry]));
 
+const normLaneId = (laneId: string): string => laneId.trim().toLowerCase().replace(/[\s-]+/g, "_");
+
 export function getIntentTaxonomy(laneId: string): IntentTaxonomyEntry | undefined {
-  return TAXONOMY_BY_ID.get(laneId);
+  return TAXONOMY_BY_ID.get(normLaneId(laneId));
 }
 
 export function isKnownDesireLane(laneId: string): laneId is AnalyticsDesireLaneId {
-  return TAXONOMY_BY_ID.has(laneId);
+  return TAXONOMY_BY_ID.has(normLaneId(laneId));
 }
 
 const KEYWORD_PATTERNS = new Map<string, RegExp>();
@@ -271,8 +273,8 @@ export function resolveDesireLane(input: {
   desireId?: string;
   objective?: string;
 }): AnalyticsDesireLaneId {
-  if (input.desireId && TAXONOMY_BY_ID.has(input.desireId)) {
-    return input.desireId as AnalyticsDesireLaneId;
+  if (input.desireId && TAXONOMY_BY_ID.has(normLaneId(input.desireId))) {
+    return normLaneId(input.desireId) as AnalyticsDesireLaneId;
   }
   const text = `${input.objective ?? ""} ${input.desireId ?? ""}`.toLowerCase();
   if (text.trim().length > 0) {
