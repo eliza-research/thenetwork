@@ -121,6 +121,8 @@ export function assertPaymentBlindDto(dto: unknown): asserts dto is PaymentBlind
  * Explicit allowlist projection stripping ALL employer subscription tier, fee, and paid-status
  * fields before a role reaches candidate matching or ranking.
  */
+const finiteCents = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0);
+
 export function sanitizeRoleForCandidateRanking(role: EmployerRoleWithBilling): PaymentBlindRoleDto {
   const dto: PaymentBlindRoleDto = Object.freeze({
     roleId: role.roleId,
@@ -129,8 +131,8 @@ export function sanitizeRoleForCandidateRanking(role: EmployerRoleWithBilling): 
     title: role.title,
     city: role.city,
     workMode: role.workMode,
-    compMinCents: Math.max(0, Math.trunc(role.compMinCents)),
-    compMaxCents: Math.max(0, Math.trunc(role.compMaxCents)),
+    compMinCents: finiteCents(role.compMinCents),
+    compMaxCents: finiteCents(role.compMaxCents),
     requiredSkills: Object.freeze([...role.requiredSkills]),
     niceSkills: Object.freeze([...role.niceSkills]),
     seniority: role.seniority,
@@ -179,7 +181,8 @@ export function scoreCandidateForRole(
     (candidate.acceptsRemote && roleDto.workMode === "hybrid");
   const locationScore = locationMatch ? 500 : 0;
 
-  const compMatch = roleDto.compMaxCents === 0 || roleDto.compMaxCents >= candidate.minCompCents;
+  const compMaxCents = finiteCents(roleDto.compMaxCents);
+  const compMatch = compMaxCents === 0 || compMaxCents >= finiteCents(candidate.minCompCents);
   const compScore = compMatch ? 500 : 0;
 
   const rawFitBps = Math.max(0, Math.min(10_000, reqScore + niceScore + seniorityScore + locationScore + compScore));
