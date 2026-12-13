@@ -1013,6 +1013,7 @@ export class CrowdsourcingEngine {
           task.assigneeHumanId !== input.humanId
         );
       if (task && canAssignTask) {
+        await this.normalizeTaskMetadata(task.id);
         updatedTask = await this.store.updateTask(task.id, {
           assigneeHumanId: input.humanId,
           ...(input.statedAge !== null && Number.isFinite(input.statedAge)
@@ -1028,6 +1029,22 @@ export class CrowdsourcingEngine {
       }
     }
     return { screen, task: updatedTask };
+  }
+
+  private async normalizeTaskMetadata(taskId: string): Promise<void> {
+    const sql = this.store.getSql();
+    if (!sql) return;
+    await sql`
+      update marketing.tasks
+      set metadata = case
+        when metadata is null then '{}'::jsonb
+        when jsonb_typeof(metadata) = 'object' then metadata
+        when jsonb_typeof(metadata) = 'string' and (metadata #>> '{}') = '{"logicalStatus":"pending_settlement"}'
+          then '{"logicalStatus":"pending_settlement"}'::jsonb
+        else '{}'::jsonb
+      end
+      where id = ${taskId} and (metadata is null or jsonb_typeof(metadata) <> 'object')
+    `;
   }
 
   private async inspectWorkerSafety(human: HumanPartner): Promise<{
@@ -2126,6 +2143,7 @@ export class CrowdsourcingEngine {
 
     if (useSlopCash) {
       // slop.cash on-chain escrow settles asynchronously at UTC monthly close; never mark unsettled tasks "paid".
+      await this.normalizeTaskMetadata(evaluation.task.id);
       const pendingTask = await this.store.updateTask(evaluation.task.id, {
         status: "pending_settlement",
         slopCashEnvEnabled,
