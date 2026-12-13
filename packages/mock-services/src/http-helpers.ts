@@ -89,7 +89,9 @@ export async function parseFormBody(req: Request): Promise<Record<string, string
       const parsed = JSON.parse(text) as Record<string, unknown>;
       const out: Record<string, string> = {};
       for (const [k, v] of Object.entries(parsed)) {
-        out[k] = typeof v === "string" ? v : String(v ?? "");
+        const value = typeof v === "string" ? v : String(v ?? "");
+        if (k === "__proto__") Object.defineProperty(out, k, { value, enumerable: true, writable: true, configurable: true });
+        else out[k] = value;
       }
       return out;
     } catch {
@@ -99,7 +101,8 @@ export async function parseFormBody(req: Request): Promise<Record<string, string
   const params = new URLSearchParams(text);
   const out: Record<string, string> = {};
   for (const [k, v] of params.entries()) {
-    out[k] = v;
+    if (k === "__proto__") Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
+    else out[k] = v;
   }
   return out;
 }
