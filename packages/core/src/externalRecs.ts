@@ -921,8 +921,8 @@ export function rankExternalRecs(
       else if (leadDays > 7 && leadDays <= 14) freshness = Math.round(1000 - ((leadDays - 7) / 7) * 400);
       else freshness = 400;
     } else {
-      const ageDays = Math.max(0, (nowMs - rec.fetchedAt) / DAY);
-      freshness = ageDays <= 14 ? Math.round(1000 * (1 - ageDays / 28)) : 250;
+      const ageDays = Number.isFinite(rec.fetchedAt) ? Math.max(0, (nowMs - rec.fetchedAt) / DAY) : Number.NaN;
+      freshness = !Number.isFinite(ageDays) ? 500 : ageDays <= 14 ? Math.round(1000 * (1 - ageDays / 28)) : 250;
     }
 
     let priceScore = 750;
