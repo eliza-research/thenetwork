@@ -84,7 +84,7 @@ function merge<T>(base: T, over: unknown, path: string): T {
   if (typeof over !== "object" || over === null || Array.isArray(over)) throw new Error(`capital config: ${path} must be an object`);
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
   for (const [k, v] of Object.entries(over as Record<string, unknown>)) {
-    if (!(k in out)) throw new Error(`capital config: unknown key ${path ? `${path}.` : ""}${k}`);
+    if (!Object.hasOwn(out, k)) throw new Error(`capital config: unknown key ${path ? `${path}.` : ""}${k}`);
     out[k] = merge(out[k], v, path ? `${path}.${k}` : k);
   }
   return out as T;
