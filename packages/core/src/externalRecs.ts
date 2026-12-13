@@ -142,7 +142,8 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
   }
 
   const publicTags: string[] = [];
-  for (const raw of input.candidateTags) {
+  for (const rawTag of input.candidateTags) {
+    const raw = rawTag.trim().toLowerCase().replace(/\s*:\s*/g, ":").replace(/[\s-]+/g, "_");
     if (!isKnownTagId(raw)) continue;
     const node = getTagNode(raw)!;
     if (node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) continue;
