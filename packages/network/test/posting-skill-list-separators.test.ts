@@ -13,3 +13,8 @@ test("a comma skill list and a following sentence are unchanged", () => {
   expect(must("requirements: SQL, Python, Excel.")).toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }, { skill: "excel", level: 2 }]);
   expect(must("must have SQL. Python is a plus")).toEqual([{ skill: "sql", level: 2 }]);
 });
+
+test("a semicolon clause after the list is not a must-have skill", () => {
+  expect(must("must have SQL; Python is a plus")).toEqual([{ skill: "sql", level: 2 }]);
+  expect(must("requirements: SQL; Python is preferred")).toEqual([{ skill: "sql", level: 2 }]);
+});
