@@ -73,3 +73,16 @@ describe("vouch close circle window", () => {
     expect(ledger.balance("voucher")).toBe(0);
   });
 });
+
+describe("vouch stake pending", () => {
+  it("takes the pending stake when the voucher first joins as an eligible adult", () => {
+    const DAY = 86_400_000;
+    const ledger = new CapitalLedger();
+    // The voucher is not in the ledger yet when the invitee is removed, so the stake waits.
+    ledger.record({ id: "j1", t: 0, type: "member_joined", member: "invitee", age: 30, vouchedBy: "voucher" });
+    expect(ledger.record({ id: "r1", t: 10 * DAY, type: "member_removed", member: "invitee", reason: "serious_abuse" })).toEqual([]);
+    const entries = ledger.record({ id: "j2", t: 11 * DAY, type: "member_joined", member: "voucher", age: 30 });
+    expect(entries.map(e => [e.member, e.category, e.amount])).toEqual([["voucher", "vouch_stake", -10]]);
+    expect(ledger.balance("voucher")).toBe(-10);
+  });
+});
