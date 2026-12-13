@@ -736,7 +736,8 @@ export async function recordVenueVisit(pool: SQL, appId: AppId, visit: VenueVisi
   });
 }
 
-export async function listVisitedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+export async function listVisitedVenueIds(pool: SQL, appId: AppId, rawMemberIds: string[]): Promise<string[]> {
+  const memberIds = [...new Set(rawMemberIds.map(id => id.trim()).filter(id => id.length > 0))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`
@@ -760,7 +761,8 @@ export async function recordVenueRejection(pool: SQL, appId: AppId, rejection: V
   });
 }
 
-export async function listRejectedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+export async function listRejectedVenueIds(pool: SQL, appId: AppId, rawMemberIds: string[]): Promise<string[]> {
+  const memberIds = [...new Set(rawMemberIds.map(id => id.trim()).filter(id => id.length > 0))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`
