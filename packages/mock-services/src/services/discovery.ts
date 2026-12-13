@@ -808,7 +808,7 @@ export async function handleDiscoveryRequest(
     };
   }
 
-  const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? url.searchParams.get("$limit") ?? 10) || 10));
+  const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get("limit") ?? url.searchParams.get("$limit") ?? 10) || 10)));
 
   if (path === "/discovery/meetup" || path.startsWith("/discovery/meetup/")) {
     if (req.method !== "POST" && req.method !== "GET") {
@@ -825,7 +825,7 @@ export async function handleDiscoveryRequest(
     const city = (
       typeof filter.city === "string" && filter.city.trim()
         ? filter.city.trim()
-        : url.searchParams.get("city") ?? "nyc"
+        : url.searchParams.get("city")?.trim() || "nyc"
     ).toLowerCase();
     const l2 = getLayer2State(ctx.state);
     const meetupEvents = [...l2.events.values()]
@@ -1175,7 +1175,7 @@ export async function handleDiscoveryRequest(
 
   const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(path);
   if (ghUserMatch) {
-    const login = decodeURIComponent(ghUserMatch[1]!);
+    const login = decodeURIComponent(ghUserMatch[1]!).trim();
     const loginLower = login.toLowerCase();
     const l2 = getLayer2State(ctx.state);
     const found =
@@ -1381,14 +1381,14 @@ export async function handleDiscoveryRequest(
 
   const openDataMatch = /^\/discovery\/opendata\/([^/]+)$/.exec(path);
   if (openDataMatch || path === "/discovery/nyc_open_data") {
-    const city = (openDataMatch?.[1] ?? url.searchParams.get("city") ?? "nyc").toLowerCase();
+    const city = decodeURIComponent(openDataMatch?.[1] ?? url.searchParams.get("city") ?? "nyc").trim().toLowerCase() || "nyc";
     const rows = buildCityOpenDataRows(city, limit, nowMs);
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   const municipalMatch = /^\/municipal\/([^/]+?)(?:\.json)?$/.exec(path);
   if (municipalMatch) {
-    const city = decodeURIComponent(municipalMatch[1]!).toLowerCase();
+    const city = decodeURIComponent(municipalMatch[1]!).trim().toLowerCase();
     const rows = buildSocrataParkRows(ctx, city, limit, nowMs);
     return { service: "public_events", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
@@ -1432,7 +1432,7 @@ export async function handleDiscoveryRequest(
   }
 
   if (path === "/discovery/city_open_data") {
-    const host = (url.searchParams.get("host") ?? "").toLowerCase();
+    const host = (url.searchParams.get("host") ?? "").trim().toLowerCase();
     const city = host.includes("sfgov")
       ? "sf"
       : host.includes("lacity")
@@ -1447,7 +1447,7 @@ export async function handleDiscoveryRequest(
                 ? "london"
                 : host.includes("cityofnewyork")
                   ? "nyc"
-                  : (url.searchParams.get("city") ?? "sf").toLowerCase();
+                  : (url.searchParams.get("city")?.trim() || "sf").toLowerCase();
     const rows = buildCityOpenDataRows(city, limit, nowMs);
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
