@@ -553,7 +553,10 @@ export async function handleSocialRequest(
     }
     const dmMatch = /^\/2\/dm_conversations\/with\/([^/]+)\/messages$/.exec(subPath);
     if (req.method === "POST" && dmMatch) {
-      const toHandle = decodeURIComponent(dmMatch[1]!);
+      const toHandle = decodeURIComponent(dmMatch[1]!).trim().replace(/^@/, "").trim().toLowerCase();
+      if (!toHandle) {
+        return { service: "x", response: jsonResponse({ error: "recipient is required" }, 400, rateHeaders), rateLimit: rateMeta };
+      }
       const text = strField(body, "text");
       const dmId = ctx.registry.nextId(ctx.state, "x_dm");
       const targetCitizen = resolveCitizen(ctx.state, { platform: "x", handle: toHandle });
