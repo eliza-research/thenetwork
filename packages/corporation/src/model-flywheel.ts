@@ -592,7 +592,7 @@ export class ModelFlywheelEngine {
 
   /** Attempt to decrypt a clean-room trajectory record via `TrajectoryKeyRing`; returns undefined once shredded. */
   async decryptRecord(recordId: string): Promise<Record<string, unknown> | undefined> {
-    const rec = this.records.find((r) => r.recordId === recordId);
+    const rec = this.records.find((r) => r.recordId === recordId.trim());
     if (!rec) return undefined;
     const key = await this.keyRing.resolveDek(rec.dekRef);
     if (!key) return undefined;
@@ -604,7 +604,8 @@ export class ModelFlywheelEngine {
    * purges their records, and transitions `corpModelFlywheel` via `revokeAndShredKey(state, recordsToShred)`
    * without any fabricated re-ingest loop!
    */
-  async shredKey(keyId: string): Promise<ModelFlywheelResult<{ key: FlywheelKeyRecord; purgedRecords: number }>> {
+  async shredKey(rawKeyId: string): Promise<ModelFlywheelResult<{ key: FlywheelKeyRecord; purgedRecords: number }>> {
+    const keyId = rawKeyId.trim();
     const key = this.keys.get(keyId);
     if (!key) {
       return { ok: false, code: "KEY_NOT_FOUND", reason: `Unknown flywheel key '${keyId}'.`, state: this.getState() };
@@ -740,7 +741,7 @@ export class ModelFlywheelEngine {
 
     let excludedShreddedCount = 0;
     if (input.keyIds && input.keyIds.length > 0) {
-      for (const kId of input.keyIds) {
+      for (const kId of new Set(input.keyIds.map((id) => id.trim()))) {
         if (this.keys.get(kId)?.status === "KeyErasureShredded") {
           excludedShreddedCount += 1;
         }
