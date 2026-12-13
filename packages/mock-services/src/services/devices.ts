@@ -113,15 +113,15 @@ export async function handleDevicesRequest(
 
   if (path === "/_mock/devices/telemetry" && req.method === "POST") {
     const body = await parseJsonBody(req);
-    const serial = strField(body, "serial") || (strField(body, "platform").toLowerCase() === "android" ? "ANDROID-TWIN-0001" : "IOS-TWIN-0001");
+    const serial = strField(body, "serial").trim() || (strField(body, "platform").trim().toLowerCase() === "android" ? "ANDROID-TWIN-0001" : "IOS-TWIN-0001");
     const dev = st.devices.get(serial);
     if (!dev) {
       return { service: "devices", response: jsonResponse({ ok: false, error: `Device ${serial} not found` }, 404) };
     }
-    if (typeof body.batteryPct === "number") {
+    if (typeof body.batteryPct === "number" && Number.isFinite(body.batteryPct)) {
       dev.batteryPct = Math.max(0, Math.min(100, Math.round(body.batteryPct)));
     }
-    if (typeof body.tempC === "number") {
+    if (typeof body.tempC === "number" && Number.isFinite(body.tempC)) {
       dev.tempC = Number(body.tempC.toFixed(1));
     }
     if (typeof body.charging === "boolean") {
@@ -152,7 +152,7 @@ export async function handleDevicesRequest(
 
   const adbActionMatch = /^\/adb\/([^/]+)\/action$/.exec(subPath);
   if (req.method === "POST" && adbActionMatch) {
-    const serial = decodeURIComponent(adbActionMatch[1]!);
+    const serial = decodeURIComponent(adbActionMatch[1]!).trim();
     const dev = st.devices.get(serial);
     if (!dev) {
       return { service: "devices", response: jsonResponse({ error: `ADB device ${serial} not found` }, 404) };
