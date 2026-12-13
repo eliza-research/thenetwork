@@ -361,3 +361,10 @@ export const friendshipVectors: PackVectors = {
   packClasses: { of: friendsPackClass, cap: friendsPackClassCap },
 };
 export const friendsVectors = friendshipVectors;
+  packClasses: { of: friendsPackClass, cap: friendsPackClassCap },
+};
+Object.freeze(friendshipVectors.traits?.costs);
+Object.freeze(friendshipVectors.traits);
+Object.freeze(friendshipVectors.packClasses);
+Object.freeze(friendshipVectors);
+export const friendsVectors = friendshipVectors;
