@@ -55,9 +55,10 @@ export class Rng {
     return a;
   }
   weighted<T>(items: readonly (readonly [T, number])[]): T {
-    const total = items.reduce((s, [, w]) => s + w, 0);
+    const usable = (w: number) => (Number.isFinite(w) && w > 0 ? w : 0);
+    const total = items.reduce((s, [, w]) => s + usable(w), 0);
     let r = this.next() * total;
-    for (const [item, w] of items) { if ((r -= w) < 0) return item; }
+    for (const [item, w] of items) { if ((r -= usable(w)) < 0) return item; }
     return items[items.length - 1]![0];
   }
   /** Standard normal via Box-Muller. */
