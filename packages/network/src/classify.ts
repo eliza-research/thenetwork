@@ -3361,7 +3361,7 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
 }
 
 /** "Nobody else came": the member came and found nobody (a report about the others). */
-export const NOBODY_CAME = /\b(nobody|no one) else (came|showed)\b/i;
+export const NOBODY_CAME = /\b(nobody|no one) else (came|showed(?: up)?|turned up)\b/i;
 
 /** A clear answer that the member has no availability for the current week. */
 export function explicitlyBusyThisWeek(body: string): boolean {
