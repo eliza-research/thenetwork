@@ -97,10 +97,15 @@ export interface DemandMiningReport {
   readonly dropped: readonly DroppedDemandCluster[];
 }
 
-const FAIR_HOUSING_RE = /\b(?:sublet|sublease|apartment|roommate|housing|lease|rental|landlord)\b/i;
-const LICENSING_RE = /\b(?:broker|escrow|alcohol|liquor|medical|legal|financial|securities|staffing|recruiting)\b/i;
-const INSURANCE_RE = /\b(?:boat|yacht|charter|maritime|ski|climb|skydiving|carpool|rideshare|firearm|combat)\b/i;
-const YOUTH_SAFETY_RE = /\b(?:teen|minor|school|campus|high\s*school|underage|youth)\b/i;
+// Countable regulated terms accept their ordinary plural spelling ("sublets",
+// "brokers", "charters", "minors", "teenagers", ...): a cluster phrased in
+// plurals is the same regulated topic as the singular form and must flag the
+// same human review. Mass nouns / adjectives (housing, alcohol, medical, ...)
+// keep their single spelling.
+const FAIR_HOUSING_RE = /\b(?:(?:sublet|sublease|apartment|roommate|lease|rental|landlord)s?|housing)\b/i;
+const LICENSING_RE = /\b(?:(?:broker|escrow|liquor)s?|alcohol|medical|legal|financial|securities|staffing|recruiting)\b/i;
+const INSURANCE_RE = /\b(?:(?:boat|yacht|charter|ski|climb|carpool|rideshare|firearm)s?|maritime|skydiving|combat)\b/i;
+const YOUTH_SAFETY_RE = /\b(?:teen(?:age|ager)?s?|minors?|schools?|campus(?:es)?|high\s*schools?|underage|youths?)\b/i;
 
 export function assessRegulatoryFootprint(topic: string, summaries: readonly string[]): RegulatoryFootprint {
   const combined = `${topic} ${summaries.join(" ")}`;
