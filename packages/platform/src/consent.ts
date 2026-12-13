@@ -73,8 +73,9 @@ export function detectKeyword(text: string): Keyword | undefined {
   if (STOP_ALL_WORDS.has(k)) return "stop_all";
   // "STOPP", "STOOOP": a misspelt STOP is still a STOP.
   if (STOP_WORDS.has(k) || SPANISH_STOP_WORDS.has(k) || /^S+T+O+P+$/.test(k) || optOutPhrase(text)) return "stop";
-  if (START_WORDS.has(k)) return "start";
-  if (HELP_WORDS.has(k)) return "help";
+  const bare = k.replace(/^(?:PLEASE )+/, "").replace(/(?: PLEASE)+$/, "");
+  if (START_WORDS.has(bare) || /^(START|UNSTOP|SUBSCRIBE|RESUME)(?: \1)+$/.test(bare)) return "start";
+  if (HELP_WORDS.has(bare) || /^(HELP|INFO)(?: \1)+$/.test(bare)) return "help";
   return undefined;
 }
 
