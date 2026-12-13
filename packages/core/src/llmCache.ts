@@ -134,8 +134,8 @@ function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal, deadlineM
 
 export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
   const clock = opts.clock;
-  const maxEntries = Math.max(1, Math.floor(opts.maxEntries ?? DEFAULT_MAX_ENTRIES));
-  const ttlMs = Math.max(1, Math.floor(opts.ttlMs ?? DEFAULT_TTL_MS));
+  const maxEntries = Math.max(1, Math.floor(Number.isFinite(opts.maxEntries) ? opts.maxEntries! : DEFAULT_MAX_ENTRIES));
+  const ttlMs = Math.max(1, Math.floor(Number.isFinite(opts.ttlMs) ? opts.ttlMs! : DEFAULT_TTL_MS));
   const keyFn = opts.keyFn ?? defaultLLMCacheKey;
 
   const entries = new Map<string, { value: string; storedAt: number; expiresAt: number }>();
