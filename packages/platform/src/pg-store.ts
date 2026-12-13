@@ -175,16 +175,16 @@ export class PgPeopleStore implements PeopleStore {
   async close() { if (this.owned) await this.sql.close(); }
 
   async findPhone(e164: string) {
-    const [r] = await this.sql`select * from platform.phone_identities where e164 = ${e164}`;
+    const [r] = await this.sql`select * from platform.phone_identities where e164 = ${e164.trim()}`;
     return r ? phone(r) : undefined;
   }
   async findPhoneByHash(phoneHash: string) {
     const [r] = await this.sql`select ph.* from platform.people p join platform.phone_identities ph on ph.person_id = p.id
-      where p.phone_hash = ${phoneHash} and p.deleted_at is null order by ph.verified_at desc limit 1`;
+      where p.phone_hash = ${phoneHash.trim()} and p.deleted_at is null order by ph.verified_at desc limit 1`;
     return r ? phone(r) : undefined;
   }
   async getPerson(id: string) {
-    const [r] = await this.sql`select * from platform.people where id = ${id}`;
+    const [r] = await this.sql`select * from platform.people where id = ${id.trim()}`;
     return r ? person(r) : undefined;
   }
   async createPerson(p: { id: string; e164: string; method: PhoneMethod; at: number; lowestAge: number | null; phoneHash?: string; joiningSession?: string | null }) {
@@ -219,7 +219,7 @@ export class PgPeopleStore implements PeopleStore {
     return (await this.sql`select * from platform.phone_identities where hold is not null order by hold_at`).map(phone);
   }
   async ageFloorRecord(phoneHash: string) {
-    const [r] = await this.sql`select * from platform.age_floor where phone_hash = ${phoneHash}`;
+    const [r] = await this.sql`select * from platform.age_floor where phone_hash = ${phoneHash.trim()}`;
     return r ? ageFloorOf(r) : undefined;
   }
   async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string) {
@@ -271,14 +271,14 @@ export class PgPeopleStore implements PeopleStore {
     return readAgeStanding(this.sql, personId, phoneHash, false);
   }
   async teenBarred(phoneHash: string) {
-    const [r] = await this.sql`select 1 from platform.teen_pool_bars where phone_hash = ${phoneHash}`;
+    const [r] = await this.sql`select 1 from platform.teen_pool_bars where phone_hash = ${phoneHash.trim()}`;
     return !!r;
   }
   async barTeenPool(phoneHash: string, reason: TeenBarReason, at: number) {
     await barTeenPoolIn(this.sql, phoneHash, reason, at);
   }
   async minorSignalOpen(personId: string) {
-    const [r] = await this.sql<{ at: Date }[]>`select at from platform.person_minor_signals where person_id = ${personId}::uuid`;
+    const [r] = await this.sql<{ at: Date }[]>`select at from platform.person_minor_signals where person_id = ${personId.trim()}::uuid`;
     return !!r && personMinorSignalOpen(true, r.at.getTime(), false, 0);
   }
   async teenAgeFacts(personId: string): Promise<TeenAgeFactsRow | undefined> {
@@ -343,10 +343,10 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async memberships(personId: string) {
-    return (await this.sql`select * from platform.memberships where person_id = ${personId} order by app_id`).map(membership);
+    return (await this.sql`select * from platform.memberships where person_id = ${personId.trim()} order by app_id`).map(membership);
   }
   async getMembership(personId: string, app: AppId) {
-    const [r] = await this.sql`select * from platform.memberships where person_id = ${personId} and app_id = ${app}`;
+    const [r] = await this.sql`select * from platform.memberships where person_id = ${personId.trim()} and app_id = ${app}`;
     return r ? membership(r) : undefined;
   }
   async putMembership(m: Membership, db = this.sql) {
@@ -502,7 +502,7 @@ export class PgPeopleStore implements PeopleStore {
       const [r] = await this.sql<Row[]>`
         select jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open, updated_at
         from platform.member_work_modes
-        where person_id = ${personId}::uuid`;
+        where person_id = ${personId.trim()}::uuid`;
       if (!r) return undefined;
       return {
         jobsSeeking: Boolean(r.jobs_seeking),
@@ -722,7 +722,7 @@ export class PgPeopleStore implements PeopleStore {
       on conflict (person_id, from_app, to_app) do update set fields = excluded.fields, granted_at = excluded.granted_at, revoked_at = excluded.revoked_at`;
   }
   async shareGrants(personId: string) {
-    return (await this.sql`select * from platform.share_grants where person_id = ${personId}`).map((r: Row): ShareGrant => ({
+    return (await this.sql`select * from platform.share_grants where person_id = ${personId.trim()}`).map((r: Row): ShareGrant => ({
       personId: r.person_id, fromApp: r.from_app, toApp: r.to_app, fields: r.fields, grantedAt: ms(r.granted_at)!, revokedAt: ms(r.revoked_at),
     }));
   }
@@ -731,7 +731,7 @@ export class PgPeopleStore implements PeopleStore {
     await this.sql`insert into platform.person_blocks (from_person, to_person, origin_app, at) values (${from}, ${to}, ${originApp}, ${ts(at)}) on conflict do nothing`;
   }
   async isBlocked(a: string, b: string) {
-    const [r] = await this.sql`select exists (select 1 from platform.person_blocks where (from_person = ${a} and to_person = ${b}) or (from_person = ${b} and to_person = ${a})) as x`;
+    const [r] = await this.sql`select exists (select 1 from platform.person_blocks where (from_person = ${a.trim()} and to_person = ${b.trim()}) or (from_person = ${b.trim()} and to_person = ${a.trim()})) as x`;
     return !!r?.x;
   }
 
@@ -771,12 +771,12 @@ export class PgPeopleStore implements PeopleStore {
       where id=any(${ids}::text[]) and projection_completed_at is null`;
   }
   async isBanned(phoneHash: string, personId?: string | null, db = this.sql) {
-    const [r] = await db`select 1 from platform.bans where phone_hash = ${phoneHash} or (scope = 'person' and ${personId ?? null}::uuid is not null and person_id = ${personId ?? null}::uuid) limit 1`;
+    const [r] = await db`select 1 from platform.bans where phone_hash = ${phoneHash.trim()} or (scope = 'person' and ${personId?.trim() ?? null}::uuid is not null and person_id = ${personId?.trim() ?? null}::uuid) limit 1`;
     return !!r;
   }
   async phoneHashesOf(personId: string) {
     // The person's keyed phone hash (people.phone_hash, set at createPerson). One verified phone per person today.
-    const rows = await this.sql`select phone_hash from platform.people where id = ${personId}::uuid and phone_hash is not null`;
+    const rows = await this.sql`select phone_hash from platform.people where id = ${personId.trim()}::uuid and phone_hash is not null`;
     return (rows as Row[]).map(r => r.phone_hash as string);
   }
 
@@ -784,7 +784,7 @@ export class PgPeopleStore implements PeopleStore {
     await this.sql`insert into platform.suppression (phone_hash, reason, at) values (${phoneHash}, ${reason}, ${ts(at)}) on conflict do nothing`;
   }
   async isSuppressed(phoneHash: string) {
-    const [r] = await this.sql`select 1 from platform.suppression where phone_hash = ${phoneHash}`;
+    const [r] = await this.sql`select 1 from platform.suppression where phone_hash = ${phoneHash.trim()}`;
     return !!r;
   }
 
