@@ -133,8 +133,8 @@ export async function handleUpworkRequest(
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const q = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("skills") ?? "").trim();
     const category = (url.searchParams.get("category") ?? "").trim().toLowerCase();
-    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? "20") || 20));
-    const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get("limit") ?? "20") || 20)));
+    const page = Math.max(1, Math.floor(Number(url.searchParams.get("page") ?? "1") || 1));
 
     const matched = [...l2.upworkJobs.values()]
       .filter((j) => j.status === "open")
@@ -160,13 +160,13 @@ export async function handleUpworkRequest(
     const job: SeedUpworkJob = {
       id,
       city,
-      title: strField(body, "title", "Freelance Project"),
-      description: strField(body, "description", "Remote or local freelance milestone gig."),
-      category: strField(body, "category", "web_development"),
-      budgetType: strField(body, "budgetType", "fixed") === "hourly" ? "hourly" : "fixed",
-      budgetCents: Math.max(5_000, numField(body, "budgetCents", 50_000)),
-      clientName: strField(body, "clientName", "Local Client"),
-      skills: Array.isArray(body.skills) ? body.skills.map(String) : ["typescript"],
+      title: strField(body, "title", "Freelance Project").trim() || "Freelance Project",
+      description: strField(body, "description", "Remote or local freelance milestone gig.").trim(),
+      category: strField(body, "category", "web_development").trim().toLowerCase() || "web_development",
+      budgetType: strField(body, "budgetType", "fixed").trim().toLowerCase() === "hourly" ? "hourly" : "fixed",
+      budgetCents: Math.max(5_000, Math.round(numField(body, "budgetCents", 50_000))),
+      clientName: strField(body, "clientName", "Local Client").trim() || "Local Client",
+      skills: Array.isArray(body.skills) ? [...new Set(body.skills.map((s) => String(s).trim()).filter(Boolean))] : ["typescript"],
       remote: body.remote !== false,
       url: `https://www.upwork.com/jobs/${id}`,
       postedAtMs: nowMs,
@@ -182,7 +182,7 @@ export async function handleUpworkRequest(
 
   if ((sub === "/proposals" || sub === "/v1/proposals" || sub === "/api/v1/proposals") && method === "POST") {
     const body = await parseJsonBody(req);
-    const jobId = strField(body, "jobId") || strField(body, "job_id");
+    const jobId = strField(body, "jobId").trim() || strField(body, "job_id").trim();
     const job = l2.upworkJobs.get(jobId);
     if (!job) {
       return {
@@ -202,10 +202,10 @@ export async function handleUpworkRequest(
     const proposal: SeedUpworkProposal = {
       id: ctx.registry.nextId(ctx.state, "upw_prop"),
       jobId: job.id,
-      freelancerName: strField(body, "freelancerName", "Network Freelancer"),
-      freelancerEmail: strField(body, "freelancerEmail", "freelancer@ntwrk.local"),
-      coverLetter: strField(body, "coverLetter", "Interested in delivering this milestone."),
-      bidCents: Math.max(1_000, numField(body, "bidCents", job.budgetCents)),
+      freelancerName: strField(body, "freelancerName", "Network Freelancer").trim() || "Network Freelancer",
+      freelancerEmail: strField(body, "freelancerEmail", "freelancer@ntwrk.local").trim() || "freelancer@ntwrk.local",
+      coverLetter: strField(body, "coverLetter", "Interested in delivering this milestone.").trim(),
+      bidCents: Math.max(1_000, Math.round(numField(body, "bidCents", job.budgetCents))),
       status: "submitted",
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
@@ -244,7 +244,7 @@ export async function handleUpworkRequest(
 
   const propActionMatch = /^\/(?:(?:api\/)?v1\/)?proposals\/([^/]+)\/(award|milestone|withdraw)$/.exec(sub);
   if (propActionMatch && method === "POST") {
-    const proposalId = decodeURIComponent(propActionMatch[1]!);
+    const proposalId = decodeURIComponent(propActionMatch[1]!).trim();
     const verb = propActionMatch[2]!;
     const proposal = l2.upworkProposals.get(proposalId);
     if (!proposal) {
