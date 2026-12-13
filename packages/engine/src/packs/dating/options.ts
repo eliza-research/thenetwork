@@ -53,6 +53,10 @@ export const SLOP_DEFAULT_OPTIONS: SlopPackOptions = {
   widen: { enabled: true, maxDegree: 2, miles: 25 },
 };
 
+Object.freeze(SLOP_DEFAULT_OPTIONS.safetyCues);
+for (const part of [SLOP_DEFAULT_OPTIONS.verification, SLOP_DEFAULT_OPTIONS.trust, SLOP_DEFAULT_OPTIONS.unknownDefaults, SLOP_DEFAULT_OPTIONS.silentFallback, SLOP_DEFAULT_OPTIONS.learned, SLOP_DEFAULT_OPTIONS.congestion, SLOP_DEFAULT_OPTIONS.pacing, SLOP_DEFAULT_OPTIONS.widen, SLOP_DEFAULT_OPTIONS.appearance, SLOP_DEFAULT_OPTIONS.appearance.bodyType]) Object.freeze(part);
+Object.freeze(SLOP_DEFAULT_OPTIONS);
+
 export function datingOptions(over: DeepPartial<SlopPackOptions> = {}): SlopPackOptions {
   const merge = (b: any, o: any): any => {
     if (o === undefined) return b;
