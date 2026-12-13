@@ -37,7 +37,7 @@ export function assistantLink(a: Assistant, prompt: string): string {
 
 export function buttonPageLink(token: string, base = DEFAULT_PAGE_BASE): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
-  return base.replace(/\/$/, "") + updateHandoffPrefix + token;
+  return base.trim().replace(/[?#].*$/, "").replace(/\/+$/, "") + updateHandoffPrefix + token;
 }
 
 /** Throws unless the URL is https, on an allowed host, not a shortener, and fits one SMS segment. */
@@ -58,6 +58,7 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
 export function buttonPageButtons(token: string, assistants: readonly Assistant[], replyTo?: string): { label: string; href: string }[] {
   const prompt = updatePrompt(token);
   const buttons = assistants.map(a => ({ label: `Open in ${ASSISTANT_LABEL[a]}`, href: assistantLink(a, prompt) }));
-  if (replyTo) buttons.push({ label: "Reply by text", href: `sms:${replyTo}` });
+  const replyNumber = replyTo?.replace(/[^+0-9]/g, "");
+  if (replyNumber) buttons.push({ label: "Reply by text", href: `sms:${replyNumber}` });
   return buttons;
 }

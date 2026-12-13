@@ -9,12 +9,13 @@ export const MAX_THREAD_LINES = threadUpdatePageSize;
 const UPDATE_REPLY = `Reply "${threadUpdateCommand}" to see them.`;
 
 export function headline(n: number): string {
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error("headline count must be a positive whole number");
   return n === 1 ? "You have a new update from The Network." : `You have ${n} new updates from The Network.`;
 }
 
 export function composeThreadText(items: readonly InboxItem[]): string {
-  const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
-  const more = items.length - lines.length;
+  const lines = items.map(i => i.summary.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, MAX_THREAD_LINES);
+  const more = items.filter(i => i.summary.trim()).length - lines.length;
   if (more > 0) lines.push(`+${more} more. ${UPDATE_REPLY}`);
   return lines.join("\n");
 }
