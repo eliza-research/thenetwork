@@ -579,7 +579,23 @@ const FRAME_COPY = [
  * private facts that are not in this fixed copy still block, and the copy never contains a
  * sensitive term (tested against core SENSITIVE_TERMS).
  */
-export const PLAN_COPY_PUBLIC: ReadonlySet<string> = new Set(tokenize([...COST, ...FRAME_COPY].join(" ")).map(t => t.toLowerCase()));
+class ImmutablePlanCopyPublic extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("PLAN_COPY_PUBLIC is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("PLAN_COPY_PUBLIC is immutable");
+  }
+  clear(): void {
+    throw new TypeError("PLAN_COPY_PUBLIC is immutable");
+  }
+}
+
+export const PLAN_COPY_PUBLIC: ReadonlySet<string> = new ImmutablePlanCopyPublic(tokenize([...COST, ...FRAME_COPY].join(" ")).map(t => t.toLowerCase()));
 const LIMITED_PLACES = "Places are limited. Reply yes to request a place. I'll let you know if you're confirmed.";
 const LIMITED_PLAN_COPY_PUBLIC = new Set([
   ...PLAN_COPY_PUBLIC, ...tokenize(`up to ${LIMITED_PLACES}`).map(t => t.toLowerCase()),
