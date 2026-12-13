@@ -116,7 +116,9 @@ export class AimdController {
     this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)));
     this.paceMultiplier = Math.max(0.1, Math.min(1, opts.initial?.paceMultiplier ?? 1));
     this.healthyStreak = Math.max(0, Math.floor(opts.initial?.healthyStreak ?? 0));
-    this.nextAllowedAtMs = opts.initial?.nextAllowedAtMs ?? 0;
+    // A restored deadline further out than any retry-after this controller would set
+    // (a skewed clock at persist time) must not block dispatch for a day.
+    this.nextAllowedAtMs = Math.min(opts.initial?.nextAllowedAtMs ?? 0, this.clock.now() + MAX_RETRY_AFTER_MS);
     this.lastUpdatedAtMs = opts.initial?.lastUpdatedAtMs ?? this.clock.now();
   }
 
