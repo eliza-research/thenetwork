@@ -346,7 +346,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (mode) d.mode = mode;
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
-  const area = KNOWN_AREA_TERMS.find(a => lower.includes(` ${a} `));
+  const area = KNOWN_AREA_TERMS.find(a => a.length >= 3 ? lower.includes(` ${a} `) : new RegExp(`\\b${a.toUpperCase()}\\b`).test(t) || new RegExp(`\\b(?:in|at|near)\\s+${a}\\b`, "i").test(t));
   if (area) {
     const resolved = resolveCity(area);
     if (resolved && isCity(resolved)) d.city = resolved;

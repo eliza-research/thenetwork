@@ -291,7 +291,7 @@ export function parsePosting(body: string): PostingDraft {
       if (resolved && isCity(resolved)) d.city = resolved;
     }
   } else {
-    const area = AREAS.find(a => lower.includes(` ${a} `));
+    const area = AREAS.find(a => a.length >= 3 ? lower.includes(` ${a} `) : new RegExp(`\\b${a.toUpperCase()}\\b`).test(t) || new RegExp(`\\b(?:in|at|near)\\s+${a}\\b`, "i").test(t));
     if (area) {
       d.area = slug(area);
       const resolved = resolveCity(area);
