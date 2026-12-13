@@ -14,4 +14,11 @@ describe("report-only safety choice", () => {
     expect(checkInSafetyChoice("both")).toMatchObject({ report: true, block: true, declines: false });
     expect(checkInSafetyChoice("neither").declines).toBe(true);
   });
+
+  it("reads neither report nor block as declining both", () => {
+    expect(checkInSafetyChoice("neither report nor block")).toMatchObject({ report: false, block: false, declines: true });
+    expect(checkInSafetyChoice("neither block nor report")).toMatchObject({ report: false, block: false, declines: true });
+    expect(checkInSafetyChoice("neither report or block")).toMatchObject({ report: false, block: false, declines: true });
+    expect(checkInSafetyChoice("neither block or report")).toMatchObject({ report: false, block: false, declines: true });
+  });
 });
