@@ -619,7 +619,7 @@ const ALLOWED_FACET_PREFIXES = [
 ];
 
 const FORBIDDEN_FACET_PATTERN =
-  /(raw_html|html_dump|photo_url|photo_base64|clef|appearance_score|race|ethnicity|health_diagnosis|income|ssn|last_name|employer|ig_handle|instagram|transcript)/i;
+  /(raw_html|html_dump|photo_url|photo_base64|(?<![a-z])clef(?![a-z])|appearance_score|(?<![a-z])race(?![a-z])|ethnicity|health_diagnosis|income|(?<![a-z])ssn(?![a-z])|last_name|employer|ig_handle|instagram|transcript)/i;
 
 export function sanitizeProspectFacets(
   raw: Record<string, unknown>
