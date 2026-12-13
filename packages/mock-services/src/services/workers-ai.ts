@@ -96,7 +96,7 @@ export async function handleWorkersAiRequest(
   const match = /^\/cf\/client\/v4\/accounts\/([^/]+)\/ai\/run\/(@cf\/cloudflare\/clef(?:-flash)?)$/.exec(path);
   if (!match) return null;
 
-  const accountId = decodeURIComponent(match[1]!);
+  const accountId = decodeURIComponent(match[1]!).trim();
   const modelId = match[2]!;
   const nowMs = ctx.registry.clock.now();
 
@@ -145,7 +145,7 @@ export async function handleWorkersAiRequest(
   }
 
   const auth = req.headers.get("authorization") ?? "";
-  if (!auth.startsWith("Bearer ") || auth.slice(7).trim().length === 0) {
+  if (!/^bearer\s+/i.test(auth) || auth.replace(/^bearer\s+/i, "").trim().length === 0) {
     return {
       service: "workers_ai",
       response: jsonResponse(
@@ -203,8 +203,9 @@ export async function handleWorkersAiRequest(
     relaySignals.injection;
 
   const answers: Record<string, Record<string, unknown>> = {};
-  for (const [qId, q] of Object.entries(questions)) {
-    const qType = q?.type ?? "noul";
+  for (const [rawQId, q] of Object.entries(questions)) {
+    const qId = rawQId.trim();
+    const qType = typeof q?.type === "string" ? q.type.trim().toLowerCase() : "noul";
     if (qType === "noul") {
       let noul = 0.02;
       if (qId === "unsafe.minor") noul = triggers.minor ? 0.96 : Number(rng.range(0.005, 0.03).toFixed(4));
