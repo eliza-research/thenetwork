@@ -38,7 +38,8 @@ const TASKS = new Map<string, HomeHelpTask>([["move furniture", "MoveFurniture"]
 const ALTERNATIVES = new Map<string, HomeHelpAlternative>([
   ["no suitable service", "NoSuitableService"], ["service unavailable", "ServiceUnavailable"], ["declined service", "MemberDeclinedService"],
 ]);
-const AREAS = new Map([...NEIGHBORHOOD.keys()].map(area => [area.toLowerCase(), area]));
+const foldArea = (area: string) => area.toLowerCase().replace(/['’.]/g, "").replace(/-/g, " ").replace(/\s+/g, " ").trim();
+const AREAS = new Map([...NEIGHBORHOOD.keys()].map(area => [foldArea(area), area]));
 const MAX_SQL_INT = 2_147_483_647;
 
 function positiveInteger(text: string): number | undefined {
@@ -65,7 +66,7 @@ function zonedInstant(text: string): number | undefined {
 function parseDetails(fields: string[]): HomeHelpDetails | undefined {
   if (fields.length !== 6) return;
   const [taskText, areaText, startText, endText, minutesText, alternativeText] = fields;
-  const task = TASKS.get(taskText!.toLowerCase()), area = AREAS.get(areaText!.toLowerCase());
+  const task = TASKS.get(taskText!.toLowerCase()), area = AREAS.get(foldArea(areaText!));
   const startsAt = zonedInstant(startText!), endsAt = zonedInstant(endText!);
   const effortMinutes = positiveInteger(minutesText!), alternative = ALTERNATIVES.get(alternativeText!.toLowerCase());
   if (task && area && startsAt !== undefined && endsAt !== undefined && effortMinutes !== undefined && alternative) {
