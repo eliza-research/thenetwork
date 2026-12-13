@@ -28,8 +28,11 @@ import {
   SimulatedExternalProvider,
   SinglesCuratedEventsProvider,
   TaskRabbitThumbtackGigProvider,
+  YcCofounderAndStartupProvider,
+  cleanExternalSnippet,
   createCareerExternalProviders,
   eventPassesRedLines,
+  extractJsonLdEvents,
   filterExcludedEmployers,
   normalizeVerifiedPartifulUrl,
   parameterizeLocalExchangeUrl,
@@ -69,6 +72,16 @@ function textResponse(body: string, status = 200, headers: Record<string, string
     headers: { "content-type": "text/plain; charset=utf-8", ...headers },
   });
 }
+
+describe("external-recs: snippet entity decoding", () => {
+  test("cleanExternalSnippet decodes numeric entities once and keeps encoded markup as text", () => {
+    expect(cleanExternalSnippet("We don&#x27;t do crunch &#8212; ever", 260)).toBe("We don't do crunch \u2014 ever");
+    expect(cleanExternalSnippet("It&#8217;s a &#8220;great&#8221; role", 260)).toBe("It\u2019s a \u201cgreat\u201d role");
+    expect(cleanExternalSnippet("Fish &amp;lt; Chips &amp;amp; Salsa", 260)).toBe("Fish &lt; Chips &amp; Salsa");
+    expect(cleanExternalSnippet("&lt;p&gt;Build &amp; ship&lt;/p&gt;", 260)).toBe("Build & ship");
+    expect(cleanExternalSnippet("bad &#xD800; and &#0; and &#x110000; refs", 260)).toBe("bad \uFFFD and \uFFFD and \uFFFD refs");
+  });
+});
 
 describe("external-recs: minor safety, screening, and caching", () => {
   test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Exchange/Career/Dating recs", async () => {
@@ -520,6 +533,21 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     );
     expect(spaces.candidates.some(c => c.url.startsWith("https://www.peerspace.com/s/"))).toBe(true);
 
+    // Categories named like Object.prototype members are unknown categories, not inherited table entries:
+    // they take the same items fallback as any other unknown category instead of throwing.
+    const itemsFallback = await provider.fetchCandidates(
+      { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "items", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
+    );
+    for (const category of ["constructor", "__proto__"]) {
+      const inherited = await provider.fetchCandidates(
+        { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category, audienceCeiling: "AudienceAdult18", limit: 5 },
+        baseCtx,
+      );
+      expect(inherited.ok).toBe(true);
+      expect(inherited.candidates.map(c => c.url)).toEqual(itemsFallback.candidates.map(c => c.url));
+    }
+
     // Blocked categories & minors refused
     const blocked = await provider.fetchCandidates(
       { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "cas", audienceCeiling: "AudienceAdult18", limit: 5 },
@@ -534,6 +562,15 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     );
     expect(minorRefused.ok).toBe(false);
     expect(minorRefused.errorReason).toBe("local_exchange_adults_only");
+  });
+
+  test("extractJsonLdEvents accepts an array @type naming an event type", () => {
+    const page = (obj: unknown) => `<html><script type="application/ld+json">${JSON.stringify(obj)}</script></html>`;
+    expect(extractJsonLdEvents(page({ "@type": ["Event", "Thing"], name: "Array Event" })).map(e => e.name)).toEqual(["Array Event"]);
+    expect(extractJsonLdEvents(page({ "@type": ["MusicEvent"], name: "Array Music" })).map(e => e.name)).toEqual(["Array Music"]);
+    expect(extractJsonLdEvents(page({ "@type": "Event", name: "String Event" })).map(e => e.name)).toEqual(["String Event"]);
+    expect(extractJsonLdEvents(page({ "@type": ["Thing"], name: "Not Event" }))).toEqual([]);
+    expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
   });
 
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
@@ -554,7 +591,40 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
                     description: "Sunday morning book discussion",
                     eventUrl: "https://www.meetup.com/nyc-books/events/m1/",
                     dateTime: "2026-11-22T15:00:00Z",
-                    venue: { name: "McNally Jackson Cafe" },
+                    venue: { name: "McNally Jackson Cafe", city: "New York" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m2",
+                    title: "Boston Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/boston-books/events/m2/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Some Hall", city: "Boston" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m3",
+                    title: "Staten Island Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/staten-island-books/events/m3/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Island Hall", city: "Staten Island" },
+                  },
+                },
+              }, {
+                node: {
+                  result: {
+                    id: "m4",
+                    title: "West New York Coffee & Reading Group",
+                    description: "Sunday morning book discussion",
+                    eventUrl: "https://www.meetup.com/west-new-york-books/events/m4/",
+                    dateTime: "2026-11-22T15:00:00Z",
+                    venue: { name: "Jersey Hall", city: "West New York" },
                   },
                 },
               }],
@@ -708,7 +778,8 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       ctx,
     );
     expect(meetupRes.ok).toBe(true);
-    expect(meetupRes.candidates).toHaveLength(1);
+    // New York and Staten Island stay; Boston and West New York are dropped.
+    expect(meetupRes.candidates).toHaveLength(2);
 
     // Luma owned calendar API (no ?city= param!)
     const lumaOwned = await new LumaEventsProvider().fetchCandidates(
@@ -1574,11 +1645,121 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(filtered.items.map(i => i.id)).toEqual(["pub-daytime-coffee"]);
   });
 
+  test("CompositeExternalRecProvider keeps bar, pub and drinks singles events from a non-drinker", async () => {
+    const startsAt = Date.parse("2026-11-20T18:00:00Z");
+    const singles = (id: string, title: string, venue: string) => ({
+      id, provider: "luma" as const, kind: "ExtDatingSingles" as const, domain: "dating" as const,
+      title, summary: "Meet other singles", url: `https://lu.ma/${id}`, venue, startsAt, tags: ["luma"],
+    });
+    let candidates = [
+      singles("rooftop-bars", "Singles Night across Two Rooftop Bars", "Midtown Rooftop"),
+      singles("hotel-bar", "Speed Dating at a Hotel Bar", "Midtown Hotel"),
+      singles("pub-trivia", "Pub Trivia for Singles", "The Local, East Village"),
+      singles("tavern", "Singles Night at the Corner Tavern", "East Village"),
+      singles("friday-drinks", "Friday Drinks for Singles", "Flatiron"),
+      singles("wine-paint", "Wine & Paint Singles Night", "SoHo Art Studio"),
+      singles("beer-games", "Beer & Board Games for Singles", "Williamsburg"),
+      singles("juice-bar", "Juice Bar Singles Brunch", "West Village"),
+      singles("coffee-bar", "Coffee Bar Speed Dating", "Flatiron"),
+      singles("espresso-bar", "Espresso Bar Singles Meetup", "Nolita"),
+      singles("mocktail-bar", "Mocktail Bar Singles Social", "SoHo"),
+      singles("sober-bar", "Sober Bar Singles Night", "Williamsburg"),
+      singles("soft-drinks", "Singles Picnic with Soft Drinks", "Central Park"),
+      singles("na-beer", "Speed Dating with Non-Alcoholic Beer", "Chelsea"),
+      singles("board-games", "Singles Board Game Afternoon", "Flatiron Cafe"),
+    ];
+    const singlesProvider: ExternalRecProvider = {
+      id: "luma",
+      supportedDomains: ["dating"],
+      supportedKinds: ["ExtDatingSingles"],
+      allowsMinors: false,
+      pacing: {
+        complianceMode: "public_open_data",
+        cacheTtlMs: 3_600_000,
+        staleWhileRevalidateMs: 7_200_000,
+        providerLimitPerHour: 100,
+        cityLimitPerHour: 50,
+        burst: 5,
+        maxConcurrency: 2,
+        maxResponseBytes: 64_000,
+        timeoutMs: 3_000,
+      },
+      isConfigured: () => true,
+      fetchCandidates: async () => ({
+        ok: true,
+        provider: "luma",
+        status: 200,
+        candidates,
+      }),
+    };
+    const query = (redLines?: { nonDrinker: boolean }) => new CompositeExternalRecProvider({
+      clock: new SimClock(START_MS),
+      providers: [singlesProvider],
+      allowLiveNetwork: true,
+    }).query({
+      appId: "slop",
+      city: "nyc",
+      domain: "dating",
+      kind: "ExtDatingSingles",
+      memberAge: 29,
+      candidateTags: [],
+      ...(redLines ? { redLines } : {}),
+      limit: 20,
+    });
+
+    const open = await query();
+    expect(open.items).toHaveLength(15);
+    const nonDrinker = await query({ nonDrinker: true });
+    expect(nonDrinker.ok).toBe(true);
+    expect(nonDrinker.items.map(i => i.id).sort()).toEqual([
+      "board-games", "coffee-bar", "espresso-bar", "juice-bar", "mocktail-bar", "na-beer", "sober-bar", "soft-drinks",
+    ]);
+
+    // Hyphenated qualifiers read the same as the spaced ones.
+    candidates = [
+      singles("juice-bar-hyphen", "Juice-Bar Singles Brunch", "West Village"),
+      singles("coffee-bar-hyphen", "Coffee-Bar Speed Dating", "Flatiron"),
+      singles("mocktail-bar-hyphen", "Mocktail-Bar Social", "SoHo"),
+      singles("soft-drinks-hyphen", "Singles Picnic with Soft-Drinks", "Central Park"),
+      singles("na-drinks-hyphen", "Speed Dating with Non-Alcoholic-Drinks", "Chelsea"),
+      singles("wine-bar-hyphen", "Wine-Bar Singles Social", "West Village"),
+      singles("beer-garden-hyphen", "Beer-Garden Singles Meetup", "Williamsburg"),
+    ];
+    expect((await query()).items).toHaveLength(7);
+    expect((await query({ nonDrinker: true })).items.map(i => i.id).sort()).toEqual([
+      "coffee-bar-hyphen", "juice-bar-hyphen", "mocktail-bar-hyphen", "na-drinks-hyphen", "soft-drinks-hyphen",
+    ]);
+  });
+
   test("PublicAtsJobsProvider extracts real role/skill tags, filters unrelated roles, parses compensation into priceCents, and prefers recent postings; HnHiringProvider filters stale and non-hiring hits", async () => {
     const clock = new SimClock(START_MS);
     expect(parseCompensationCents("$210k - $250k + equity")).toBe(Math.round((230_000 * 100) / 12));
+     expect(parseCompensationCents("$0.4M - $0.5M + equity")).toBe(Math.round((450_000 * 100) / 12));
+      expect(parseCompensationCents("$1.5M - $2M per year")).toBeUndefined();
     expect(parseCompensationCents("$80 - $100/hr")).toBe(9_000);
     expect(parseCompensationCents("$12,000/mo")).toBe(1_200_000);
+    expect(parseCompensationCents("$80/hr - $100/hr")).toBe(9_000);
+    expect(parseCompensationCents("$100k/year - $150k/year")).toBe(Math.round((125_000 * 100) / 12));
+    expect(parseCompensationCents("$80/hr - $100/day")).toBeUndefined();
+    expect(parseCompensationCents("$2k - $3k/week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$1,000/week - $1,200/week")).toBe(Math.round((1_100 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500/week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500 per week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500 weekly")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500/wk")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$5,000/biweekly")).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$5,000 bi-weekly")).toBe(1_083_333);
+    expect(parseCompensationCents("$5,000 every two weeks")).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$2k - $3k bi-weekly")).toBe(Math.round((2_500 * 100 * 26) / 12));
+    expect(parseCompensationCents("$6,000 monthly")).toBe(600_000);
+    expect(parseCompensationCents("$5,000 year-end bonus")).toBe(500_000);
+    expect(parseCompensationCents("$500 week one bonus")).toBe(50_000);
+    expect(parseCompensationCents("$2,500 a week")).toBe(1_083_333);
+    expect(parseCompensationCents("$2k to $3k / week")).toBe(1_083_333);
+    expect(parseCompensationCents("$5,000 / 2 weeks")).toBe(1_083_333);
+    expect(parseCompensationCents("$1,000/wk - $1,400 / month")).toBeUndefined();
+    expect(parseCompensationCents("$1000/week - $1200/bi-weekly")).toBeUndefined();
+    expect(parseCompensationCents("$2,500/week - $10,000/month")).toBeUndefined();
 
     const seenHnUrls: string[] = [];
     const fetchMock: ExternalRecFetchFn = async (input) => {
@@ -2135,6 +2316,24 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                 descriptionPlain: "TypeScript distributed services.",
                 salaryRange: { min: 180_000, max: 220_000, currency: "USD", interval: "per-year-salary" },
               },
+              {
+                id: "lv-2",
+                text: "Frontend TypeScript Engineer",
+                categories: { location: "New York, NY", allLocations: ["New York, NY"] },
+                workplaceType: "remote",
+                hostedUrl: "https://jobs.lever.co/plaid/lv-2",
+                descriptionPlain: "TypeScript web services.",
+                salaryRange: { min: 2_000, max: 3_000, currency: "USD", interval: "per-week-salary" },
+              },
+              {
+                id: "lv-3",
+                text: "Platform TypeScript Engineer",
+                categories: { location: "New York, NY", allLocations: ["New York, NY"] },
+                workplaceType: "remote",
+                hostedUrl: "https://jobs.lever.co/plaid/lv-3",
+                descriptionPlain: "TypeScript platform services.",
+                salaryRange: { min: 4_000, max: 6_000, currency: "USD", interval: "per-bi-week-salary" },
+              },
             ]);
           }
           return jsonResponse({
@@ -2155,6 +2354,17 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                   ],
                 },
               },
+              {
+                id: "ash-2",
+                title: "TypeScript Infrastructure Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-2",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "2 weeks", minValue: 5_000, maxValue: 5_000 },
+                  ],
+                },
+              },
             ],
           });
         },
@@ -2163,15 +2373,20 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(3);
+    expect(res.candidates).toHaveLength(6);
     const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
     expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
     expect(gh.summary).toContain("Build TypeScript APIs");
     expect(gh.summary).not.toContain("<p>");
     expect(gh.summary).not.toContain("<strong>");
-    const lv = res.candidates.find(c => c.id.includes("lever"))!;
+    const lv = res.candidates.find(c => c.id.includes("lv-1"))!;
     expect(lv.priceCents).toBe(Math.round((200_000 * 100) / 12));
-    const ash = res.candidates.find(c => c.id.includes("ashby"))!;
+    const lvWeek = res.candidates.find(c => c.id.includes("lv-2"))!;
+    expect(lvWeek.priceCents).toBe(Math.round((2_500 * 100 * 52) / 12));
+    const lvBiWeek = res.candidates.find(c => c.id.includes("lv-3"))!;
+    expect(lvBiWeek.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(res.candidates.find(c => c.id.endsWith(":ash-2"))?.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
+    const ash = res.candidates.find(c => c.id.endsWith(":ash-1"))!;
     // Must ignore EquityPercentage (0.5-1.5) and extract USD Salary ($210k/yr -> $17,500/mo)
     expect(ash.priceCents).toBe(Math.round((210_000 * 100) / 12));
   });
@@ -2188,7 +2403,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         timeoutMs: 5_000,
         maxResponseBytes: 512 * 1024,
         userAgent: "TestAgent/1.0",
-        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp", INDEED_MCP_TOKEN: "ind-tok" },
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp", INDEED_MCP_TOKEN: "ind-tok" },
         fetchImpl: async (_input, init) => {
           seenHeaders.push(Object.fromEntries(new Headers(init?.headers).entries()));
           const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -2244,7 +2459,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
         timeoutMs: 5_000,
         maxResponseBytes: 512 * 1024,
         userAgent: "TestAgent/1.0",
-        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.example/claude/mcp" },
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp" },
         fetchImpl: async (_input, init) => {
           const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
           if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
@@ -2285,5 +2500,217 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(adzRes.candidates[0]!.url).toBe("https://www.adzuna.com/land/ad/491234567?se=abc12345678&utm_medium=api");
     expect(validateExternalUrl(adzRes.candidates[0]!.url)).toBe(adzRes.candidates[0]!.url);
     expect(adzRes.candidates[0]!.priceCents).toBe(Math.round((200_000 * 100) / 12));
+  });
+
+  test("Partiful skips a dead submitted URL instead of losing the live ones after it", async () => {
+    const liveHtml = `<html><head><meta property="og:title" content="Rooftop Board Games"></head><body><script type="application/ld+json">${JSON.stringify({
+      "@type": "Event",
+      name: "Rooftop Board Games",
+      description: "Board games on a roof in Brooklyn",
+      startDate: "2026-11-20T23:00:00Z",
+      location: { name: "Williamsburg Rooftop" },
+    })}</script></body></html>`;
+    const fetchImpl: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("deletedEvent1")) return textResponse("not found", 404);
+      if (url.includes("flakyEvent22")) throw new Error("socket reset");
+      return textResponse(liveHtml);
+    };
+    const ctx = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: {},
+      fetchImpl,
+    };
+    const query = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+    const res = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: {
+        nyc: [
+          "https://partiful.com/e/deletedEvent1",
+          "https://partiful.com/e/flakyEvent22",
+          "https://partiful.com/e/liveEvent333",
+        ],
+      },
+    }).fetchCandidates(query, ctx);
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.url)).toEqual(["https://partiful.com/e/liveEvent333"]);
+
+    // When every submitted URL fails, the failure is still reported, not hidden as an empty success.
+    const allDead = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: { nyc: ["https://partiful.com/e/deletedEvent1"] },
+    }).fetchCandidates(query, ctx);
+    expect(allDead.ok).toBe(false);
+    expect(allDead.candidates).toEqual([]);
+    expect(allDead.errorReason).toBe("partiful_http_404");
+  });
+
+  test("Indeed MCP falls back to the viewjob URL when the row URL is off the external allowlist", async () => {
+    const provider = new IndeedMcpJobsProvider();
+    const res = await provider.fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: { PLATFORM_ENV: "production", INDEED_MCP_URL: "https://mcp.indeed.com/claude/mcp" },
+        fetchImpl: async (_input, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+          if (body.method === "initialize") return jsonResponse({ jsonrpc: "2.0", id: 1, result: {} });
+          if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+          return jsonResponse({
+            jsonrpc: "2.0",
+            id: "search-1",
+            result: {
+              structuredContent: {
+                results: [
+                  {
+                    job_key: "jk_employer_1",
+                    title: "Operations Manager",
+                    company: "Harbor Labs",
+                    snippet: "Run operations in NYC.",
+                    url: "https://careers.harborlabs.example/jobs/123",
+                  },
+                ],
+              },
+            },
+          });
+        },
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.url).toBe("https://www.indeed.com/viewjob?jk=jk_employer_1");
+    expect(validateExternalUrl(res.candidates[0]!.url)).toBe(res.candidates[0]!.url);
+  });
+
+  test("structured annual salaries below $30k still convert to monthly priceCents (Adzuna + YC)", async () => {
+    const ctxBase = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+    };
+    const query = { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
+
+    // Adzuna salary_min/salary_max are annual dollars: $24k/yr is $2,000/mo, not $24,000/mo.
+    const adzRes = await new IndeedMcpJobsProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+      fetchImpl: async () => jsonResponse({
+        results: [
+          {
+            id: "491234568",
+            title: "Part-Time Operations Associate",
+            company: { display_name: "River Systems" },
+            description: "Part-time operations role in NYC.",
+            redirect_url: "https://www.adzuna.com/land/ad/491234568",
+            salary_min: 24_000,
+            salary_max: 24_000,
+          },
+        ],
+      }),
+    });
+    expect(adzRes.ok).toBe(true);
+    expect(adzRes.candidates[0]!.priceCents).toBe(200_000);
+
+    // YC salaryMaxCents is annual cents: 2_400_000 ($24k/yr) is 200_000 cents/mo.
+    const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(query, {
+      ...ctxBase,
+      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      fetchImpl: async (input) => {
+        if (String(input).includes("/cofounders")) return jsonResponse({ cofounders: [] });
+        return jsonResponse({
+          jobs: [{ id: "waas-24k", title: "Operations Associate", company: "ScaleUp", description: "NYC role", location: "NYC", salaryMaxCents: 2_400_000 }],
+        });
+      },
+    });
+    expect(ycRes.ok).toBe(true);
+    expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
+  });
+
+  test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
+    const liveEntries = {
+      entries: [
+        {
+          event: {
+            api_id: "evt-live-1",
+            name: "Rooftop Board Games",
+            url: "https://lu.ma/rooftop-board-games",
+            start_at: "2026-11-20T23:00:00Z",
+            geo_address_info: { city: "New York", full_address: "Williamsburg, New York" },
+          },
+        },
+      ],
+    };
+    const fetchImpl: ExternalRecFetchFn = async (input) => {
+      const url = String(input);
+      if (url.includes("cal-deleted")) return jsonResponse({ error: "not found" }, 404);
+      if (url.includes("cal-garbled")) return textResponse("<html>not json</html>");
+      if (url.includes("cal-empty")) return jsonResponse({ entries: [] });
+      return jsonResponse(liveEntries);
+    };
+    const ctx = {
+      clock: new SimClock(START_MS),
+      allowLiveNetwork: true,
+      timeoutMs: 5_000,
+      maxResponseBytes: 512 * 1024,
+      userAgent: "TestAgent/1.0",
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-garbled,cal-live" },
+      fetchImpl,
+    };
+    const query = {
+      city: "nyc" as const,
+      domain: "friendship" as const,
+      kind: "ExtPublicEvent" as const,
+      publicTags: [],
+      audienceCeiling: "AudienceAdult18" as const,
+      limit: 5,
+    };
+    const res = await new LumaEventsProvider().fetchCandidates(query, ctx);
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
+
+    // When every configured calendar fails, the failure is still reported,
+    // not hidden as an empty success.
+    const allDead = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted" },
+    });
+    expect(allDead.ok).toBe(false);
+    expect(allDead.candidates).toEqual([]);
+    expect(allDead.errorReason).toBe("luma_http_404");
+
+    // A dead calendar before a live-but-empty one is still a successful
+    // read, not the dead calendar's failure.
+    const deadThenEmpty = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-deleted,cal-empty" },
+    });
+    expect(deadThenEmpty.ok).toBe(true);
+    expect(deadThenEmpty.candidates).toEqual([]);
+    expect(deadThenEmpty.status).toBe(200);
+
+    // A dead calendar after a live one keeps the live events and a
+    // success status, not the dead calendar's 404.
+    const liveThenDead = await new LumaEventsProvider().fetchCandidates(query, {
+      ...ctx,
+      env: { LUMA_API_KEY: "l-key", LUMA_CALENDAR_IDS: "cal-live,cal-deleted" },
+    });
+    expect(liveThenDead.ok).toBe(true);
+    expect(liveThenDead.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
+    expect(liveThenDead.status).toBe(200);
   });
 });
