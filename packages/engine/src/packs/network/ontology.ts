@@ -303,3 +303,7 @@ export const networkOntology: Ontology = {
   constraints: networkConstraints,
   isHost: match => match.some(f => f.tags.some(t => t.toLowerCase() === "host")),
 };
+for (const lane of networkOntology.lanes) Object.freeze(lane);
+Object.freeze(networkOntology.lanes);
+Object.freeze(networkOntology.funnelProbe);
+Object.freeze(networkOntology);
