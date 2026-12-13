@@ -87,6 +87,7 @@ import type {
   BudgetEntry,
   Campaign,
   Clock,
+  ContactSuppression,
   HumanPartner,
   ImplementationTier,
   MarketingTask,
@@ -96,7 +97,19 @@ import type {
   ProofKind,
   ProofSubmission,
   TaskKind,
+  TaskStatus,
 } from "./types.ts";
+
+const ASSIGNABLE_PRE_HIRE_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
+  "drafted",
+  "posted_or_emailed",
+  "applicant_screened",
+  "contract_sent",
+]);
+
+function isStopSuppressionReason(reason: string | undefined): boolean {
+  return Boolean(reason && /(?:stop|opt[._-]?out|unsubscrib)/i.test(reason));
+}
 
 export type HiringRole =
   | "street_fliering"
@@ -826,55 +839,31 @@ export class CrowdsourcingEngine {
 
     let persistedHuman: HumanPartner | null = null;
     if (input.humanId) {
-      persistedHuman =
-        input.statedAge !== null
-          ? await this.store.recordHumanAge(input.humanId, input.statedAge)
-          : await this.store.getHuman(input.humanId);
-    }
-
-    if (this.bridge && persistedHuman) {
-      const fence = await checkLinkedHumanContactFence(this.bridge, this.store, persistedHuman);
-      if (!fence.allowed) {
-        if (fence.knownMinor) {
-          await this.store.recordContactSuppression({
-            contactHash: persistedHuman.handleOrEmailHmac,
-            reason: fence.reason ?? "platform_known_minor",
-            sourceChannel: persistedHuman.channel,
-            isMinor: true,
-          });
-          return {
-            passed: false,
-            optedOut: false,
-            score: 0,
-            decision: "rejected_underage",
-            reasons: ["worker_must_be_18_plus"],
-          };
-        }
-        await this.store.markHumanStopped(persistedHuman.id, fence.reason ?? "platform_fence_blocked");
-        return {
-          passed: false,
-          optedOut: true,
-          score: 0,
-          decision: "rejected_opt_out",
-          reasons: [fence.reason ?? "platform_fence_blocked"],
-        };
+      persistedHuman = await this.store.getHuman(input.humanId);
+      if (persistedHuman && input.statedAge !== null && input.statedAge < marketingAdultAge) {
+        persistedHuman = await this.store.recordHumanAge(input.humanId, input.statedAge);
       }
     }
 
     const detectedUnderage = detectUnderageText(input.replyText);
-    const effectiveAge = minAgeReading(
+    const safety = persistedHuman ? await this.inspectWorkerSafety(persistedHuman) : null;
+    const candidateAge = minAgeReading(
       input.statedAge,
       persistedHuman?.lowestAge,
       detectedUnderage.statedAge,
     );
-    if (detectedUnderage.isMinor || !isAdultReading(effectiveAge)) {
-      if (
-        persistedHuman &&
-        (detectedUnderage.isMinor || (effectiveAge !== null && effectiveAge < marketingAdultAge))
-      ) {
+
+    if (
+      safety?.isKnownMinor ||
+      detectedUnderage.isMinor ||
+      (candidateAge !== null && candidateAge < marketingAdultAge)
+    ) {
+      if (persistedHuman && !safety?.hasMinorSuppression) {
         await this.store.recordContactSuppression({
           contactHash: persistedHuman.handleOrEmailHmac,
-          reason: detectedUnderage.reason ?? "underage_applicant",
+          reason: safety?.bridgeMinor
+            ? (safety.fenceReason ?? "platform_known_minor")
+            : (detectedUnderage.reason ?? "underage_applicant"),
           sourceChannel: persistedHuman.channel,
           isMinor: true,
         });
@@ -886,6 +875,50 @@ export class CrowdsourcingEngine {
         decision: "rejected_underage",
         reasons: ["worker_must_be_18_plus"],
       };
+    }
+
+    if (safety && (safety.bridgeBlockedNonMinor || safety.isBanned || safety.isStopped)) {
+      if (safety.bridgeBlockedNonMinor && persistedHuman) {
+        const fenceReason = safety.fenceReason ?? "platform_fence_blocked";
+        await this.store.markHumanStopped(persistedHuman.id, fenceReason);
+        return {
+          passed: false,
+          optedOut: true,
+          score: 0,
+          decision: "rejected_opt_out",
+          reasons: [fenceReason],
+        };
+      }
+      if (safety.isBanned) {
+        return {
+          passed: false,
+          optedOut: false,
+          score: 0,
+          decision: "rejected_opt_out",
+          reasons: [persistedHuman?.banned ? "human_banned" : (safety.nonMinorSuppression?.reason ?? "human_banned")],
+        };
+      }
+      return {
+        passed: false,
+        optedOut: true,
+        score: 0,
+        decision: "rejected_opt_out",
+        reasons: ["applicant_opted_out"],
+      };
+    }
+
+    if (!isAdultReading(candidateAge)) {
+      return {
+        passed: false,
+        optedOut: false,
+        score: 0,
+        decision: "rejected_underage",
+        reasons: ["worker_must_be_18_plus"],
+      };
+    }
+
+    if (persistedHuman && input.statedAge !== null) {
+      await this.store.recordHumanAge(persistedHuman.id, input.statedAge);
     }
 
     const lower = input.replyText.toLowerCase();
@@ -947,20 +980,14 @@ export class CrowdsourcingEngine {
       if (human) {
         if (screen.optedOut) {
           await this.store.markHumanStopped(human.id, "applicant_opt_out");
-        } else if (input.statedAge !== null && Number.isFinite(input.statedAge)) {
+        } else if (
+          input.statedAge !== null &&
+          Number.isFinite(input.statedAge) &&
+          (screen.passed || input.statedAge < marketingAdultAge)
+        ) {
           const nextAge = minAgeReading(human.lowestAge, input.statedAge);
           if (nextAge !== null && nextAge !== human.lowestAge) {
-            await this.store.upsertHuman({
-              handleOrEmailHmac: human.handleOrEmailHmac,
-              displayLabel: human.displayLabel,
-              channel: human.channel,
-              role: human.role,
-              city: human.city,
-              contactEmail: human.contactEmail,
-              lowestAge: nextAge,
-              stopped: human.stopped,
-              banned: human.banned,
-            });
+            await this.store.recordHumanAge(human.id, nextAge);
           }
         }
       }
@@ -968,17 +995,105 @@ export class CrowdsourcingEngine {
     let updatedTask: MarketingTask | null = null;
     if (input.taskId && input.humanId && (screen.decision === "auto_hire" || screen.decision === "standby_bench")) {
       const task = await this.store.getTask(input.taskId);
-      if (task) {
+      const canAssignTask =
+        task !== null &&
+        ASSIGNABLE_PRE_HIRE_TASK_STATUSES.has(task.status) &&
+        !(
+          task.status === "contract_sent" &&
+          task.assigneeHumanId !== null &&
+          task.assigneeHumanId !== input.humanId
+        );
+      if (task && canAssignTask) {
         updatedTask = await this.store.updateTask(task.id, {
           assigneeHumanId: input.humanId,
           ...(input.statedAge !== null && Number.isFinite(input.statedAge)
             ? { assigneeAgeYears: input.statedAge }
             : {}),
-          status: screen.decision === "auto_hire" ? "hired" : "applicant_screened",
+          status:
+            screen.decision === "auto_hire"
+              ? "hired"
+              : task.status === "contract_sent"
+                ? "contract_sent"
+                : "applicant_screened",
         });
       }
     }
     return { screen, task: updatedTask };
+  }
+
+  private async inspectWorkerSafety(human: HumanPartner): Promise<{
+    hasMinorSuppression: boolean;
+    bridgeMinor: boolean;
+    isKnownMinor: boolean;
+    bridgeBlockedNonMinor: boolean;
+    isStopped: boolean;
+    isBanned: boolean;
+    nonMinorSuppression: ContactSuppression | null;
+    fenceReason: string | undefined;
+  }> {
+    const emailHash = human.contactEmail
+      ? keyedContactHash("email", human.contactEmail, this.env)
+      : null;
+    const [phoneHash, platformPhoneHash] = await Promise.all([
+      this.store.getHumanPhoneHash?.(human.id) ?? Promise.resolve(null),
+      this.store.getHumanPlatformPhoneHash?.(human.id) ?? Promise.resolve(null),
+    ]);
+    const candidateHashes = [
+      ...new Set(
+        [human.handleOrEmailHmac, emailHash, phoneHash, platformPhoneHash].filter(
+          (h): h is string => Boolean(h),
+        ),
+      ),
+    ];
+    const [suppressionRows, phoneStopped, fence] = await Promise.all([
+      Promise.all(candidateHashes.map((h) => this.store.isContactSuppressed(h))),
+      phoneHash ? (this.store.isPhoneHashSuppressed?.(phoneHash) ?? Promise.resolve(false)) : Promise.resolve(false),
+      this.bridge ? checkLinkedHumanContactFence(this.bridge, this.store, human) : Promise.resolve(null),
+    ]);
+    const suppressions = suppressionRows.filter((s): s is ContactSuppression => s !== null);
+    const runtimeSuppressed =
+      this.compliance && human.contactEmail
+        ? this.compliance.suppression.check({
+            kind: "email",
+            value: human.contactEmail,
+            scope: "marketing",
+          })
+        : null;
+    const isRuntimeSuppressed = Boolean(runtimeSuppressed?.suppressed && !runtimeSuppressed.failClosed);
+    const runtimeReason = runtimeSuppressed?.record?.reason;
+    const hasMinorSuppression =
+      suppressions.some((s) => s.isMinor) || Boolean(runtimeSuppressed?.record?.isMinor);
+    const bridgeMinor = Boolean(fence && !fence.allowed && fence.knownMinor);
+    const isKnownMinor =
+      (human.lowestAge !== null && human.lowestAge < marketingAdultAge) ||
+      hasMinorSuppression ||
+      bridgeMinor;
+    const nonMinorSuppression = suppressions.find((s) => !s.isMinor) ?? null;
+    const bridgeBlockedNonMinor = Boolean(fence && !fence.allowed && !fence.knownMinor);
+    const bridgeStopped = Boolean(fence && !fence.allowed && fence.globallyStopped);
+    const bridgeBanned = Boolean(
+      fence &&
+        !fence.allowed &&
+        (fence.banned || fence.recycledHold || (!fence.globallyStopped && !fence.knownMinor)),
+    );
+    const hasStopSuppression =
+      suppressions.some((s) => !s.isMinor && isStopSuppressionReason(s.reason)) ||
+      (isRuntimeSuppressed && isStopSuppressionReason(runtimeReason));
+    const hasBanSuppression =
+      suppressions.some((s) => !s.isMinor && !isStopSuppressionReason(s.reason)) ||
+      (isRuntimeSuppressed && !runtimeSuppressed?.record?.isMinor && !isStopSuppressionReason(runtimeReason));
+    const isStopped = human.stopped || phoneStopped || bridgeStopped || hasStopSuppression;
+    const isBanned = human.banned || bridgeBanned || hasBanSuppression;
+    return {
+      hasMinorSuppression,
+      bridgeMinor,
+      isKnownMinor,
+      bridgeBlockedNonMinor,
+      isStopped,
+      isBanned,
+      nonMinorSuppression,
+      fenceReason: fence?.reason,
+    };
   }
 
   private async checkContactGate(
@@ -1733,10 +1848,20 @@ export class CrowdsourcingEngine {
     const campaign = await this.store.getCampaign(task.campaignId);
     if (!campaign) throw new Error(`Campaign not found: ${task.campaignId}`);
     const human = task.assigneeHumanId ? await this.store.getHuman(task.assigneeHumanId) : null;
+    const workerSafety = human ? await this.inspectWorkerSafety(human) : null;
+    if (human && workerSafety?.bridgeMinor && !workerSafety.hasMinorSuppression) {
+      await this.store.recordContactSuppression({
+        contactHash: human.handleOrEmailHmac,
+        reason: workerSafety.fenceReason ?? "platform_known_minor",
+        sourceChannel: human.channel,
+        isMinor: true,
+      });
+    }
 
-    const workerAge =
-      minAgeReading(input.workerAge, task.assigneeAgeYears, human?.lowestAge) ?? -1;
-    const workerBanned = human?.banned ?? false;
+    const workerAge = workerSafety?.isKnownMinor
+      ? -1
+      : (minAgeReading(input.workerAge, task.assigneeAgeYears, human?.lowestAge) ?? -1);
+    const workerBanned = Boolean(human?.banned || workerSafety?.isBanned);
 
     const evidenceUrl = input.evidenceUrl?.trim() || null;
     const hasEvidenceUrl = Boolean(evidenceUrl && /^https?:\/\//i.test(evidenceUrl));
