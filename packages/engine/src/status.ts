@@ -149,6 +149,15 @@ export const VERTICAL_KERNELS: Readonly<Record<AppId | DomainId, VerticalStatusK
   ntwrk: NETWORK_KERNEL,
 };
 
+for (const kernel of Object.values(VERTICAL_KERNELS)) {
+  Object.freeze(kernel.D);
+  for (const edge of kernel.A) Object.freeze(edge);
+  Object.freeze(kernel.A);
+  Object.freeze(kernel.parityWeights);
+  Object.freeze(kernel);
+}
+Object.freeze(VERTICAL_KERNELS);
+
 export function verticalKernelFor(packOrDomain: string): VerticalStatusKernel {
   if (isDatingDomain(packOrDomain)) return DATING_KERNEL;
   if (isBusinessDomain(packOrDomain)) return BUSINESS_KERNEL;
