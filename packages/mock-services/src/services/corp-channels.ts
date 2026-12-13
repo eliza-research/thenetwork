@@ -103,9 +103,9 @@ function evaluateChannelAttempt(
 
   if (channel === "whatsapp") {
     const isTemplate =
-      strField(body, "type").toLowerCase() === "template" ||
+      strField(body, "type").trim().toLowerCase() === "template" ||
       Boolean(strField(body, "templateName").trim()) ||
-      Boolean(body.template && typeof body.template === "object");
+      Boolean(body.template && typeof body.template === "object" && !Array.isArray(body.template));
     const lastInbound = st.whatsappWindowByRecipient.get(recipientKey);
     const inWindow =
       body.within24hWindow === true ||
@@ -189,7 +189,12 @@ export async function handleCorpChannelsRequest(
       return { service: "corp_channels", response: jsonResponse(errBody, 400) };
     }
     const key = normalizeRecipient(to);
-    const action = strField(body, "action", "stop").trim().toLowerCase();
+    const action = strField(body, "action", "stop").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (!["stop", "opt_out", "unsubscribe", "start", "opt_in"].includes(action)) {
+      const errBody = { ok: false, code: "INVALID_ACTION", error: `Unknown opt-out action '${action}'.` };
+      idem.save(400, errBody);
+      return { service: "corp_channels", response: jsonResponse(errBody, 400) };
+    }
     if (action === "start" || action === "opt_in") {
       st.optedOutRecipients.delete(key);
     } else {
@@ -233,7 +238,7 @@ export async function handleCorpChannelsRequest(
   // ---- Delivery receipt update ----
   const receiptMatch = /^\/messages\/([^/]+)\/receipt$/.exec(sub);
   if (receiptMatch && method === "POST") {
-    const id = decodeURIComponent(receiptMatch[1]!);
+    const id = decodeURIComponent(receiptMatch[1]!).trim();
     const msg = st.messages.get(id);
     if (!msg) {
       return {
@@ -314,13 +319,21 @@ export async function handleCorpChannelsRequest(
             ? "telegram"
             : (parseChannel(strField(body, "channel", "rcs")) ?? "rcs");
 
+    if (isUnifiedSend && body.channel !== undefined && !parseChannel(strField(body, "channel"))) {
+      const errBody = { ok: false, code: "UNSUPPORTED_CHANNEL", error: `Unknown channel '${strField(body, "channel")}'.` };
+      idem.save(400, errBody);
+      return { service: "corp_channels", response: jsonResponse(errBody, 400) };
+    }
     let chain: CorpMessagingChannel[];
     if (isUnifiedSend) {
       if (Array.isArray(body.fallbackOrder) && body.fallbackOrder.length > 0) {
-        const parsed = body.fallbackOrder
-          .map((c) => parseChannel(String(c)))
-          .filter((c): c is CorpMessagingChannel => c !== null);
-        chain = parsed.length > 0 ? parsed : [primaryChannel];
+        const parsed = body.fallbackOrder.map((c) => parseChannel(String(c)));
+        if (parsed.some((c) => c === null)) {
+          const errBody = { ok: false, code: "UNSUPPORTED_CHANNEL", error: "fallbackOrder contains an unknown channel." };
+          idem.save(400, errBody);
+          return { service: "corp_channels", response: jsonResponse(errBody, 400) };
+        }
+        chain = [...new Set(parsed as CorpMessagingChannel[])];
       } else {
         const rest = DEFAULT_FALLBACK_ORDER.filter((c) => c !== primaryChannel);
         chain = [primaryChannel, ...rest];
