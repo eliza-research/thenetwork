@@ -825,12 +825,12 @@ export async function handleDiscoveryRequest(
     const city = (
       typeof filter.city === "string" && filter.city.trim()
         ? filter.city.trim()
-        : url.searchParams.get("city") ?? "nyc"
+        : (url.searchParams.get("city") ?? "nyc").trim() || "nyc"
     ).toLowerCase();
     const l2 = getLayer2State(ctx.state);
-    const meetupEvents = [...l2.events.values()]
-      .filter((e) => e.site === "meetup" && (!city || e.city === city))
-      .slice(0, limit);
+    const meetupAll = [...l2.events.values()]
+      .filter((e) => e.site === "meetup" && (!city || e.city === city));
+    const meetupEvents = meetupAll.slice(0, limit);
     const fallbackEvents =
       meetupEvents.length > 0
         ? meetupEvents
@@ -844,6 +844,8 @@ export async function handleDiscoveryRequest(
             venueName: `Local Roasters #${i + 1}`,
             guests: [],
           }));
+    const totalCount = meetupAll.length > 0 ? meetupAll.length : fallbackEvents.length;
+    const pageInfo = { hasNextPage: totalCount > fallbackEvents.length };
     if (queryStr.includes("eventSearch")) {
       const edges = fallbackEvents.map((e, i) => ({
         node: {
@@ -859,7 +861,7 @@ export async function handleDiscoveryRequest(
       }));
       return {
         service: "discovery",
-        response: jsonResponse({ data: { eventSearch: { edges } } }, 200, rateHeaders),
+        response: jsonResponse({ data: { eventSearch: { edges, totalCount, pageInfo } } }, 200, rateHeaders),
         rateLimit: rateMeta,
       };
     }
@@ -879,7 +881,7 @@ export async function handleDiscoveryRequest(
     }));
     return {
       service: "discovery",
-      response: jsonResponse({ data: { keywordSearch: { edges } } }, 200, rateHeaders),
+      response: jsonResponse({ data: { keywordSearch: { edges, totalCount, pageInfo } } }, 200, rateHeaders),
       rateLimit: rateMeta,
     };
   }
