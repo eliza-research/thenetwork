@@ -557,11 +557,12 @@ const sleep = (ms: number, signal: AbortSignal | undefined, host: string) => new
  * only the reply length, never its text (core-9, core-12).
  */
 export function parseJson<T = any>(text: string): T {
-  for (const m of text.matchAll(/```json[ \t]*\r?\n?([\s\S]*?)```/gi)) {
+  const stripped = stripThinkBlocks(text);
+  for (const m of stripped.matchAll(/```json[ \t]*\r?\n?([\s\S]*?)```/gi)) {
     const v = firstJsonValue(m[1]!);
     if (v !== NO_JSON) return v as T;
   }
-  const v = firstJsonValue(stripThinkBlocks(text));
+  const v = firstJsonValue(stripped);
   if (v === NO_JSON) throw new LLMError("no_json", `no JSON value in model output (${text.length} chars)`, { length: text.length });
   return v as T;
 }
