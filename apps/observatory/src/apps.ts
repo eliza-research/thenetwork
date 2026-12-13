@@ -51,6 +51,12 @@ APP_REASONS.peon = [
   { code: "role_closed", label: "Role closed", base: "wrong_timing" }, prd("privacy_risk"), prd("capacity_concern"), prd("tone"), prd("duplicate"), prd("other"),
 ];
 
+for (const reasons of Object.values(APP_REASONS)) {
+  for (const reason of reasons) Object.freeze(reason);
+  Object.freeze(reasons);
+}
+Object.freeze(APP_REASONS);
+
 export const appReason = (app: AppId, code: string | undefined) => (code ? APP_REASONS[app].find(r => r.code === code) : undefined);
 
 /**
@@ -71,6 +77,8 @@ export function toNetworkReason(app: AppId, code: string, note?: string): { reas
  * OBSERVATORY_REVIEW_SLA_HOURS="slop:6,peon:24" overrides them.
  */
 export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "slop" ? 6 : a === "peon" ? 24 : 12])) as Record<AppId, number>;
+Object.freeze(DEFAULT_SLA_HOURS);
+
 export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Record<AppId, number> {
   const out = { ...DEFAULT_SLA_HOURS };
   for (const part of (spec ?? "").split(",").map(x => x.trim()).filter(Boolean)) {
