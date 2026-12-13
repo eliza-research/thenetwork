@@ -47,6 +47,8 @@ export function humanize(value: string): string {
     .replace(/\b[A-Za-z0-9]+\b/g, (word) => {
       const upper = ACRONYMS[word.toLowerCase()];
       if (upper) return upper;
+      const plural = word.length > 2 && word.endsWith("s") ? ACRONYMS[word.slice(0, -1).toLowerCase()] : undefined;
+      if (plural) return `${plural}s`;
       return word.charAt(0).toUpperCase() + word.slice(1);
     });
 }
