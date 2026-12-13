@@ -247,3 +247,21 @@ describe("withLLMCache clearCache epoch isolation", () => {
     expect(pending).toHaveLength(1);
   });
 });
+
+describe("withLLMCache NaN options", () => {
+  test("NaN maxEntries and ttlMs fall back to the defaults instead of disabling eviction and hits", async () => {
+    let calls = 0;
+    const llm: LLM = { chat: async () => `reply-${++calls}` };
+    const cached = withLLMCache(llm, { clock: fakeClock(), maxEntries: NaN, ttlMs: NaN });
+
+    expect(await cached.chat(MSGS)).toBe("reply-1");
+    // A NaN TTL used to make this second call miss and re-ask the model.
+    expect(await cached.chat(MSGS)).toBe("reply-1");
+    expect(calls).toBe(1);
+
+    // A NaN cap used to retain every entry; the default cap is 512.
+    for (let i = 0; i < 512; i++)
+      await cached.chat([{ role: "user", content: `request ${i}` }]);
+    expect(cached.cacheStats().size).toBe(512);
+  });
+});
