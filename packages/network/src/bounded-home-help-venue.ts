@@ -39,7 +39,7 @@ function validVersion({ id, revision }: HomeHelpVenueVersion): boolean {
 }
 
 function parseAddress(input: unknown): string | undefined {
-  if (typeof input !== "string" || input.length > ADDRESS_BYTES || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(input)) return;
+  if (typeof input !== "string" || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(input)) return;
   const address = input.trim();
   if (address && Buffer.byteLength(address, "utf8") <= ADDRESS_BYTES) return address;
 }
