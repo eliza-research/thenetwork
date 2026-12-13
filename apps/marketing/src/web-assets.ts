@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -12,6 +12,8 @@ const stylesheetPath = fileURLToPath(new URL("styles.css", webDir));
 const indexHtmlPath = fileURLToPath(new URL("index.html", webDir));
 const hostGroteskPath = fileURLToPath(new URL("../../../apps/site/public/fonts/host-grotesk.woff2", import.meta.url));
 const fallbackBrandsCssPath = fileURLToPath(new URL("../../../packages/design-system/generated/brands.css", import.meta.url));
+
+const CSP_NONCE = /^[A-Za-z0-9+/_-]{16,256}={0,2}$/;
 
 export interface PrecompressedMarketingAsset {
   readonly contentType: string;
@@ -29,6 +31,14 @@ export interface MarketingWebAssets {
   readonly securityHeaders: (opts?: { nonce?: string }) => Record<string, string>;
 }
 
+function isEnoent(err: unknown): boolean {
+  try {
+    return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "ENOENT";
+  } catch {
+    return false;
+  }
+}
+
 function buildPrecompressed(
   content: string | Uint8Array,
   contentType: string,
@@ -37,17 +47,55 @@ function buildPrecompressed(
   const raw = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
   const gzipped = gzipSync(raw);
   const hash = createHash("sha256").update(raw).digest("hex").slice(0, 16);
-  return {
+  return Object.freeze({
     contentType,
     raw,
     gzipped,
     etag: `"${hash}"`,
     cacheControl,
-  };
+  });
+}
+
+function clonePrecompressed(asset: PrecompressedMarketingAsset): PrecompressedMarketingAsset {
+  return Object.freeze({
+    contentType: asset.contentType,
+    raw: Buffer.from(asset.raw),
+    gzipped: Buffer.from(asset.gzipped),
+    etag: asset.etag,
+    cacheControl: asset.cacheControl,
+  });
+}
+
+function cloneMarketingAssets(assets: MarketingWebAssets): MarketingWebAssets {
+  return Object.freeze({
+    html: assets.html,
+    css: clonePrecompressed(assets.css),
+    js: clonePrecompressed(assets.js),
+    font: assets.font ? clonePrecompressed(assets.font) : null,
+    securityHeaders: assets.securityHeaders,
+  });
+}
+
+function readValidatedNonce(opts: unknown): string | undefined {
+  if (opts === undefined) return undefined;
+  try {
+    if (!opts || typeof opts !== "object" || Array.isArray(opts)) return undefined;
+    const proto: unknown = Object.getPrototypeOf(opts);
+    if (proto !== Object.prototype && proto !== null) return undefined;
+    const keys = Reflect.ownKeys(opts);
+    if (keys.length === 0) return undefined;
+    if (keys.length !== 1 || keys[0] !== "nonce" || !Object.hasOwn(opts, "nonce")) return undefined;
+    const raw = (opts as { nonce?: unknown }).nonce;
+    if (typeof raw !== "string" || !CSP_NONCE.test(raw)) return undefined;
+    return raw;
+  } catch {
+    return undefined;
+  }
 }
 
 export function commandCenterSecurityHeaders(opts?: { nonce?: string }): Record<string, string> {
-  const noncePart = opts?.nonce ? ` 'nonce-${opts.nonce}'` : "";
+  const nonce = readValidatedNonce(opts);
+  const noncePart = nonce ? ` 'nonce-${nonce}'` : "";
   return {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
@@ -70,19 +118,27 @@ export function commandCenterSecurityHeaders(opts?: { nonce?: string }): Record<
 }
 
 export function loadHostGroteskFont(): Uint8Array | null {
-  if (!existsSync(hostGroteskPath)) return null;
-  return new Uint8Array(readFileSync(hostGroteskPath));
+  try {
+    const bytes = readFileSync(hostGroteskPath);
+    const out = new Uint8Array(bytes.byteLength);
+    out.set(bytes);
+    return out;
+  } catch (err) {
+    if (isEnoent(err)) return null;
+    throw err;
+  }
 }
 
 let cachedAssets: { development: boolean; value: MarketingWebAssets } | null = null;
+let inflightProdBuild: Promise<MarketingWebAssets> | null = null;
 
-export async function buildMarketingAssets(development = false): Promise<MarketingWebAssets> {
-  if (!development && cachedAssets && !cachedAssets.development) {
-    return cachedAssets.value;
-  }
+async function compileMarketingAssets(isDev: boolean): Promise<MarketingWebAssets> {
   const [html, fontBytes, bundleResult, cssResult] = await Promise.all([
     readFile(indexHtmlPath, "utf8"),
-    existsSync(hostGroteskPath) ? readFile(hostGroteskPath) : Promise.resolve(null),
+    readFile(hostGroteskPath).catch((err: unknown) => {
+      if (isEnoent(err)) return null;
+      throw err;
+    }),
     build({
       absWorkingDir: fileURLToPath(webDir),
       entryPoints: ["main.tsx"],
@@ -92,21 +148,24 @@ export async function buildMarketingAssets(development = false): Promise<Marketi
       platform: "browser",
       format: "esm",
       target: "es2022",
-      minify: !development,
+      minify: !isDev,
       jsx: "automatic",
     }),
     readFile(stylesheetPath, "utf8").then((source) =>
-      postcss([tailwindcss({ base: fileURLToPath(webDir), optimize: !development })]).process(source, {
+      postcss([tailwindcss({ base: fileURLToPath(webDir), optimize: !isDev })]).process(source, {
         from: stylesheetPath,
       }),
     ),
   ]);
 
   const jsFile = bundleResult.outputFiles.find((file) => file.path.endsWith(".js"));
-  const jsText = jsFile ? jsFile.text : "";
+  if (!jsFile || jsFile.text.length === 0) {
+    throw new Error("Marketing web bundle produced no JavaScript output");
+  }
+  const jsText = jsFile.text;
   const cssText = cssResult.css;
 
-  const assets: MarketingWebAssets = {
+  return Object.freeze({
     html,
     css: buildPrecompressed(cssText, "text/css; charset=utf-8", "public, max-age=300, must-revalidate"),
     js: buildPrecompressed(jsText, "application/javascript; charset=utf-8", "public, max-age=300, must-revalidate"),
@@ -114,12 +173,28 @@ export async function buildMarketingAssets(development = false): Promise<Marketi
       ? buildPrecompressed(fontBytes, "font/woff2", "public, max-age=86400, must-revalidate")
       : null,
     securityHeaders: commandCenterSecurityHeaders,
-  };
+  });
+}
 
-  if (!development) {
-    cachedAssets = { development, value: assets };
+export async function buildMarketingAssets(development = false): Promise<MarketingWebAssets> {
+  const isDev = development === true;
+  if (!isDev && cachedAssets && !cachedAssets.development) {
+    return cloneMarketingAssets(cachedAssets.value);
   }
-  return assets;
+  if (!isDev) {
+    inflightProdBuild ??= compileMarketingAssets(false)
+      .then((built) => {
+        cachedAssets = { development: false, value: built };
+        return built;
+      })
+      .finally(() => {
+        inflightProdBuild = null;
+      });
+    const prodBuilt = await inflightProdBuild;
+    return cloneMarketingAssets(prodBuilt);
+  }
+  const devBuilt = await compileMarketingAssets(true);
+  return cloneMarketingAssets(devBuilt);
 }
 
 export function renderMarketingHtml(): string {
@@ -132,8 +207,12 @@ export function renderCommandCenterHtml(): string {
 
 export function renderCommandCenterCss(): string {
   if (cachedAssets) return cachedAssets.value.css.raw.toString("utf8");
-  if (existsSync(fallbackBrandsCssPath)) return readFileSync(fallbackBrandsCssPath, "utf8");
-  return ":root { --background: oklch(0.985 0 0); }";
+  try {
+    return readFileSync(fallbackBrandsCssPath, "utf8");
+  } catch (err) {
+    if (isEnoent(err)) return ":root { --background: oklch(0.985 0 0); }";
+    throw err;
+  }
 }
 
 export function renderCommandCenterJs(): string {
