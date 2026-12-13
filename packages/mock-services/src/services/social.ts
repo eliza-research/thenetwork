@@ -717,10 +717,13 @@ export async function handleSocialRequest(
     const msgMatch = /^\/v\d+\.\d+\/([^/]+)\/messages$/.exec(subPath);
     if (req.method === "POST" && msgMatch) {
       const recipient = (body.recipient as Record<string, unknown> | undefined)?.id;
-      const recipientStr = typeof recipient === "string" ? recipient : "ig_recipient";
+      if (typeof recipient === "string" && !recipient.trim()) {
+        return { service: "instagram", response: jsonResponse({ error: "recipient is required" }, 400, rateHeaders), rateLimit: rateMeta };
+      }
+      const recipientStr = typeof recipient === "string" ? recipient.trim() : "ig_recipient";
       const msgObj = body.message as Record<string, unknown> | undefined;
       const text = strField(msgObj ?? body, "text");
-      const toHandle = typeof recipient === "string" ? recipient : "ig_recipient";
+      const toHandle = recipientStr;
       const dmId = ctx.registry.nextId(ctx.state, "ig_dm");
       const citizen = resolveCitizen(ctx.state, { platform: "instagram", handle: recipientStr, citizenId: recipientStr });
       ctx.state.socialDms.push({
@@ -752,7 +755,7 @@ export async function handleSocialRequest(
       }
       return {
         service: "instagram",
-        response: jsonResponse({ recipient_id: recipient ?? "ig_recipient", message_id: dmId }, 200, rateHeaders),
+        response: jsonResponse({ recipient_id: recipientStr, message_id: dmId }, 200, rateHeaders),
         responseSummary: { message_id: dmId },
         rateLimit: rateMeta,
         chaosApplied: accountGuard.chaosRuleId,
@@ -871,7 +874,11 @@ export async function handleSocialRequest(
       return { service: "tiktok", response: jsonResponse({ data: { comment_id: replyId }, error: { code: "ok", message: "" } }, 200, rateHeaders), rateLimit: rateMeta };
     }
     if (req.method === "POST" && (subPath === "/v2/direct/message/send" || subPath === "/v2/dm/send")) {
-      const toHandle = strField(body, "recipient_open_id") || strField(body, "to_handle") || strField(body, "to", "tt_recipient");
+      const rawToHandle = strField(body, "recipient_open_id") || strField(body, "to_handle") || strField(body, "to", "tt_recipient");
+      const toHandle = rawToHandle.trim();
+      if (!toHandle) {
+        return { service: "tiktok", response: jsonResponse({ error: "recipient is required" }, 400, rateHeaders), rateLimit: rateMeta };
+      }
       const text = strField(body, "text") || strField(body, "message");
       const dmId = ctx.registry.nextId(ctx.state, "tt_dm");
       ctx.state.socialDms.push({
