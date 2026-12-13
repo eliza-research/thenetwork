@@ -14,7 +14,7 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const kept = entries.filter(e => e.sign === 1 && !reversed.has(e.id));
   const parts: string[] = [];
 
-  const vouches = kept.filter(e => e.category === "vouch").length;
+  const vouches = new Set(kept.filter(e => e.category === "vouch").flatMap(e => e.provenance.counterparts)).size;
   if (vouches) parts.push(`you've vouched for ${n(vouches, "someone who is now active", "people who are now active")}`);
 
   const helped = new Set(kept.filter(e => e.category === "help").flatMap(e => e.provenance.counterparts)).size;
