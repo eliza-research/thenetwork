@@ -86,7 +86,11 @@ const DAYS3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function statedWindows(tags: readonly string[], now: number, tz = NY): plans.StatedWindows | undefined {
   const lp = localParts(now, tz);
   const until = now + weeklyCheckinEvidenceMs;
-  const pending = new Set(tags);
+  const pending = new Set(tags.map(t => {
+    const [part, dd] = t.split(":").map(s => s.trim().toLowerCase());
+    const day = DAYS3.find(d => d.toLowerCase() === (dd ?? "").slice(0, 3));
+    return part && day ? `${part}:${day}` : t;
+  }));
   const windows: { start: number; end: number }[] = [];
   for (let k = 0; k <= 7 && pending.size > 0; k++) {
     const d = new Date(Date.UTC(lp.year, lp.month - 1, lp.day + k));
