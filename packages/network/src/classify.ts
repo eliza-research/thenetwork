@@ -1626,6 +1626,7 @@ const POSITIVE_NO_YEAH = /\b(?:no|nah),?\s+yeah(?!\s*,?\s*(?:no|nah|nope)\b)\b/g
 const POSITIVE_NO_WAY_MISS = new RegExp(SHARED_NO_WAY_MISS_RE.source, "g");
 const POSITIVE_POR_QUE_NO = /(?<=^|[.!?;,¿]\s*|(?:^|\s)(?:si|claro|dale|bueno|vale|ok|okay|obvio|seguro|pues|va|y)\s+)\bpor que no\b(?=\s*(?:$|[^\w\s']))/g;
 const DOUBLE_NEG_MASK = new RegExp(SHARED_DOUBLE_NEGATIVE_RE.source, "g");
+const STANDALONE_AFFIRMATION = /^(?:sounds )?(?:excellent|fantastic|wonderful|brilliant|lovely)[.!]*$/;
 const COUNTER_STANDALONE_INTEREST_RX = /^(?:i'?m |i am )?interested[.!]?\s*$/;
 
 /** A counter is a separate scheduling request. A yes inside that request does not answer the offer. */
@@ -1703,7 +1704,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
   // when the two disagree the member is asked again, never booked. A reading that is unsure only because
   // it found no word it knows ("aight", "I'm game") or only about the time (this reader reads the time
   // options itself) is no veto.
-  if (affirmAt < Infinity) {
+  if (affirmAt < Infinity || STANDALONE_AFFIRMATION.test(t.trim())) {
     const veto = shared.answer === "no" || (shared.answer === "unsure" && !shared.counter && shared.reason !== "no_signal");
     return veto ? { answer: "unclear", why: "mixed" } : { answer: "yes", why: "affirm" };
   }
