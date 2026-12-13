@@ -429,7 +429,7 @@ export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
 
 export const SLOP_CASH_FORBIDDEN_RE = /\bslop\.cash\b/i;
 const SLOP_CASH_VARIANT_RE =
-  /\bslop(?:\s*\.\s*|\s*_\s*|\s+dot\s+|\s+)cash\b|\bslopcash\b/i;
+  /\bslop(?:\s*\.\s*|\s*_\s*|\s*[-/]\s*|\s+dot\s+|\s+)cash\b|\bslopcash\b/i;
 
 export function hasForbiddenSlopCash(text: string): boolean {
   if (!text) return false;
