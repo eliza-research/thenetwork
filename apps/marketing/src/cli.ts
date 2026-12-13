@@ -2,7 +2,109 @@
 
 import { parseArgs } from "node:util";
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import { isLoopbackHttpUrl } from "./compliance-runtime.ts";
+import type { HiringRole } from "./crowdsourcing.ts";
 import type { MarketingStore } from "./store.ts";
+
+const MAX_GMAIL_SEND_STDIN_BYTES = 24 * 1024;
+
+const VALID_HIRING_ROLES = new Set<HiringRole>([
+  "street_fliering",
+  "rentahuman_courier",
+  "creator_video",
+  "agency_booking",
+  "event_activation",
+]);
+
+const VALID_STORE_COMMANDS = new Set<string>([
+  "seed",
+  "seed-nyc",
+  "status",
+  "llm-usage",
+  "scan-devices",
+  "tick",
+  "hire-batch",
+  "bd-list",
+  "slop-cash-preview",
+  "apollo-search",
+  "apollo-enrich",
+  "intake-audit",
+  "serve",
+]);
+
+function parseIntFlag(
+  raw: string | undefined,
+  flagName: string,
+  opts?: { min?: number; max?: number },
+): number | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) {
+    throw new Error(`${flagName} must be an integer.`);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`${flagName} must be a safe integer.`);
+  }
+  if (opts?.min !== undefined && parsed < opts.min) {
+    throw new Error(`${flagName} must be at least ${opts.min}.`);
+  }
+  if (opts?.max !== undefined && parsed > opts.max) {
+    throw new Error(`${flagName} must be at most ${opts.max}.`);
+  }
+  return parsed;
+}
+
+function parsePositiveIntFlag(
+  raw: string | undefined,
+  flagName: string,
+  opts?: { max?: number },
+): number | undefined {
+  return parseIntFlag(raw, flagName, { min: 1, max: opts?.max });
+}
+
+function parseDayIsoFlag(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new Error("--day must be a valid YYYY-MM-DD calendar date.");
+  }
+  const parsedMs = Date.parse(`${trimmed}T00:00:00.000Z`);
+  if (!Number.isFinite(parsedMs) || new Date(parsedMs).toISOString().slice(0, 10) !== trimmed) {
+    throw new Error("--day must be a valid YYYY-MM-DD calendar date.");
+  }
+  return trimmed;
+}
+
+async function readBoundedGmailSendStdin(input: NodeJS.ReadStream): Promise<Record<string, unknown>> {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of input) {
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk as Uint8Array);
+    length += buffer.length;
+    if (length > MAX_GMAIL_SEND_STDIN_BYTES) {
+      throw new Error("gmail-send stdin JSON exceeds 24 KiB.");
+    }
+    chunks.push(buffer);
+  }
+  let rawText: string;
+  try {
+    rawText = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)).trim();
+  } catch {
+    throw new Error("gmail-send stdin must contain valid UTF-8 JSON.");
+  }
+  if (!rawText) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error("gmail-send stdin must contain valid UTF-8 JSON.");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("gmail-send stdin must be a JSON object.");
+  }
+  return parsed as Record<string, unknown>;
+}
 
 interface ParsedCli {
   command: string;
@@ -269,8 +371,8 @@ async function runOfflineCommand(cli: ParsedCli, clock: RealClock): Promise<bool
 
   if (cli.command === "sim") {
     const { runMarketingSim } = await import("./sim.ts");
-    const parsedSeed = cli.seed ? Number(cli.seed) : 1;
-    const parsedDays = cli.days ? Number(cli.days) : undefined;
+    const parsedSeed = parseIntFlag(cli.seed, "--seed") ?? 1;
+    const parsedDays = parsePositiveIntFlag(cli.days, "--days");
     const cities = cli.city
       ? cli.city
           .split(",")
@@ -278,8 +380,8 @@ async function runOfflineCommand(cli: ParsedCli, clock: RealClock): Promise<bool
           .filter(Boolean)
       : undefined;
     const summary = await runMarketingSim({
-      seed: Number.isFinite(parsedSeed) ? parsedSeed : 1,
-      days: parsedDays !== undefined && Number.isFinite(parsedDays) ? parsedDays : undefined,
+      seed: parsedSeed,
+      days: parsedDays,
       cities,
       quick: cli.quick,
     });
@@ -443,11 +545,11 @@ async function runOfflineCommand(cli: ParsedCli, clock: RealClock): Promise<bool
       import("./city-registry.ts"),
     ]);
     const pack = requireCityPack(cli.city ?? "nyc");
-    const limit = cli.limit ? Number(cli.limit) : 10;
+    const limit = parsePositiveIntFlag(cli.limit, "--limit", { max: 500 }) ?? 10;
     const result = await discoverCityLeads({
       clock,
       city: pack.code,
-      limitPerSource: Number.isFinite(limit) && limit > 0 ? limit : 10,
+      limitPerSource: limit,
       includeVipBdSources: cli.vipBd,
     });
     console.log(JSON.stringify({ mode: "offline", ...result }, null, 2));
@@ -470,10 +572,24 @@ async function main(): Promise<void> {
     if (driver && driver !== "browser_use" && driver !== "playwright_cdp") {
       throw new Error("--driver must be browser_use or playwright_cdp.");
     }
+    const cdpUrl = cli.cdpUrl?.trim();
+    if (cli.cdpUrl !== undefined) {
+      const parsedCdp = cdpUrl ? URL.parse(cdpUrl) : null;
+      if (
+        !parsedCdp ||
+        !isLoopbackHttpUrl(parsedCdp.href) ||
+        parsedCdp.username ||
+        parsedCdp.password ||
+        parsedCdp.search ||
+        parsedCdp.hash
+      ) {
+        throw new Error("--cdp-url must be a loopback HTTP URL without credentials, query, or fragment.");
+      }
+    }
     return {
       ...process.env,
       ...(driver ? { MARKETING_GMAIL_DRIVER: driver } : {}),
-      ...(cli.cdpUrl ? { MARKETING_GMAIL_CDP_URL: cli.cdpUrl } : {}),
+      ...(cdpUrl ? { MARKETING_GMAIL_CDP_URL: cdpUrl } : {}),
     };
   };
 
@@ -544,7 +660,9 @@ async function main(): Promise<void> {
         runtimeState: opened?.store,
         bridge,
         account: draft.account,
-        cdpUrl: cli.cdpUrl,
+        cdpUrl: cli.cdpUrl?.trim(),
+        attachmentRoot: env["MARKETING_GMAIL_ATTACHMENTS_ROOT"],
+        requireAttachmentRoot: true,
         leakGuard,
       });
       await adapter.hydrateFromStore();
@@ -593,26 +711,44 @@ async function main(): Promise<void> {
   }
 
   if (cli.command === "gmail-send") {
-    const [{ GmailLocalAdapter }, { createNetworkCoreBridge }] = await Promise.all([
+    const [
+      { GmailLocalAdapter },
+      { createMarketingLeakGuard },
+      { marketingLeakAllowlist },
+      { createNetworkCoreBridge },
+    ] = await Promise.all([
       import("./adapters/gmail-draft.ts"),
+      import("./policy.ts"),
+      import("./constants.ts"),
       import("./network-bridge.ts"),
     ]);
     const env = gmailEnvForCli();
-    let payload: Record<string, unknown>;
-    if (!process.stdin.isTTY) {
-      const chunks: Uint8Array[] = [];
-      for await (const chunk of process.stdin) {
-        chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk as Uint8Array));
-      }
-      const rawText = Buffer.concat(chunks).toString("utf8").trim();
-      payload = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-    } else {
-      payload = {
-        account: cli.account,
-        to: cli.to,
-        subject: cli.subject,
-        text: cli.text,
-      };
+    const hasCompleteCliMessageFlags =
+      cli.to !== undefined && cli.subject !== undefined && cli.text !== undefined;
+    const payload: Record<string, unknown> =
+      !process.stdin.isTTY && !hasCompleteCliMessageFlags
+        ? await readBoundedGmailSendStdin(process.stdin)
+        : {
+            account: cli.account,
+            to: cli.to,
+            subject: cli.subject,
+            text: cli.text,
+          };
+    if (payload["isCommercial"] !== undefined && typeof payload["isCommercial"] !== "boolean") {
+      throw new Error("isCommercial must be a boolean.");
+    }
+    if (payload["isCommercial"] === false && !cli.expectedEmail) {
+      throw new Error("Non-commercial gmail-send requires --expected-email confirmation.");
+    }
+    if (payload["isCold"] !== undefined && typeof payload["isCold"] !== "boolean") {
+      throw new Error("isCold must be a boolean.");
+    }
+    if (
+      payload["attachments"] !== undefined &&
+      (!Array.isArray(payload["attachments"]) ||
+        !payload["attachments"].every((v): v is string => typeof v === "string" && v.trim().length > 0))
+    ) {
+      throw new Error("attachments must be an array of non-empty file paths.");
     }
     const requestedMode = (cli.mode ?? (typeof payload["mode"] === "string" ? payload["mode"] : undefined))
       ?.trim()
@@ -628,6 +764,9 @@ async function main(): Promise<void> {
       const strField = (key: string, fallback?: string): string =>
         typeof payload[key] === "string" ? payload[key] : (fallback ?? "");
       const accountVal = typeof payload["account"] === "string" ? payload["account"] : cli.account;
+      const leakGuard = createMarketingLeakGuard(env, {
+        allow: [...marketingLeakAllowlist(accountVal ? [accountVal] : [], env)],
+      });
       const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
       const adapter = new GmailLocalAdapter({
         env,
@@ -636,7 +775,10 @@ async function main(): Promise<void> {
         runtimeState: opened?.store,
         bridge,
         account: accountVal,
-        cdpUrl: cli.cdpUrl,
+        cdpUrl: cli.cdpUrl?.trim(),
+        attachmentRoot: env["MARKETING_GMAIL_ATTACHMENTS_ROOT"],
+        requireAttachmentRoot: true,
+        leakGuard,
       });
       await adapter.hydrateFromStore();
       const payloadAttachments = Array.isArray(payload["attachments"])
@@ -673,6 +815,7 @@ async function main(): Promise<void> {
       import("./network-bridge.ts"),
     ]);
     const env = gmailEnvForCli();
+    const limit = parsePositiveIntFlag(cli.limit, "--limit", { max: 50 }) ?? 25;
     const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
     const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
     try {
@@ -684,10 +827,9 @@ async function main(): Promise<void> {
         runtimeState: opened?.store,
         bridge,
         account: cli.account,
-        cdpUrl: cli.cdpUrl,
+        cdpUrl: cli.cdpUrl?.trim(),
       });
       await adapter.hydrateFromStore();
-      const limit = cli.limit ? Math.max(1, Math.min(50, Math.floor(Number(cli.limit)))) : 25;
       const result = await adapter.pollInbox({ query: cli.query, limit });
       console.log(
         cli.json
@@ -700,6 +842,45 @@ async function main(): Promise<void> {
     }
     return;
   }
+
+  if (!VALID_STORE_COMMANDS.has(cli.command)) {
+    throw new Error(`Unknown command: ${cli.command}`);
+  }
+
+  const llmUsageDayIso =
+    cli.command === "llm-usage"
+      ? (parseDayIsoFlag(cli.day) ?? new Date(clock.now()).toISOString().slice(0, 10))
+      : undefined;
+  const llmUsageLimit =
+    cli.command === "llm-usage"
+      ? (parsePositiveIntFlag(cli.limit, "--limit", { max: 200 }) ?? 20)
+      : undefined;
+  const hireRole: HiringRole | undefined =
+    cli.command === "hire-batch"
+      ? (() => {
+          const rawRole = (cli.role ?? "street_fliering").trim();
+          if (!VALID_HIRING_ROLES.has(rawRole as HiringRole)) {
+            throw new Error(`--role must be one of: ${[...VALID_HIRING_ROLES].join(", ")}.`);
+          }
+          return rawRole as HiringRole;
+        })()
+      : undefined;
+  const hireBudgetCents =
+    cli.command === "hire-batch"
+      ? (parsePositiveIntFlag(cli.budget, "--budget") ?? 25_000)
+      : undefined;
+  const apolloLimit =
+    cli.command === "apollo-search"
+      ? (parsePositiveIntFlag(cli.limit, "--limit", { max: 200 }) ?? 10)
+      : undefined;
+  const intakeLimit =
+    cli.command === "intake-audit"
+      ? (parsePositiveIntFlag(cli.limit, "--limit", { max: 500 }) ?? 50)
+      : undefined;
+  const servePort =
+    cli.command === "serve"
+      ? parseIntFlag(cli.port ?? process.env.MARKETING_PORT, "--port", { min: 0, max: 65_535 })
+      : undefined;
 
   const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
   const { requireCityPack } = await import("./city-registry.ts");
@@ -739,8 +920,8 @@ async function main(): Promise<void> {
     if (cli.command === "llm-usage") {
       const [{ DEFAULT_DAILY_COST_CAP_MICROS, DEFAULT_DAILY_TOKEN_CAP }, { evaluateLlmBudget }] =
         await Promise.all([import("./agent-lifecycle.ts"), import("./policy.ts")]);
-      const dayIso = cli.day ?? new Date(clock.now()).toISOString().slice(0, 10);
-      const limit = cli.limit ? Math.max(1, Math.min(200, Math.floor(Number(cli.limit)))) : 20;
+      const dayIso = llmUsageDayIso!;
+      const limit = llmUsageLimit!;
       const [usage, trajectories] = await Promise.all([
         store.getDailyLlmUsage({
           dayIso,
@@ -797,7 +978,7 @@ async function main(): Promise<void> {
         import("./city-launch-engine.ts"),
         import("./agent-lifecycle.ts"),
       ]);
-      if ((await store.listCampaigns()).length === 0) {
+      if ((await store.listCampaigns()).length === 0 && mode === "memory") {
         await seedCityLaunch(store, city);
       }
       const campaigns = await store.listCampaigns({ status: "active" });
@@ -811,10 +992,8 @@ async function main(): Promise<void> {
 
     if (cli.command === "hire-batch") {
       const { CrowdsourcingEngine } = await import("./crowdsourcing.ts");
-      const role = (cli.role ?? "street_fliering") as Parameters<
-        InstanceType<typeof CrowdsourcingEngine>["buildHiringPacket"]
-      >[0];
-      const budgetCents = cli.budget ? Number(cli.budget) : 25_000;
+      const role = hireRole!;
+      const budgetCents = hireBudgetCents!;
       const engine = new CrowdsourcingEngine({ store, clock });
       const packet = engine.buildHiringPacket(role, city, budgetCents, {
         neighborhood: cli.neighborhood ?? cityPack.corridors[0]?.neighborhood ?? cityPack.label,
@@ -839,7 +1018,7 @@ async function main(): Promise<void> {
         import("./city-launch-engine.ts"),
         import("./slop-cash-bridge.ts"),
       ]);
-      if ((await store.listCampaigns()).length === 0) {
+      if ((await store.listCampaigns()).length === 0 && mode === "memory") {
         await seedCityLaunch(store, city);
       }
       const tasks = await store.listTasks();
@@ -861,7 +1040,7 @@ async function main(): Promise<void> {
       const res = await apollo.searchPeople({
         city,
         archetypeSlugs: cli.archetype ? [cli.archetype] : undefined,
-        perPage: cli.limit ? Number(cli.limit) : 10,
+        perPage: apolloLimit!,
       });
       console.log(JSON.stringify({ mode, ...res }, null, 2));
       return;
@@ -886,7 +1065,7 @@ async function main(): Promise<void> {
     if (cli.command === "intake-audit") {
       const candidates = await store.listIntakeCandidates({
         city: cli.city ? city : undefined,
-        limit: cli.limit ? Number(cli.limit) : 50,
+        limit: intakeLimit!,
       });
       console.log(JSON.stringify({ mode, city: cli.city ? city : "all", count: candidates.length, candidates }, null, 2));
       return;
@@ -915,9 +1094,7 @@ async function main(): Promise<void> {
           await store.setRiskDial(seeded.campaign.id, seeded.campaign.riskDial, true);
         }
       }
-      const port = cli.port
-        ? Number(cli.port)
-        : Number(process.env.MARKETING_PORT || DEFAULT_MARKETING_PORT);
+      const port = servePort ?? DEFAULT_MARKETING_PORT;
       const started = await createMarketingServer({
         store,
         clock,
