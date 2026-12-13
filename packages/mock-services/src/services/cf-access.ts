@@ -152,7 +152,7 @@ async function buildSelfSignedCertPem(
 }
 
 function normalizeCfDomain(team?: string): string {
-  const raw = (team ?? "twin-team").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
+  const raw = (team ?? "twin-team").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "").replace(/\.$/, "").toLowerCase();
   if (!raw) return "twin-team.cloudflareaccess.com";
   return raw.includes(".") ? raw : `${raw}.cloudflareaccess.com`;
 }
@@ -290,32 +290,35 @@ export async function mintCfAccessJwt(
   );
   const nowSec = Math.floor(nowMs / 1000);
   const forged = opts.forge === true || opts.useRogueKey === true;
-  const targetKid = opts.kid ?? st.activeKid;
-  const entry = opts.kid ? st.keys.get(opts.kid) : st.keys.get(st.activeKid);
+  const targetKid = opts.kid?.trim() || st.activeKid;
+  const entry = opts.kid?.trim() ? st.keys.get(opts.kid.trim()) : st.keys.get(st.activeKid);
   if (!entry && !forged) {
     throw new Error(`Unknown CF Access kid: ${opts.kid}`);
   }
   const issuer = opts.iss ?? (opts.team ? `https://${normalizeCfDomain(opts.team)}` : st.issuer);
-  const aud = opts.aud ?? [st.aud];
-  const iat = opts.iatSec ?? opts.iat ?? nowSec;
-  const exp = opts.expSec ?? opts.exp ?? nowSec + 3600;
-  const nbf = opts.nbfSec ?? opts.nbf;
-  const sub = sha256Hex(`cf-access-sub:${opts.email.toLowerCase()}`).slice(0, 32);
-  const identityNonce = sha256Hex(`cf-access-nonce:${opts.email.toLowerCase()}:${iat}`).slice(0, 16);
+  const aud = Array.isArray(opts.aud) ? [...new Set(opts.aud.map((a) => a.trim()).filter(Boolean))] : opts.aud?.trim() ? [opts.aud.trim()] : [st.aud];
+  const wholeSec = (v: number | undefined, fallback: number) => v !== undefined && Number.isFinite(v) ? Math.floor(v) : fallback;
+  const iat = wholeSec(opts.iatSec ?? opts.iat, nowSec);
+  const exp = wholeSec(opts.expSec ?? opts.exp, nowSec + 3600);
+  const nbfRaw = opts.nbfSec ?? opts.nbf;
+  const nbf = nbfRaw !== undefined && Number.isFinite(nbfRaw) ? Math.floor(nbfRaw) : undefined;
+  const email = opts.email.trim().toLowerCase();
+  const sub = sha256Hex(`cf-access-sub:${email}`).slice(0, 32);
+  const identityNonce = sha256Hex(`cf-access-nonce:${email}:${iat}`).slice(0, 16);
 
   const headerPart = b64urlEncode(JSON.stringify({ alg: "RS256", typ: "JWT", kid: targetKid }));
   const claims: Record<string, unknown> = {
     aud,
-    email: opts.email,
+    email,
     iss: issuer,
     iat,
     exp,
     ...(nbf !== undefined ? { nbf } : {}),
-    amr: opts.amr ?? ["mfa", "pwd"],
+    amr: opts.amr ? [...new Set(opts.amr.map((a) => a.trim()).filter(Boolean))] : ["mfa", "pwd"],
     type: "app",
     sub,
     identity_nonce: identityNonce,
-    country: opts.country ?? "US",
+    country: opts.country?.trim().toUpperCase() || "US",
   };
   const payloadPart = b64urlEncode(JSON.stringify(claims));
   const signingInput = `${headerPart}.${payloadPart}`;
@@ -331,7 +334,7 @@ export async function mintCfAccessJwt(
     kid: targetKid,
     issuer,
     aud,
-    email: opts.email,
+    email,
   };
 }
 
@@ -388,28 +391,29 @@ export async function handleCfAccessControlRequest(
 
   if (path === "/_mock/cf-access/mint" && req.method === "POST") {
     const body = await parseJsonBody(req);
-    const email = strField(body, "email").trim();
+    const email = strField(body, "email").trim().toLowerCase();
     if (!email || !email.includes("@")) {
       return jsonResponse({ ok: false, error: "valid email is required" }, 400);
     }
     const aud = Array.isArray(body.aud)
-      ? body.aud.map(String)
+      ? [...new Set(body.aud.map((a) => String(a).trim()).filter(Boolean))]
       : typeof body.aud === "string" && body.aud.trim()
         ? body.aud.trim()
         : undefined;
-    const amr = Array.isArray(body.amr) ? body.amr.map(String) : undefined;
+    const amr = Array.isArray(body.amr) ? [...new Set(body.amr.map((a) => String(a).trim()).filter(Boolean))] : undefined;
     try {
       const minted = await mintCfAccessJwt(ctx.state, nowMs, {
         email,
         aud,
         team: strField(body, "team").trim() || undefined,
         iss: strField(body, "iss").trim() || undefined,
-        exp: typeof body.exp === "number" ? body.exp : undefined,
-        expSec: typeof body.expSec === "number" ? body.expSec : undefined,
-        iat: typeof body.iat === "number" ? body.iat : undefined,
-        iatSec: typeof body.iatSec === "number" ? body.iatSec : undefined,
-        nbf: typeof body.nbf === "number" ? body.nbf : undefined,
-        nbfSec: typeof body.nbfSec === "number" ? body.nbfSec : undefined,
+        exp: typeof body.exp === "number" && Number.isFinite(body.exp) ? body.exp : undefined,
+        expSec: typeof body.expSec === "number" && Number.isFinite(body.expSec) ? body.expSec : undefined,
+        iat: typeof body.iat === "number" && Number.isFinite(body.iat) ? body.iat : undefined,
+        iatSec: typeof body.iatSec === "number" && Number.isFinite(body.iatSec) ? body.iatSec : undefined,
+        nbf: typeof body.nbf === "number" && Number.isFinite(body.nbf) ? body.nbf : undefined,
+        nbfSec: typeof body.nbfSec === "number" && Number.isFinite(body.nbfSec) ? body.nbfSec : undefined,
+        country: strField(body, "country").trim() || undefined,
         amr,
         kid: strField(body, "kid").trim() || undefined,
         forge: body.forge === true,
@@ -448,15 +452,15 @@ export async function handleCfAccessRequest(
     const body = await parseJsonBody(req);
     const st = await ensureCfAccessKeys(ctx.state, nowMs);
     const nowSec = Math.floor(nowMs / 1000);
-    const email = strField(body, "email", "staff@ntwrk.party").trim() || "staff@ntwrk.party";
+    const email = strField(body, "email", "staff@ntwrk.party").trim().toLowerCase() || "staff@ntwrk.party";
     const aud = Array.isArray(body.aud)
-      ? body.aud.map(String)
+      ? [...new Set(body.aud.map((a) => String(a).trim()).filter(Boolean))]
       : [strField(body, "aud", st.aud).trim() || st.aud];
     const iss = strField(body, "iss", st.issuer).trim() || st.issuer;
     const iatSec = typeof body.iatSec === "number" ? body.iatSec : typeof body.iat === "number" ? body.iat : nowSec;
     const expSec = typeof body.expSec === "number" ? body.expSec : typeof body.exp === "number" ? body.exp : nowSec + 3600;
     const nbfSec = typeof body.nbfSec === "number" ? body.nbfSec : typeof body.nbf === "number" ? body.nbf : undefined;
-    const amr = Array.isArray(body.amr) ? body.amr.map(String) : ["mfa", "pwd"];
+    const amr = Array.isArray(body.amr) ? [...new Set(body.amr.map((a) => String(a).trim()).filter(Boolean))] : ["mfa", "pwd"];
     const minted = await mintCfAccessJwt(ctx.state, nowMs, {
       aud,
       email,
