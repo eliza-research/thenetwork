@@ -64,14 +64,15 @@ export function twilioPreflight(
   target: { account: string } | { service: string },
 ) {
   if (!accountSid || !/^AC[A-Za-z0-9_-]+$/.test(accountSid) || !authToken) return failure(401, 20003, "Authenticate");
-  if (authorization !== `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`) {
+  const authMatch = /^Basic\s+(\S+)$/i.exec(authorization.trim());
+  if (!authMatch || authMatch[1] !== Buffer.from(`${accountSid}:${authToken}`).toString("base64")) {
     return failure(401, 20003, "Authenticate");
   }
   if ("account" in target) {
-    if (target.account !== accountSid) return failure(404, 20404, "Account not found");
+    if (target.account.trim() !== accountSid) return failure(404, 20404, "Account not found");
     return { status: 200, body: { sid: accountSid, status: "active" } };
   }
-  if (target.service !== serviceSid) return failure(404, 20404, "Service not found");
+  if (target.service.trim() !== serviceSid) return failure(404, 20404, "Service not found");
   return { status: 200, body: { sid: serviceSid, account_sid: accountSid } };
 }
 
@@ -126,7 +127,7 @@ export function twilioVerify(request: VerifyRequest) {
   }
 
   const sid = form.get("VerificationSid")?.trim();
-  const code = form.get("Code")?.trim();
+  const code = form.get("Code")?.replace(/[\s-]/g, "");
   if (!code || (!sid && !to)) return failure(400, 60200, "Invalid parameter: Code and VerificationSid or To required");
   const record = pending(request, to, sid);
   if (!record) return failure(404, 20404, "The requested resource /VerificationCheck was not found");
@@ -137,5 +138,6 @@ export function twilioVerify(request: VerifyRequest) {
   }
   record.attempts++;
   if (record.code === code) record.status = "approved";
+  else if (record.attempts >= record.maxAttempts) record.status = "canceled";
   return { status: 200, record, body: payload(record) };
 }
