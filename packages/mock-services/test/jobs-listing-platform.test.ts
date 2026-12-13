@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startMockServices, type MockServicesHandle } from "../src/index.ts";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
-let handle: MockServicesHandle;
+let handle: MockServicesServer;
 let base: string;
 beforeAll(async () => {
   handle = await startMockServices({ port: 0, seed: 42, startMs: Date.UTC(2026, 11, 6, 12, 0, 0) });
@@ -9,7 +9,7 @@ beforeAll(async () => {
   await fetch(`${base}/_mock/reset`, { method: "POST" });
 });
 afterAll(async () => {
-  await handle.close();
+  await handle.stop();
 });
 
 async function post(path: string, body: unknown): Promise<number> {
