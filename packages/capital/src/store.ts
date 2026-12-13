@@ -50,6 +50,9 @@ export class JsonlCapitalStore implements CapitalStore {
       }
       if (typeof rec === "object" && rec !== null && !Array.isArray(rec)) {
         const obj = rec as { event?: CapitalEvent; read?: StaffRead };
+        if (obj.event && obj.read) {
+          throw new Error(`capital store ${this.path}: line ${i + 1} carries both an event and a read`);
+        }
         if (obj.event) { events.push(obj.event); return; }
         if (obj.read) { reads.push(obj.read); return; }
       }
