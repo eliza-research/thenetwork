@@ -936,7 +936,7 @@ export function rankExternalRecs(
       }
     }
     let priceAndGroupFit = priceScore;
-    if (memberCtx.preferredGroupSize !== undefined && rec.groupSize !== undefined && rec.groupSize > 0) {
+    if (Number.isFinite(memberCtx.preferredGroupSize) && memberCtx.preferredGroupSize! > 0 && rec.groupSize !== undefined && rec.groupSize > 0) {
       const diff = Math.abs(memberCtx.preferredGroupSize - rec.groupSize);
       const groupFit = Math.max(200, 1000 - diff * 120);
       priceAndGroupFit = Math.round(0.7 * priceScore + 0.3 * groupFit);
