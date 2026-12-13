@@ -726,13 +726,13 @@ export interface ItemOptions {
 }
 
 /** The opportunity key: the same participant set is the same opportunity across engine runs. */
-export const opportunityKey = (participants: readonly MemberId[]) => [...participants].sort().join("|");
+export const opportunityKey = (participants: readonly MemberId[]) => [...new Set(participants.map(id => id.trim()).filter(Boolean))].sort().join("|");
 
 function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner", o: ItemOptions): AttentionItem {
   const cfg = o.cfg ?? DEFAULT_ATTENTION;
   const cal = o.calibrate ?? knotCalibrator();
   const kind = itemKindFor(p, member);
-  const others = p.participants.filter(x => x !== member);
+  const others = [...new Set(p.participants.map(id => id.trim() as MemberId).filter(x => x && x !== member))];
   let expiresAt = holdExpiry(p, kind, o.now, cfg);
   if (stage === "partner") expiresAt = Math.min(expiresAt, o.now + cfg.expiry.partnerProbeDays * DAY);
   return {
@@ -762,7 +762,8 @@ export function itemAcceptance(p: Pick<EngineProposal, "participants" | "accepta
  */
 export function itemsForProposal(p: EngineProposal, o: ItemOptions & { parallel?: boolean }): AttentionItem[] {
   // Groups, and pairs probed in parallel (iteration 4, design 1.8): everyone at once, reveal when all needed said yes.
-  if (p.participants.length > 2 || o.parallel) return p.participants.map(id => itemFor(p, id, "first", o));
+  const participants = [...new Set(p.participants.map(id => id.trim() as MemberId).filter(Boolean))];
+  if (participants.length > 2 || o.parallel) return participants.map(id => itemFor(p, id, "first", o));
   return [itemFor(p, firstToProbe(p), "first", o)];
 }
 /** The partner's item, once the first member said yes. Expires sooner (cfg.expiry.partnerProbeDays). */
@@ -787,7 +788,9 @@ export interface ProbeFlow {
  * Groups: everyone in parallel; reveal at quorum. Either way nobody is named before everyone needed said yes.
  */
 export function startProbeFlow(p: Pick<EngineProposal, "id" | "participants" | "roles">, o: { parallel?: boolean } = {}): ProbeFlow {
-  const group = p.participants.length > 2;
+  const participants = [...new Set(p.participants.map(id => id.trim() as MemberId).filter(Boolean))];
+  p = { ...p, participants };
+  const group = participants.length > 2;
   const parallel = !group && !!o.parallel;
   const first = group ? p.participants[0]! : firstToProbe(p);
   return {
