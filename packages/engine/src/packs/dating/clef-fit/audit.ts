@@ -73,12 +73,15 @@ export function auditRatings(members: readonly AuditMember[], o: { minN?: number
   let outcomes: AuditReport["outcomes"];
   const withOutcomes = rated.filter(m => (m.memberMonths ?? 0) > 0);
   if (withOutcomes.length) {
-    const row = (m: AuditMember, group: string) => ({ group, memberMonths: m.memberMonths!, proposals: m.proposals ?? 0, dates: m.dates ?? 0, secondDates: m.secondDates ?? 0 });
-    const byQuintile = biasMonitor(withOutcomes.map(m => row(m, quint.get(m.id)!)), { minN, threshold });
-    const g = withOutcomes.filter(m => m.group && (groups.get(m.group)?.length ?? 0) >= minN);
-    const byGroup = g.length ? biasMonitor(g.map(m => row(m, m.group!)), { minN, threshold }) : undefined;
-    outcomes = { ...(byGroup ? { byGroup } : {}), byQuintile };
-    for (const r of [byGroup, byQuintile]) for (const a of r?.alerts ?? []) flags.push({ kind: "outcome", group: a.group, metric: a.metric, value: a.ratio });
+    const row = (m: AuditMember, group: string | undefined) => ({
+      ...(group !== undefined ? { group } : {}),
+      memberMonths: m.memberMonths!, proposals: m.proposals ?? 0, dates: m.dates ?? 0, secondDates: m.secondDates ?? 0,
+    });
+    const byQuintile = biasMonitor(withOutcomes.map(m => row(m, quint.get(m.id))), { minN, threshold });
+    const groupedRows = withOutcomes.map(m => row(m, m.group && (groups.get(m.group)?.length ?? 0) >= minN ? m.group : undefined));
+    const byGroup = biasMonitor(groupedRows, { minN, threshold });
+    outcomes = { ...(Object.keys(byGroup.groups).length > 0 ? { byGroup } : {}), byQuintile };
+    for (const { alerts } of [byGroup, byQuintile]) for (const a of alerts) flags.push({ kind: "outcome", group: a.group, metric: a.metric, value: a.ratio });
   }
   return { members: rated.length, reportedGroup: reported.length, overall: { mean: all.mean, sd: all.sd, p10: all.p10, p50: all.p50, p90: all.p90 }, scores, suppressed, reportingByQuintile, ...(outcomes ? { outcomes } : {}), flags, minN, threshold };
 }

@@ -205,6 +205,39 @@ export async function clefBlock(b: Block): Promise<void> {
     expect(JSON.stringify(r)).not.toContain(s.train[0]!); // aggregates only
   });
 
+  await b.run("clef audit CLI: outcome ratios use the overall rate even when a group is absent or suppressed", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "clef-audit-"));
+    try {
+      const members = join(dir, "members.jsonl"), report = join(dir, "audit.json");
+      const rows: AuditMember[] = Array.from({ length: 30 }, (_, i) => {
+        const inA = i % 2 === 0;
+        return {
+          id: `fixture-${String(i).padStart(2, "0")}`,
+          overall: i === 29 ? 1.4 : i / 10,
+          ...(inA ? { group: "A" } : i === 29 ? { group: "small" } : {}),
+          memberMonths: 1,
+          proposals: inA ? 2 : 4,
+          dates: inA ? 1 : 3,
+          secondDates: inA ? 0 : 1,
+        };
+      });
+      await writePath(members, rows.map(row => JSON.stringify(row)).join("\n"));
+      const result = spawnProcessSync([process.execPath, "--import", "tsx", join(ROOT, "scripts/clef-fit.ts"),
+        "audit", "--members", members, "--json", report], { cwd: ROOT });
+      const audit: ReturnType<typeof auditRatings> = await fileAt(report).json();
+      expect(audit.outcomes?.byGroup?.overall).toEqual({ proposals: 3, dates: 2, secondDates: 0.5 });
+      expect(audit.outcomes?.byGroup?.groups.A?.ratio).toEqual({ proposals: 2 / 3, dates: 0.5, secondDates: 0 });
+      expect(Object.keys(audit.outcomes?.byGroup?.groups ?? {})).toEqual(["A"]);
+      expect(audit.suppressed).toEqual({ small: 1 });
+      expect(audit.flags).toEqual([
+        { kind: "outcome", group: "A", metric: "proposals", value: 2 / 3 },
+        { kind: "outcome", group: "A", metric: "dates", value: 0.5 },
+        { kind: "outcome", group: "A", metric: "secondDates", value: 0 },
+      ]);
+      expect(result.exitCode).toBe(3);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+
   await b.run("clef labelling page: local only (CSP forbids network; no network API or remote URL in the page)", async () => {
     const html = await fileAt(join(ROOT, "tools/clef-label/index.html")).text();
     const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1] ?? "";

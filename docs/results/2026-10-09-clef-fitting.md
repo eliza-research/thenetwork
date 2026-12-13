@@ -257,6 +257,7 @@ In that case P2 answers "do ratings help" with no. The options then are `appeara
    - **SMD:** a group's mean is more than 0.5 SD below the other groups;
    - **outcome:** `biasMonitor` reports proposals, dates or second dates per member-month under 0.8x the overall rate, by group and by rating quintile.
 
+   The overall outcome rate includes all rated members with recorded exposure, including those without a reported group or in a suppressed group.
    Groups under n = 15 are suppressed (count only). The exit code is 3 when there is any flag, so a weekly job can alert.
 4. **Review rule** (unchanged from iteration 4, I4.5): any group under 0.8x on dates or second dates for two consecutive weeks goes to review. The remedies are the soft weight → 0 or `appearance.mode` → "off". The MVP plan's weekly pilot gate is 0.85x or more by rating quintile and group.
 5. **Admin only, aggregates only.** No audit or fit output names a person or a photo, and none of it goes to members.
