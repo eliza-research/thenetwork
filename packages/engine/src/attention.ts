@@ -728,7 +728,8 @@ export interface ItemOptions {
 /** The opportunity key: the same participant set is the same opportunity across engine runs. */
 export const opportunityKey = (participants: readonly MemberId[]) => [...participants].sort().join("|");
 
-function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner", o: ItemOptions): AttentionItem {
+function itemFor(rawP: EngineProposal, member: MemberId, stage: "first" | "partner", o: ItemOptions): AttentionItem {
+  const p: EngineProposal = { ...rawP, participants: [...new Set(rawP.participants)] };
   const cfg = o.cfg ?? DEFAULT_ATTENTION;
   const cal = o.calibrate ?? knotCalibrator();
   const kind = itemKindFor(p, member);
@@ -751,16 +752,18 @@ function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner"
  * member's yes needs only the partner's; a group probe (quorum, parallel) the member's own.
  */
 export function itemAcceptance(p: Pick<EngineProposal, "participants" | "acceptance">, member: MemberId, stage: "first" | "partner", cfg: AttentionConfig = DEFAULT_ATTENTION): number {
+  const participants = [...new Set(p.participants)];
   const acc = (id: MemberId) => p.acceptance?.[id] ?? cfg.acceptancePrior;
-  if (stage === "partner" || p.participants.length !== 2) return acc(member);
-  return p.participants.reduce((x, id) => x * acc(id), 1);
+  if (stage === "partner" || participants.length !== 2) return acc(member);
+  return participants.reduce((x, id) => x * acc(id), 1);
 }
 
 /**
  * Items for a fresh engine proposal: pairs probe the member with the want first (the partner's
  * item is created only after their yes, partnerItem); groups probe everyone in parallel (quorum).
  */
-export function itemsForProposal(p: EngineProposal, o: ItemOptions & { parallel?: boolean }): AttentionItem[] {
+export function itemsForProposal(rawP: EngineProposal, o: ItemOptions & { parallel?: boolean }): AttentionItem[] {
+  const p: EngineProposal = { ...rawP, participants: [...new Set(rawP.participants)] };
   // Groups, and pairs probed in parallel (iteration 4, design 1.8): everyone at once, reveal when all needed said yes.
   if (p.participants.length > 2 || o.parallel) return p.participants.map(id => itemFor(p, id, "first", o));
   return [itemFor(p, firstToProbe(p), "first", o)];
@@ -786,7 +789,8 @@ export interface ProbeFlow {
  * Pairs: probe the first member, then the partner on yes (sequential), or both at once (`parallel`).
  * Groups: everyone in parallel; reveal at quorum. Either way nobody is named before everyone needed said yes.
  */
-export function startProbeFlow(p: Pick<EngineProposal, "id" | "participants" | "roles">, o: { parallel?: boolean } = {}): ProbeFlow {
+export function startProbeFlow(rawP: Pick<EngineProposal, "id" | "participants" | "roles">, o: { parallel?: boolean } = {}): ProbeFlow {
+  const p = { ...rawP, participants: [...new Set(rawP.participants)] };
   const group = p.participants.length > 2;
   const parallel = !group && !!o.parallel;
   const first = group ? p.participants[0]! : firstToProbe(p);
