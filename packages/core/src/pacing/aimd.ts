@@ -41,6 +41,11 @@ export interface AimdDispatchWindow {
 
 export const MAX_RETRY_AFTER_MS = 900_000;
 
+const wholeAtLeast = (v: number | undefined, min: number, fallback: number): number =>
+  v !== undefined && Number.isFinite(v) ? Math.max(min, Math.floor(v)) : fallback;
+const finiteAtLeast = (v: number | undefined, min: number, fallback: number): number =>
+  v !== undefined && Number.isFinite(v) ? Math.max(min, v) : fallback;
+
 const MONTH_INDEX: Record<string, number> = {
   Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
 };
@@ -101,23 +106,25 @@ export class AimdController {
     readonly initial?: Partial<AimdSnapshot>;
   }) {
     this.clock = opts.clock;
-    this.minConcurrency = Math.max(1, Math.floor(opts.config.minConcurrency ?? 1));
-    this.maxConcurrency = Math.max(this.minConcurrency, Math.floor(opts.config.maxConcurrency));
-    this.additiveStep = Math.max(1, Math.floor(opts.config.additiveStep ?? 1));
+    this.minConcurrency = wholeAtLeast(opts.config.minConcurrency, 1, 1);
+    this.maxConcurrency = Math.max(this.minConcurrency, wholeAtLeast(opts.config.maxConcurrency, 1, this.minConcurrency));
+    this.additiveStep = wholeAtLeast(opts.config.additiveStep, 1, 1);
     const factor = opts.config.decreaseFactor ?? 0.5;
     this.decreaseFactor = Number.isFinite(factor) ? Math.max(0.1, Math.min(0.95, factor)) : 0.5;
-    this.healthyWindow = Math.max(1, Math.floor(opts.config.healthyWindow ?? 10));
-    this.baselineLatencyMs = Math.max(50, opts.config.baselineLatencyMs ?? 1500);
-    this.latencyMultiplier = Math.max(1.1, opts.config.latencyMultiplier ?? 2.0);
-    this.lowRemainingRatio = Math.max(0.01, Math.min(0.5, opts.config.lowRemainingRatio ?? 0.1));
-    this.lowRemainingFloor = Math.max(0, Math.floor(opts.config.lowRemainingFloor ?? 2));
+    this.healthyWindow = wholeAtLeast(opts.config.healthyWindow, 1, 10);
+    this.baselineLatencyMs = finiteAtLeast(opts.config.baselineLatencyMs, 50, 1500);
+    this.latencyMultiplier = finiteAtLeast(opts.config.latencyMultiplier, 1.1, 2.0);
+    this.lowRemainingRatio = Number.isFinite(opts.config.lowRemainingRatio)
+      ? Math.max(0.01, Math.min(0.5, opts.config.lowRemainingRatio!)) : 0.1;
+    this.lowRemainingFloor = wholeAtLeast(opts.config.lowRemainingFloor, 0, 2);
 
     const startConcurrency = opts.initial?.concurrency ?? opts.config.initialConcurrency ?? this.minConcurrency;
-    this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)));
-    this.paceMultiplier = Math.max(0.1, Math.min(1, opts.initial?.paceMultiplier ?? 1));
-    this.healthyStreak = Math.max(0, Math.floor(opts.initial?.healthyStreak ?? 0));
-    this.nextAllowedAtMs = opts.initial?.nextAllowedAtMs ?? 0;
-    this.lastUpdatedAtMs = opts.initial?.lastUpdatedAtMs ?? this.clock.now();
+    this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, wholeAtLeast(startConcurrency, 1, this.minConcurrency)));
+    this.paceMultiplier = Number.isFinite(opts.initial?.paceMultiplier)
+      ? Math.max(0.1, Math.min(1, opts.initial!.paceMultiplier!)) : 1;
+    this.healthyStreak = wholeAtLeast(opts.initial?.healthyStreak, 0, 0);
+    this.nextAllowedAtMs = Number.isFinite(opts.initial?.nextAllowedAtMs) ? opts.initial!.nextAllowedAtMs! : 0;
+    this.lastUpdatedAtMs = Number.isFinite(opts.initial?.lastUpdatedAtMs) ? opts.initial!.lastUpdatedAtMs! : this.clock.now();
   }
 
   canDispatch(): AimdDispatchWindow {
