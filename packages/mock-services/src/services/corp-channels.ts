@@ -34,6 +34,8 @@ import type {
 } from "../state.ts";
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
+const flag = (v: unknown): boolean => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
+const flagFalse = (v: unknown): boolean => v === false || (typeof v === "string" && v.trim().toLowerCase() === "false");
 const DEFAULT_FALLBACK_ORDER: readonly CorpMessagingChannel[] = ["rcs", "whatsapp", "telegram", "sms"];
 
 function normalizeRecipient(raw: string): string {
@@ -80,7 +82,7 @@ function evaluateChannelAttempt(
   }
 
   if (channel === "sms") {
-    if (body.campaignVerified === false || body.a2p10dlcVerified === false || body.unverifiedCampaign === true) {
+    if (flagFalse(body.campaignVerified) || flagFalse(body.a2p10dlcVerified) || flag(body.unverifiedCampaign)) {
       return {
         ok: false,
         errorCode: 30953,
@@ -91,7 +93,7 @@ function evaluateChannelAttempt(
   }
 
   if (channel === "rcs") {
-    if (body.rcsCapable === false) {
+    if (flagFalse(body.rcsCapable)) {
       return {
         ok: false,
         errorCode: "RCS_UNSUPPORTED",
@@ -108,8 +110,8 @@ function evaluateChannelAttempt(
       Boolean(body.template && typeof body.template === "object");
     const lastInbound = st.whatsappWindowByRecipient.get(recipientKey);
     const inWindow =
-      body.within24hWindow === true ||
-      (lastInbound !== undefined && nowMs - lastInbound <= WHATSAPP_WINDOW_MS);
+      flag(body.within24hWindow) ||
+      (lastInbound !== undefined && nowMs - lastInbound >= 0 && nowMs - lastInbound <= WHATSAPP_WINDOW_MS);
     if (!isTemplate && !inWindow) {
       return {
         ok: false,
@@ -121,7 +123,7 @@ function evaluateChannelAttempt(
   }
 
   if (channel === "telegram") {
-    if (body.telegramBlocked === true || body.telegramChatMissing === true) {
+    if (flag(body.telegramBlocked) || flag(body.telegramChatMissing)) {
       return {
         ok: false,
         errorCode: "TELEGRAM_UNREACHABLE",
@@ -316,8 +318,10 @@ export async function handleCorpChannelsRequest(
 
     let chain: CorpMessagingChannel[];
     if (isUnifiedSend) {
-      if (Array.isArray(body.fallbackOrder) && body.fallbackOrder.length > 0) {
-        const parsed = body.fallbackOrder
+      const fallbackList = Array.isArray(body.fallbackOrder) ? body.fallbackOrder
+        : typeof body.fallbackOrder === "string" ? body.fallbackOrder.split(",") : [];
+      if (fallbackList.length > 0) {
+        const parsed = fallbackList
           .map((c) => parseChannel(String(c)))
           .filter((c): c is CorpMessagingChannel => c !== null);
         chain = parsed.length > 0 ? parsed : [primaryChannel];
@@ -325,7 +329,7 @@ export async function handleCorpChannelsRequest(
         const rest = DEFAULT_FALLBACK_ORDER.filter((c) => c !== primaryChannel);
         chain = [primaryChannel, ...rest];
       }
-    } else if (isDirectRcs && body.fallbackToSms === true) {
+    } else if (isDirectRcs && flag(body.fallbackToSms)) {
       chain = ["rcs", "sms"];
     } else {
       chain = [primaryChannel];
