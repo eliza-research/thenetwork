@@ -619,3 +619,5 @@ export const NETWORK_GENERATORS: readonly GeneratorSpec[] = [
   // Must run after the intent-driven generators: it consumes unmatched intents.
   { name: "network_growth", run: networkGrowth },
 ];
+for (const generator of NETWORK_GENERATORS) Object.freeze(generator);
+Object.freeze(NETWORK_GENERATORS);
