@@ -6,9 +6,12 @@ import { currentGatheringMember, rankGatheringInvitees, type GatheringRsvpKey } 
 import type { NetworkRuntime } from "./runtime.ts";
 
 const GATHERING_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MEMBER_ID = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,199}$/;
+const CONTROL_OR_SURROGATE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 const MAX_REVISION = 2_147_483_647;
 const MAX_TIMESTAMP_MS = 253_402_300_799_999;
+
+const validMemberId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.trim() === value && !CONTROL_OR_SURROGATE.test(value);
 
 const validTimestamp = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_TIMESTAMP_MS;
@@ -32,7 +35,7 @@ export async function eligibleGatheringInvitees(tx: SQL, accounts: Pick<Accounts
   const uniqueRanked: string[] = [];
   const seen = new Set<string>();
   for (const id of ranked) {
-    if (typeof id === "string" && MEMBER_ID.test(id) && !seen.has(id)) {
+    if (validMemberId(id) && !seen.has(id)) {
       seen.add(id);
       uniqueRanked.push(id);
     }
