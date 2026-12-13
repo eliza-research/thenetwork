@@ -484,10 +484,12 @@ const CITY_TZ_LABEL: Record<string, string> = {
 };
 
 export function timezoneLabel(cityOrTz?: CityId | string): string {
-  if (!cityOrTz) return "local time";
-  const direct = CITY_TZ_LABEL[cityOrTz];
+  const key = cityOrTz?.trim();
+  if (!key) return "local time";
+  const direct = CITY_TZ_LABEL[key]
+    ?? Object.entries(CITY_TZ_LABEL).find(([name]) => name.toLowerCase() === key.toLowerCase())?.[1];
   if (direct) return direct;
-  const tz = cityTimezone(cityOrTz);
+  const tz = cityTimezone(key);
   if (tz && CITY_TZ_LABEL[tz]) return CITY_TZ_LABEL[tz]!;
   return "local time";
 }
