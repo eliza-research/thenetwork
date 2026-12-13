@@ -539,7 +539,7 @@ export class MissionsEngine {
     }
 
     const campaign = this.campaigns.get(input.campaignId);
-    const city = input.city ?? campaign?.city ?? "nyc";
+    const city = input.city?.trim() || campaign?.city?.trim() || "nyc";
     const isCaCity = isCaliforniaCity(city);
     const w2AgencyRouted = input.w2AgencyRouted ?? campaign?.w2AgencyRouted ?? false;
     if (!californiaAb5Compliant(isCaCity, w2AgencyRouted)) {
@@ -695,8 +695,8 @@ export class MissionsEngine {
       irlCheckInVerified: false,
       invoiceCleared: false,
       dtmfCallbackVerified: false,
-      ...(input.stripeInvoiceId ? { stripeInvoiceId: input.stripeInvoiceId } : {}),
-      ...(input.dtmfCallbackCode ? { dtmfCallbackCode: input.dtmfCallbackCode } : {}),
+      ...(input.stripeInvoiceId?.trim() ? { stripeInvoiceId: input.stripeInvoiceId.trim() } : {}),
+      ...(input.dtmfCallbackCode?.trim() ? { dtmfCallbackCode: input.dtmfCallbackCode.trim() } : {}),
       qrCode,
       nonce,
       mediaHash,
@@ -791,8 +791,8 @@ export class MissionsEngine {
       proof.irlCheckInVerified = irlCheckInVerified;
       proof.invoiceCleared = invoiceCleared;
       proof.dtmfCallbackVerified = dtmfCallbackVerified;
-      if (opts.stripeInvoiceId) proof.stripeInvoiceId = opts.stripeInvoiceId;
-      if (opts.dtmfCallbackCode) proof.dtmfCallbackCode = opts.dtmfCallbackCode;
+      if (opts.stripeInvoiceId?.trim()) proof.stripeInvoiceId = opts.stripeInvoiceId.trim();
+      if (opts.dtmfCallbackCode?.trim()) proof.dtmfCallbackCode = opts.dtmfCallbackCode.trim();
       if (proof.vestedAtMs === null) {
         proof.vestedAtMs = this.clock.now();
       }
