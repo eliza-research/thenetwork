@@ -266,6 +266,30 @@ function parsePriceCents(text: string): number | null {
   return Math.round(raw * (match[2] ? 100_000 : 100));
 }
 
+const HOUSING_PRICE_PERIOD_RE = /^\s*(?:\/|per\s+|a\s+)?(weekly|nightly|daily|monthly|week|wk|night|day|month|mo)\b/i;
+const HOUSING_PRICE_SPAN_RE = /^\s+for\s+(?:(\d+|a|an|the|two|three|four)\s+)?(weeks?|nights?|days?|months?)\b/i;
+
+function monthlyHousingPriceCents(text: string, priceCents: number): number {
+  const match = PRICE_RE.exec(text);
+  if (!match) return priceCents;
+  const tail = text.slice(match.index + match[0].length);
+  const daysPerMonth = 365 / 12;
+  const period = HOUSING_PRICE_PERIOD_RE.exec(tail);
+  if (period) {
+    const unit = period[1]!.toLowerCase();
+    if (unit === "weekly" || unit === "week" || unit === "wk") return Math.round(priceCents * daysPerMonth / 7);
+    if (unit === "nightly" || unit === "daily" || unit === "night" || unit === "day") return Math.round(priceCents * daysPerMonth);
+    return priceCents;
+  }
+  const span = HOUSING_PRICE_SPAN_RE.exec(tail);
+  if (span) {
+    const count = { a: 1, an: 1, the: 1, two: 2, three: 3, four: 4 }[span[1]?.toLowerCase() ?? ""] ?? Number(span[1] ?? 1);
+    const unitDays = { week: 7, night: 1, day: 1, month: daysPerMonth }[span[2]!.toLowerCase().replace(/s$/, "")]!;
+    return Math.round(priceCents * daysPerMonth / (count * unitDays));
+  }
+  return priceCents;
+}
+
 function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: boolean, isFree: boolean): {
   category: ExchangeCategory;
   subCategory: ExchangeSubCategory;
@@ -532,7 +556,10 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
           : "paid_in_person";
 
   const parsedPrice = parsePriceCents(raw);
-  const priceCents = mode === "free" || mode === "swap" ? 0 : parsedPrice;
+  const monthlyPrice = category === "housing" && parsedPrice !== null
+    ? monthlyHousingPriceCents(raw, parsedPrice)
+    : parsedPrice;
+  const priceCents = mode === "free" || mode === "swap" ? 0 : monthlyPrice;
   if (priceCents !== null && !exchangePriceAllowed(toSpecExchangeMode(mode), priceCents)) {
     return {
       kind: "refused",
