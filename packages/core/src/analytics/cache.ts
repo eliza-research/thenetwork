@@ -68,7 +68,7 @@ export class MemoryHotCache implements HotCache {
   }
 
   async set<T>(key: string, value: T, ttlMs: number): Promise<void> {
-    if (!(ttlMs > 0)) {
+    if (!Number.isFinite(ttlMs) || !(ttlMs > 0)) {
       this.store.delete(key);
       return;
     }
@@ -90,8 +90,8 @@ export class MemoryHotCache implements HotCache {
   }
 
   async incr(key: string, ttlMs: number, delta = 1): Promise<number> {
-    if (Number.isNaN(ttlMs)) {
-      throw new RangeError("MemoryHotCache.incr ttlMs must not be NaN");
+    if (!Number.isFinite(ttlMs)) {
+      throw new RangeError("MemoryHotCache.incr ttlMs must be finite");
     }
     if (!Number.isFinite(delta)) {
       throw new RangeError("MemoryHotCache.incr delta must be a finite number");
