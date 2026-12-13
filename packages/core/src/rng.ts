@@ -6,12 +6,12 @@
 export function hash32(...parts: (string | number)[]): number {
   let h = 0x811c9dc5;
   for (const part of parts) {
-    const s = String(part);
+    const s = String(part).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
     for (let i = 0; i < s.length; i++) {
       h ^= s.charCodeAt(i);
       h = Math.imul(h, 0x01000193);
     }
-    h ^= 0x7c; // separator so ("ab","c") != ("a","bc")
+    h ^= 0x7c; // separator so ("ab","c") != ("a","bc"); "|" and "\\" inside a part are escaped above so ("a|b") != ("a","b")
     h = Math.imul(h, 0x01000193);
   }
   return h >>> 0;
