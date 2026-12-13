@@ -14,7 +14,7 @@ import {
   scrubPartifulTelecomCopy,
 } from "../../../packages/core/src/externalEvents.ts";
 import { isAppAllowedToReadExternalProspects } from "../../../packages/core/src/externalMatchmaker.ts";
-import type { LeakGuard } from "../../../packages/core/src/guard.ts";
+import { matchFolded, type LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { getCityConfig } from "./cities.ts";
@@ -262,7 +262,7 @@ export function scoreIntakeCandidate(
     );
   const isMinorSignal =
     (input.statedAge !== null && input.statedAge < 18) ||
-    MINOR_CUE_RE.test(text) ||
+    matchFolded(MINOR_CUE_RE, text) !== null ||
     relayMinorEstimate(text) ||
     (hasSuspiciousMinorNumber && !parseAdult18PlusAnswer(text));
   if (isMinorSignal) {
