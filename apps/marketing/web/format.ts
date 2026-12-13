@@ -1,6 +1,8 @@
 export function formatUsdCents(cents: number | undefined | null): string {
   const val = typeof cents === "number" && Number.isFinite(cents) ? cents / 100 : 0;
-  return `$${val.toLocaleString("en-US", { minimumFractionDigits: val < 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  const abs = Math.abs(val);
+  const text = abs.toLocaleString("en-US", { minimumFractionDigits: abs < 100 ? 2 : 0, maximumFractionDigits: 2 });
+  return val < 0 && text !== "0.00" ? `-$${text}` : `$${text}`;
 }
 
 export function formatMicrosUsd(micros: number | undefined | null): string {
@@ -9,7 +11,7 @@ export function formatMicrosUsd(micros: number | undefined | null): string {
 }
 
 export function formatDurationMs(ms: number | null | undefined): string | undefined {
-  if (ms === null || ms === undefined || !Number.isFinite(ms)) return undefined;
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
   if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`;
   if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
   if (ms < 86_400_000) return `${(ms / 3_600_000).toFixed(1)}h`;
