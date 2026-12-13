@@ -405,7 +405,7 @@ export function validatePublicHttpsUrl(value: unknown, field: string): string {
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
     (!isIpLiteral && !host.includes(".")) ||
-    isPrivateOrLoopbackHost(host)
+    isPrivateOrLoopbackHost(host) || /^2001:(?:[23][0-9a-f]):/.test(bareHost)
   ) {
     throw new HttpValidationError(
       400,
