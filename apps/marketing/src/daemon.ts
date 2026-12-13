@@ -597,7 +597,7 @@ export class MarketingAutopilotDaemon {
       } catch (err) {
         errors.push(`daily_reset: ${err instanceof Error ? err.message : String(err)}`);
       }
-    } else if (this.lastResetUtcDay === null) {
+    } else if (this.runtimeStateHydrated && this.lastResetUtcDay === null) {
       this.lastResetUtcDay = utcDay;
       await this.persistRuntimeState(STATE_KEY_LAST_RESET_DAY, { utcDay }, errors);
     }
