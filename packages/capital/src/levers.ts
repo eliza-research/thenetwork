@@ -41,12 +41,13 @@ export const OVERLAY_ENGINE_KEYS = ["judge"] as const;
  * about 0.016 on its own (docs/results/2026-10-08-network-capital.md, fairness gate).
  * The floor's network knobs stay at today's values (FLOOR_EFFORT in packages/network).
  */
-export const EFFORT_TABLE: Record<EffortTier, Omit<EffortOverlay, "tier">> = {
+export const EFFORT_TABLE: Readonly<Record<EffortTier, Omit<EffortOverlay, "tier">>> = Object.freeze({
   0: { effortIndex: 1.0, engine: { judge: { topK: 12, groupTopK: 3, deep: { enabled: false } } }, network: { conciergeResearchDepth: 3, intentReSearchDays: 3, planBuildingOptions: 3 } },
   1: { effortIndex: 1.05, engine: { judge: { topK: 12, groupTopK: 4, deep: { enabled: false } } }, network: { conciergeResearchDepth: 4, intentReSearchDays: 3, planBuildingOptions: 3 } },
   2: { effortIndex: 1.08, engine: { judge: { topK: 14, groupTopK: 4, deep: { enabled: false } } }, network: { conciergeResearchDepth: 4, intentReSearchDays: 2, planBuildingOptions: 4 } },
   3: { effortIndex: 1.1, engine: { judge: { topK: 14, groupTopK: 4, deep: { enabled: true, topK: 2 } } }, network: { conciergeResearchDepth: 5, intentReSearchDays: 2, planBuildingOptions: 4 } },
-};
+});
+for (const row of Object.values(EFFORT_TABLE)) { Object.freeze(row.engine.judge.deep); Object.freeze(row.engine.judge); Object.freeze(row.engine); Object.freeze(row.network); Object.freeze(row); }
 
 export const balanceOf = (entries: readonly LedgerEntry[], at = Infinity) => entries.reduce((s, e) => (e.t <= at ? s + e.amount : s), 0);
 
