@@ -13,7 +13,8 @@ export class InvitationUnavailable extends Error {
   constructor() { super("Invitation is unavailable"); }
 }
 
-export function memberInvitationHash(key: string, app: AppId, token: string): string | undefined {
+export function memberInvitationHash(key: string, app: AppId, rawToken: string): string | undefined {
+  const token = rawToken.trim();
   if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) return;
   return keyedHash(key, `member_invitation:${app}:${token}`);
 }
@@ -67,7 +68,7 @@ export type MemberInvitationReviewDecision = "approve" | "deny";
 export type MemberInvitationReviewStatus = "pending" | "approved" | "denied" | "released";
 
 export function memberInvitationReviewId(key: string, app: AppId, inviterMemberId: string, requestId: string): string {
-  return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", app, inviterMemberId, requestId])).slice(0, 32)}`;
+  return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", app, inviterMemberId.trim(), requestId.trim()])).slice(0, 32)}`;
 }
 
 export const isMemberInvitationReviewId = (value: string): boolean => value.length === 36 && /^mir_[0-9a-f]{32}$/.test(value);
