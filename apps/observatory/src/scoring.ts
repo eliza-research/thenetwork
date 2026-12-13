@@ -5,6 +5,7 @@ import { countsAsAcceptance, isTerminal } from "./projector.ts";
 import type { Mission, ObsOpportunity, ScoreLine } from "./types.ts";
 
 export const POINTS = { accept: 10, decline: -2, noShow: -15, unsafe: -150, meetingScale: 100, peek: -25 } as const;
+Object.freeze(POINTS);
 const HELD = new Set(["COMPLETED", "FEEDBACK_COLLECTED"]);
 
 export const isHeld = (o: ObsOpportunity) => HELD.has(o.state);
@@ -98,6 +99,8 @@ export const MISSIONS: MissionDef[] = [
       return { done: ok, progress: `${me?.perProposal ?? 0} vs ${eng?.perProposal ?? 0} pts/proposal · ${resolved} resolved` };
     } },
 ];
+for (const mission of MISSIONS) Object.freeze(mission);
+Object.freeze(MISSIONS);
 
 export function evaluateMissions(opps: Iterable<ObsOpportunity>, ctx: MissionContext, prev: Mission[] = []): Mission[] {
   const player = [...opps].filter(o => o.source === "player");
