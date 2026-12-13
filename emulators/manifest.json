@@ -953,8 +953,13 @@
         "test/twins/services/external-recs.ts",
         "test/twins/services/luma.ts"
       ],
-      "status": "unverified",
+      "status": "verified",
       "contractHash": "abf34d13230ec18a248934f8e425e24e0a33be236e421c1470c495f40419f0fd",
+      "verifiedAt": "2026-12-13T23:29:21.630Z",
+      "verifiedEndpoints": [
+        "GET /web/luma",
+        "GET /web/luma/nyc"
+      ],
       "capturesDir": "emulators/captures/luma"
     },
     {
@@ -1486,8 +1491,12 @@
         "packages/mock-services/src/services/ops.ts",
         "test/twins/services/turnstile.ts"
       ],
-      "status": "unverified",
+      "status": "verified",
       "contractHash": "3daf83099e6fcc676f2beaad06ba8cf737a7b4ba60a61997bfb8ceecc5476ac3",
+      "verifiedAt": "2026-12-13T23:29:21.698Z",
+      "verifiedEndpoints": [
+        "POST /turnstile/v0/siteverify"
+      ],
       "capturesDir": "emulators/captures/turnstile",
       "notes": "Keep cloudflare alias for auditExternalServices coverage of challenges.cloudflare.com; Cloudflare Workers AI, R2, and Access are tracked under dedicated entries."
     },
