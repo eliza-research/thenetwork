@@ -27,3 +27,10 @@ test("apply-adjacent skills and a plain list are unchanged", () => {
   expect(post("Python").must)
     .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
 });
+
+test("a genuine skill after an apply or equal-opportunity clause survives", () => {
+  expect(post("apply online, Python").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
+  expect(post("equal opportunity employer, veterans welcome, Python").must)
+    .toEqual([{ skill: "sql", level: 2 }, { skill: "python", level: 2 }]);
+});
