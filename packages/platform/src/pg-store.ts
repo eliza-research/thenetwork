@@ -1213,7 +1213,9 @@ export class PgPeopleStore implements PeopleStore {
     });
   }
 
-  async putPhoneChange(c: PhoneChange) {
+  async putPhoneChange(raw: PhoneChange) {
+    const c: PhoneChange = { ...raw, id: raw.id.trim(), personId: raw.personId.trim(), newE164: raw.newE164.trim(),
+      requestedBy: raw.requestedBy.trim(), oldHash: raw.oldHash?.trim() || null, newHash: raw.newHash?.trim() || null };
     await this.sql.begin(async tx => {
       // One waiting change per person: a newer request replaces the older one.
       await tx`select id from platform.people where id=${c.personId}::uuid for update`;
@@ -1224,10 +1226,13 @@ export class PgPeopleStore implements PeopleStore {
     });
   }
   async pendingPhoneChange(personId: string) {
-    const [r] = await this.sql`select * from platform.phone_changes where person_id = ${personId}::uuid and confirmed_at is null order by requested_at desc limit 1`;
+    const [r] = await this.sql`select * from platform.phone_changes where person_id = ${personId.trim()}::uuid and confirmed_at is null order by requested_at desc limit 1`;
     return r ? phoneChange(r) : undefined;
   }
-  async movePhone(m: PhoneMove): Promise<PhoneMoveResult> {
+  async movePhone(raw: PhoneMove): Promise<PhoneMoveResult> {
+    const m: PhoneMove = { ...raw, changeId: raw.changeId.trim(), personId: raw.personId.trim(), oldE164: raw.oldE164.trim(),
+      newE164: raw.newE164.trim(), oldHash: raw.oldHash.trim(), newHash: raw.newHash.trim(),
+      oldNoticeHash: raw.oldNoticeHash?.trim() || undefined, newNoticeHash: raw.newNoticeHash?.trim() || undefined };
     return this.sql.begin(async tx => {
       await lockPhoneBinding(tx, m.newE164);
       await lockPersonPhone(tx, m.personId);
