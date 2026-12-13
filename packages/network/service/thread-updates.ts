@@ -8,7 +8,8 @@ const EMPTY_INBOX = "You have no new updates from The Network.";
 const MAX_SUMMARY_CHARS = 500;
 
 export function threadUpdateRequested(text: string): boolean {
-  return text.trim().toLowerCase() === threadUpdateCommand;
+  const line = text.trim().toLowerCase().replace(/[.!]$/, "").replace(/^please\s+/, "").replace(/(?:,)?\s+(?:please|thanks|thank you)$/, "");
+  return line === threadUpdateCommand;
 }
 
 /** A delivered thread preview already showed its first summaries. Links and unaccepted sends showed none. */
