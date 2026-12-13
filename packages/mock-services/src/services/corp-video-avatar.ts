@@ -411,7 +411,7 @@ export async function handleCorpVideoAvatarRequest(
         response: jsonResponse(errBody, 409),
       };
     }
-    const toolName = strField(body, "toolName").trim();
+    const toolName = (strField(body, "toolName") || strField(body, "name") || strField(body, "tool")).trim();
     if (!toolName) {
       const errBody = { ok: false, code: "MISSING_TOOL_NAME", error: "toolName is required" };
       idem.save(400, errBody);
