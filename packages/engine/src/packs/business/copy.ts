@@ -111,6 +111,9 @@ export const PEON_ASK_QUESTIONS: Record<string, string> = {
   no_structured_want: "What kind of work are you looking for next, and what's the lowest pay you'd take? I'll only suggest roles with a posted pay range.",
   few_facets: "Tell me two or three skills you'd want an employer to know about, with one example each.",
 };
+Object.freeze(LANE_ACTIVITY);
+Object.freeze(PEON_ASK_QUESTIONS);
+
 export const BUSINESS_SAFE_FALLBACK = PEON_SAFE_FALLBACK;
 export const BUSINESS_ASK_QUESTIONS = PEON_ASK_QUESTIONS;
 export const businessProbeText = peonProbeText;
