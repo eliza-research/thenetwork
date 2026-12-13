@@ -474,12 +474,13 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   }
 
   const isSpareSeat = SPARE_SEAT_RE.test(raw);
-  const isSwap = SWAP_RE.test(raw);
+  const swapText = raw.replace(/\b(?:(?:no|not|never|without|don't|do not|won't|will not|can't|cannot|isn't|aren't)\s+(?:looking\s+to\s+|interested\s+in\s+|open\s+to\s+|for\s+)?(?:a\s+|any\s+)?(?:(?:skill|house|apartment|home)\s+)?(?:swaps?|swapping|barters?|bartering|trades?|trading)(?:\s+(?:or|nor)\s+(?:swaps?|barters?|trades?))?|(?:swaps?|swapping|barters?|bartering|trades?|trading)\s+(?:is\s+)?(?:not|isn't|never)\s+(?:available|possible|an option|accepted))\b/gi, " ");
+  const isSwap = SWAP_RE.test(swapText);
   const isIso = ISO_RE.test(raw);
   const isFree = isFreeListing(raw);
   const isSplit = SPLIT_COST_RE.test(raw);
 
-  const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree);
+  const { category, subCategory } = classifyCategoryAndSub(swapText, isSpareSeat, isSwap, isFree);
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(subCategory))) {
     return {
       kind: "refused",
