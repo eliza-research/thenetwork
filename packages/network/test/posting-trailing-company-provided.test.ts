@@ -5,13 +5,13 @@ const post = (tail: string) => parsePosting(`hiring a data analyst, $90k-$120k, 
 const onlySql = [{ skill: "sql", level: 2 }];
 
 test("a trailing clause is not a must-have skill", () => {
-  for (const tail of ["company car", "company vehicle", "company phone", "company laptop provided", "cell phone provided", "laptop provided"]) {
+  for (const tail of ["company car", "company vehicle", "company phone", "company laptop provided", "cell phone provided", "laptop provided", "company car provided", "a company car"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
 
 test("more trailing clause forms are not must-have skills", () => {
-  for (const tail of ["housing provided", "meals provided", "free meals", "employee housing", "on-site housing", "relocation bonus"]) {
+  for (const tail of ["housing provided", "meals provided", "free meals", "employee housing", "on-site housing", "relocation bonus", "free housing"]) {
     expect(post(tail).must, tail).toEqual(onlySql);
   }
 });
