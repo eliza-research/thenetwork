@@ -70,12 +70,12 @@ export function buildMockServicesEnv(
     typeof optsOrUrl === "string"
       ? { baseUrl: optsOrUrl, ...(maybeOpts ?? {}) }
       : optsOrUrl;
-  const base = opts.baseUrl.replace(/\/+$/, "");
-  const r2Endpoint = (opts.r2Endpoint ?? `${base}/s3`).replace(/\/+$/, "");
-  const cloudOrigin = (opts.cloudOrigin ?? base).replace(/\/+$/, "");
-  const serviceSecret = opts.serviceSecret ?? DEFAULT_CLOUD_SERVICE_SECRET;
-  const calendarSecret = opts.calendarSecret ?? DEFAULT_CLOUD_CALENDAR_SECRET;
-  const stagingServerToken = opts.stagingServerToken ?? DEFAULT_CLOUD_STAGING_TOKEN;
+  const base = opts.baseUrl.trim().replace(/\/+$/, "");
+  const r2Endpoint = (opts.r2Endpoint?.trim() || `${base}/s3`).replace(/\/+$/, "");
+  const cloudOrigin = (opts.cloudOrigin?.trim() || base).replace(/\/+$/, "");
+  const serviceSecret = opts.serviceSecret?.trim() || DEFAULT_CLOUD_SERVICE_SECRET;
+  const calendarSecret = opts.calendarSecret?.trim() || DEFAULT_CLOUD_CALENDAR_SECRET;
+  const stagingServerToken = opts.stagingServerToken?.trim() || DEFAULT_CLOUD_STAGING_TOKEN;
 
   const photos = opts.photosBucket ?? DEFAULT_SIM_R2_BUCKETS.photos;
   const backups = opts.backupsBucket ?? DEFAULT_SIM_R2_BUCKETS.backups;
