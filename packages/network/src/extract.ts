@@ -331,7 +331,9 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     for (const x of v) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
     return [...new Set(v)];
   };
-  const consent = r.consent;
+  // The model writes the same enum with case/space respellings (" Yes ", "NO"); read those
+  // like the exact spelling, as area resolution already folds case.
+  const consent = typeof r.consent === "string" ? r.consent.trim().toLowerCase() : r.consent;
   if (consent !== null && consent !== undefined && consent !== "yes" && consent !== "no" && consent !== "unclear") throw new Error("bad_consent");
   const keys = new Set((ctx.options ?? []).map(o => o.key));
   const times = list("times", keys);
@@ -357,7 +359,9 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
-  const datingGoal = r.datingGoal;
+  const datingGoal = typeof r.datingGoal === "string"
+    ? r.datingGoal.trim().toLowerCase().replace(/[\s-]+/g, "_")
+    : r.datingGoal;
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }
