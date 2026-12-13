@@ -14,7 +14,7 @@ import {
   type InviteExternalEventAttendeeInput,
   type PublishExternalEventInput,
 } from "./generated/externalEventBridge.ts";
-import { findLeaks, textVariants } from "./guard.ts";
+import { asciiDigits, findLeaks, textVariants } from "./guard.ts";
 import { canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
 import { clampSms, cleanPhrase, formatCrowdExpectation, validateOutboundSms } from "./smsCopy.ts";
 import type { CityId } from "./types.ts";
@@ -398,7 +398,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   const trimmed = answer.trim();
   if (!trimmed) return false;
   if (detectExternalPromptInjection(trimmed)) return false;
-  const s = trimmed
+  const s = asciiDigits(trimmed)
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[‘’ʼ`´]/g, "'")
