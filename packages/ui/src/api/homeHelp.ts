@@ -90,8 +90,8 @@ export function venueAnswerOf(action: VenueAction, answer: StepAnswer): VenueRes
     case 200: {
       if (action === "submit") return { answer: "VenueStored" };
       if (action === "revoke") return { answer: "VenueRemoved" };
-      const address = answer.data.address;
-      return typeof address === "string" && address !== "" ? { answer: "VenueRevealed", address } : { answer: "VenueFailed" };
+      const address = typeof answer.data.address === "string" ? answer.data.address.trim() : "";
+      return address ? { answer: "VenueRevealed", address } : { answer: "VenueFailed" };
     }
     case 401:
       return { answer: "VenueSignedOut" };
