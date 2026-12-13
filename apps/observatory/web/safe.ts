@@ -8,7 +8,12 @@ export function textNode(text: string, doc: Document = document): HTMLElement {
   return el;
 }
 
-/** The member tooltip: name, area, and the under-18 and trust markers. */
+/** The member tooltip: name, area, and the under-18 and trust markers. Blank parts leave no empty slot. */
 export function memberTooltipText(m: { name: string; area?: string; minor?: boolean; trust?: string }): string {
-  return `${m.name} · ${m.area ?? ""}${m.minor ? " · Under 18" : ""}${m.trust === "hold" ? " · hold" : m.trust === "watch" ? " · watch" : ""}`;
+  return [
+    m.name.trim(),
+    m.area?.trim(),
+    m.minor ? "Under 18" : "",
+    m.trust === "hold" ? "hold" : m.trust === "watch" ? "watch" : "",
+  ].filter(Boolean).join(" · ");
 }
