@@ -49,7 +49,12 @@ import {
 } from "../src/venue-provider.ts";
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
-import { listActiveVenues, venueCatalogSnapshot } from "../../network/service/meetup-store.ts";
+import {
+  listActiveVenues,
+  updateVenueStatus,
+  upsertVenue as upsertMeetupVenue,
+  venueCatalogSnapshot,
+} from "../../network/service/meetup-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
@@ -834,6 +839,30 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     } finally {
       await sql`delete from platform.venues where id='provider-closure-race'`;
     }
+  }, T);
+
+  test("meetup-store upsertVenue never resurrects a closed_permanent venue (admin re-save / city re-seed)", async () => {
+    await seedCuratedVenues(sql);
+    // A venue that ships closed_permanent stays closed when an admin re-saves it
+    // (POST /venues builds status "active" with closureReports 0).
+    const shippedClosed = (await getVenue(sql, "la-citizens-public-market"))!;
+    expect(shippedClosed.status).toBe("closed_permanent");
+    const reSaved = await upsertMeetupVenue(sql, { ...shippedClosed, status: "active", closureReports: 0 });
+    expect(reSaved.status).toBe("closed_permanent");
+    expect(reSaved.closureReports).toBe(0);
+
+    // A live venue closed permanently through the staff status endpoint also
+    // stays closed, keeps its closure count, and stays out of the active catalog.
+    const targetId = "chi-timeout-market";
+    await sql`update platform.venues set status = 'active', closure_reports = 0 where id = ${targetId}`;
+    const seed = (await getVenue(sql, targetId))!;
+    const closed = await updateVenueStatus(sql, targetId, "closed_permanent", "gone for good");
+    expect(closed?.venue.status).toBe("closed_permanent");
+    expect(closed?.venue.closureReports).toBe(1);
+    const stale = await upsertMeetupVenue(sql, { ...seed, status: "active", closureReports: 0 });
+    expect(stale.status).toBe("closed_permanent");
+    expect(stale.closureReports).toBe(1);
+    expect((await listActiveVenues(sql, "chicago")).some(venue => venue.id === targetId)).toBe(false);
   }, T);
 
   test("a venue check stores no provider payload and respects current venue status, slot, and expiry", async () => {
