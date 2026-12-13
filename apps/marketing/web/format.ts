@@ -5,7 +5,7 @@ export function formatUsdCents(cents: number | undefined | null): string {
 
 export function formatMicrosUsd(micros: number | undefined | null): string {
   const usd = typeof micros === "number" && Number.isFinite(micros) ? micros / 1_000_000 : 0;
-  return `$${usd.toFixed(usd === 0 || usd >= 1 ? 2 : 4)}`;
+  return `$${usd.toFixed(usd === 0 || Math.abs(usd) >= 1 ? 2 : 4)}`;
 }
 
 export function formatDurationMs(ms: number | null | undefined): string | undefined {
