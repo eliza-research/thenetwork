@@ -124,6 +124,11 @@ export const TAG_LANE_TO_SPEC: Readonly<Record<TagLaneContext, SpecTagContext>> 
   Housing: "TagHousing",
 };
 
+Object.freeze(TAG_FACET_SLUGS);
+Object.freeze(TAG_FACET_TO_SPEC);
+Object.freeze(SPEC_TO_TAG_FACET);
+Object.freeze(TAG_LANE_TO_SPEC);
+
 export function toSpecFilterMode(mode: TagFilterMode): SpecTagFilterMode {
   if (mode === "hard") return "FilterHard";
   if (mode === "soft") return "FilterSoft";
