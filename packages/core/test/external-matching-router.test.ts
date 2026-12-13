@@ -347,3 +347,36 @@ describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {
     expect(res.reasons).toContain("age_above_prospect_max");
   });
 });
+
+describe("rankExternalRecs venue fallback", () => {
+  test("needs a whole-word neighborhood mention, not a substring", () => {
+    const phillipsHall = makeRec({
+      id: "phillips_hall",
+      city: "sf",
+      title: "Poetry night",
+      summary: "An evening of verse.",
+      venue: "Phillips Hall",
+    });
+    const upperMarket = makeRec({
+      id: "upper_market_cafe",
+      city: "sf",
+      title: "Coffee morning",
+      summary: "Slow morning coffee.",
+      venue: "Cafe on Upper Market Street",
+    });
+    const hillRanked = rankExternalRecs(
+      [phillipsHall],
+      { city: "sf", age: 30, neighborhood: "Hill", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(hillRanked).toHaveLength(1);
+    expect(hillRanked[0]!.components.proximity).toBe(500);
+    const marketRanked = rankExternalRecs(
+      [upperMarket],
+      { city: "sf", age: 30, neighborhood: "Upper Market", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(marketRanked).toHaveLength(1);
+    expect(marketRanked[0]!.components.proximity).toBe(1000);
+  });
+});
