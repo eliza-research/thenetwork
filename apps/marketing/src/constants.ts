@@ -291,8 +291,12 @@ export function resolveMarketingOpsBaseUrl(
     const url = URL.parse(configured);
     const hostname = url?.hostname.replace(/^www\./, "").replace(/\.+$/, "");
     const blockedHosts = [...Object.values(BRAND_DOMAINS), ...Object.values(BRAND_SHORT_DOMAINS)];
-    if (hostname && !blockedHosts.includes(hostname)) {
-      return configured.replace(/\/+$/, "");
+    if (url && hostname && !blockedHosts.includes(hostname)) {
+      url.username = "";
+      url.password = "";
+      url.search = "";
+      url.hash = "";
+      return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
     }
   }
   return DEFAULT_MARKETING_OPS_BASE_URL;
