@@ -26,7 +26,6 @@ describe("parseArrivalText reads a hedged late report", () => {
     expect(parseArrivalText("late by about 20 minutes")).toEqual({ state: "late", etaMinutes: 20 });
     expect(parseArrivalText("late by like 20 minutes")).toEqual({ state: "late", etaMinutes: 20 });
   });
-
   test("a question, a denial or other text is not a report", () => {
     expect(parseArrivalText("running a bit late?")).toBeUndefined();
     expect(parseArrivalText("are you running a bit late")).toBeUndefined();
