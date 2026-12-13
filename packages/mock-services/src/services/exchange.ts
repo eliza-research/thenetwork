@@ -368,19 +368,19 @@ export async function handleExchangeRequest(
     const city = normalizeCity(decodeURIComponent(clPostMatch[1]!)) || "nyc";
     const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, `cl_${city}`);
-    const clCode = strField(body, "clCode", "cpg");
-    const category = (strField(body, "category", "gigs") as SeedExchangeListing["category"]);
+    const clCode = strField(body, "clCode", "cpg").trim().toLowerCase() || "cpg";
+    const category = (strField(body, "category", "gigs").trim().toLowerCase() || "gigs") as SeedExchangeListing["category"];
     const created: SeedExchangeListing = {
       id,
       site: "craigslist",
       city,
       category,
       clCode,
-      title: strField(body, "title", "Craigslist Listing"),
-      summary: strField(body, "body", "") || strField(body, "summary", "Listing description"),
-      neighborhood: strField(body, "neighborhood", "Manhattan"),
-      priceCents: numField(body, "priceCents", 0),
-      contactEmail: strField(body, "contactEmail", `${id}@reply.craigslist.local`),
+      title: strField(body, "title", "Craigslist Listing").trim() || "Craigslist Listing",
+      summary: strField(body, "body", "").trim() || strField(body, "summary", "Listing description").trim(),
+      neighborhood: strField(body, "neighborhood", "Manhattan").trim() || "Manhattan",
+      priceCents: Math.round(numField(body, "priceCents", 0)),
+      contactEmail: strField(body, "contactEmail", `${id}@reply.craigslist.local`).trim() || `${id}@reply.craigslist.local`,
       url: `${ctx.baseUrl}/web/exchange/craigslist/${city}/${clCode}/${id}`,
       postedAtMs: nowMs,
       tags: ["craigslist", clCode, "user-posted"],
@@ -475,8 +475,8 @@ export async function handleExchangeRequest(
 
   const actionUpdateMatch = /^\/exchange\/([^/]+)\/v1\/(?:actions|bookings|inquiries)\/([^/]+)(?:\/(cancel|reply|accept|complete))?\/?$/.exec(path);
   if (actionUpdateMatch && (method === "PATCH" || method === "POST")) {
-    const site = decodeURIComponent(actionUpdateMatch[1]!) as SeedExchangeListing["site"];
-    const actionId = decodeURIComponent(actionUpdateMatch[2]!);
+    const site = decodeURIComponent(actionUpdateMatch[1]!).trim().toLowerCase() as SeedExchangeListing["site"];
+    const actionId = decodeURIComponent(actionUpdateMatch[2]!).trim();
     const verb = actionUpdateMatch[3];
     const existing = l2.exchangeActions.find((a) => a.id === actionId);
     if (!existing) {
