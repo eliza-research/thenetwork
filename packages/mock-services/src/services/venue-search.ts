@@ -1,3 +1,6 @@
+import { resolveCity } from "../../../core/src/cities.ts";
+import { strField } from "../http-helpers.ts";
+
 export const invalidGoogleCircle = {
   error: { code: 400, status: "INVALID_ARGUMENT", message: "Invalid search circle." },
 };
@@ -7,6 +10,21 @@ export const invalidYelpCoordinates = {
 };
 
 export const unknownYelpVenue = { code: -32602, message: "Venue not found." };
+
+export function yelpVenueQuery(args: Record<string, unknown>) {
+  const query = (strField(args, "natural_language_query") || strField(args, "query")).trim().toLowerCase();
+  const question = /\band whether (.+) in (.+) is a bar or alcohol-centric\.$/.exec(query);
+  const name = (question?.[1] ?? strField(args, "name")).trim().toLowerCase();
+  const city = (question?.[2]?.split(",").at(-1) ?? strField(args, "city")).trim().toLowerCase();
+  return {
+    search: name ? undefined : query,
+    matches(label: string, location?: string) {
+      if (!name || label.toLowerCase() !== name) return false;
+      if (!city) return true;
+      return !!location && (resolveCity(location) ?? location.toLowerCase()) === (resolveCity(city) ?? city);
+    },
+  };
+}
 
 function coordinates(latitude: unknown, longitude: unknown) {
   if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null;

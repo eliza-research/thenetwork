@@ -19,7 +19,7 @@ import { jsonResponse, parseJsonBody, strField, type ServiceContext, type Servic
 import { getLayer2State } from "../seeds/index.ts";
 import type { SeedVenue } from "../seeds/types.ts";
 import type { MockSessionState } from "../state.ts";
-import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams } from "./venue-search.ts";
+import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams, yelpVenueQuery } from "./venue-search.ts";
 import { getCitizensRegistry } from "./citizens.ts";
 
 export type TwinGoogleBusinessStatus = "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
@@ -1144,16 +1144,16 @@ export async function handleVenuesRequest(
     const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
     const yelpId = strField(args, "yelpId");
     const venueId = strField(args, "venueId");
-    const name = strField(args, "name").trim().toLowerCase();
-    const query = (strField(args, "natural_language_query") || strField(args, "query")).trim().toLowerCase();
+    const { search, matches } = yelpVenueQuery(args);
 
     const found =
       vs.venuesByYelpId.get(yelpId) ??
       vs.venuesByPlaceId.get(venueId.replace(/^gplaces-/, "")) ??
       vs.venuesByYelpId.get(venueId.replace(/^yelp-/, "")) ??
       [...vs.venuesByPlaceId.values()].find(v => {
+        if (!search) return matches(v.displayName, v.city);
         const label = v.displayName.toLowerCase();
-        return label === name || (query && (query.includes(label) || label.includes(query)));
+        return search.includes(label) || label.includes(search) || search.includes(v.neighborhood.toLowerCase());
       });
     if (!found) {
       return {

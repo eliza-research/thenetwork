@@ -221,17 +221,28 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
   it.each(["mounted", "standalone"])("%s Yelp fallback cannot supply or cache another venue's signals", async target => {
     const { yelpMcpUrl, yelpApiKey } = standalone.venues;
     const url = target === "mounted" ? `${mock.url}/mcp/yelp` : yelpMcpUrl;
-    const provider = new YelpMcpVenueProvider({ clock, url, apiKey: yelpApiKey, env: { PLATFORM_ENV: "dev" } });
-    const missing = { id: "unknown-place", yelpId: "unknown-business", city: "nyc", name: "Absent Cafe", neighborhood: "West Village" };
-    expect(await provider.getVenueTiebreakSignals(missing)).toBeNull();
-    expect(await provider.getVenueTiebreakSignals(missing)).toBeNull();
+    const options = { clock, url, apiKey: yelpApiKey, env: { PLATFORM_ENV: "dev" } };
+    const provider = new YelpMcpVenueProvider(options);
+    const agent = new YelpMcpVenueProvider({ ...options, toolName: "yelp_agent" });
     const known = target === "mounted"
-      ? { ...missing, id: "gp_nyc_bleecker_roasters", yelpId: "yelp_nyc_bleecker_roasters", name: "Bleecker Roasters" }
-      : { ...missing, id: "yelp-twin-yelp-cafe-01", yelpId: "twin-yelp-cafe-01", name: "Bleecker Twin Espresso" };
-    expect(await provider.getVenueTiebreakSignals(known)).toMatchObject({
-      cacheHit: false, reviewCount: target === "mounted" ? 412 : 342,
-    });
-    expect(await provider.getVenueTiebreakSignals(known)).toMatchObject({ cacheHit: true });
+      ? { id: "gp_nyc_bleecker_roasters", yelpId: "yelp_nyc_bleecker_roasters", name: "Bleecker Roasters" }
+      : { id: "yelp-twin-yelp-cafe-01", yelpId: "twin-yelp-cafe-01", name: "Bleecker Twin Espresso" };
+    const venue = { ...known, city: "nyc", neighborhood: "West Village" };
+    for (const missing of [
+      { id: "unknown-place", yelpId: "unknown-business", name: "Absent Cafe", city: "nyc" },
+      { id: "annex", name: `${venue.name} Annex`, city: "nyc" },
+      { id: "other-city", name: venue.name, city: "sf" },
+    ]) {
+      const lookup = { ...missing, neighborhood: venue.neighborhood };
+      expect(await provider.getVenueTiebreakSignals(lookup)).toBeNull();
+      expect(await provider.getVenueTiebreakSignals(lookup)).toBeNull();
+      expect(await agent.getVenueTiebreakSignals(lookup)).toBeNull();
+    }
+    const expected = { cacheHit: false, reviewCount: target === "mounted" ? 412 : 342 };
+    expect(await provider.getVenueTiebreakSignals(venue)).toMatchObject(expected);
+    expect(await provider.getVenueTiebreakSignals(venue)).toMatchObject({ cacheHit: true });
+    expect(await agent.getVenueTiebreakSignals(venue)).toMatchObject(expected);
+    expect(await provider.getVenueTiebreakSignals({ id: "by-name", name: venue.name, city: venue.city, neighborhood: "" })).toMatchObject(expected);
   });
 
   const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>

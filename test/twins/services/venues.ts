@@ -1,4 +1,4 @@
-import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams } from "../../../packages/mock-services/src/services/venue-search.ts";
+import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams, yelpVenueQuery } from "../../../packages/mock-services/src/services/venue-search.ts";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
@@ -550,15 +550,14 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         }
         const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : "";
         const args = rpc.params?.arguments ?? {};
-        const query = typeof args.natural_language_query === "string" ? args.natural_language_query.trim().toLowerCase() : "";
-        if (toolName === "yelp_agent" && !query) {
-          const queryStr = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+        const { search, matches } = yelpVenueQuery(args);
+        if (toolName === "yelp_agent" && search !== undefined) {
           const chatId = typeof args.chat_id === "string" && args.chat_id.trim() ? args.chat_id.trim() : "yelp_chat_twin_1";
           const allBiz = [...st.yelpBusinesses.values()];
-          const matched = queryStr
+          const matched = search
             ? allBiz.filter((b) => {
                 const hay = `${b.name} ${b.location.address1} ${b.categories.map((c) => `${c.alias} ${c.title}`).join(" ")}`.toLowerCase();
-                return queryStr.split(/\s+/).some((w) => w.length >= 2 && hay.includes(w));
+                return search.split(/\s+/).some((w) => w.length >= 2 && hay.includes(w));
               })
             : allBiz;
           const businesses = matched.map(({ hours: _hours, ...rest }) => rest);
@@ -586,10 +585,9 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         const yelpId = typeof args.yelpId === "string" ? args.yelpId : "";
         const venueId = typeof args.venueId === "string" ? args.venueId : "";
         const override = st.yelpMcpSignals.get(yelpId) ?? st.yelpMcpSignals.get(venueId);
-        const name = typeof args.name === "string" ? args.name.trim().toLowerCase() : "";
         const biz = st.yelpBusinesses.get(yelpId) ??
           st.yelpBusinesses.get(venueId.replace(/^yelp-/, "")) ??
-          [...st.yelpBusinesses.values()].find(b => b.name.toLowerCase() === name || query.includes(b.name.toLowerCase()));
+          [...st.yelpBusinesses.values()].find(b => matches(b.name, b.location.city));
         if (!override && !biz) {
           return jsonResponse({ jsonrpc: "2.0", id: rpc.id ?? null, error: unknownYelpVenue }, 200, sessionHeaders);
         }
