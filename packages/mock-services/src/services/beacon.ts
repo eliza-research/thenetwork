@@ -11,16 +11,16 @@ function sanitizeBeaconEvent(
   return {
     id,
     atMs: nowMs,
-    brand: strField(raw, "brand", "ntwrk").toLowerCase(),
-    city: strField(raw, "city", "nyc").toLowerCase(),
-    event: strField(raw, "event", "page_view").toLowerCase(),
-    path: strField(raw, "path", "/").slice(0, 200),
-    referrer: strField(raw, "referrer", "direct").slice(0, 200),
-    utmSource: strField(raw, "utmSource") || strField(raw, "utm_source") || "direct",
-    utmCampaign: strField(raw, "utmCampaign") || strField(raw, "utm_campaign") || "",
-    armId: strField(raw, "armId") || strField(raw, "arm_id") || "",
-    qrBatchCode: strField(raw, "qrBatchCode") || strField(raw, "qr_batch_code") || "",
-    desireLane: strField(raw, "desireLane") || strField(raw, "desire_lane") || "",
+    brand: strField(raw, "brand", "ntwrk").trim().toLowerCase() || "ntwrk",
+    city: strField(raw, "city", "nyc").trim().toLowerCase() || "nyc",
+    event: strField(raw, "event", "page_view").trim().toLowerCase() || "page_view",
+    path: strField(raw, "path", "/").trim().slice(0, 200) || "/",
+    referrer: strField(raw, "referrer", "direct").trim().slice(0, 200) || "direct",
+    utmSource: strField(raw, "utmSource").trim() || strField(raw, "utm_source").trim() || "direct",
+    utmCampaign: strField(raw, "utmCampaign").trim() || strField(raw, "utm_campaign").trim() || "",
+    armId: strField(raw, "armId").trim() || strField(raw, "arm_id").trim() || "",
+    qrBatchCode: strField(raw, "qrBatchCode").trim() || strField(raw, "qr_batch_code").trim() || "",
+    desireLane: strField(raw, "desireLane").trim() || strField(raw, "desire_lane").trim() || "",
     sessionHash: sha256Hex(`${ctx.state.sessionId}:${sessionSeed}`).slice(0, 24),
     ...(strField(raw, "referrerCode") || strField(raw, "referrer_code")
       ? { referrerCode: strField(raw, "referrerCode") || strField(raw, "referrer_code") }
@@ -68,7 +68,8 @@ function serializeDubLink(link: DubLinkRecord): Record<string, unknown> {
   };
 }
 
-function resolveDubLink(ctx: ServiceContext, rawId: string): DubLinkRecord | undefined {
+function resolveDubLink(ctx: ServiceContext, rawInput: string): DubLinkRecord | undefined {
+  const rawId = rawInput.trim();
   const direct = ctx.state.dubLinks.get(rawId);
   if (direct) return direct;
   if (rawId.startsWith("ext_")) {
@@ -113,11 +114,11 @@ export async function handleBeaconAndDubRequest(
   }
 
   if (path === "/beacon/v1/query" && req.method === "GET") {
-    const brand = url.searchParams.get("brand")?.toLowerCase();
-    const city = url.searchParams.get("city")?.toLowerCase();
-    const event = url.searchParams.get("event")?.toLowerCase();
-    const utmCampaign = url.searchParams.get("utmCampaign") ?? url.searchParams.get("utm_campaign") ?? undefined;
-    const limit = Math.max(1, Math.min(2000, Number(url.searchParams.get("limit") ?? 500) || 500));
+    const brand = url.searchParams.get("brand")?.trim().toLowerCase() || undefined;
+    const city = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
+    const event = url.searchParams.get("event")?.trim().toLowerCase() || undefined;
+    const utmCampaign = (url.searchParams.get("utmCampaign") ?? url.searchParams.get("utm_campaign"))?.trim() || undefined;
+    const limit = Math.max(1, Math.min(2000, Math.floor(Number(url.searchParams.get("limit") ?? 500) || 500)));
 
     const filtered = ctx.state.beaconEvents.filter(
       (e) =>
@@ -145,8 +146,8 @@ export async function handleBeaconAndDubRequest(
   }
 
   if (path === "/ops/dub/links" && req.method === "GET") {
-    const externalId = url.searchParams.get("externalId");
-    const key = url.searchParams.get("key");
+    const externalId = url.searchParams.get("externalId")?.trim() || null;
+    const key = url.searchParams.get("key")?.trim() || null;
     const links = [...ctx.state.dubLinks.values()]
       .filter((l) => (!externalId || l.externalId === externalId) && (!key || l.key === key))
       .map(serializeDubLink);
@@ -159,12 +160,12 @@ export async function handleBeaconAndDubRequest(
 
   if (path === "/ops/dub/links" && req.method === "POST") {
     const body = await parseJsonBody(req);
-    const destinationUrl = strField(body, "url");
+    const destinationUrl = strField(body, "url").trim();
     if (!destinationUrl) {
       return { service: "dub", response: jsonResponse({ error: "url is required" }, 400) };
     }
-    const domain = strField(body, "domain", "go.ntwrk.party");
-    const slug = strField(body, "key") || ctx.registry.nextId(ctx.state, "slug");
+    const domain = strField(body, "domain", "go.ntwrk.party").trim() || "go.ntwrk.party";
+    const slug = strField(body, "key").trim() || ctx.registry.nextId(ctx.state, "slug");
     if (ctx.state.dubBySlug.has(slug)) {
       return { service: "dub", response: jsonResponse({ error: `link key '${slug}' is already in use` }, 409) };
     }
@@ -176,7 +177,7 @@ export async function handleBeaconAndDubRequest(
       key: slug,
       shortLink,
       destinationUrl,
-      externalId: strField(body, "externalId") || undefined,
+      externalId: strField(body, "externalId").trim() || undefined,
       tags: parseDubTags(body) ?? [],
       clicks: 0,
       createdAtMs: nowMs,
@@ -234,13 +235,13 @@ export async function handleBeaconAndDubRequest(
       return { service: "dub", response: jsonResponse({ error: "link not found" }, 404) };
     }
     const body = await parseJsonBody(req);
-    const nextKey = strField(body, "key");
+    const nextKey = strField(body, "key").trim();
     if (nextKey && nextKey !== link.key && ctx.state.dubBySlug.has(nextKey)) {
       return { service: "dub", response: jsonResponse({ error: `link key '${nextKey}' is already in use` }, 409) };
     }
-    const nextUrl = strField(body, "url");
+    const nextUrl = strField(body, "url").trim();
     if (nextUrl) link.destinationUrl = nextUrl;
-    const nextDomain = strField(body, "domain");
+    const nextDomain = strField(body, "domain").trim();
     if (nextDomain) link.domain = nextDomain;
     if (nextKey && nextKey !== link.key) {
       ctx.state.dubBySlug.delete(link.key);
@@ -248,7 +249,7 @@ export async function handleBeaconAndDubRequest(
       link.shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(nextKey)}`;
       ctx.state.dubBySlug.set(nextKey, link.id);
     }
-    const nextExternalId = strField(body, "externalId");
+    const nextExternalId = strField(body, "externalId").trim();
     if (nextExternalId) link.externalId = nextExternalId;
     const nextTags = parseDubTags(body);
     if (nextTags !== undefined) link.tags = nextTags;
@@ -306,7 +307,7 @@ export async function handleBeaconAndDubRequest(
 
   const goMatch = /^\/go\/([^/]+)$/.exec(path);
   if (goMatch && req.method === "GET") {
-    const slug = decodeURIComponent(goMatch[1]!);
+    const slug = decodeURIComponent(goMatch[1]!).trim();
     const id = ctx.state.dubBySlug.get(slug);
     const link = id ? ctx.state.dubLinks.get(id) : undefined;
     if (!link) {
