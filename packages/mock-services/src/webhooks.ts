@@ -25,9 +25,10 @@ export function signSendGridPayload(
   secretOrPrivateKeyPem?: string,
 ): string {
   const clean = secretOrPrivateKeyPem?.trim();
+  const ts = Math.trunc(timestampSec);
   if (clean && !clean.includes("PRIVATE KEY")) {
     return createHmac("sha256", clean)
-      .update(`${timestampSec}${rawBody}`, "utf8")
+      .update(`${ts}${rawBody}`, "utf8")
       .digest("base64");
   }
   const key =
@@ -35,7 +36,7 @@ export function signSendGridPayload(
       ? clean
       : getSendGridKeys().privateKey;
   const signer = createSign("sha256");
-  signer.update(`${timestampSec}${rawBody}`, "utf8");
+  signer.update(`${ts}${rawBody}`, "utf8");
   signer.end();
   return signer.sign(key, "base64");
 }
@@ -62,7 +63,7 @@ export function signSvixPayload(
     ? Buffer.from(cleanSecret, "base64")
     : Buffer.from(cleanSecret, "utf8");
   const sig = createHmac("sha256", key)
-    .update(`${msgId}.${timestampSec}.${rawBody}`)
+    .update(`${msgId}.${Math.trunc(timestampSec)}.${rawBody}`)
     .digest("base64");
   return `v1,${sig}`;
 }
@@ -77,8 +78,9 @@ export function signDubPayload(secret: string, rawBody: string): string {
 }
 
 export function signStripePayload(secret: string, timestampSec: number, rawBody: string): string {
-  const v1 = createHmac("sha256", secret).update(`${timestampSec}.${rawBody}`).digest("hex");
-  return `t=${timestampSec},v1=${v1}`;
+  const ts = Math.trunc(timestampSec);
+  const v1 = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+  return `t=${ts},v1=${v1}`;
 }
 
 export function signTwilioSignature(
