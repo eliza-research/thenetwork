@@ -97,7 +97,7 @@ export class PgNotifyStore implements NotifyStore {
     const rows = await this.sql`select * from notify.inbox_items where id = any(${this.sql.array(n, "int8")})
       ${lock ? this.sql`order by id for share` : this.sql``}`;
     const byId = new Map(rows.map((r: Row) => [toId(r.id), item(r)]));
-    return ids.map(id => byId.get(id)).filter((i): i is InboxItem => !!i);
+    return [...new Set(ids)].map(id => byId.get(id)).filter((i): i is InboxItem => !!i);
   }
 
   async unseen(personId: string, now: number) {
@@ -167,7 +167,7 @@ export class PgNotifyStore implements NotifyStore {
   async capSendsSince(personId: string, since: number) {
     const rows = await this.sql`
       select sent_at from notify.deliveries
-      where person_id = ${personId} and counts_toward_cap and sent_at >= ${new Date(since)}
+      where person_id = ${personId} and counts_toward_cap and sent_at >= ${new Date(Number.isFinite(since) ? since : 0)}
       order by sent_at`;
     return rows.map((r: Row) => ms(r.sent_at)!);
   }
