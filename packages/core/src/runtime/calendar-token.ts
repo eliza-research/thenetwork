@@ -6,8 +6,8 @@ const TOKEN_PART_RE = /^[A-Za-z0-9_-]+$/;
 const MAX_TOKEN_LENGTH = 512;
 
 export function signCalendarToken(payload: CalendarTokenPayload, secret: string): string {
-  if (!secret) throw new Error("Calendar token signing secret is required");
-  if (!payload.app || !payload.oppId || !payload.memberId || !Number.isSafeInteger(payload.exp)) {
+  if (!secret.trim()) throw new Error("Calendar token signing secret is required");
+  if (!payload.app.trim() || !payload.oppId.trim() || !payload.memberId.trim() || !Number.isSafeInteger(payload.exp)) {
     throw new Error("Calendar token payload is incomplete");
   }
   const wire: Record<string, unknown> = {
@@ -23,7 +23,7 @@ export function signCalendarToken(payload: CalendarTokenPayload, secret: string)
 }
 
 export function verifyCalendarToken(token: string, secret: string, now: number): CalendarTokenPayload | undefined {
-  if (!secret || !token || token.length > MAX_TOKEN_LENGTH || !Number.isFinite(now)) return undefined;
+  if (!secret.trim() || !token.trim() || token.length > MAX_TOKEN_LENGTH || !Number.isFinite(now)) return undefined;
   const cleaned = token.endsWith(".ics") ? token.slice(0, -4) : token;
   const dot = cleaned.indexOf(".");
   if (dot <= 0 || dot !== cleaned.lastIndexOf(".")) return undefined;
