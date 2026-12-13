@@ -308,7 +308,7 @@ export function reportKindOf(text: string): ReportKind {
 export function checkInReport(text: string): ReportKind | undefined {
   const k = reportKindOf(text);
   if (k !== "other") return k;
-  return reportsHarm(folded(text), /\b(report|flag|safety team)\b/i) ? "other" : undefined;
+  return reportsHarm(folded(text), /\b(report(?:ing)?|flag(?:ging)?|safety team)\b/i) ? "other" : undefined;
 }
 
 const CONCERN = /\b(?:uncomfortable|uneasy|unsettl(?:ed|ing)|sketchy|red flags?|(?:made|making) me (?:feel )?(?:weird|bad|uneasy|nervous|on edge)|(?:felt|seemed) off|(?:weird|bad|strange) vibes?|didn'?t feel right|went (?:badly|wrong)|(?:bad|awful|horrible) experience|crossed a line|overstepped)\b/i;
