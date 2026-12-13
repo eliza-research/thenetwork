@@ -54,11 +54,16 @@ export const SLOP_DEFAULT_OPTIONS: SlopPackOptions = {
 };
 
 export function datingOptions(over: DeepPartial<SlopPackOptions> = {}): SlopPackOptions {
+  const clone = (v: any): any =>
+    Array.isArray(v) ? v.map(clone) : v !== null && typeof v === "object"
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)]))
+      : v;
   const merge = (b: any, o: any): any => {
-    if (o === undefined) return b;
+    if (o === undefined) return clone(b);
     if (Array.isArray(b) || typeof b !== "object" || b === null) return o;
-    const out: any = { ...b };
-    for (const k of Object.keys(o)) out[k] = merge(b[k], o[k]);
+    const out: any = {};
+    for (const k of Object.keys(b)) out[k] = k in o ? merge(b[k], o[k]) : clone(b[k]);
+    for (const k of Object.keys(o)) if (!(k in b)) out[k] = o[k];
     return out;
   };
   return merge(SLOP_DEFAULT_OPTIONS, over);
