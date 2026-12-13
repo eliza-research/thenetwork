@@ -63,6 +63,27 @@ const OPT_IN_ONLY_EMAIL_COUNTRIES = new Set([
   "UK", "NO", "IS", "LI", "CH", "CA",
 ]);
 
+const COUNTRY_ALIASES: Readonly<Record<string, string>> = {
+  austria: "AT", aut: "AT", belgium: "BE", bel: "BE", bulgaria: "BG", bgr: "BG",
+  croatia: "HR", hrv: "HR", cyprus: "CY", cyp: "CY", czechia: "CZ", "czech republic": "CZ", cze: "CZ",
+  denmark: "DK", dnk: "DK", estonia: "EE", est: "EE", finland: "FI", fin: "FI",
+  france: "FR", fra: "FR", germany: "DE", deutschland: "DE", deu: "DE",
+  greece: "GR", grc: "GR", hungary: "HU", hun: "HU", ireland: "IE", irl: "IE",
+  italy: "IT", ita: "IT", latvia: "LV", lva: "LV", lithuania: "LT", ltu: "LT",
+  luxembourg: "LU", lux: "LU", malta: "MT", mlt: "MT", netherlands: "NL", holland: "NL", nld: "NL",
+  poland: "PL", pol: "PL", portugal: "PT", prt: "PT", romania: "RO", rou: "RO",
+  slovakia: "SK", svk: "SK", slovenia: "SI", svn: "SI", spain: "ES", esp: "ES",
+  sweden: "SE", swe: "SE", "united kingdom": "GB", "great britain": "GB", gbr: "GB",
+  norway: "NO", nor: "NO", iceland: "IS", isl: "IS", liechtenstein: "LI", lie: "LI",
+  switzerland: "CH", che: "CH", canada: "CA", can: "CA",
+};
+
+function normalizeRecipientCountry(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const key = raw.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.$/, "");
+  return COUNTRY_ALIASES[key] ?? raw.trim().toUpperCase();
+}
+
 export function complianceTierOf(mode: ComplianceMode): ComplianceTier {
   return MODE_TIERS[mode];
 }
@@ -106,7 +127,7 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
       };
     }
     if (input.mode === "us_b2b_commercial_email") {
-      const country = input.recipientCountry?.trim().toUpperCase();
+      const country = normalizeRecipientCountry(input.recipientCountry);
       if (country && OPT_IN_ONLY_EMAIL_COUNTRIES.has(country) && !input.hasRecordedConsent) {
         return {
           allowed: false,
