@@ -167,7 +167,12 @@ export function scoreCandidateForRole(
   const distinctSkills = (skills: readonly string[]) =>
     [...new Set(skills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
   const req = distinctSkills(roleDto.requiredSkills);
-  const nice = distinctSkills(roleDto.niceSkills);
+  // A skill listed as both required and nice-to-have is one skill: it
+  // already earns its required share, so counting it again in the
+  // nice-to-have share would let repeating a skill across the two lists
+  // inflate the hit ratio and buy a higher rank.
+  const reqSet = new Set(req);
+  const nice = distinctSkills(roleDto.niceSkills).filter((s) => !reqSet.has(s));
 
   const reqHits = req.filter((s) => candSkills.has(s)).length;
   const niceHits = nice.filter((s) => candSkills.has(s)).length;
