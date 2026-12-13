@@ -21,6 +21,10 @@ describe("social objection unicode fold", () => {
       "lеave me alone", // Cyrillic е
       "no th4nks", // leet
       "wrоng person", // Cyrillic о
+      "stоp", // Cyrillic о, standalone STOP via parseOptOut
+      "s t o p", // spaced standalone STOP
+      "st0p", // leet standalone STOP
+      "please stоp", // Cyrillic о with courtesy word
     ];
     for (const text of refusals) {
       expect(matchSocialObjection(text), text).toBe("opt_out_stop");
@@ -51,6 +55,9 @@ describe("social objection unicode fold", () => {
       "Saturday works for me",
       "no problem at all",
       "I am interested, tell me more",
+      "don't stop believing",
+      "stop by Saturday?",
+      "nonstop fun, send the link",
     ];
     for (const text of notOptOut) {
       expect(matchSocialObjection(text), text).not.toBe("opt_out_stop");

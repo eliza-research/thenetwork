@@ -1031,9 +1031,12 @@ export function matchSocialObjection(inboundText: string): SocialObjectionKey | 
   }
 
   const variants = objectionVariants(trimmed);
-  const optOut = parseOptOut(trimmed);
+  // parseOptOut reads the standalone STOP forms, so it must see the folded
+  // variants too: a Cyrillic, spaced, or leet "stоp" / "s t o p" / "st0p"
+  // is the same opt-out as "STOP".
+  const optOut = variants.some((variant) => parseOptOut(variant).match !== "none");
   if (
-    optOut.match !== "none" ||
+    optOut ||
     matchesObjection(SOCIAL_OPT_OUT_RE, variants) ||
     isSocialRefusal(variants)
   ) {
