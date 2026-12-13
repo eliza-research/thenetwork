@@ -52,6 +52,16 @@ describe("availability slot mask", () => {
     expect(overlap([], "tue. evenings", [], "wed evening")).toBe(0);
   });
 
+  test("conjoined dayparts cover the same day run", () => {
+    expect(overlap([], "mon-fri mornings and evenings", [], "wed morning")).toBeGreaterThan(0);
+    expect(overlap([], "mon-fri mornings and evenings", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "mon-fri mornings and evenings", [], "wed afternoon")).toBe(0);
+    expect(overlap([], "weekend evenings and mornings", [], "sat morning")).toBeGreaterThan(0);
+    expect(overlap([], "tue mornings, evenings", [], "tue evening")).toBeGreaterThan(0);
+    expect(overlap([], "mon mornings and wed evenings", [], "mon evening")).toBe(0);
+    expect(overlap([], "mon mornings and wed evenings", [], "wed evening")).toBeGreaterThan(0);
+  });
+
   test("the existing free:mon_eve form still parses", () => {
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:mon_eve"], "mon_eve")).toBe(1);
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:thu_eve"], "thu_eve")).toBe(0);
