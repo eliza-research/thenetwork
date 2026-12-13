@@ -697,7 +697,9 @@ const FOUND_RX = DATE_FORMS.map(form => ({ form, rx: new RegExp(`(?:${BIRTH_LEAD
 
 function calendarKey(form: DateForm, g: DateGroups): number | undefined {
   if (form.numeric && numericDateAmbiguous(Number(g[1]), Number(g[2]))) return undefined;
-  const [year, month, day] = form.parts(g);
+  const [year, first, second] = form.parts(g);
+  const dayFirst = form.numeric && first > 12 && second >= 1 && second <= 12;
+  const [month, day] = dayFirst ? [second, first] : [first, second];
   return birthKeyOfParts(year, month, day);
 }
 
