@@ -47,7 +47,23 @@ export type BanditTrack =
   | "paid_google"
   | "cold_email";
 
-export const VALID_BANDIT_TRACKS: ReadonlySet<string> = new Set<BanditTrack>([
+class ImmutableValidBanditTracks extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("VALID_BANDIT_TRACKS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("VALID_BANDIT_TRACKS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("VALID_BANDIT_TRACKS is immutable");
+  }
+}
+
+export const VALID_BANDIT_TRACKS: ReadonlySet<string> = new ImmutableValidBanditTracks([
   "street_fliering",
   "creator_video",
   "event_activation",
