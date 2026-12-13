@@ -545,9 +545,9 @@ export async function handleOpsRequest(
 
   if (path === "/ops/luma/public/v1/event/create" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "evt_luma");
-    const name = strField(body, "name", "Community Gathering");
-    const startAt = strField(body, "start_at", new Date(nowMs + 86_400_000).toISOString());
-    const endAt = strField(body, "end_at", new Date(nowMs + 93_600_000).toISOString());
+    const name = strField(body, "name", "Community Gathering").trim() || "Community Gathering";
+    const startAt = strField(body, "start_at").trim() || new Date(nowMs + 86_400_000).toISOString();
+    const endAt = strField(body, "end_at").trim() || new Date(nowMs + 93_600_000).toISOString();
     const geoObj =
       (body.geo_address_info && typeof body.geo_address_info === "object"
         ? (body.geo_address_info as Record<string, unknown>)
@@ -596,9 +596,9 @@ export async function handleOpsRequest(
       id,
       site: "luma",
       city: resolvedCity,
-      neighborhood: strField(body, "neighborhood", "Downtown"),
+      neighborhood: strField(body, "neighborhood", "Downtown").trim() || "Downtown",
       title: name,
-      description: strField(body, "description", `Luma event: ${name}`),
+      description: strField(body, "description").trim() || `Luma event: ${name}`,
       venueName: (geoObj ? strField(geoObj, "name") || strField(geoObj, "address") : "") || strField(body, "geo_address_json") || "Community Venue",
       venueAddress: (geoObj ? strField(geoObj, "full_address") : "") || cityLabels[resolvedCity],
       startsAtMs: Number.isFinite(parsedStart) ? parsedStart : nowMs + 86_400_000,
@@ -615,7 +615,7 @@ export async function handleOpsRequest(
   }
 
   if (path === "/ops/luma/public/v1/event/get" && req.method === "GET") {
-    const apiId = url.searchParams.get("api_id") ?? "";
+    const apiId = url.searchParams.get("api_id")?.trim() ?? "";
     const rec = ctx.state.opsRecords.get(apiId);
     if (!rec || rec.provider !== "luma") {
       return { service: "luma", response: jsonResponse({ error: "event_not_found" }, 404) };
@@ -625,7 +625,7 @@ export async function handleOpsRequest(
 
   const lumaGetMatch = /^\/ops\/luma\/public\/v1\/event\/([^/]+)$/.exec(path);
   if (lumaGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(lumaGetMatch[1]!);
+    const id = decodeURIComponent(lumaGetMatch[1]!).trim();
     const rec = ctx.state.opsRecords.get(id);
     if (!rec || rec.provider !== "luma") {
       return { service: "luma", response: jsonResponse({ error: "event_not_found" }, 404) };
@@ -634,9 +634,9 @@ export async function handleOpsRequest(
   }
 
   if (path === "/ops/luma/public/v1/event/rsvp" && req.method === "POST") {
-    const eventId = strField(body, "event_api_id") || strField(body, "event_id") || "evt_luma_1";
-    const guestEmail = strField(body, "email", "guest@example.test");
-    const guestName = strField(body, "name", "Sim Guest");
+    const eventId = strField(body, "event_api_id").trim() || strField(body, "event_id").trim() || "evt_luma_1";
+    const guestEmail = strField(body, "email", "guest@example.test").trim() || "guest@example.test";
+    const guestName = strField(body, "name", "Sim Guest").trim() || "Sim Guest";
     const guestPhone = strField(body, "phone", "") || undefined;
     const approvalStatusRaw = strField(body, "approval_status", "approved");
     const guestStatus: "approved" | "pending_approval" | "waitlist" | "declined" =
@@ -680,7 +680,7 @@ export async function handleOpsRequest(
 
   if (path === "/ops/rentahuman/api/mcp" && req.method === "POST") {
     const rpcId = body.id ?? ctx.registry.nextId(ctx.state, "rpc");
-    const method = strField(body, "method", "");
+    const method = strField(body, "method", "").trim();
     const params = (body.params as Record<string, unknown> | undefined) ?? {};
     const mcpSessionId = req.headers.get("mcp-session-id") || `rah-sess-${ctx.state.seed}`;
     const mcpHeaders = { "mcp-session-id": mcpSessionId };
@@ -754,7 +754,7 @@ export async function handleOpsRequest(
     }
 
     const effectiveMethod = method || "tools/call";
-    const toolName = strField(params, "name", "");
+    const toolName = strField(params, "name", "").trim();
     const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
 
     if (!toolName) {
@@ -790,7 +790,7 @@ export async function handleOpsRequest(
     }
 
     if (toolName === "get_bounty") {
-      const targetId = strField(args, "bounty_id") || strField(args, "bountyId");
+      const targetId = strField(args, "bounty_id").trim() || strField(args, "bountyId").trim();
       const bounty = ctx.state.rentahumanBounties.get(targetId);
       if (!bounty) {
         return {
@@ -816,7 +816,7 @@ export async function handleOpsRequest(
       ensureSeededRentAHumanBounties(ctx.state, nowMs);
       const cityArg = (strField(args, "city") || strField(args, "location")).trim().toLowerCase();
       const kwArg = (strField(args, "keywords") || strField(args, "query") || strField(args, "q")).trim().toLowerCase();
-      const limit = Math.max(1, Math.min(100, numField(args, "limit", 50)));
+      const limit = Math.max(1, Math.min(100, Math.floor(numField(args, "limit", 50)) || 50));
       const page = Math.max(1, Math.floor(numField(args, "page", 1) || 1));
       const filtered = [...ctx.state.rentahumanBounties.values()]
         .filter((b) => !cityArg || b.city.toLowerCase() === cityArg || cityArg.includes(b.city.toLowerCase()))
@@ -843,7 +843,7 @@ export async function handleOpsRequest(
     }
 
     if (toolName === "claim_bounty" || toolName === "submit_proof" || toolName === "approve_proof") {
-      const targetId = strField(args, "bounty_id") || strField(args, "bountyId");
+      const targetId = strField(args, "bounty_id").trim() || strField(args, "bountyId").trim();
       const bounty = ctx.state.rentahumanBounties.get(targetId);
       if (!bounty) {
         return {
@@ -862,11 +862,11 @@ export async function handleOpsRequest(
       let webhookEvent = "bounty.updated";
       if (toolName === "claim_bounty") {
         bounty.status = "claimed";
-        bounty.workerId = strField(args, "worker_id", ctx.registry.nextId(ctx.state, "wrk"));
+        bounty.workerId = strField(args, "worker_id").trim() || ctx.registry.nextId(ctx.state, "wrk");
         webhookEvent = "bounty.claimed";
       } else if (toolName === "submit_proof") {
         bounty.status = "proof_submitted";
-        bounty.proofUrl = strField(args, "proof_url", `${ctx.baseUrl}/s3/proofs/${bounty.bountyId}.jpg`);
+        bounty.proofUrl = strField(args, "proof_url").trim() || `${ctx.baseUrl}/s3/proofs/${bounty.bountyId}.jpg`;
         webhookEvent = "bounty.proof_submitted";
       } else {
         bounty.status = "approved";
@@ -1030,10 +1030,11 @@ export async function handleOpsRequest(
 
   if (path === "/ops/printful/orders" && req.method === "POST") {
     const id = ctx.registry.nextId(ctx.state, "pf");
-    const confirmed = url.searchParams.get("confirm") === "1" || url.searchParams.get("confirm") === "true";
+    const confirmParam = url.searchParams.get("confirm")?.trim().toLowerCase();
+    const confirmed = confirmParam === "1" || confirmParam === "true";
     const resp = {
       code: 200,
-      result: { id, status: confirmed ? "pending" : "draft", external_id: body.external_id ?? id },
+      result: { id, status: confirmed ? "pending" : "draft", external_id: typeof body.external_id === "string" && body.external_id.trim() ? body.external_id.trim() : id },
     };
     ctx.state.opsRecords.set(id, { id, provider: "printful", kind: "print_order", idempotencyKey, payload: resp.result, createdAtMs: nowMs });
     saveIdem(resp);
@@ -1042,7 +1043,7 @@ export async function handleOpsRequest(
 
   const pfGetMatch = /^\/ops\/printful\/orders\/([^/]+)$/.exec(path);
   if (pfGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(pfGetMatch[1]!);
+    const id = decodeURIComponent(pfGetMatch[1]!).trim();
     const rec = ctx.state.opsRecords.get(id);
     if (!rec || rec.provider !== "printful") {
       return { service: "printful", response: jsonResponse({ code: 404, result: "Order not found" }, 404) };
@@ -1060,7 +1061,7 @@ export async function handleOpsRequest(
 
   const foGetMatch = /^\/ops\/fourover\/orders\/([^/]+)$/.exec(path);
   if (foGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(foGetMatch[1]!);
+    const id = decodeURIComponent(foGetMatch[1]!).trim();
     const rec = ctx.state.opsRecords.get(id);
     if (!rec || rec.provider !== "fourover") {
       return { service: "fourover", response: jsonResponse({ error: "order_not_found" }, 404) };
@@ -1073,9 +1074,9 @@ export async function handleOpsRequest(
     const resp = {
       id,
       object: "postcard",
-      size: strField(body, "size", "4x6"),
-      mail_type: strField(body, "mail_type", "usps_first_class"),
-      use_type: strField(body, "use_type", "marketing"),
+      size: strField(body, "size", "4x6").trim().toLowerCase() || "4x6",
+      mail_type: strField(body, "mail_type", "usps_first_class").trim().toLowerCase() || "usps_first_class",
+      use_type: strField(body, "use_type", "marketing").trim().toLowerCase() || "marketing",
       carrier: "USPS",
       send_date: new Date(nowMs).toISOString(),
       expected_delivery_date: new Date(nowMs + 4 * 86_400_000).toISOString().slice(0, 10),
@@ -1089,7 +1090,7 @@ export async function handleOpsRequest(
 
   const lobGetMatch = /^\/ops\/lob\/v1\/postcards\/([^/]+)$/.exec(path);
   if (lobGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(lobGetMatch[1]!);
+    const id = decodeURIComponent(lobGetMatch[1]!).trim();
     const rec = ctx.state.opsRecords.get(id);
     if (!rec || rec.provider !== "lob") {
       return { service: "lob", response: jsonResponse({ error: { message: "postcard not found", status_code: 404 } }, 404) };
@@ -1279,8 +1280,15 @@ export async function handleOpsRequest(
         ? (rewardObj.value as Record<string, unknown>)
         : {};
     const denominationUsd = Number(valueObj.denomination ?? body.amount_usd ?? 0) || 0;
-    const currencyCode = strField(valueObj, "currency_code", "USD");
-    const amountCents = denominationUsd > 0 ? Math.round(denominationUsd * 100) : numField(body, "amount_cents", 2500);
+    const currencyCode = strField(valueObj, "currency_code", "USD").trim().toUpperCase() || "USD";
+    const amountCents = denominationUsd > 0 ? Math.round(denominationUsd * 100) : Math.round(numField(body, "amount_cents", 2500));
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
+      return {
+        service: "tremendous",
+        response: jsonResponse({ errors: { message: "amount_cents must be a positive whole number of cents" } }, 400),
+        responseSummary: { error: "invalid_amount" },
+      };
+    }
     if (amountCents > ctx.state.tremendousBalanceCents) {
       return {
         service: "tremendous",
@@ -1368,7 +1376,7 @@ export async function handleOpsRequest(
 
   const trmCancelMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)\/cancel$/.exec(path);
   if (trmCancelMatch && req.method === "POST") {
-    const id = decodeURIComponent(trmCancelMatch[1]!);
+    const id = decodeURIComponent(trmCancelMatch[1]!).trim();
     const rec = ctx.state.opsRecords.get(id);
     if (!rec || rec.provider !== "tremendous" || rec.kind !== "payout") {
       return { service: "tremendous", response: jsonResponse({ errors: { message: "Order not found" } }, 404) };
@@ -1426,7 +1434,7 @@ export async function handleOpsRequest(
   }
 
   if (path === "/ops/tremendous/api/v2/orders" && req.method === "GET") {
-    const externalId = url.searchParams.get("external_id");
+    const externalId = url.searchParams.get("external_id")?.trim() ?? null;
     const orders = [...ctx.state.opsRecords.values()]
       .filter((rec) => rec.provider === "tremendous" && rec.kind === "payout" && (externalId === null || rec.payload.external_id === externalId))
       .map((rec) => rec.payload);
@@ -1435,7 +1443,7 @@ export async function handleOpsRequest(
 
   const trmRewardGetMatch = /^\/ops\/tremendous\/api\/v2\/rewards\/([^/]+)$/.exec(path);
   if (trmRewardGetMatch && req.method === "GET") {
-    const rewardId = decodeURIComponent(trmRewardGetMatch[1]!);
+    const rewardId = decodeURIComponent(trmRewardGetMatch[1]!).trim();
     const rec = ctx.state.opsRecords.get(rewardId);
     if (!rec || rec.provider !== "tremendous") {
       return { service: "tremendous", response: jsonResponse({ errors: { message: "Reward not found" } }, 404) };
@@ -1452,7 +1460,7 @@ export async function handleOpsRequest(
 
   const trmGetMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)$/.exec(path);
   if (trmGetMatch && req.method === "GET") {
-    const id = decodeURIComponent(trmGetMatch[1]!);
+    const id = decodeURIComponent(trmGetMatch[1]!).trim();
     const rec = ctx.state.opsRecords.get(id);
     if (!rec || rec.provider !== "tremendous" || rec.kind !== "payout") {
       return { service: "tremendous", response: jsonResponse({ errors: { message: "Order not found" } }, 404) };
