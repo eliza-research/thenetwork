@@ -435,7 +435,9 @@ export const NEIGHBORHOODS: Record<City, string[]> = {
 const skillLabel = (tag: string) => skillDefByTag.get(tag)?.label ?? tag;
 
 export function skillFirstPerson(tag: string): string {
-  const l = skillLabel(tag);
+  const norm = tag.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!norm) return "I'm a member";
+  const l = skillLabel(norm);
   const [verb, ...rest] = l.split(" ");
   const verbs: Record<string, string> = {
     plays: "play", teaches: "teach", has: "have", loves: "love", gives: "give", does: "do", cooks: "cook",
