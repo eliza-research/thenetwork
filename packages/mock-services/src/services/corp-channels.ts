@@ -375,7 +375,10 @@ export async function handleCorpChannelsRequest(
     }
 
     const id = ctx.registry.nextId(ctx.state, "chn_msg");
-    const templateName = strField(body, "templateName").trim() || undefined;
+    const templateName = strField(body, "templateName").trim() ||
+      (body.template && typeof body.template === "object" && !Array.isArray(body.template)
+        ? strField(body.template as Record<string, unknown>, "name").trim()
+        : "") || undefined;
     const richCard =
       body.richCard && typeof body.richCard === "object" && !Array.isArray(body.richCard)
         ? (body.richCard as Record<string, unknown>)
