@@ -4,9 +4,12 @@ import { dropDb, migratedDb, pgAvailable } from "../../../packages/platform/test
 import {
   canShareDesireData,
   DESIRE_LANE_REGISTRY,
+  getDesireLane,
   registerDesireLane,
+  requireDesireLane,
   type DesireLaneSpec,
 } from "../src/desire-lanes.ts";
+import type { BrandAppId } from "../src/types.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore, PgMarketingStore, type MarketingStore } from "../src/store.ts";
 
@@ -419,5 +422,86 @@ describe('spec/marketingPolicy.md, "Brand isolation keeps slop.date and peon.biz
         expect(lane.compatibleAppIds).not.toContain("peon");
       }
     }
+  });
+
+  test("registerDesireLane pins core builtin compatibleAppIds and minMemberAge/teenEligible and blocks direct DESIRE_LANE_REGISTRY or input-array mutation", () => {
+    const builtinSoulmate = requireDesireLane("soulmate_dating");
+    expect(() =>
+      registerDesireLane({
+        ...builtinSoulmate,
+        compatibleAppIds: ["slop", "friends"],
+      }),
+    ).toThrow(/core desire lane/i);
+    expect(getDesireLane("soulmate_dating")?.compatibleAppIds).toEqual(["slop"]);
+    expect(DESIRE_LANE_REGISTRY.soulmate_dating?.compatibleAppIds).toEqual(["slop"]);
+
+    const builtinWork = requireDesireLane("money_work");
+    expect(() =>
+      registerDesireLane({
+        ...builtinWork,
+        compatibleAppIds: ["peon"],
+      }),
+    ).toThrow(/core desire lane/i);
+    expect(getDesireLane("money_work")?.compatibleAppIds).toEqual(["peon", "ntwrk"]);
+
+    const builtinFriends = requireDesireLane("ideal_friends");
+    expect(() =>
+      registerDesireLane({
+        ...builtinFriends,
+        compatibleAppIds: ["friends"],
+      }),
+    ).toThrow(/core desire lane/i);
+    expect(() =>
+      registerDesireLane({
+        ...builtinFriends,
+        minMemberAge: 18,
+        teenEligible: false,
+      }),
+    ).toThrow(/core desire lane/i);
+    expect(getDesireLane("ideal_friends")?.compatibleAppIds).toEqual(["friends", "ntwrk"]);
+    expect(getDesireLane("ideal_friends")?.minMemberAge).toBe(13);
+    expect(getDesireLane("ideal_friends")?.teenEligible).toBe(true);
+    expect(DESIRE_LANE_REGISTRY.ideal_friends?.compatibleAppIds).toEqual(["friends", "ntwrk"]);
+    expect(DESIRE_LANE_REGISTRY.ideal_friends?.minMemberAge).toBe(13);
+    expect(DESIRE_LANE_REGISTRY.ideal_friends?.teenEligible).toBe(true);
+
+    try {
+      const updatedFriendsCopy = registerDesireLane({
+        ...builtinFriends,
+        pitchHook: "Meet 3 vetted neighbors Thursday evening.",
+      });
+      expect(updatedFriendsCopy.pitchHook).toBe("Meet 3 vetted neighbors Thursday evening.");
+      expect(DESIRE_LANE_REGISTRY.ideal_friends?.pitchHook).toBe(
+        "Meet 3 vetted neighbors Thursday evening.",
+      );
+    } finally {
+      registerDesireLane(builtinFriends);
+    }
+    expect(DESIRE_LANE_REGISTRY.ideal_friends?.pitchHook).toBe(builtinFriends.pitchHook);
+
+    const callerCompatApps: BrandAppId[] = ["slop"];
+    const frozenCustom = registerDesireLane(
+      makeCustomLane({
+        id: "frozen_slop_salon",
+        airGapGroup: "high_trust_curated",
+        defaultAppId: "slop",
+        compatibleAppIds: callerCompatApps,
+      }),
+    );
+    callerCompatApps.push("peon");
+    expect(frozenCustom.compatibleAppIds).toEqual(["slop"]);
+    expect(getDesireLane("frozen_slop_salon")?.compatibleAppIds).toEqual(["slop"]);
+    expect(canShareDesireData("frozen_slop_salon", "money_work")).toBe(false);
+
+    expect(() => {
+      (DESIRE_LANE_REGISTRY as Record<string, DesireLaneSpec>).ideal_friends = frozenCustom;
+    }).toThrow(TypeError);
+    expect(() => {
+      delete (DESIRE_LANE_REGISTRY as Record<string, DesireLaneSpec>).frozen_slop_salon;
+    }).toThrow(TypeError);
+    expect(() => Object.preventExtensions(DESIRE_LANE_REGISTRY)).toThrow(TypeError);
+    expect(() => Object.freeze(DESIRE_LANE_REGISTRY)).toThrow(TypeError);
+    expect(DESIRE_LANE_REGISTRY.ideal_friends?.id).toBe("ideal_friends");
+    expect(DESIRE_LANE_REGISTRY.frozen_slop_salon).toEqual(frozenCustom);
   });
 });

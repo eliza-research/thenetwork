@@ -634,22 +634,64 @@ function laneApps(spec: Pick<DesireLaneSpec, "defaultAppId" | "compatibleAppIds"
   return Array.from(apps);
 }
 
+function sameBrandAppList(
+  actual: readonly BrandAppId[],
+  expected: readonly BrandAppId[],
+): boolean {
+  return (
+    actual.length === expected.length &&
+    actual.every((appId, index) => appId === expected[index])
+  );
+}
+
+function freezeLaneSpec(spec: DesireLaneSpec, normalizedId: DesireLaneId = spec.id): DesireLaneSpec {
+  return Object.freeze({
+    ...spec,
+    id: normalizedId,
+    compatibleAppIds: Object.freeze([...new Set(spec.compatibleAppIds)]),
+    discoveryKeywords: Object.freeze([...spec.discoveryKeywords]),
+    preferredAgentPersonas: Object.freeze([...spec.preferredAgentPersonas]),
+  });
+}
+
+const FROZEN_BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = BUILTIN_DESIRE_LANES.map((spec) =>
+  freezeLaneSpec(spec),
+);
+
 const BUILTIN_CORE_BY_ID = new Map<string, DesireLaneSpec>(
-  BUILTIN_DESIRE_LANES.filter((spec) =>
+  FROZEN_BUILTIN_DESIRE_LANES.filter((spec) =>
     (CORE_DESIRE_LANES as readonly string[]).includes(spec.id),
   ).map((spec) => [spec.id, spec]),
 );
 
 const registry = new Map<string, DesireLaneSpec>(
-  BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]),
+  FROZEN_BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]),
 );
 
 const mutableRegistryRecord: Record<string, DesireLaneSpec> = Object.fromEntries(
-  BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]),
+  FROZEN_BUILTIN_DESIRE_LANES.map((spec) => [spec.id, spec]),
 );
 
-export const DESIRE_LANE_REGISTRY: Readonly<Record<string, DesireLaneSpec>> =
-  mutableRegistryRecord;
+export const DESIRE_LANE_REGISTRY: Readonly<Record<string, DesireLaneSpec>> = new Proxy(
+  mutableRegistryRecord,
+  {
+    set() {
+      return false;
+    },
+    deleteProperty() {
+      return false;
+    },
+    defineProperty() {
+      return false;
+    },
+    setPrototypeOf() {
+      return false;
+    },
+    preventExtensions() {
+      return false;
+    },
+  },
+);
 
 export function listDesireLanes(opts?: {
   readonly status?: DesireLaneStatus;
@@ -701,15 +743,23 @@ export function registerDesireLane(spec: DesireLaneSpec): DesireLaneSpec {
   if (!isKnownAirGapGroup(spec.airGapGroup)) {
     throw new Error(`Desire lane "${normalizedId}" must specify a valid airGapGroup.`);
   }
+  if (!Array.isArray(spec.discoveryKeywords) || !Array.isArray(spec.preferredAgentPersonas)) {
+    throw new Error(
+      `Desire lane "${normalizedId}" must specify discoveryKeywords and preferredAgentPersonas arrays.`,
+    );
+  }
   const coreBuiltin = BUILTIN_CORE_BY_ID.get(normalizedId);
   if (
     coreBuiltin &&
     (spec.defaultAppId !== coreBuiltin.defaultAppId ||
+      !sameBrandAppList(spec.compatibleAppIds, coreBuiltin.compatibleAppIds) ||
       spec.airGapGroup !== coreBuiltin.airGapGroup ||
-      spec.launchStatus !== "launch_core")
+      spec.launchStatus !== "launch_core" ||
+      spec.minMemberAge !== coreBuiltin.minMemberAge ||
+      spec.teenEligible !== coreBuiltin.teenEligible)
   ) {
     throw new Error(
-      `Core desire lane "${normalizedId}" cannot change defaultAppId, airGapGroup, or launchStatus.`,
+      `Core desire lane "${normalizedId}" cannot change defaultAppId, compatibleAppIds, airGapGroup, launchStatus, minMemberAge, or teenEligible.`,
     );
   }
   if (spec.minPaidMarketingAge !== 18) {
@@ -745,7 +795,7 @@ export function registerDesireLane(spec: DesireLaneSpec): DesireLaneSpec {
       throw new Error("Teen-eligible lanes cannot route to adult-only apps slop.date or peon.biz.");
     }
   }
-  const normalized: DesireLaneSpec = { ...spec, id: normalizedId };
+  const normalized = freezeLaneSpec(spec, normalizedId);
   registry.set(normalizedId, normalized);
   mutableRegistryRecord[normalizedId] = normalized;
   return normalized;
