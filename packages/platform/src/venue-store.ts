@@ -30,11 +30,28 @@ import {
 
 type Row = Record<string, any>;
 
-const ms = (v: unknown): number | null => (v === null || v === undefined ? null : new Date(v as string | Date).getTime());
+const ms = (v: unknown): number | null => {
+  if (v === null || v === undefined) return null;
+  const t = new Date(v as string | Date).getTime();
+  return Number.isFinite(t) ? t : null;
+};
 const ts = (v: number | null | undefined): Date | null => (v === null || v === undefined ? null : new Date(v));
+const bool = (v: unknown): boolean =>
+  v === true || v === 1 || (typeof v === "string" && ["true", "t", "yes", "y", "1"].includes(v.trim().toLowerCase()));
+const num = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
 const json = <T>(v: unknown, fallback: T): T => {
   if (v === null || v === undefined) return fallback;
-  return (typeof v === "string" ? JSON.parse(v) : v) as T;
+  let parsed: unknown = v;
+  if (typeof v === "string") {
+    try { parsed = JSON.parse(v); } catch { return fallback; }
+  }
+  if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback;
+  if (fallback !== null && typeof fallback === "object" && !Array.isArray(fallback)
+    && (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))) return fallback;
+  return parsed as T;
 };
 
 const STATUS_TO_DB: Record<VenueStatus, string> = {
@@ -342,15 +359,15 @@ function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): 
 }
 
 function rowToVenue(r: Row): VenueRecord {
-  const ageMin = Number(r.age_min ?? 0);
-  const isBarOnly = Boolean(r.is_bar_only);
+  const ageMin = num(r.age_min ?? 0);
+  const isBarOnly = bool(r.is_bar_only);
   const isAlcoholCentric =
     r.is_alcohol_centric !== null && r.is_alcohol_centric !== undefined
-      ? Boolean(r.is_alcohol_centric)
+      ? bool(r.is_alcohol_centric)
       : isBarOnly;
   const allAges =
     r.all_ages !== null && r.all_ages !== undefined
-      ? Boolean(r.all_ages)
+      ? bool(r.all_ages)
       : !isBarOnly && !isAlcoholCentric && ageMin <= 0;
   const googlePlaceId = typeof r.google_place_id === "string" ? r.google_place_id : undefined;
   const yelpId = typeof r.yelp_id === "string" ? r.yelp_id : undefined;
@@ -364,49 +381,49 @@ function rowToVenue(r: Row): VenueRecord {
     city: r.city as City,
     neighborhood: String(r.neighborhood),
     address: String(r.address ?? ""),
-    lat: Number(r.lat),
-    lng: Number(r.lon),
+    lat: num(r.lat),
+    lng: num(r.lon),
     category: r.category as VenueCategory,
     public: true,
     status: venueStatusFromDb(r.status),
-    priceTier: Number(r.price_tier) as VenuePriceTier,
+    priceTier: num(r.price_tier, 1) as VenuePriceTier,
     ageMin,
     allAges,
     isBarOnly,
     isAlcoholCentric,
-    alcoholOptional: Boolean(r.alcohol_optional),
-    servesVegetarian: Boolean(r.serves_vegetarian),
-    servesVegan: Boolean(r.serves_vegan),
-    halalFriendly: Boolean(r.halal_friendly ?? false),
-    kosherFriendly: Boolean(r.kosher_friendly ?? false),
-    glutenFreeFriendly: Boolean(r.gluten_free_friendly ?? false),
-    severeAllergenSafe: Boolean(r.severe_allergen_safe ?? false),
-    wheelchairAccessible: Boolean(r.wheelchair_accessible),
-    isSmokeFree: r.is_smoke_free !== null && r.is_smoke_free !== undefined ? Boolean(r.is_smoke_free) : true,
-    separateChecks: Boolean(r.separate_checks),
-    walkInGroupCapacity: Number(r.walk_in_group_capacity),
-    reservationRequired: Boolean(r.reservation_required),
-    openEventEligible: Boolean(r.open_event_eligible ?? false),
+    alcoholOptional: bool(r.alcohol_optional),
+    servesVegetarian: bool(r.serves_vegetarian),
+    servesVegan: bool(r.serves_vegan),
+    halalFriendly: bool(r.halal_friendly ?? false),
+    kosherFriendly: bool(r.kosher_friendly ?? false),
+    glutenFreeFriendly: bool(r.gluten_free_friendly ?? false),
+    severeAllergenSafe: bool(r.severe_allergen_safe ?? false),
+    wheelchairAccessible: bool(r.wheelchair_accessible),
+    isSmokeFree: r.is_smoke_free !== null && r.is_smoke_free !== undefined ? bool(r.is_smoke_free) : true,
+    separateChecks: bool(r.separate_checks),
+    walkInGroupCapacity: num(r.walk_in_group_capacity),
+    reservationRequired: bool(r.reservation_required),
+    openEventEligible: bool(r.open_event_eligible ?? false),
     noiseLevel: noiseLevelFromDb(r.noise_level),
-    liveMusicAtNight: Boolean(r.live_music_at_night),
-    indoor: Boolean(r.indoor),
-    outdoor: Boolean(r.outdoor),
-    weatherSensitive: Boolean(r.weather_sensitive),
+    liveMusicAtNight: bool(r.live_music_at_night),
+    indoor: bool(r.indoor),
+    outdoor: bool(r.outdoor),
+    weatherSensitive: bool(r.weather_sensitive),
     arrivalLandmark: String(r.arrival_landmark ?? ""),
     hours: json<VenueHoursSlot[]>(r.hours, []),
     hobbies: json<string[]>(r.hobbies, []),
     cuisineTags: json<string[]>(r.cuisine_tags, []),
-    ...(r.yelp_rating !== null && r.yelp_rating !== undefined ? { yelpRating: Number(r.yelp_rating) } : {}),
+    ...(r.yelp_rating !== null && r.yelp_rating !== undefined ? { yelpRating: num(r.yelp_rating) } : {}),
     ...(googlePlaceId ? { googlePlaceId } : {}),
     ...(yelpId ? { yelpId } : {}),
     ...(externalPlaceId ? { externalPlaceId } : {}),
     source: r.source as VenueRecord["source"],
     lastVerifiedAt,
     ...(geoExpiresAt !== undefined ? { geoExpiresAt } : {}),
-    closureReports: Number(r.closure_reports ?? 0),
+    closureReports: num(r.closure_reports ?? 0),
     ...(quarantinedUntil !== undefined ? { quarantinedUntil } : {}),
-    safetyScore: r.safety_score !== null && r.safety_score !== undefined ? Number(r.safety_score) : 8,
-    transitScore: r.transit_score !== null && r.transit_score !== undefined ? Number(r.transit_score) : 4,
+    safetyScore: r.safety_score !== null && r.safety_score !== undefined ? num(r.safety_score, 8) : 8,
+    transitScore: r.transit_score !== null && r.transit_score !== undefined ? num(r.transit_score, 4) : 4,
     personaPriors: json<Record<string, VenuePersonaPrior>>(r.persona_priors, {}),
   };
 }
@@ -433,7 +450,7 @@ function rowToVisit(r: Row): VenueVisitRecord {
     visitedAt: ms(r.visited_at)!,
     sentiment: r.sentiment ?? null,
     issues: json<string[]>(r.issues, []),
-    closedReport: Boolean(r.closed_report),
+    closedReport: bool(r.closed_report),
   };
 }
 
