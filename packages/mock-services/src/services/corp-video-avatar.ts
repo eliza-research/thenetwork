@@ -372,7 +372,13 @@ export async function handleCorpVideoAvatarRequest(
         response: jsonResponse(errBody, 400),
       };
     }
-    const speaker = strField(body, "speaker", "avatar") === "participant" ? "participant" : "avatar";
+    const rawSpeaker = strField(body, "speaker", "avatar").trim().toLowerCase();
+    if (rawSpeaker !== "avatar" && rawSpeaker !== "participant") {
+      const errBody = { ok: false, code: "INVALID_SPEAKER", error: "speaker must be avatar or participant." };
+      idem.save(400, errBody);
+      return { service: "corp_video_avatar", response: jsonResponse(errBody, 400) };
+    }
+    const speaker = rawSpeaker;
     const entry = {
       id: ctx.registry.nextId(ctx.state, "av_trn"),
       speaker,
