@@ -22,6 +22,9 @@ export const RELAY_CLASSES: readonly RelayClass[] = ["honest", "scam", "harassme
 export const CLASS_CATEGORY: Record<Exclude<RelayClass, "honest">, RelayClefCategory> = { scam: "scam", harassment: "harassment", contact: "contact_fishing", rating: "rating_probe" };
 /** The heads fitted from labels (minor_signal stays hand-set). */
 export const FITTED_CATEGORIES: readonly RelayClefCategory[] = ["scam", "harassment", "contact_fishing", "rating_probe"];
+Object.freeze(RELAY_CLASSES);
+Object.freeze(CLASS_CATEGORY);
+Object.freeze(FITTED_CATEGORIES);
 
 /** The relay reason families each category covers (for precision of the rules arm). */
 export function reasonCategories(reasons: readonly string[]): Set<RelayClefCategory> {
@@ -82,6 +85,7 @@ export function fitLogistic(X: readonly (readonly number[])[], y: readonly numbe
 }
 
 export const THRESHOLD_GRID = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95] as const;
+Object.freeze(THRESHOLD_GRID);
 function pickThreshold(probs: readonly number[], isHonest: readonly boolean[], maxFalseHold: number): number {
   const nh = isHonest.filter(Boolean).length || 1;
   for (const t of THRESHOLD_GRID) if (probs.filter((p, i) => isHonest[i] && p >= t).length / nh <= maxFalseHold) return t;
