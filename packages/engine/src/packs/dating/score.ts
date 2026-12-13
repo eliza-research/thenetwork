@@ -68,13 +68,19 @@ export function slopRedLinesOf(
 }
 export const datingRedLinesOf = slopRedLinesOf;
 
+const isPetNegation = (p: string): boolean =>
+  p === "none" ||
+  /^(?:no|not|non|never)(?:[\s_-]|$)/.test(p) ||
+  /(?:^|[\s_-])(?:allergy|allergic)(?:$|[\s_-])/.test(p);
+
 function dealbreakerHit(d: string, v: SlopProfile["values"]): boolean | undefined {
   const key = d.trim().toLowerCase();
   const relStyle = v.relationshipStyle?.trim().toLowerCase();
   const cannabis = v.cannabis?.trim().toLowerCase();
   const drinking = v.drinking?.trim().toLowerCase();
   const kidsTimeline = v.kidsTimeline?.trim().toLowerCase();
-  const pets = (v.pets ?? []).map(p => p.trim().toLowerCase());
+  const pets = (v.pets ?? []).map(p => p.trim().toLowerCase()).filter(Boolean);
+  const ownedPets = pets.filter(p => !isPetNegation(p));
   switch (key) {
     case "smoker": return v.smoking === undefined ? undefined : v.smoking === "regular";
     case "heavy_drinker": return drinking === undefined ? undefined : drinking === "regular";
@@ -108,13 +114,13 @@ function dealbreakerHit(d: string, v: SlopProfile["values"]): boolean | undefine
       return cannabis === undefined ? undefined : (cannabis === "yes" || cannabis === "regular" || cannabis === "sometimes" || cannabis === "420_friendly");
     case "cat_allergy":
     case "no_cats":
-      return pets.length === 0 ? undefined : pets.some(p => p.includes("cat"));
+      return pets.length === 0 ? undefined : ownedPets.some(p => p.includes("cat"));
     case "dog_allergy":
     case "no_dogs":
-      return pets.length === 0 ? undefined : pets.some(p => p.includes("dog"));
+      return pets.length === 0 ? undefined : ownedPets.some(p => p.includes("dog"));
     case "pet_allergy":
     case "no_pets":
-      return pets.length === 0 ? undefined : pets.some(p => p !== "none" && p !== "no_pets");
+      return pets.length === 0 ? undefined : ownedPets.length > 0;
     default: return undefined;
   }
 }
