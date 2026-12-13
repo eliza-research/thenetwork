@@ -106,14 +106,36 @@ export type CreateExchangeItemResult =
   | { readonly ok: true; readonly item: ExchangeItem }
   | { readonly ok: false; readonly reason: string; readonly violations?: readonly string[] };
 
-export async function countActiveExchangeItems(tx: SQL, memberId: MemberId, now: number): Promise<number> {
-  const [row] = await tx<{ cnt: number }[]>`
-    select count(*)::int as cnt
-    from network.exchange_items
-    where app_id = 'ntwrk' and member_id = ${memberId} and status = 'active'
-      and expires_at > ${new Date(now)}
-  `;
+/**
+ * Live listings counting against the tier cap. A listing past `expires_at` is inactive on every
+ * read path immediately, but keeps `status = 'active'` until the purge tick flips it, so the cap
+ * must not count it either: pass `now` to exclude expired rows, or expire the member's listings
+ * first (create/publish do, via expireMemberExchangeItems) and omit it.
+ */
+export async function countActiveExchangeItems(tx: SQL, memberId: MemberId, now?: number): Promise<number> {
+  const [row] = now === undefined
+    ? await tx<{ cnt: number }[]>`
+        select count(*)::int as cnt
+        from network.exchange_items
+        where app_id = 'ntwrk' and member_id = ${memberId} and status = 'active'
+      `
+    : await tx<{ cnt: number }[]>`
+        select count(*)::int as cnt
+        from network.exchange_items
+        where app_id = 'ntwrk' and member_id = ${memberId} and status = 'active'
+          and expires_at > ${new Date(now)}
+      `;
   return row?.cnt ?? 0;
+}
+
+/** Flip one member's expired listings to 'expired' now, instead of waiting for the purge tick. */
+async function expireMemberExchangeItems(tx: SQL, memberId: MemberId, now: number): Promise<void> {
+  await tx`
+    update network.exchange_items
+    set status = 'expired', updated_at = ${new Date(now)}
+    where app_id = 'ntwrk' and member_id = ${memberId} and status = 'active'
+      and expires_at <= ${new Date(now)}
+  `;
 }
 
 const VALID_EXCHANGE_SUB_CATEGORIES = new Set<string>([
@@ -142,6 +164,7 @@ export async function createExchangeItem(
   if (!exchangeAgeAllowed(input.memberAge)) {
     return { ok: false, reason: "adults_only" };
   }
+  await expireMemberExchangeItems(tx, input.memberId, input.now);
   if (!VALID_EXCHANGE_SUB_CATEGORIES.has(draft.subCategory)) {
     return { ok: false, reason: "invalid_sub_category" };
   }
@@ -174,7 +197,7 @@ export async function createExchangeItem(
   }
 
   await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${input.memberId}`}))`;
-  const activeCount = await countActiveExchangeItems(tx, input.memberId, input.now);
+  const activeCount = await countActiveExchangeItems(tx, input.memberId);
   if (
     !exchangeListingAllowedForTier(
       input.qualityBand,
@@ -513,6 +536,7 @@ export async function publishExchangeDraft(
   if (!exchangeAgeAllowed(memberAge)) {
     return { ok: false, reason: "adults_only" };
   }
+  await expireMemberExchangeItems(tx, memberId, now);
   await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
   const [existingRow] = await tx<ExchangeItemRow[]>`
     select * from network.exchange_items
@@ -553,7 +577,7 @@ export async function publishExchangeDraft(
   if (!exchangePriceAllowed(toSpecExchangeMode(existing.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
   }
-  const activeCount = await countActiveExchangeItems(tx, memberId, now);
+  const activeCount = await countActiveExchangeItems(tx, memberId);
   if (
     !exchangeListingAllowedForTier(
       qualityBand,
@@ -601,7 +625,7 @@ export async function renewExchangeItem(
     return { ok: false, reason: safetyRemoved ? "removed_safety" : "renewal_limit_reached" };
   }
   const activeCount = await countActiveExchangeItems(tx, memberId, now);
-  const effectiveActiveCount = existing.status === "active" ? Math.max(0, activeCount - 1) : activeCount;
+  const effectiveActiveCount = existing.status === "active" && existing.expiresAt > now ? Math.max(0, activeCount - 1) : activeCount;
   if (
     !exchangeListingAllowedForTier(
       qualityBand,
