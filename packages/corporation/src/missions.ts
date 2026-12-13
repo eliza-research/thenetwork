@@ -312,11 +312,12 @@ export class MissionsEngine {
   }
 
   recordW9OnFile(promoterId: string): void {
-    this.promoterW9OnFile.add(promoterId);
+    const id = promoterId.trim();
+    if (id) this.promoterW9OnFile.add(id);
   }
 
   hasW9OnFile(promoterId: string): boolean {
-    return this.promoterW9OnFile.has(promoterId);
+    return this.promoterW9OnFile.has(promoterId.trim());
   }
 
   getPromoterState(promoterId: string): MissionRecord {
@@ -324,7 +325,7 @@ export class MissionsEngine {
   }
 
   getProof(proofId: string): MissionProofSubmission | undefined {
-    const p = this.proofs.get(proofId);
+    const p = this.proofs.get(proofId.trim());
     return p ? { ...p, state: { ...p.state } } : undefined;
   }
 
@@ -457,14 +458,15 @@ export class MissionsEngine {
     }
 
     // Re-creating a campaign would zero its boostSpentCents and lift the Bandit micro-boost cap.
-    if (input.campaignId !== undefined && this.campaigns.has(input.campaignId)) {
+    const explicitCampaignId = input.campaignId?.trim() || undefined;
+    if (explicitCampaignId !== undefined && this.campaigns.has(explicitCampaignId)) {
       return {
         ok: false,
         code: "DUPLICATE_CAMPAIGN_ID",
-        reason: `Mission campaign '${input.campaignId}' already exists.`,
+        reason: `Mission campaign '${explicitCampaignId}' already exists.`,
       };
     }
-    const campaignId = input.campaignId ?? this.nextFreeId("msn_cmp", (id) => this.campaigns.has(id));
+    const campaignId = explicitCampaignId ?? this.nextFreeId("msn_cmp", (id) => this.campaigns.has(id));
     const campaign: MissionCampaign = {
       campaignId,
       title: input.title,
@@ -538,7 +540,7 @@ export class MissionsEngine {
       };
     }
 
-    const campaign = this.campaigns.get(input.campaignId);
+    const campaign = this.campaigns.get(input.campaignId.trim());
     const city = input.city ?? campaign?.city ?? "nyc";
     const isCaCity = isCaliforniaCity(city);
     const w2AgencyRouted = input.w2AgencyRouted ?? campaign?.w2AgencyRouted ?? false;
@@ -625,11 +627,12 @@ export class MissionsEngine {
 
     // Checked before any promoter state is stepped: re-using a proof id would replace a vested or
     // paid proof record with a fresh submission.
-    if (input.proofId !== undefined && this.proofs.has(input.proofId)) {
+    const explicitProofId = input.proofId?.trim() || undefined;
+    if (explicitProofId !== undefined && this.proofs.has(explicitProofId)) {
       return {
         ok: false,
         code: "DUPLICATE_PROOF_ID",
-        reason: `Mission proof '${input.proofId}' already exists.`,
+        reason: `Mission proof '${explicitProofId}' already exists.`,
       };
     }
 
@@ -676,7 +679,7 @@ export class MissionsEngine {
     }
 
     // The proof id is final before any promoter state is stepped.
-    const proofId = input.proofId ?? this.nextFreeId("msn_prf", (id) => this.proofs.has(id));
+    const proofId = explicitProofId ?? this.nextFreeId("msn_prf", (id) => this.proofs.has(id));
     const next = stepMission(current, ev);
     this.promoterStates.set(input.promoterId, next);
     this.seenQrCodes.add(qrCode);
@@ -685,7 +688,7 @@ export class MissionsEngine {
 
     const proof: MissionProofSubmission = {
       proofId,
-      campaignId: input.campaignId,
+      campaignId: input.campaignId.trim(),
       promoterId: input.promoterId,
       proofKind,
       payoutRail,
@@ -1149,9 +1152,9 @@ export class MissionsEngine {
     }
 
     const dayKey = this.rollDailyBoostWindow();
-    const campaign = this.campaigns.get(input.campaignId);
+    const campaign = this.campaigns.get(input.campaignId.trim());
     const campaignCap = campaign?.microBoostCapCents ?? DEFAULT_MICRO_BOOST_CAP_CENTS;
-    const campaignSpent = campaign ? campaign.boostSpentCents : (this.unknownCampaignSpend.get(input.campaignId) ?? 0);
+    const campaignSpent = campaign ? campaign.boostSpentCents : (this.unknownCampaignSpend.get(input.campaignId.trim()) ?? 0);
 
     if (campaignSpent + amount > campaignCap) {
       return {
