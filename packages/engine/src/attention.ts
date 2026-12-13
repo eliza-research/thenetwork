@@ -637,7 +637,8 @@ export function addToHold(queue: readonly HeldItem[], item: AttentionItem, prefs
   const cfg = o.cfg ?? DEFAULT_ATTENTION;
   const q = [...queue];
   if (item.urgency.expiresAt <= now) return { queue: q, added: false, evicted: [], reason: "expired" };
-  if ((o.dismissed?.get(item.key) ?? -Infinity) > now) return { queue: q, added: false, evicted: [], reason: "dismissed" };
+  const dismissedUntil = o.dismissed ? Math.max(-Infinity, ...[...o.dismissed].filter(([k]) => k.trim() === item.key.trim()).map(([, until]) => until)) : -Infinity;
+  if (dismissedUntil > now) return { queue: q, added: false, evicted: [], reason: "dismissed" };
   const held: HeldItem = { ...item, heldReason: o.reason ?? "digest_wait", heldAt: now, revalidateAt: now + cfg.hold.revalidateHours * HOUR };
   const evicted: HeldItem[] = [];
   const same = q.findIndex(x => x.key === item.key);
