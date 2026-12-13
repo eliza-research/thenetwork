@@ -447,7 +447,12 @@ export class AgeVelocityMonitor {
     this.clock = clock;
   }
 
-  recordAndEvaluate(sub: AgeVelocitySubmission): AgeVelocityDecision {
+  recordAndEvaluate(rawSub: AgeVelocitySubmission): AgeVelocityDecision {
+    const sub: AgeVelocitySubmission = {
+      ...rawSub,
+      accountId: rawSub.accountId.trim(),
+      birthDate: rawSub.birthDate.trim(),
+    };
     const atMs = sub.atMs ?? this.clock.now();
     const band = ageBandFromBirthDate(sub.birthDate, atMs);
     const key = sub.identityKey.trim().toLowerCase();
