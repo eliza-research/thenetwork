@@ -444,7 +444,7 @@ export function hasForbiddenSlopCash(text: string): boolean {
 }
 
 const BRAND_DOMAIN_DEFANG_RE =
-  /(?<=[a-z0-9])(?:\s{0,3}(?:\[\s{0,2}\.\s{0,2}\]|\(\s{0,2}\.\s{0,2}\)|\{\s{0,2}\.\s{0,2}\}|<\s{0,2}\.\s{0,2}>)\s{0,3}|[\s([{<]+(?:dot|punto)[\s)\]}>]+|\s+\.\s*)(?=(?:date|party|help|biz|cash)\b)/g;
+  /(?<=[a-z0-9])(?:\s{0,3}(?:\[\s{0,2}\.\s{0,2}\]|\(\s{0,2}\.\s{0,2}\)|\{\s{0,2}\.\s{0,2}\}|<\s{0,2}\.\s{0,2}>)\s{0,3}|[\s([{<]+(?:dot|punto)[\s)\]}>]+|[-_](?:dot|punto)[-_]|(?:\s+\.\s*|\s*[-/]\s*))(?=(?:date|party|help|biz|cash)\b)/g;
 
 export function findObfuscatedBrandDomains(text: string): string[] {
   if (!text) return [];
