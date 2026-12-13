@@ -80,11 +80,11 @@ const DEFAULT_DEV_MASTER_KEY = "thenetwork-corp-flywheel-deterministic-kek-v1-32
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 
 export function classifyBaseModelLicense(rawLicense: string): BaseModelLicense {
-  const norm = rawLicense.trim().toLowerCase();
-  if (norm === "apache-2.0" || norm === "apache 2.0" || norm === "apache2" || norm === "licenseapache2") {
+  const norm = rawLicense.trim().toLowerCase().replace(/[\s_]+/g, "-");
+  if (["apache-2.0", "apache-2", "apache2", "licenseapache2", "apache-license-2.0", "apache-license-version-2.0"].includes(norm)) {
     return "LicenseApache2";
   }
-  if (norm === "mit" || norm === "mit license" || norm === "licensemit") {
+  if (["mit", "mit-license", "licensemit", "mit-0", "mit/x11"].includes(norm)) {
     return "LicenseMit";
   }
   return "LicenseRestricted";
@@ -178,15 +178,16 @@ export interface ShadowSoakRun {
  * Avoids unseeded global randomness while providing true calibrated epsilon-DP noise.
  */
 export function sampleLaplace(rng: Rng, scale: number): number {
-  const b = Math.max(1e-9, scale);
+  const b = Number.isFinite(scale) ? Math.max(1e-9, scale) : 1e-9;
   // Clamp u away from exact -0.5 / +0.5 so log never hits -Infinity.
   const u = (rng.next() - 0.5) * 0.999999999;
   return -b * Math.sign(u) * Math.log(1 - 2 * Math.abs(u));
 }
 
 export function classifySpanDataDomain(span: TrajectorySpan, explicitDomain?: DataDomainKind): DataDomainKind {
-  if (span.app === "friends") return "FriendsPrivateDm";
-  if (span.app === "slop") return "SlopPrivateDm";
+  const app = typeof span.app === "string" ? span.app.trim().toLowerCase() : "";
+  if (app === "friends") return "FriendsPrivateDm";
+  if (app === "slop") return "SlopPrivateDm";
   if (explicitDomain) return explicitDomain;
   return "ApprovedAdultCoordinationOutcome";
 }
