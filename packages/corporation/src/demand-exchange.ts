@@ -1082,7 +1082,7 @@ export class DemandExchangeEngine {
       const frozenEntry = Object.freeze({ ...entry, tags: Object.freeze([...entry.tags]) });
       const rawUtility = input.utilityScorer ? input.utilityScorer(frozenEntry) : entry.organicQualityScore;
       const expectedUtility = Math.trunc(rawUtility);
-      if (!Number.isSafeInteger(expectedUtility) || !stage1OrganicAdmits(expectedUtility)) continue;
+      if (!Number.isSafeInteger(expectedUtility) || expectedUtility > 100 || !stage1OrganicAdmits(expectedUtility)) continue;
       admitted.push({
         candidateId: entry.candidateId,
         city: entry.city,
@@ -1465,7 +1465,7 @@ export class DemandExchangeEngine {
       repeatVisit,
       disputed,
       mutedOrBlocked,
-      ...(input.merchantId ? { merchantId: input.merchantId } : {}),
+      ...(input.merchantId?.trim() ? { merchantId: input.merchantId.trim() } : {}),
       atMs: this.clock.now(),
     };
     this.reliabilityObservations.push(observation);
