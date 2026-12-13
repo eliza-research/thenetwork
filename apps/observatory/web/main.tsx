@@ -31,6 +31,7 @@ import {
   DAY, DOMAIN_IDS, DOMAIN_LABELS, EDGE_TYPES, HOUR, LAUNCH_CITY_IDS, MEMBER_FILTERS, originLabel, RANGES, STATE_GROUPS, store, useStore,
   type ColorLens, type MemberFilter, type RangeKey, type StateGroup,
 } from "./store.ts";
+import { firstNameOf } from "./member-first-name.ts";
 import { consoleNav, humanize, localDate, localTime, NAV_FILTER, pickMember, staffSignIn, staffView, stamp } from "./ui.tsx";
 
 type SimStep = "15m" | "1h" | "1d";
@@ -628,7 +629,7 @@ function Prompts() {
   }, [p?.memberId, p?.id]);
   if (!p) return null;
   const m = s.members.get(p.memberId);
-  const first = m?.name.split(" ")[0] ?? p.memberId;
+  const first = firstNameOf(m?.name, p.memberId);
   const reply = (t?: string, auto?: boolean) => { store.control({ type: "reply", promptId: p.id, text: t, auto }); setText(""); };
   const quick = p.type === "proposal" ? ["Yes, I'm in!", "No thanks, not right now."]
     : p.type === "feedback_request" ? ["It was great, would meet again.", "It was fine.", "Not a good fit honestly."]
