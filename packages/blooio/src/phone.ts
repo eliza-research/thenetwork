@@ -23,6 +23,7 @@ export function toE164(raw: string): string | null {
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
+  if ((digits.length === 10 && !plus && /[01]/.test(digits[0]!)) || (digits.length === 11 && digits.startsWith("1") && /[01]/.test(digits[1]!))) return null;
   let out: string;
   if (plus) out = `+${digits}`;
   else if (digits.length === 10) out = `+1${digits}`;
