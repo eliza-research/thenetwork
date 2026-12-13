@@ -61,7 +61,8 @@ export type MessageKind =
 
 /** Everything except a direct reply and a compliance text is agent-initiated (any new kind is too). */
 export function isAgentInitiated(kind: MessageKind): boolean {
-  return kind !== "reply" && kind !== "compliance";
+  const k = typeof kind === "string" ? kind.trim().toLowerCase() : kind;
+  return k !== "reply" && k !== "compliance";
 }
 
 export type RecipientCheck = { ok: true } | { ok: false; reason: string };
