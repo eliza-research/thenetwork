@@ -39,6 +39,8 @@ export class SimChannel {
 
   constructor(private clock: Clock, private opts: ChannelOptions = {}) {
     this.rng = new Rng(`channel:${opts.seed ?? 0}`);
+    const rate = opts.failureRate;
+    this.opts = { ...opts, failureRate: Number.isFinite(rate) ? Math.max(0, Math.min(1, rate!)) : 0 };
   }
 
   register(memberId: MemberId, kind: ChannelKind = "imessage") { this.kinds.set(memberId, kind); }
