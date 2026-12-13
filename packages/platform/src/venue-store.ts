@@ -846,8 +846,15 @@ export async function recordVenueProviderObservation(pool: SQL, observed: VenueR
 export async function upsertMeetupArrival(
   pool: SQL,
   appId: AppId,
-  arrival: MeetupArrivalInput,
+  rawArrival: MeetupArrivalInput,
 ): Promise<MeetupArrivalRecord> {
+  const arrival: MeetupArrivalInput = {
+    ...rawArrival,
+    ...(rawArrival.id ? { id: rawArrival.id.trim() } : {}),
+    opportunityId: rawArrival.opportunityId.trim(),
+    memberId: rawArrival.memberId.trim(),
+    ...(rawArrival.backupVenueId ? { backupVenueId: rawArrival.backupVenueId.trim() } : {}),
+  };
   const id = arrival.id ?? `${appId}:${arrival.opportunityId}:${arrival.memberId}`;
   return withApp(pool, appId, async tx => {
     const [r] = await tx`
@@ -873,8 +880,9 @@ export async function upsertMeetupArrival(
 export async function listMeetupArrivals(
   pool: SQL,
   appId: AppId,
-  opportunityId: string,
+  rawOpportunityId: string,
 ): Promise<MeetupArrivalRecord[]> {
+  const opportunityId = rawOpportunityId.trim();
   return withApp(pool, appId, async tx => {
     const rows = await tx`
       select * from network.meetup_arrivals
@@ -888,8 +896,9 @@ export async function listMeetupArrivals(
 export async function upsertWorkIntro(
   pool: SQL,
   appId: AppId,
-  intro: WorkIntroRecordInput,
+  rawIntro: WorkIntroRecordInput,
 ): Promise<WorkIntroRecord> {
+  const intro: WorkIntroRecordInput = { ...rawIntro, opportunityId: rawIntro.opportunityId.trim() };
   const channel = workIntroChannelToDb(intro.channel);
   return withApp(pool, appId, async tx => {
     const [r] = await tx`
@@ -919,8 +928,9 @@ export async function upsertWorkIntro(
 export async function getWorkIntro(
   pool: SQL,
   appId: AppId,
-  opportunityId: string,
+  rawOpportunityId: string,
 ): Promise<WorkIntroRecord | undefined> {
+  const opportunityId = rawOpportunityId.trim();
   return withApp(pool, appId, async tx => {
     const [r] = await tx`
       select * from network.work_intros
