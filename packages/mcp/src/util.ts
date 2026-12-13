@@ -57,13 +57,15 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
 }
 
 export function cookieValue(header: string | null, name: string): string | undefined {
+  let found: string | undefined;
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
     if (i > 0 && part.slice(0, i).trim() === name) {
-      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
+      if (found !== undefined) return undefined;
+      try { found = decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
     }
   }
-  return undefined;
+  return found;
 }
 
 export const isLoopbackHost = (hostname: string) => {
