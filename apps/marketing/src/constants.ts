@@ -472,6 +472,9 @@ export function currencySymbolFor(currency: string | null | undefined): string {
   const normalized = (currency ?? "USD").trim().toUpperCase();
   if (normalized === "GBP") return "£";
   if (normalized === "EUR") return "€";
+  if (normalized === "JPY" || normalized === "CNY") return "¥";
+  if (normalized === "INR") return "₹";
+  if (normalized === "KRW") return "₩";
   return "$";
 }
 
