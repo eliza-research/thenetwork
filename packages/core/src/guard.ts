@@ -173,7 +173,7 @@ const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|tod
 const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
 
 /** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
-export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
+export const CONTACT_PATTERNS: ReadonlyArray<Readonly<{ name: string; re: RegExp }>> = Object.freeze([
   // Digits separated by up to three spaces, dots, dashes or brackets: "(212) 555-0102", "+1 212 555 0102".
   // Order numbers, year lists and other non-phones are filtered out in `isPhone`.
   { name: "phone", re: /(?:\+?\d[\s().\-\/_x]{0,3}){9,14}\d/g },
@@ -200,7 +200,7 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   { name: "handle", re: new RegExp("\\b(?:(?:my|your|his|her|our|their) (?:" + SOCIAL_APPS + ") is|(?:" + SOCIAL_APPS + ") me at)[ \\t]+" + SOCIAL_HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:search(?: for)?|look up|add|follow)\\s+" + HANDLE_VALUE + "\\s+on\\s+(?:" + SOCIAL_APPS + ")\\b") },
   { name: "handle", re: /\b(?:cashapp|cash app|cashtag)\b\s*(?:[:=]|is)?\s*\$[a-z][a-z0-9_]{1,19}(?:-[a-z0-9_]+)*/ },
-];
+].map(pattern => Object.freeze(pattern)));
 
 const NUMBER_WORDS: Record<string, string> = {
   zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
@@ -407,7 +407,7 @@ export interface LeakOptions {
 }
 
 /** Canary-shaped tokens (see `LeakOptions.canaryShapes`). The second pattern is case-sensitive on purpose. */
-export const CANARY_SHAPES: RegExp[] = [/\bcanary_[a-z0-9]+_/i, /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/];
+export const CANARY_SHAPES: readonly RegExp[] = Object.freeze([/\bcanary_[a-z0-9]+_/i, /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/]);
 
 let LABEL_KEY: string | undefined = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.LEAK_LABEL_KEY || undefined;
 
