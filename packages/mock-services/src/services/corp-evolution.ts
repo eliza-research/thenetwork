@@ -381,9 +381,7 @@ export async function handleCorpEvolutionRequest(
       receiptHash,
       recordedAtMs: nowMs,
     };
-    if (allPassed) {
-      proposal.status = "gated";
-    }
+    proposal.status = allPassed ? "gated" : "open";
     proposal.updatedAtMs = nowMs;
 
     const okBody = { ok: true, allPassed, receiptHash, proposal };
