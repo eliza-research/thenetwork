@@ -41,7 +41,7 @@ export const describeBookingStart = (at: number, tz: string = NY): string => {
 
 const LOCAL_START = "(\\d{4}-\\d{2}-\\d{2} (?:[01]\\d|2[0-3]):[0-5]\\d)";
 const REQUEST = new RegExp(`^RESCHEDULE ${LOCAL_START} TO ${LOCAL_START}[.!]?$`, "i");
-const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{16})[.!]?$/i;
+const VOTE = /^RESCHEDULE (YES|NO) ([a-p]{4}(?:[ -]?[a-p]{4}){3}|[a-p]{16})(?:\s+please)?[.!]?$/i;
 
 const NATURAL_DAY_TOKEN = "sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr";
 const NATURAL_PROP_DAY_TOKEN = "(?:next\\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|today|tonight|tomorrow|tmrw|tmr";
@@ -234,7 +234,7 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
   const text = raw.trim().replace(/\s+/g, " ");
   if (/^RESCHEDULE\b/i.test(text)) {
     const vote = VOTE.exec(text);
-    if (vote) return { kind: "vote", accepted: vote[1]!.toLowerCase() === "yes", ref: vote[2]!.toLowerCase() };
+    if (vote) return { kind: "vote", accepted: vote[1]!.toLowerCase() === "yes", ref: vote[2]!.toLowerCase().replace(/[\s-]/g, "") };
     const request = REQUEST.exec(text);
     if (request) {
       const originalAt = exactLocalStart(request[1]!, tz);
