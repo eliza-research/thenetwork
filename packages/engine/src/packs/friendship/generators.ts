@@ -175,3 +175,5 @@ export const FRIENDSHIP_GENERATORS: readonly GeneratorSpec[] = [
   { name: "activity_partner", run: ctx => activityPartner(ctx) },
 ];
 export const FRIENDS_GENERATORS = FRIENDSHIP_GENERATORS;
+for (const generator of FRIENDSHIP_GENERATORS) Object.freeze(generator);
+Object.freeze(FRIENDSHIP_GENERATORS);
