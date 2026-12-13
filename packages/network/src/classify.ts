@@ -125,6 +125,11 @@ export function extractCofounderDetails(body: string): CofounderDetails {
   if (refusedRemote || /\b(?:local[\s-]?only|in[\s-]?person\s+only|same\s+city|no\s+remote|must\s+be\s+in)\b/i.test(affirmed)) remoteOk = false;
   else if (/\b(?:remote[\s-]?ok|open\s+to\s+remote|remote[\s-]?friendly|anywhere|hybrid|remote)\b/i.test(affirmed)) remoteOk = true;
 
+  // Paying users/clients are revenue like paying customers; shipped or in production
+  // is launched like the live-product form.
+  if (/\bpaying\s+(?:users?|clients?)\b/i.test(affirmed)) stage = "revenue";
+  else if (!stage && /\b(?:shipped|in\s+production|in\s+prod)\b/i.test(affirmed)) stage = "launched";
+
   return {
     ...(role ? { role } : {}),
     ...(seekingRole ? { seekingRole } : {}),
