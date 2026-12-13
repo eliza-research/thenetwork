@@ -29,7 +29,10 @@ export function peonProbeText(activity: string): string {
 
 export function gigRateAmount(lo: number, hi = lo): string {
   const money = (cents: number) => `$${(cents / 100).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}`;
-  return hi > lo ? `${money(lo)}-${money(hi)}` : money(lo);
+  const clean = (cents: number) => (Number.isFinite(cents) && cents > 0 ? cents : 0);
+  const low = Math.min(clean(lo), clean(hi));
+  const high = Math.max(clean(lo), clean(hi));
+  return high > low ? `${money(low)}-${money(high)}` : money(high);
 }
 
 const formatGigRate = (g: GigProfile): string => {
