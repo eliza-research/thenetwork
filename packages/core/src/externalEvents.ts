@@ -702,7 +702,7 @@ export function normalizeLumaWebhookEvent(
         : fallbackIso;
 
   if (type === "event.canceled" || type === "event.cancellation") {
-    const eventExternalId = String(data.id ?? data.event_api_id ?? data.api_id ?? "");
+    const eventExternalId = [data.id, data.event_api_id, data.api_id].map(v => typeof v === "string" || typeof v === "number" ? String(v).trim() : "").find(Boolean) ?? "";
     return {
       kind: "cancellation",
       platform: "luma",
@@ -714,10 +714,9 @@ export function normalizeLumaWebhookEvent(
 
   if (type === "guest.registered" || type === "guest.updated") {
     const event = data.event;
-    const eventExternalId = event && typeof event === "object" && "id" in event && typeof event.id === "string"
-      ? event.id
-      : String(data.event_api_id ?? "");
-    const guestExternalId = String(data.id ?? data.api_id ?? data.guest_api_id ?? "");
+    const nestedEventId = event && typeof event === "object" && "id" in event ? event.id : undefined;
+    const eventExternalId = [nestedEventId, data.event_api_id].map(v => typeof v === "string" || typeof v === "number" ? String(v).trim() : "").find(Boolean) ?? "";
+    const guestExternalId = [data.id, data.api_id, data.guest_api_id].map(v => typeof v === "string" || typeof v === "number" ? String(v).trim() : "").find(Boolean) ?? "";
     const answers = Array.isArray(data.registration_answers)
       ? (data.registration_answers as Array<Record<string, unknown>>)
       : [];
