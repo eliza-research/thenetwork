@@ -597,15 +597,34 @@ export function inferVerticalFromText(
   return fallback;
 }
 
+const XML_NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
 function decodeXmlEntities(raw: string): string {
   return raw
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .split(/(<!\[CDATA\[[\s\S]*?\]\]>)/g)
+    .map((part) => part.startsWith("<![CDATA[")
+      ? part.slice(9, -3)
+      : part.replace(/&(#(?:[xX][0-9a-fA-F]+|\d+)|amp|lt|gt|quot|apos);/g, (whole, body: string) => {
+          if (!body.startsWith("#")) return XML_NAMED_ENTITIES[body] ?? whole;
+          const codePoint = body[1] === "x" || body[1] === "X"
+            ? Number.parseInt(body.slice(2), 16)
+            : Number.parseInt(body.slice(1), 10);
+          return codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)
+            ? "\uFFFD"
+            : String.fromCodePoint(codePoint);
+        }))
+    .join("")
     .trim();
+}
+
+function cleanXmlText(input: string, maxLen = 280): string {
+  return input.replace(/\s+/g, " ").trim().slice(0, maxLen);
 }
 
 function extractXmlTag(block: string, tag: string): string {
@@ -1494,9 +1513,9 @@ export function parseArxivAtom(
   const out: DiscoveredLead[] = [];
   for (const entry of splitXmlEntries(xml)) {
     const idUrl = extractXmlTag(entry, "id");
-    const title = cleanText(extractXmlTag(entry, "title"), 180);
+    const title = cleanXmlText(extractXmlTag(entry, "title"), 180);
     if (!title) continue;
-    const summary = cleanText(extractXmlTag(entry, "summary"), 240);
+    const summary = cleanXmlText(extractXmlTag(entry, "summary"), 240);
     const authorMatch = /<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/i.exec(entry);
     const primaryAuthor = authorMatch ? decodeXmlEntities(authorMatch[1] ?? "") : undefined;
     const paperKey = slugPart(idUrl || title);
@@ -1694,27 +1713,27 @@ export function parseYoutubeRss(
   city = "nyc",
 ): DiscoveredLead[] {
   const profile = resolveCityProfile(city);
-  const channelTitle = cleanText(extractXmlTag(xml, "title"), 100);
+  const channelTitle = cleanXmlText(extractXmlTag(xml, "title"), 100);
   const channelIdFromFeed = extractXmlTag(xml, "yt:channelId");
   const out: DiscoveredLead[] = [];
 
   for (const entry of splitXmlEntries(xml)) {
     const videoId = extractXmlTag(entry, "yt:videoId");
     const channelId = extractXmlTag(entry, "yt:channelId") || channelIdFromFeed;
-    const title = cleanText(extractXmlTag(entry, "title"), 180);
+    const title = cleanXmlText(extractXmlTag(entry, "title"), 180);
     if (!title) continue;
 
-    const authorName = cleanText(
-      /<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/i.exec(entry)?.[1] ?? channelTitle,
-      100,
-    );
+    const authorRaw = /<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/i.exec(entry)?.[1];
+    const authorName = authorRaw === undefined
+      ? channelTitle
+      : cleanXmlText(decodeXmlEntities(authorRaw), 100);
     const link = sanitizeHttpUrl(
       extractXmlAttr(entry, "link", "href"),
       videoId
         ? `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
         : PUBLIC_DISCOVERY_ENDPOINTS.youtubeRssBase,
     );
-    const description = cleanText(extractXmlTag(entry, "media:description"), 220);
+    const description = cleanXmlText(extractXmlTag(entry, "media:description"), 220);
     const viewsRaw = extractXmlAttr(entry, "media:statistics", "views");
     const views = viewsRaw ? Number.parseInt(viewsRaw, 10) : 0;
     const combined = `${authorName} ${title} ${description}`;
