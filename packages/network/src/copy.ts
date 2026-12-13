@@ -333,14 +333,15 @@ export function formatPartialGroupTwoPersonPivot(
   venue: string,
   opts: { activity?: string } = {}
 ): string {
-  const w = cleanPhrase(when);
+  const w = cleanPhrase(when) || "soon";
   const v = cleanPhrase(venue);
+  const place = v ? ` at ${v}` : "";
   const activity = cleanPhrase(opts.activity ?? "") || "a meetup";
-  const invitation = `Up for ${activity} one-on-one ${w} at ${v}?`;
+  const invitation = `Up for ${activity} one-on-one ${w}${place}?`;
   const confirmation = "I'll confirm if you both say yes.";
   return clampSms(
     `${invitation} Reply yes if it works for you. ${confirmation}`,
-    `Up for a one-on-one meetup ${w} at ${v}? Reply yes. ${confirmation}`
+    `Up for a one-on-one meetup ${w}${place}? Reply yes. ${confirmation}`
   );
 }
 
@@ -382,8 +383,10 @@ export function formatWeatherPivot(
 }
 
 export function formatExternalFlakeRecovery(opts: { activity?: string; venue?: string } = {}): string {
-  const act = opts.activity ? ` for ${cleanPhrase(opts.activity)}` : "";
-  const at = opts.venue ? ` at ${cleanPhrase(opts.venue)}` : "";
+  const activity = cleanPhrase(opts.activity ?? "");
+  const venue = cleanPhrase(opts.venue ?? "");
+  const act = activity ? ` for ${activity}` : "";
+  const at = venue ? ` at ${venue}` : "";
   return clampSms(
     `Ugh, looks like tonight's external RSVPs${act}${at} flaked — really sorry about that. Feel free to grab a snack or head out whenever you want; I'll prioritize a curated in-network match for you next.`,
     "Looks like tonight's external RSVPs flaked — really sorry about that. Head out whenever you want; I'll prioritize a curated match next."
@@ -394,7 +397,7 @@ export function formatCrossDomainBridge(
   target: "dating" | "work" | "friends",
   opts: { brandName?: string } = {}
 ): string {
-  const brand = cleanPhrase(opts.brandName || "the Network");
+  const brand = cleanPhrase(opts.brandName ?? "") || "the Network";
   if (target === "dating") {
     return clampSms(
       `Glad the friend hang went well. I keep friend meetups strictly platonic, and nothing carries over unless you ask. Want me to opt you into dating intros on ${brand} separately?`,
@@ -429,12 +432,14 @@ export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {
   if (opts.canInvite === false) {
     return "You don't have an open invite spot right now, so I can't issue a +1 invite link yet.";
   }
-  const plan = opts.planLabel ? ` for ${cleanPhrase(opts.planLabel)}` : "";
+  const planLabel = cleanPhrase(opts.planLabel ?? "");
+  const plan = planLabel ? ` for ${planLabel}` : "";
   const friend = opts.friendName ? cleanPhrase(opts.friendName) : undefined;
-  if (friend && opts.inviteLink) {
+  const inviteLink = opts.inviteLink?.trim();
+  if (friend && inviteLink) {
     return clampSms(
-      `Here is a personal +1 invite link for ${friend}${plan}: ${opts.inviteLink}`,
-      `Here is a +1 invite link for ${friend}: ${opts.inviteLink}`,
+      `Here is a personal +1 invite link for ${friend}${plan}: ${inviteLink}`,
+      `Here is a +1 invite link for ${friend}: ${inviteLink}`,
     );
   }
   if (friend) {
