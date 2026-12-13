@@ -515,7 +515,8 @@ function formatDayValue(value: unknown): string {
  */
 export function createPgCorpRepository(sql: SQL): CorpRepository {
   const repo: CorpRepository = {
-    async insertTreasuryLedger(row) {
+    async insertTreasuryLedger(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim(), idempotencyKey: rawRow.idempotencyKey?.trim() ?? null, referenceId: rawRow.referenceId?.trim() ?? null };
       assertCheck(Number.isFinite(row.amountCents), "treasury_ledger.amount_cents must be finite");
       assertCheck(isFiniteTruncAtLeast(row.balanceAfterCents, 0), "treasury_ledger.balance_after_cents must be >= 0");
       await sql`
@@ -552,7 +553,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertOwnershipUnit(row) {
+    async upsertOwnershipUnit(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), holderId: rawRow.holderId.trim() };
       assertCheck(row.minorExcluded === true, "ownership_units.minor_excluded must be true");
       await sql`
         insert into corp.ownership_units (
@@ -589,7 +591,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async insertAssemblyVote(row) {
+    async insertAssemblyVote(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), proposalId: rawRow.proposalId.trim(), voterId: rawRow.voterId.trim() };
       assertCheck(row.minorExcluded === true, "member_assembly_votes.minor_excluded must be true");
       await sql`
         insert into corp.member_assembly_votes (
@@ -619,7 +622,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       }));
     },
 
-    async upsertSponsorshipDeal(row) {
+    async upsertSponsorshipDeal(rawRow) {
+      const row = { ...rawRow, id: rawRow.id.trim(), city: rawRow.city.trim() };
       assertCheck(row.disclosureRequired === true && row.minorExcluded === true, "sponsorship deal invariants");
       await sql`
         insert into corp.sponsorship_deals (
