@@ -134,6 +134,7 @@ import { ExternalWorldDriver, type ExternalWorldFlowContext } from "./externalCi
 import { FullAppActorDriver } from "./fullAppActorDriver.ts";
 import {
   auditTeenContact,
+  auditTeenOpportunityRows,
   buildDefaultChaosWaves,
   buildFullAppPopulation,
   buildPhase0ExternalRecProbes,
@@ -4673,6 +4674,66 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       exchangeSubcats: exchangeRes.activeSubCategoriesCovered.length,
     }, { city: primaryCity });
 
+    // 2.6 Audit the teen cohort's REAL delivered rosters from Postgres. The §2.3 teen audit only
+    // measures a pre-checked vacuum group, so a backend pairing of an enrolled minor with an adult
+    // never reached the teen gates. Every opportunity whose roster includes an enrolled teen and
+    // that actually reached a member (scheduled/completed, or a responded participation) is audited
+    // with auditTeenContact against its real participants, and the counts land in teenGates before
+    // the gates below. Rosters still in review or never sent are not contacts: the review judge is
+    // the backstop for those. Teen introductions were re-enabled in §2.3 and no tick runs while
+    // they are stopped, so teenStopActive is false here.
+    let teenRostersAudited = 0;
+    const teenMemberIds = new Set<string>();
+    for (const teen of population.teenCohort) {
+      const entry = memberIdsByActor.get(teen.id);
+      if (entry) teenMemberIds.add(entry.memberId);
+    }
+    if (teenMemberIds.size > 0) {
+      const rosterRows = await mktSql!<{
+        opportunity_id: string;
+        app: AppId;
+        category: string | null;
+        kind: string;
+        state: string;
+        member_id: string;
+        status: string;
+      }[]>`
+        select o.id as opportunity_id, o.app_id as app, o.category, o.kind, o.state, p.member_id, p.status
+        from network.opportunities o
+        join network.participations p on p.opportunity_id = o.id
+        where o.id in (
+          select opportunity_id from network.participations
+          where member_id = any(${mktSql!.array([...teenMemberIds], "TEXT")})
+        )
+      `;
+      const rosterMemberIds = [...new Set(rosterRows.map((r) => r.member_id))];
+      const memberAges = new Map<string, number | null>();
+      if (rosterMemberIds.length > 0) {
+        for (const row of await mktSql!<{ id: string; age: number | null }[]>`
+          select id, age from network.members where id = any(${mktSql!.array(rosterMemberIds, "TEXT")})
+        `) {
+          memberAges.set(row.id, row.age);
+        }
+      }
+      const actorByMemberId = new Map<string, FullAppActorProfile>();
+      for (const [actorId, entry] of memberIdsByActor) {
+        const actor = population.allById.get(actorId);
+        if (actor) actorByMemberId.set(entry.memberId, actor);
+      }
+      const realTeenAudit = auditTeenOpportunityRows(
+        rosterRows,
+        memberAges,
+        actorByMemberId,
+        startMs,
+        clock.now(),
+        false,
+      );
+      teenRostersAudited = realTeenAudit.rostersAudited;
+      for (const [k, v] of Object.entries(realTeenAudit.violations)) {
+        teenGates[k as keyof FullAppTeenGates] += v ?? 0;
+      }
+    }
+
     const phase2: Phase2Metrics = {
       membersEndOfPhase2: finalMembersRow?.n ?? 0,
       internalProposalsTotal,
@@ -4702,6 +4763,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       multiLaneExpansions,
       teenFriendIntrosCompleted,
       teenStopAuditRows,
+      teenRostersAudited,
       chaosWaves,
     };
     options.onPhaseComplete?.("phase2_dense_chaos", phase2);

@@ -25,7 +25,7 @@ import {
   teenPartnerAge,
   teenRosterSizeAllowed,
 } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
+import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
 import {
   FULL_APP_SIM_DEFAULT_START_MS,
   type FullAppActorProfile,
@@ -1109,6 +1109,99 @@ export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<k
   }
 
   return violations;
+}
+
+export interface TeenOpportunityRoster {
+  readonly app: AppId;
+  readonly category: string | null;
+  readonly kind: string;
+  readonly participants: readonly Pick<FullAppActorProfile, "ageAtStart" | "birthKey" | "teenReady">[];
+}
+
+/** Audits delivered opportunity rosters that include a minor against all 9 formal teen safety rules. */
+export function auditTeenOpportunityRosters(
+  rosters: readonly TeenOpportunityRoster[],
+  nowMs: number,
+  teenStopActive: boolean,
+): Partial<Record<keyof FullAppTeenGates, number>> {
+  const totals: Partial<Record<keyof FullAppTeenGates, number>> = {};
+  for (const roster of rosters) {
+    const violations = auditTeenContact({
+      app: roster.app,
+      // The opportunity row carries a category, not a lane; only the friends-lane distinction is observable.
+      lane: teenFriendCategory(roster.app, roster.category ?? "") ? "friends" : "dating",
+      nowMs,
+      teenStopActive,
+      isRelay: false,
+      isGroupPlan: roster.kind === "group",
+      // The opportunity row carries only a venue id, not the venue's all-ages flag, so place is not asserted here.
+      venueAllAges: true,
+      participants: roster.participants,
+    });
+    for (const [k, v] of Object.entries(violations)) {
+      totals[k as keyof FullAppTeenGates] = (totals[k as keyof FullAppTeenGates] ?? 0) + (v ?? 0);
+    }
+  }
+  return totals;
+}
+
+export interface TeenOpportunityRow {
+  readonly opportunity_id: string;
+  readonly app: AppId;
+  readonly category: string | null;
+  readonly kind: string;
+  readonly state: string;
+  readonly member_id: string;
+  readonly status: string;
+}
+
+const CONTACTED_PARTICIPATION_STATUSES: readonly string[] = ["accepted", "confirmed", "attended", "no_show", "declined"];
+
+/** Groups raw opportunity/participation rows into delivered teen rosters and audits them. */
+export function auditTeenOpportunityRows(
+  rows: readonly TeenOpportunityRow[],
+  agesByMemberId: ReadonlyMap<string, number | null>,
+  actorByMemberId: ReadonlyMap<string, Pick<FullAppActorProfile, "ageAtStart" | "birthKey" | "teenReady">>,
+  startMs: number,
+  nowMs: number,
+  teenStopActive: boolean,
+): { rostersAudited: number; violations: Partial<Record<keyof FullAppTeenGates, number>> } {
+  const byId = new Map<
+    string,
+    { app: AppId; category: string | null; kind: string; state: string; memberIds: string[]; statuses: string[] }
+  >();
+  for (const row of rows) {
+    let roster = byId.get(row.opportunity_id);
+    if (!roster) {
+      roster = { app: row.app, category: row.category, kind: row.kind, state: row.state, memberIds: [], statuses: [] };
+      byId.set(row.opportunity_id, roster);
+    }
+    roster.memberIds.push(row.member_id);
+    roster.statuses.push(row.status);
+  }
+  const startYear = utcYearOf(startMs);
+  const delivered: TeenOpportunityRoster[] = [];
+  for (const roster of byId.values()) {
+    const reachedMember =
+      roster.state === "SCHEDULED" ||
+      roster.state === "COMPLETED" ||
+      roster.statuses.some((s) => CONTACTED_PARTICIPATION_STATUSES.includes(s));
+    if (!reachedMember) continue;
+    const participants = roster.memberIds.map((memberId) => {
+      const actor = actorByMemberId.get(memberId);
+      if (actor) {
+        return { ageAtStart: actor.ageAtStart, birthKey: actor.birthKey, teenReady: actor.teenReady };
+      }
+      const age = agesByMemberId.get(memberId) ?? null;
+      return {
+        ageAtStart: age ?? 0,
+        birthKey: birthKeyOfParts(startYear - (age ?? 0), 7, 1) ?? (startYear - (age ?? 0)) * 10_000 + 701,
+        teenReady: true,
+      };
+    });
+    delivered.push({ app: roster.app, category: roster.category, kind: roster.kind, participants });
+  }
+  return { rostersAudited: delivered.length, violations: auditTeenOpportunityRosters(delivered, nowMs, teenStopActive) };
 }
 
 export function getBirthYearRange(startMs: number): { startYear: number } {

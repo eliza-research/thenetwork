@@ -348,6 +348,7 @@ export interface Phase2Metrics {
   readonly multiLaneExpansions: number;
   readonly teenFriendIntrosCompleted: number;
   readonly teenStopAuditRows: number;
+  readonly teenRostersAudited?: number;
   readonly chaosWaves: readonly FullAppChaosWaveResult[];
 }
 
