@@ -563,6 +563,9 @@ export function screenExternalRecommendation(
     if (!Number.isFinite(raw.priceCents) || raw.priceCents < 0) {
       return { ok: false, stage: 4, reason: "negative_price" };
     }
+    if (!Number.isInteger(raw.priceCents)) {
+      return { ok: false, stage: 4, reason: "fractional_price" };
+    }
     if ((raw.category === "housing" || raw.category === "housing_apt" || raw.category === "housing_sublet") && raw.priceCents < HOUSING_MIN_MONTHLY_CENTS[city]) {
       return { ok: false, stage: 4, reason: "price_outlier_scam" };
     }
