@@ -779,6 +779,20 @@ describe("Digital Twin wire contracts", () => {
     assert.ok(resendGet.last_event.length > 0);
   });
 
+  it("refuses ADB actions for the iOS twin without changing its state", async () => {
+    const mock = await spawnMock(42);
+    const launch = (serial: string) => fetch(`${mock.url}/wda/adb/${serial}/action`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "launch_app", packageName: "example.synthetic" }),
+    });
+    const ios = () => fetch(`${mock.url}/_mock/devices/telemetry?serial=IOS-TWIN-0001`).then((res) => res.json());
+    const before = await ios();
+    assert.equal((await launch("IOS-TWIN-0001")).status, 404);
+    assert.deepEqual(await ios(), before);
+    assert.equal((await launch("ANDROID-TWIN-0001")).status, 200);
+  });
+
   it("supports WebDriverAgent (WDA) Digital Twin lifecycle, valid PNG screenshots, state inspection, and reset", async () => {
     const mock = await spawnMock(66);
 
