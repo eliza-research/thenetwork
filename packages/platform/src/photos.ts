@@ -230,7 +230,7 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
     const type = ascii(b, i, 4);
     const len = (b[i + 4]! | (b[i + 5]! << 8) | (b[i + 6]! << 16) | (b[i + 7]! << 24)) >>> 0;
     const padded = len + (len & 1);
-    if (i + 8 + len > end) throw new BadImage("webp: bad chunk");
+    if (i + 8 + padded > end) throw new BadImage("webp: bad chunk");
     if ((type === "VP8 " || type === "VP8L") && len > 0) seen.image = true;
     if (keep.has(type)) {
       if (type === "ANMF") {
