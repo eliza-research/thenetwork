@@ -556,6 +556,12 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(extractJsonLdEvents(page({ "@type": "Event", name: "String Event" })).map(e => e.name)).toEqual(["String Event"]);
     expect(extractJsonLdEvents(page({ "@type": ["Thing"], name: "Not Event" }))).toEqual([]);
     expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
+    const tagged = (attrs: string, name: string) =>
+      `<html><script ${attrs}>${JSON.stringify({ "@type": "Event", name })}</script></html>`;
+    expect(extractJsonLdEvents(tagged('type = "application/ld+json; charset=utf-8"', "Charset Event")).map(e => e.name)).toEqual(["Charset Event"]);
+    expect(extractJsonLdEvents(tagged("type=application/ld+json", "Unquoted Event")).map(e => e.name)).toEqual(["Unquoted Event"]);
+    expect(extractJsonLdEvents(tagged('data-type="application/ld+json"', "Data Type Event"))).toEqual([]);
+    expect(extractJsonLdEvents(tagged('type="application/ld+jsonx"', "Lookalike Event"))).toEqual([]);
   });
 
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {

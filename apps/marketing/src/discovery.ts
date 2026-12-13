@@ -1802,7 +1802,7 @@ export async function fetchYoutubeChannelRss(
 
 function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
   const results: Array<Record<string, unknown>> = [];
-  const re = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const re = /<script\b[^>]*?\stype\s*=\s*(?:"\s*application\/ld\+json\s*(?:;[^"]*)?"|'\s*application\/ld\+json\s*(?:;[^']*)?'|application\/ld\+json(?:;[^\s>]*)?)(?=[\s/>])[^>]*>([\s\S]*?)<\/script\s*>/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html)) !== null) {
     const raw = (match[1] ?? "").trim();
