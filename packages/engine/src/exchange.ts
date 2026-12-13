@@ -34,7 +34,7 @@ const EXCHANGE_ENTITY_PREFIX = "ex:";
 const EXCHANGE_TAG_BONUS_CAP = 140;
 
 export function isExchangeEntityId(entityId: string): boolean {
-  return entityId.startsWith(EXCHANGE_ENTITY_PREFIX);
+  return entityId.trim().startsWith(EXCHANGE_ENTITY_PREFIX);
 }
 
 export function exchangeEntityId(itemId: string, role: "offer" | "seek"): string {
@@ -42,12 +42,14 @@ export function exchangeEntityId(itemId: string, role: "offer" | "seek"): string
 }
 
 export function parseExchangeEntityId(entityId: string): { readonly itemId: string; readonly role: "offer" | "seek" } | null {
-  if (!entityId.startsWith(EXCHANGE_ENTITY_PREFIX)) return null;
-  const rest = entityId.slice(EXCHANGE_ENTITY_PREFIX.length);
+  const clean = entityId.trim();
+  if (!clean.startsWith(EXCHANGE_ENTITY_PREFIX)) return null;
+  const rest = clean.slice(EXCHANGE_ENTITY_PREFIX.length);
   const lastColon = rest.lastIndexOf(":");
   if (lastColon <= 0) return null;
-  const itemId = rest.slice(0, lastColon);
-  const role = rest.slice(lastColon + 1);
+  const itemId = rest.slice(0, lastColon).trim();
+  if (!itemId) return null;
+  const role = rest.slice(lastColon + 1).trim();
   if (role !== "offer" && role !== "seek") return null;
   return { itemId, role };
 }
