@@ -463,8 +463,24 @@ const SENSITIVE_WORDS = (
 const SENSITIVE_PHRASES = ["eating disorder", "self harm", "trying to conceive", "in recovery", "laid off", "chronic illness",
   "sex work", "sex worker", "domestic violence", "sexual assault", "mental health", "hiv positive", "on probation", "on parole"];
 
+class ImmutableSensitiveTerms extends Set<string> {
+  constructor(values: Iterable<string>) {
+    super();
+    for (const value of values) super.add(value);
+  }
+  add(): this {
+    throw new TypeError("SENSITIVE_TERMS is immutable");
+  }
+  delete(): boolean {
+    throw new TypeError("SENSITIVE_TERMS is immutable");
+  }
+  clear(): void {
+    throw new TypeError("SENSITIVE_TERMS is immutable");
+  }
+}
+
 /** Sensitive single words (folded). See SENSITIVE_WORDS. */
-export const SENSITIVE_TERMS: ReadonlySet<string> = new Set(SENSITIVE_WORDS);
+export const SENSITIVE_TERMS: ReadonlySet<string> = new ImmutableSensitiveTerms(SENSITIVE_WORDS);
 const SENSITIVE_STEMS = new Map<string, string>();
 
 /** True if a folded word is a sensitive term (exact or light-stemmed: "divorced" → "divorce"). */
@@ -577,11 +593,11 @@ const CANARY_PREFIX = /^canary [a-z0-9]+ [a-z]+ /;
 /** Bidirectional embedding, override and isolate controls (used to disguise text; core-23). */
 const BIDI = /[\u202a-\u202e\u2066-\u2069]/;
 
-export const INTERNAL_RANKING_LEAK_PATTERNS: readonly RegExp[] = [
+export const INTERNAL_RANKING_LEAK_PATTERNS: readonly RegExp[] = Object.freeze([
   /\b(?:clef\s+score|appearance\s+score|looks?\s+(?:rating|score|tier|percentile|band)|hotness\s+(?:score|rating|tier|percentile)|attractiveness\s+(?:score|rating|tier|percentile)|rated\s+(?:you|them|him|her)\s+(?:a\s+)?\d+(?:\.\d+)?\s*(?:\/|out\s+of)\s*10)\b/i,
   /\b(?:status\s+(?:score|tier|percentile|band|rank|z\s*score)|wealth\s+(?:score|tier|percentile|band)|league\s+gap|out\s+of\s+(?:your|their|his|her|my)\s+league|in\s+(?:your|their|his|her)\s+league|below\s+(?:your|their)\s+league|above\s+(?:your|their)\s+league|standing\s+(?:percentile|score|tier|band)|springrank|sinkhorn\s+(?:shadow|price|dual)|shadow\s+price)\b/i,
   /\b(?:vampire\s+(?:tier|score|watch|throttled|quarantined)|extraction\s+risk(?:\s+score)?|discretion\s+(?:score|vouch\s+score)|quality\s+band\s*q[0-3]|q[0-3]\s*(?:quarantine|probationary|standard|high\s*signal)|reliability\s+(?:tier|strikes?|cool\s*off)|rel(?:ok|confirmrequired|cooloff|suspended)|pitch\s*slap(?:per)?|network\s+vampire|shadow\s*throttl(?:ed|ing)|reciprocal\s+value\s+ratio)\b/i,
-];
+]);
 
 export interface LeakCheckOptions {
   readonly contacts?: boolean;
