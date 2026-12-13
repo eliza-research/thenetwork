@@ -57,6 +57,7 @@ export async function signProxyHeaders(
   secret: string,
   f: Omit<ProxyFacts, "ts"> & ({ ts: number; clock?: never } | { ts?: undefined; clock: { now(): number } }),
 ): Promise<Record<string, string>> {
+  if (!secret || !secret.trim()) throw new Error("proxy secret is required");
   const facts: ProxyFacts = {
     method: f.method,
     path: f.path,
@@ -80,7 +81,7 @@ export const signedPath = (url: URL) => url.pathname + url.search;
  * a wrong signature, or a time more than 60 s away from now). `nowS` is unix seconds.
  */
 export async function verifyProxyHeaders(req: Request, secret: string | undefined, nowS: number): Promise<{ ip: string; host: string } | undefined> {
-  if (!secret) return undefined;
+  if (!secret || !secret.trim()) return undefined;
   const h = req.headers;
   const ip = h.get(PROXY_HEADERS.ip), host = h.get(PROXY_HEADERS.host), ts = h.get(PROXY_HEADERS.ts), sig = h.get(PROXY_HEADERS.sig);
   if (!ip || !host || !ts || !sig || !/^\d{1,12}$/.test(ts) || ip.length > 64 || host.length > 253) return undefined;
