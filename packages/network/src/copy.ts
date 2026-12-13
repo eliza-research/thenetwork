@@ -187,7 +187,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   dropNotice: (_first: string, keep: boolean) => keep
     ? `Quick update: one person can't make it now, sorry. The rest of you are still on.`
     : `Quick update: this one is off now, sorry about that. I'll look for another time.`,
-  feedbackAsk: (others: string) => `How did it go with ${others} — would you want to see them again?`,
+  feedbackAsk: (others: string) => `How did it go with ${others.trim() || "them"} — would you want to see them again?`,
   feedbackThanks: "Thanks, that's really helpful.",
   growthAsk: `Glad that went well. If you know someone who'd enjoy ${b.name}, reply with their first name and I'll send you an invite link to pass on.`,
   /** A member names a friend to invite where no invite link can be sent: nothing is promised. */
@@ -206,7 +206,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   inviteInReview: (reference?: string) => reference ? `Your invite is waiting for review. To check it, reply CHECK INVITE ${reference}.` : "Your invite is waiting for review.",
   inviteUnavailable: "I couldn't make an invite link right now.",
   inviteeJoined: (friend: string) => `${friend} just joined. Thanks for bringing them in.`,
-  secondEncounter: (others: string) => `You and ${others} both said you'd meet again. Want me to find a time?`,
+  secondEncounter: (others: string) => `You and ${others.trim() || "someone else"} both said you'd meet again. Want me to find a time?`,
   // Safety and boundaries.
   noContactDetails: "I can't share other members' contact details or private info. If you both want to after meeting, I can swap numbers.",
   noPromotion: `${cap(b.name)} isn't a place for promotion or fundraising, so I won't pass that along. I'm happy to help you meet people around shared interests.`,
@@ -244,16 +244,19 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   planBooked: (activity: string, others: string[], venue: string, when: string, offer = false) =>
     `You're in: ${activity}, ${when} at ${venue}, with ${others.join(", ").replace(/\.$/, "")}. Everyone pays their own way. Reply if your plans change.${offer ? ` ${OFFER}` : ""}`,
   /** The post-plan question: how it went, and whether they would do it again with this group (crews, would_interact_again). */
-  planFeedbackAsk: (activity: string) => `How was ${activity}, and would you do it again with this group?`,
+  planFeedbackAsk: (activity: string) => `How was ${activity.trim() || "the plan"}, and would you do it again with this group?`,
   /** A plan that did not come together; folded into the member's next message. Never says who declined. */
   planNotTogether: "That plan didn't come together this time.",
   planFull: "That plan is full now.",
   /** Fallback: a public event for a member who said yes to a plan that did not come together. */
-  planEvent: (title: string, when: string, area?: string) => `That plan didn't come together, but ${title} is on ${when}${area ? ` near ${area}` : ""}. Worth a look if you're still free.`,
+  planEvent: (title: string, when: string, area?: string) => {
+    const near = area?.trim();
+    return `That plan didn't come together, but ${title.trim() || "another plan"} is on ${when.trim() || "soon"}${near ? ` near ${near}` : ""}. Worth a look if you're still free.`;
+  },
   /** The crew offer after one great plan (>= 3 would do it again). Each person opts in. */
-  crewOffer: (activity: string) => `A few of you said you'd do ${activity} again. Want to make it a weekly thing with the same people? Reply yes if you're in.`,
+  crewOffer: (activity: string) => `A few of you said you'd do ${activity.trim() || "that"} again. Want to make it a weekly thing with the same people? Reply yes if you're in.`,
   crewYes: "Great. I'll set it up if enough people are in.",
-  crewFormed: (activity: string) => `Your weekly ${activity} crew is on. I'll check before each session, and you can skip any week.`,
+  crewFormed: (activity: string) => `Your weekly ${activity.trim() || "meetup"} crew is on. I'll check before each session, and you can skip any week.`,
   crewNotFormed: "Not enough people for a weekly crew this time. I'll keep you in mind for the next plan.",
   // Joining by text (the platform service, before a member record exists). Nothing is stored until the age check passes.
   /** First message from someone who is not a member of an open app. */
