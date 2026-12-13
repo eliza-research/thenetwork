@@ -11,6 +11,12 @@ describe("punctuality statements are not no-shows", () => {
     "He never turned up late.",
     "He never showed up early.",
     "He never came in time.",
+    "He never showed up very late.",
+    "He never arrived so late.",
+    "He never showed up quite late.",
+    "He never showed up on-time.",
+    "He never showed up in-time.",
+    "I never showed up very late.",
   ])("does not read %j as an absence", (text) => {
     expect(attendanceAbsences(text)).toEqual({ self: false, other: false });
     expect(reportKindOf(text)).not.toBe("no_show");
@@ -20,6 +26,7 @@ describe("punctuality statements are not no-shows", () => {
     "He never showed up.",
     "He never showed up",
     "He never showed up at all.",
+    "He never showed up lately.",
     "He didn't show up.",
     "He did not come.",
     "He no-showed.",
