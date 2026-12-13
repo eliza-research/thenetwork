@@ -81,6 +81,16 @@ export function relayClefModeFeatures(mode: RelayClefMode, c: RelayClefCategory)
 
 /** Characters per message of thread context sent with the item, and the number of messages. */
 export const RELAY_CLEF_CONTEXT = { messages: 4, chars: 280, textChars: 1000 } as const;
+Object.freeze(RELAY_CLEF_CATEGORIES);
+Object.freeze(RELAY_CLEF_HIGH_RISK);
+for (const question of Object.values(RELAY_CLEF_QUESTIONS)) Object.freeze(question);
+Object.freeze(RELAY_CLEF_QUESTIONS);
+Object.freeze(RELAY_CLEF_FEATURES);
+Object.freeze(RELAY_CLEF_DIRECT);
+Object.freeze(RELAY_CLEF_DIRECT_FEATURES);
+Object.freeze(RELAY_CLEF_BANK_FEATURES);
+Object.freeze(RELAY_CLEF_MODES);
+Object.freeze(RELAY_CLEF_CONTEXT);
 
 /** The state Clef judges: the message, nonce-fenced, with the last few rendered messages as context. */
 export function relayClefState(text: string, context: readonly string[] = [], met = false): string {
