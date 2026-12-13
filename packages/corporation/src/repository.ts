@@ -287,8 +287,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listTreasuryLedger(city?: string): Promise<TreasuryLedgerRow[]> {
+    const wanted = city?.trim();
     const all = [...this.treasuryLedger.values()].map((r) => ({ ...r, metadata: { ...r.metadata } }));
-    return (city ? all.filter((r) => r.city === city) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return (wanted ? all.filter((r) => r.city === wanted) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
   async upsertOwnershipUnit(row: OwnershipUnitRow): Promise<void> {
@@ -304,8 +305,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listOwnershipUnits(holderId?: string): Promise<OwnershipUnitRow[]> {
+    const wanted = holderId?.trim();
     const all = [...this.ownershipUnits.values()].map((r) => ({ ...r }));
-    return holderId ? all.filter((r) => r.holderId === holderId) : all;
+    return wanted ? all.filter((r) => r.holderId === wanted) : all;
   }
 
   async insertAssemblyVote(row: MemberAssemblyVoteRow): Promise<void> {
@@ -337,8 +339,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listSponsorshipDeals(city?: string): Promise<SponsorshipDealRow[]> {
+    const wanted = city?.trim();
     const all = [...this.sponsorshipDeals.values()].map((r) => ({ ...r }));
-    return city ? all.filter((r) => r.city === city) : all;
+    return wanted ? all.filter((r) => r.city === wanted) : all;
   }
 
   async upsertDemandOffer(row: DemandOfferRow): Promise<void> {
@@ -350,8 +353,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listDemandOffers(city?: string): Promise<DemandOfferRow[]> {
+    const wanted = city?.trim();
     const all = [...this.demandOffers.values()].map((r) => ({ ...r, topTags: [...r.topTags] }));
-    return city ? all.filter((r) => r.city === city) : all;
+    return wanted ? all.filter((r) => r.city === wanted) : all;
   }
 
   async upsertComputeBatch(row: ComputeBatchRow): Promise<void> {
@@ -363,8 +367,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listComputeBatches(contributorId?: string): Promise<ComputeBatchRow[]> {
+    const wanted = contributorId?.trim();
     const all = [...this.computeBatches.values()].map((r) => ({ ...r }));
-    return (contributorId ? all.filter((r) => r.contributorId === contributorId) : all).sort(
+    return (wanted ? all.filter((r) => r.contributorId === wanted) : all).sort(
       (a, b) => b.createdAtMs - a.createdAtMs,
     );
   }
@@ -385,8 +390,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listMissions(city?: string): Promise<MissionRow[]> {
+    const wanted = city?.trim();
     const all = [...this.missions.values()].map((r) => ({ ...r }));
-    return city ? all.filter((r) => r.city === city) : all;
+    return wanted ? all.filter((r) => r.city === wanted) : all;
   }
 
   async upsertVideoSession(row: VideoSessionRow): Promise<void> {
@@ -400,8 +406,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listVideoSessions(city?: string): Promise<VideoSessionRow[]> {
+    const wanted = city?.trim();
     const all = [...this.videoSessions.values()].map((r) => ({ ...r }));
-    return (city ? all.filter((r) => r.city === city) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return (wanted ? all.filter((r) => r.city === wanted) : all).sort((a, b) => b.createdAtMs - a.createdAtMs);
   }
 
   async upsertEvolutionProposal(row: EvolutionProposalRow): Promise<void> {
@@ -438,8 +445,9 @@ export class MemoryCorpRepository implements CorpRepository {
   }
 
   async listCostPerMauDaily(day?: string): Promise<CostPerMauDailyRow[]> {
+    const wanted = day?.trim();
     const all = [...this.costPerMauDaily.values()].map((r) => ({ ...r }));
-    return day ? all.filter((r) => r.day === day) : all;
+    return wanted ? all.filter((r) => r.day === wanted) : all;
   }
 
   async snapshot(): Promise<CorpRepositorySnapshot> {
