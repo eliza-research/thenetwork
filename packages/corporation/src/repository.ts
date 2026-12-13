@@ -531,7 +531,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listTreasuryLedger(city) {
+    async listTreasuryLedger(rawCity) {
+      const city = rawCity?.trim();
       const rows = city
         ? await sql<Record<string, unknown>[]>`
             select * from corp.treasury_ledger where city = ${city} order by created_at desc`
@@ -570,7 +571,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listOwnershipUnits(holderId) {
+    async listOwnershipUnits(rawHolderId) {
+      const holderId = rawHolderId?.trim();
       const rows = holderId
         ? await sql<Record<string, unknown>[]>`
             select * from corp.ownership_units where holder_id = ${holderId} order by granted_at desc`
@@ -602,7 +604,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listAssemblyVotes(proposalId) {
+    async listAssemblyVotes(rawProposalId) {
+      const proposalId = rawProposalId?.trim();
       const rows = proposalId
         ? await sql<Record<string, unknown>[]>`
             select * from corp.member_assembly_votes where proposal_id = ${proposalId} order by cast_at desc`
@@ -642,7 +645,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listSponsorshipDeals(city) {
+    async listSponsorshipDeals(rawCity) {
+      const city = rawCity?.trim();
       const rows = city
         ? await sql<Record<string, unknown>[]>`
             select * from corp.sponsorship_deals where city = ${city} order by created_at desc`
@@ -684,7 +688,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listDemandOffers(city) {
+    async listDemandOffers(rawCity) {
+      const city = rawCity?.trim();
       const rows = city
         ? await sql<Record<string, unknown>[]>`
             select * from corp.demand_offers where city = ${city} order by created_at desc`
@@ -728,7 +733,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listComputeBatches(contributorId) {
+    async listComputeBatches(rawContributorId) {
+      const contributorId = rawContributorId?.trim();
       const rows = contributorId
         ? await sql<Record<string, unknown>[]>`
             select * from corp.compute_batches where contributor_id = ${contributorId} order by created_at desc`
@@ -773,7 +779,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listMissions(city) {
+    async listMissions(rawCity) {
+      const city = rawCity?.trim();
       const rows = city
         ? await sql<Record<string, unknown>[]>`
             select * from corp.missions where city = ${city} order by created_at desc`
@@ -815,7 +822,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listVideoSessions(city) {
+    async listVideoSessions(rawCity) {
+      const city = rawCity?.trim();
       const rows = city
         ? await sql<Record<string, unknown>[]>`
             select * from corp.video_sessions where city = ${city} order by created_at desc`
@@ -932,7 +940,8 @@ export function createPgCorpRepository(sql: SQL): CorpRepository {
       `;
     },
 
-    async listCostPerMauDaily(day) {
+    async listCostPerMauDaily(rawDay) {
+      const day = rawDay?.trim();
       const rows = day
         ? await sql<Record<string, unknown>[]>`
             select * from corp.cost_per_mau_daily where day = ${day}::date order by day desc, app_id, cost_category`
