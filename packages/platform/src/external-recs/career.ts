@@ -173,9 +173,10 @@ export function filterExcludedEmployers(
     .map((e) => e.trim().toLowerCase())
     .filter((e) => e.length >= 2);
   if (needles.length === 0) return [...items];
+  const patterns = needles.map((needle) => new RegExp(`(?<![a-z0-9])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`));
   return items.filter((item) => {
     const haystack = `${item.title} ${item.summary} ${item.venue ?? ""} ${item.url}`.toLowerCase();
-    return !needles.some((needle) => haystack.includes(needle));
+    return !patterns.some((pattern) => pattern.test(haystack));
   });
 }
 
