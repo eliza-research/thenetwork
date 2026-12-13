@@ -1111,7 +1111,7 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
   }
 
   const hybridAllowedApp = isFriends || isNtwrk;
-  const hybridPocketTrigger = (nQ >= 1 && nQ < 6) || (input.supplyGapPocketCount ?? 0) >= 5;
+  const hybridPocketTrigger = (nQ >= 1 && nQ < 6) || (Number.isFinite(input.supplyGapPocketCount) && Math.floor(input.supplyGapPocketCount as number) >= 5);
   if (
     adult
     && hybridAllowedApp
