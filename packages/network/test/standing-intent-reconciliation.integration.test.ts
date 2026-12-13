@@ -319,4 +319,71 @@ describe.skipIf(!pgAvailable)("standing intent legacy reconciliation hardening (
       await sql`delete from network.intents where app_id = 'friendship' and id in ('int-runtime-clean', 'int-runtime-held')`;
     }
   });
+
+  test("legacy controls skipped because the owner was safety-held during the first normal save stay permanently skipped in network.intents after the hold lifts", async () => {
+    const service = new NetworkService({
+      url,
+      clock,
+      log: () => {},
+      photoStorage: null,
+      notify: false,
+      env: { PLATFORM_ENV: "dev" },
+      networks: [{ id: "friends:nyc" }],
+    });
+    const heldPhone = "+12125550943";
+    try {
+      await service.start();
+      const joinedHeld = await service.accounts.join(APPS.friends, { e164: heldPhone, personId: null }, {
+        firstName: "Taylor",
+        age: 32,
+        homeCity: "nyc",
+        neighborhood: "Chelsea",
+        interests: ["cycling"],
+        consent: { sms: true, wording: APPS.friends.consent.text },
+      });
+      if (!joinedHeld.ok) throw new Error("Fixture join failed");
+      const memberId = joinedHeld.membership.memberId;
+      const personId = joinedHeld.membership.personId;
+
+      const now = clock.now();
+      await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at)
+        values (${personId}::uuid, 'friends', ${randomUUID()}::uuid, ${new Date(now - HOUR)})`;
+      await sql`insert into network.intents (app_id, id, member_id, objective, category, status, horizon_days, created_at)
+        values ('friends', 'int-held-permanent-skip', ${memberId}, 'Cycling partner', 'hobby', 'active', 60, ${new Date(now - HOUR)})`;
+
+      const runtime = service.runtimes.get("friends:nyc")!;
+      await runtime.unitOfWork(() => {});
+
+      const [prior] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friends:nyc'`;
+      const legacyState = prior!.state;
+      legacyState.savedAt = now;
+      delete legacyState.legacyIntentRowsReconciled;
+      const heldBase = legacyState.members.find(m => m.id === memberId)!;
+      heldBase.intentControls = {
+        "stored:int-held-permanent-skip": "CloseControl",
+      };
+      await sql`update network.network_state set state = ${legacyState}::jsonb where id = 'friends:nyc'`;
+
+      await runtime.unitOfWork(() => {});
+
+      const [duringHold] = await sql<{ status: string }[]>`select status from network.intents
+        where app_id = 'friends' and id = 'int-held-permanent-skip'`;
+      expect(duringHold?.status).toBe("active");
+
+      await sql`delete from platform.staff_safety_holds where person_id = ${personId}::uuid`;
+      clock.advance(HOUR);
+      await runtime.unitOfWork(() => {});
+
+      const [afterHoldLifted] = await sql<{ status: string }[]>`select status from network.intents
+        where app_id = 'friends' and id = 'int-held-permanent-skip'`;
+      expect(afterHoldLifted?.status).toBe("active");
+
+      const [savedAfterLift] = await sql<{ state: NetworkState }[]>`select state from network.network_state where id = 'friends:nyc'`;
+      expect(savedAfterLift?.state.legacyIntentRowsReconciled).toBe(true);
+      expect(savedAfterLift?.state.members.find(m => m.id === memberId)?.intentControls?.["stored:int-held-permanent-skip"]).toBe("CloseControl");
+    } finally {
+      await service.close();
+      await sql`delete from network.intents where app_id = 'friends' and id = 'int-held-permanent-skip'`;
+    }
+  });
 });
