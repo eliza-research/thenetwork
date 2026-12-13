@@ -93,7 +93,7 @@ export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id"
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */
 export function keywordEvent(kw: Keyword, e164: string, app: AppInfo, at: number, opts: { line?: string; ref?: string } = {}): { event?: ConsentEvent; reply: string } {
-  const base = { e164, line: opts.line ?? null, at, source: `keyword:${kw}`, ref: opts.ref ?? null };
+  const base = { e164: e164.trim(), line: opts.line?.trim() || null, at, source: `keyword:${kw}`, ref: opts.ref?.trim() || null };
   switch (kw) {
     case "stop":
     case "stop_all":
