@@ -484,6 +484,11 @@ export async function handleCorpVideoAvatarRequest(
     }
 
     const explicitMinutes = numField(body, "minutes", -1);
+    if (body.minutes !== undefined && !(explicitMinutes > 0)) {
+      const errBody = { ok: false, code: "INVALID_MINUTES", error: "minutes must be a positive number when provided." };
+      idem.save(400, errBody);
+      return { service: "corp_video_avatar", response: jsonResponse(errBody, 400) };
+    }
     let deltaMinutes = 0;
     if (explicitMinutes > 0) {
       deltaMinutes = explicitMinutes;
