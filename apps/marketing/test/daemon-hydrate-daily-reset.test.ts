@@ -8,24 +8,24 @@ function makeDaemon(state: { failHydrate: boolean; persistedReset?: string }) {
   const persisted: Array<[string, { utcDay?: string }]> = [];
   const resets: string[] = [];
   const store = {
-    getRuntimeState: async (key: string) => {
-      if (state.failHydrate) throw new Error("runtime state unavailable");
-      return key.includes("reset") && state.persistedReset ? { utcDay: state.persistedReset } : undefined;
+    getRuntimeState: (key: string) => {
+      if (state.failHydrate) return Promise.reject(new Error("runtime state unavailable"));
+      return Promise.resolve(key.includes("reset") && state.persistedReset ? { utcDay: state.persistedReset } : undefined);
     },
-    setRuntimeState: async (key: string, value: { utcDay?: string }) => {
-      persisted.push([key, value]);
+    setRuntimeState: (key: string, value: { utcDay?: string }) => {
+      persisted.push([key, value]); return Promise.resolve();
     },
-    resetDailyCounters: async () => {
-      resets.push("reset");
+    resetDailyCounters: () => {
+      resets.push("reset"); return Promise.resolve();
     },
   };
   const daemon = new MarketingAutopilotDaemon({
     store: store as never,
-    clock: { now: () => Date.UTC(2026, 11, 13, 12, 0, 0) } as never,
+    clock: { now: () => Date.UTC(2026, 11, 13, 12, 0, 0) },
     env: {},
   });
   (daemon as unknown as { autopilot: { tick: () => Promise<void> } }).autopilot = {
-    tick: async () => {},
+    tick: () => Promise.resolve(),
   };
   return { daemon, persisted, resets };
 }
