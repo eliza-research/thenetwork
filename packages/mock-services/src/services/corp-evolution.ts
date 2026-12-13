@@ -765,7 +765,8 @@ export async function handleCorpEvolutionRequest(
     const records = Array.isArray(body.records) ? (body.records as Array<Record<string, unknown>>) : [];
     const hasMinorRecord =
       minorRecordCount > 0 ||
-      records.some((r) => r && (r.isMinor === true || (typeof r.age === "number" && r.age < ADULT_AGE)));
+      records.some((r) => r && ((r.isMinor === true || (typeof r.isMinor === "string" && r.isMinor.trim().toLowerCase() === "true")) ||
+        ((typeof r.age === "number" || typeof r.age === "string") && Number(r.age) < ADULT_AGE)));
 
     if (hasMinorRecord) {
       const reason = "Clean-room DP-synthetic export strictly requires zero minor records.";
