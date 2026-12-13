@@ -59,7 +59,8 @@ export function isLoopbackUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    return LOOPBACK_HOSTS.has(host) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
   } catch {
     return false;
   }
@@ -92,7 +93,7 @@ export function resolveTwinBaseUrl(
   explicitBaseUrl?: string | null,
 ): string | null {
   if (isDeployedTwinEnv(env)) return null;
-  const raw = (explicitBaseUrl ?? env.MOCK_SERVICES_URL ?? env.MARKETING_MOCK_BASE_URL)?.trim();
+  const raw = (explicitBaseUrl?.trim() || env.MOCK_SERVICES_URL || env.MARKETING_MOCK_BASE_URL)?.trim();
   if (!raw) return null;
   const normalized = raw.replace(/\/+$/, "");
   return isLoopbackUrl(normalized) ? normalized : null;
