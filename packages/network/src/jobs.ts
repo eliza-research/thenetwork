@@ -245,6 +245,8 @@ const SITE_CLAUSE_END = /\b(?:but|where|between(?=\s+[$\d])|paying|must have|nic
 const exactPostingArea = (value: string) => AREAS.find(area => area === value.trim().toLowerCase());
 
 export function readOpeningCount(text: string): number {
+  const dozenHalf = /^(.+?)\s+dozen\s+and\s+a\s+half$/i.exec(text.trim());
+  if (dozenHalf) return readOpeningCount(`${dozenHalf[1]} dozen`) + 6;
   const dozen = /\bdozen$/i.test(text);
   if (dozen && /^half\b/i.test(text)) return 6;
   if (dozen && /^(?:a\s+)?couple\b/i.test(text)) return 24;
