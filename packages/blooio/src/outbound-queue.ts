@@ -316,7 +316,7 @@ export class OutboundQueue {
     const now = new Date(this.now);
     for (const i of items) {
       const to = normalizeAddress(i.to);
-      const media = i.mediaUrls ?? [];
+      const media = [...new Set(i.mediaUrls ?? [])];
       if (media.length > 10 || media.some(u => !/^https:\/\/[^\s]+$/.test(u))) throw new Error(`outbound ${i.id}: attachments must be at most 10 https links`);
       const agent = isAgentInitiated(i.kind);
       const timed = agent && i.kind !== "safety";
