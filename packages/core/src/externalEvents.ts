@@ -923,6 +923,7 @@ export function normalizeMeetupRsvpPoll(
 
   const rsvps: NormalizedExternalRsvpEvent[] = [];
   for (const edge of edges) {
+    if (!edge || typeof edge !== "object") continue;
     const node = (edge.node && typeof edge.node === "object" ? edge.node : {}) as Record<string, unknown>;
     const member = (node.member && typeof node.member === "object" ? node.member : {}) as Record<string, unknown>;
     const answer = node.answer;
