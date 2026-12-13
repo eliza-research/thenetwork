@@ -106,11 +106,12 @@ export type CreateExchangeItemResult =
   | { readonly ok: true; readonly item: ExchangeItem }
   | { readonly ok: false; readonly reason: string; readonly violations?: readonly string[] };
 
-export async function countActiveExchangeItems(tx: SQL, memberId: MemberId): Promise<number> {
+export async function countActiveExchangeItems(tx: SQL, memberId: MemberId, now: number): Promise<number> {
   const [row] = await tx<{ cnt: number }[]>`
     select count(*)::int as cnt
     from network.exchange_items
     where app_id = 'ntwrk' and member_id = ${memberId} and status = 'active'
+      and expires_at > ${new Date(now)}
   `;
   return row?.cnt ?? 0;
 }
@@ -173,7 +174,7 @@ export async function createExchangeItem(
   }
 
   await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${input.memberId}`}))`;
-  const activeCount = await countActiveExchangeItems(tx, input.memberId);
+  const activeCount = await countActiveExchangeItems(tx, input.memberId, input.now);
   if (
     !exchangeListingAllowedForTier(
       input.qualityBand,
@@ -455,7 +456,7 @@ export async function updateExchangeItemStatus(
     if (existing.status === "draft") return { ok: false, reason: "draft_requires_thread_publish" };
     if (existing.status !== "paused") return { ok: false, reason: "invalid_transition" };
     if (existing.expiresAt <= now) return { ok: false, reason: "expired" };
-    const activeCount = await countActiveExchangeItems(tx, memberId);
+    const activeCount = await countActiveExchangeItems(tx, memberId, now);
     if (
       !exchangeListingAllowedForTier(
         qualityBand,
@@ -552,7 +553,7 @@ export async function publishExchangeDraft(
   if (!exchangePriceAllowed(toSpecExchangeMode(existing.mode), effectivePrice)) {
     return { ok: false, reason: "price_invalid" };
   }
-  const activeCount = await countActiveExchangeItems(tx, memberId);
+  const activeCount = await countActiveExchangeItems(tx, memberId, now);
   if (
     !exchangeListingAllowedForTier(
       qualityBand,
@@ -599,7 +600,7 @@ export async function renewExchangeItem(
   if (!exchangeRenewalAllowed(existing.renewalCount, isActiveOrExpired, safetyRemoved)) {
     return { ok: false, reason: safetyRemoved ? "removed_safety" : "renewal_limit_reached" };
   }
-  const activeCount = await countActiveExchangeItems(tx, memberId);
+  const activeCount = await countActiveExchangeItems(tx, memberId, now);
   const effectiveActiveCount = existing.status === "active" ? Math.max(0, activeCount - 1) : activeCount;
   if (
     !exchangeListingAllowedForTier(
@@ -1303,7 +1304,7 @@ export async function handleExchangeStaff(
         return { kind: "conflict" as const, error: "owner_not_adult" };
       }
       const qualityBand = (await deps.qualityBandForMember?.(tx, existing.member_id)) ?? "Q2Standard";
-      const activeCount = await countActiveExchangeItems(tx, existing.member_id);
+      const activeCount = await countActiveExchangeItems(tx, existing.member_id, now);
       if (
         !exchangeListingAllowedForTier(
           qualityBand,
