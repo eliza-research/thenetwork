@@ -359,6 +359,7 @@ export class AnalyticsEngine {
   private readonly clock: Clock;
   private readonly defaultKFloor: number;
   private readonly events: FunnelEvent[] = [];
+  private readonly eventIds = new Set<string>();
   private readonly rollups: DailyRollupRow[] = [];
   private readonly members: MemberLifecycleRecord[] = [];
   private readonly outreach: OutreachTelemetryRecord[] = [];
@@ -369,7 +370,14 @@ export class AnalyticsEngine {
   }
 
   ingestEvents(items: readonly FunnelEvent[]): void {
-    for (const item of items) this.events.push(item);
+    for (const item of items) {
+      const id = item.eventId.trim();
+      if (id) {
+        if (this.eventIds.has(id)) continue;
+        this.eventIds.add(id);
+      }
+      this.events.push(item);
+    }
   }
 
   ingestRollups(rows: readonly DailyRollupRow[]): void {
@@ -386,6 +394,7 @@ export class AnalyticsEngine {
 
   clear(): void {
     this.events.length = 0;
+    this.eventIds.clear();
     this.rollups.length = 0;
     this.members.length = 0;
     this.outreach.length = 0;
