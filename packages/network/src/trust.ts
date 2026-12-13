@@ -79,10 +79,15 @@ export class Trust {
     return [...this.recs].map(([id, r]) => ({ id, score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: [...r.reportsFrom], blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.size ? { blockedStrangers: [...r.blockedStrangers] } : {}), heldAt: r.heldAt, lastDecay: r.lastDecay }));
   }
   importState(state: TrustState) {
-    this.recs = new Map(state.map(r => [r.id, { score: r.score, level: r.level, events: r.events.map(e => ({ ...e })), reportsFrom: new Set(r.reportsFrom), blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.length ? { blockedStrangers: new Set(r.blockedStrangers) } : {}), heldAt: r.heldAt ?? undefined, lastDecay: r.lastDecay ?? undefined }]));
+    this.recs = new Map(state.map(r => {
+      const score = Number.isFinite(r.score) ? Math.max(0, r.score) : 0;
+      const level = STORED_LEVEL[levelForScore(score, r.level === "hold")];
+      return [r.id, { score, level, events: r.events.map(e => ({ ...e })), reportsFrom: new Set(r.reportsFrom), blocksMade: [...r.blocksMade], ...(r.blockedStrangers?.length ? { blockedStrangers: new Set(r.blockedStrangers) } : {}), heldAt: r.heldAt ?? undefined, lastDecay: r.lastDecay ?? undefined }];
+    }));
   }
 
   add(id: MemberId, now: number, kind: TrustEvent["kind"], points: number, by?: MemberId) {
+    if (!Number.isFinite(points) || (points < 0 && kind !== "decay" && kind !== "hold_lifted")) return;
     const r = this.get(id);
     // Clean time starts again at each new signal (one point per 14 days with no new signal).
     if (points > 0) r.lastDecay = Math.max(r.lastDecay ?? now, now);   // the clean-time clock only moves forward
@@ -100,7 +105,7 @@ export class Trust {
    * counts once. Three strangers blocked in 14 days is block abuse (the blocker is flagged).
    */
   block(from: MemberId, now: number, o: { target?: MemberId; met?: boolean } = {}) {
-    if (o.met) return;
+    if (o.met || o.target === from) return;
     const r = this.get(from);
     r.blockedStrangers ??= new Set();
     if (o.target !== undefined) { if (r.blockedStrangers.has(o.target)) return; r.blockedStrangers.add(o.target); }
@@ -114,6 +119,7 @@ export class Trust {
    * and corroboration (a second distinct reporter, or a target already at risk).
    */
   report(target: MemberId, by: MemberId, now: number, o: { met?: boolean } = {}): number {
+    if (target === by) return 0;
     const r = this.get(target);
     const reporter = this.get(by);
     const reporterCredible = reporter.level === "ok" && reporter.blocksMade.filter(t => now - t < 14 * DAY).length < 3;
