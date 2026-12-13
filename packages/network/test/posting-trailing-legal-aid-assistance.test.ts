@@ -22,3 +22,11 @@ test("adjacent real skills survive", () => {
   expect(post("litigation support").must).toEqual([...onlySql, { skill: "litigation_support", level: 2 }]);
   expect(post("Python").must).toEqual([...onlySql, { skill: "python", level: 2 }]);
 });
+
+test("review follow-up forms", () => {
+  for (const tail of ["legal aid benefit", "legal assistance benefit"]) {
+    expect(post(tail).must, tail).toEqual(onlySql);
+  }
+  expect(post("legal aid").must).toEqual([...onlySql, { skill: "legal_aid", level: 2 }]);
+  expect(post("legal assistance").must).toEqual([...onlySql, { skill: "legal_assistance", level: 2 }]);
+});
