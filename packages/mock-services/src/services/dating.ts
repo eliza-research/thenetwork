@@ -275,7 +275,7 @@ export async function handleDatingRequest(
           ...(cit ? { citizenId: cit.citizenId, archetype: cit.archetype } : {}),
         };
       });
-    const profiles = limitParam > 0 ? allProfiles.slice(0, Math.min(100, Math.floor(limitParam))) : allProfiles;
+    const profiles = limitParam > 0 ? allProfiles.slice(0, Math.max(1, Math.min(100, Math.floor(limitParam)))) : allProfiles;
     return {
       service: "dating",
       response: jsonResponse({
@@ -308,6 +308,12 @@ export async function handleDatingRequest(
       };
     }
 
+    if (!["like", "right", "superlike", "super_like", "pass", "left"].includes(direction)) {
+      return {
+        service: "dating",
+        response: jsonResponse({ error: "invalid_direction", app, profileId, direction }, 400),
+      };
+    }
     if (direction === "pass" || direction === "left") {
       return {
         service: "dating",
@@ -527,7 +533,8 @@ export async function handleDatingRequest(
         });
         livingWorldHandled = stim.matched;
       }
-      const autoReply = !livingWorldHandled && body.autoReply !== false;
+      const autoReply = !livingWorldHandled && body.autoReply !== false &&
+        !(typeof body.autoReply === "string" && body.autoReply.trim().toLowerCase() === "false");
       const { outbound, reply, webhookIds } = await processDatingChatTurn(
         ctx,
         match,
