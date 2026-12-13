@@ -87,8 +87,8 @@ export function optOutPhrase(text: string): boolean {
 export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain" | "name">> = APPS): AppId | undefined {
   const leave = readAppLeaveName(text);
   if (!leave) return undefined;
-  return Object.values(apps).find(a => leave.name === a.id || appLeaveNamesDomain(leave, a.domain)
-    || leave.name === a.name.toLowerCase().replace(/^the /, ""))?.id;
+  return Object.values(apps).find(a => leave.name === a.id.trim().toLowerCase() || appLeaveNamesDomain(leave, a.domain.trim().toLowerCase())
+    || leave.name === a.name.trim().toLowerCase().replace(/^the /, "").replace(/\s+/g, " "))?.id;
 }
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */
