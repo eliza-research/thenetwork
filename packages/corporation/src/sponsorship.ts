@@ -285,12 +285,12 @@ export class SponsorshipEngine {
   }
 
   getCohort(cohortId: string): SponsorCohortCard | undefined {
-    const c = this.cohorts.get(cohortId);
+    const c = this.cohorts.get(cohortId.trim());
     return c ? { ...c, tags: [...c.tags] } : undefined;
   }
 
   getDeal(dealId: string): ManagedSponsorshipDeal | undefined {
-    const d = this.deals.get(dealId);
+    const d = this.deals.get(dealId.trim());
     return d
       ? {
           ...d,
@@ -432,7 +432,7 @@ export class SponsorshipEngine {
       };
     }
 
-    const cohortId = input.cohortId ?? this.nextId("coh");
+    const cohortId = input.cohortId?.trim() || this.nextFreeId("coh", (id) => this.cohorts.has(id));
     const cohort: SponsorCohortCard = {
       cohortId,
       city: input.city,
@@ -449,7 +449,7 @@ export class SponsorshipEngine {
   }
 
   proposeDeal(input: ProposeSponsorshipInput): SponsorshipResult<{ deal: ManagedSponsorshipDeal }> {
-    const cohort = this.cohorts.get(input.cohortId);
+    const cohort = this.cohorts.get(input.cohortId.trim());
     if (!cohort) {
       return {
         ok: false,
@@ -531,15 +531,16 @@ export class SponsorshipEngine {
     }
 
     // Re-proposing an existing deal id would discard its escrow, negotiation and settlement record.
-    if (input.dealId !== undefined && this.deals.has(input.dealId)) {
+    const explicitDealId = input.dealId?.trim() || undefined;
+    if (explicitDealId !== undefined && this.deals.has(explicitDealId)) {
       return {
         ok: false,
         code: "DUPLICATE_DEAL_ID",
-        reason: `Sponsorship deal '${input.dealId}' already exists.`,
+        reason: `Sponsorship deal '${explicitDealId}' already exists.`,
       };
     }
 
-    const dealId = input.dealId ?? this.nextFreeId("deal", (id) => this.deals.has(id));
+    const dealId = explicitDealId ?? this.nextFreeId("deal", (id) => this.deals.has(id));
     const nextState = stepSponsorship(initialSponsorshipDeal, ev);
     const nowMs = this.clock.now();
     const deal: ManagedSponsorshipDeal = {
