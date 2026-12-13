@@ -762,7 +762,9 @@ export async function handleCorpEvolutionRequest(
 
     // 2. Zero minor records wall.
     const minorRecordCount = Math.floor(numField(body, "minorRecordCount", 0));
-    const records = Array.isArray(body.records) ? (body.records as Array<Record<string, unknown>>) : [];
+    const records = Array.isArray(body.records)
+      ? (body.records as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r))
+      : [];
     const hasMinorRecord =
       minorRecordCount > 0 ||
       records.some((r) => r && (r.isMinor === true || (typeof r.age === "number" && r.age < ADULT_AGE)));
