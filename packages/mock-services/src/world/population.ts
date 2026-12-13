@@ -29,6 +29,7 @@ import {
 } from "./types.ts";
 
 export const ALL_WORLD_CITIES: readonly SeedCity[] = ["nyc", "sf", "la", "chicago", "miami"];
+Object.freeze(ALL_WORLD_CITIES);
 
 interface CityMetadata {
   readonly displayCity: string;

@@ -31,6 +31,7 @@ export const ALL_EXTERNAL_DISPOSITIONS = [
   "vip_high_status_connector",
   "already_member_dedup",
 ] as const;
+Object.freeze(ALL_EXTERNAL_DISPOSITIONS);
 
 export type ExternalDisposition = (typeof ALL_EXTERNAL_DISPOSITIONS)[number];
 
