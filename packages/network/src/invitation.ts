@@ -141,7 +141,7 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   return { durationMonths: wholeMonths(amount * unitMonths), depth };
 }
 
-const unusualInviteLanguage = /\b(?:strangers?|met online|underage|minors?|pay(?:ing|ment)?|paid|cash|money|deposit|investment|recruit(?:ing|ment)?|mass invit(?:e|es|ing)|promot(?:e|ion|ing)|pitch(?:ing)?)\b/i;
+const unusualInviteLanguage = /\b(?:strangers?|met online|underage|minors?|pay(?:ing|ment)?|paid|cash|money|deposit|investment|recruit(?:ing|ment)?|mass invit(?:e|es|ing)|promot(?:e|ion|ing)|pitch(?:ing)?|crypto|bitcoin|gift\s+cards?|wire\s+transfer)\b/i;
 
 export function inviteVouchRisk(body: string): boolean {
   return unusualInviteLanguage.test(body.normalize("NFKC"));
