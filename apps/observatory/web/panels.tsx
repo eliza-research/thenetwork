@@ -22,6 +22,7 @@ import { teenFriendApp } from "../../../packages/core/src/generated/matchLane.ts
 import type { AppProfile360, BookedPlan, BusinessProfile360, DatingProfile360, DeliveryReason, HealthAlert, MemberDetail, MemberPhoto, MemberTimeline, ObsFeedItem, ObsMember, ObsMessage, OpportunityDetail, SystemEvent, TimeChoice } from "../src/types.ts";
 import { historyBetween, isBusyElsewhere, ReviewActions, reviewLine, VenueLink, wantsOf, workChannelLabel } from "./review.tsx";
 import { isMemberActive, INACTIVE_PARTICIPANT_STATUS, OPEN, originLabel, originOf, store, useStore, type DrawerTab, type Fetched, type Focus, type Opp } from "./store.ts";
+import { firstNameOf } from "./member-first-name.ts";
 import { ago, AreaLink, consoleNav, Countdown, dur, EventBadge, humanize, jumpTo, MemberLink, num, OppLink, pct, pickMember, ScoreParts, sentence, shortDate, stamp } from "./ui.tsx";
 
 const TONE: Record<string, StatusTone> = { bad: "destructive", warn: "warn", good: "ok", info: "primary", gold: "primary", neutral: "neutral" };
@@ -389,7 +390,7 @@ function MemberPanel({ id }: { id: string }) {
             <Button variant={controlled ? "primary" : "outline"} size="sm" onClick={() => store.control({ type: "takeover", memberId: id, on: !controlled })}>{controlled ? "Let go" : "Play as"}</Button>
             <WorldMenu id={id} />
           </div>
-          <MemberSayForm id={id} first={m.name.split(" ")[0] ?? id} />
+          <MemberSayForm id={id} first={firstNameOf(m.name, id)} />
         </div>
       )}
       {(request || activeIntents.length > 0 || pastIntents.length > 0) && (
@@ -697,7 +698,7 @@ function MemberTimelineView({ t, d }: { t: MemberTimeline; d: MemberDetail }) {
   for (const p of t.pending) { const k = humanize(p.type ?? p.kind); waiting.set(k, (waiting.get(k) ?? 0) + 1); }
   return (
     <>
-      <TimelineList items={items} who={m => (m.direction === "outbound" ? "Network" : d.member.name.split(" ")[0]!)} />
+      <TimelineList items={items} who={m => (m.direction === "outbound" ? "Network" : firstNameOf(d.member.name, d.member.id))} />
       {waiting.size > 0 && <p className={quiet} title="Deferred to the member's sending window">Waiting to send: {[...waiting].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join(", ")}</p>}
     </>
   );
