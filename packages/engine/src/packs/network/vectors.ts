@@ -41,6 +41,7 @@ import {
 } from "./vocabulary.ts";
 
 export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"];
+Object.freeze(MATCH_LANES);
 const SIDES: readonly LaneSide[] = ["Peer", "Offering", "Seeking"];
 
 interface LaneRole { readonly lane: MatchLane; readonly side: LaneSide }
