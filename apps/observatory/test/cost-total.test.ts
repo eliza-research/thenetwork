@@ -18,7 +18,7 @@ import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 const T = 300_000;
 const TOKEN = "cost-total-admin-token".padEnd(32, "-0123456789abcdef");
 const SLOP_LOGIN = `obs_cost_slop_${process.pid}`, CROSS_LOGIN = `obs_cost_cross_${process.pid}`;
-const ENV = ["OBSERVATORY_DATABASE_URL_SLOP", "OBSERVATORY_PLATFORM_DATABASE_URL", "COST_BUDGET_DAILY_USD", "COST_BUDGET_DAILY_USD_SLOP", "NETWORK_DATABASE_URL", "DATABASE_URL"] as const;
+const ENV = ["OBSERVATORY_DATABASE_URL_SLOP", "OBSERVATORY_PLATFORM_DATABASE_URL", "COST_BUDGET_DAILY_USD", "COST_BUDGET_DAILY_USD_SLOP", "COST_BUDGET_DAILY_USD_SHARED", "NETWORK_DATABASE_URL", "DATABASE_URL"] as const;
 
 describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", () => {
   let dir: string, url: string, todayMs: number;
@@ -67,6 +67,23 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
       now.mockRestore();
     }
   };
+
+  test("the cost API reports the configured shared-line budget", async () => {
+    for (const budget of [undefined, "0", "1.25", "1"]) {
+      if (budget === undefined) delete process.env.COST_BUDGET_DAILY_USD_SHARED;
+      else process.env.COST_BUDGET_DAILY_USD_SHARED = budget;
+      try {
+        const cost = await readCost();
+        expect(cost.today.shared).toBe(1);
+        const shared = cost.budgets.find(line => line.scope === "shared");
+        console.info("shared budget result", { configured: budget, spendUsd: cost.today.shared, line: shared ?? null });
+        if (budget === undefined || budget === "0") expect(shared).toBeUndefined();
+        else expect(shared).toEqual({ scope: "shared", usedUsd: 1, budgetUsd: Number(budget), share: 1 / Number(budget) });
+      } finally {
+        delete process.env.COST_BUDGET_DAILY_USD_SHARED;
+      }
+    }
+  }, T);
 
   test("the cost API reports priced attempt latency, OTP, and budget thresholds from the app ledger", async () => {
     const before = await readCost();
