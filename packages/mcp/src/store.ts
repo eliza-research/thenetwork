@@ -444,7 +444,11 @@ export class MemoryOAuthStore implements OAuthStore {
   }
 
   async audit(row: AuditRow) { this.rows.push({ ...row }); }
-  async auditRows(limit = 1000) { return this.rows.slice(-limit).map(r => ({ ...r })); }
+  async auditRows(limit = 1000) {
+    // slice(-0) is slice(0): a zero limit would return every row, where
+    // PgOAuthStore's SQL LIMIT 0 returns none. Keep the two stores in step.
+    return limit <= 0 ? [] : this.rows.slice(-limit).map(r => ({ ...r }));
+  }
 
   async hit(bucket: string, windowMs: number, at: number) {
     const start = at - (at % windowMs);
