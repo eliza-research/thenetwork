@@ -645,6 +645,8 @@ module review_desk {
   }
 
   action step = any {
+    all { s.inflight.size() > 0 or s.answers.exists(a => a.ok), remount },
+    all { s.br.inst == 2 and s.answers.size() > 0, deliver },
     tick, arrive, serverExpire, judge, send, stopApproved, otherReviewer, push, pushMatching, serverApply,
     deliver, keyPress, selectCard, focusLink, clickButton, clickToggle, typeDraft, typeNote, remount,
     adminPress, adminTimeout, adminReload, serverMatching, teenStep,
@@ -811,6 +813,7 @@ module review_desk {
     .then(serverApplyReq(1, false, true, false, [1, 2]))
     .then(deliverAns(1))
     .then(all { assert(s.br.sel == 3 and s.oldAnswers == 1 and s.moves.size() == 0), s' = s })
+    .expect(not(witness_oldQueueAnswer))
 
   // A decision at the deadline is refused and the item expires at once.
   run lateDecisionExpiresTest = threeItems.then(selectCardOf(1))
