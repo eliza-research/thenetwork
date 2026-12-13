@@ -1409,6 +1409,37 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const ebParsed = parseEventbriteCityJsonLd(ebHtml, "nyc", baseQuery, 3_600_000, START_MS);
     expect(ebParsed.map(c => c.url)).toEqual(["https://www.eventbrite.com/e/future-pottery-2"]);
 
+    // A structured JSON-LD locality is a whole locality name, not city-page
+    // membership: another city's event on the public city page is dropped,
+    // while borough/zone localities and locality-free listings stay.
+    const localityEvent = (name: string, locality?: string, region?: string) => ({
+      "@type": "Event",
+      name,
+      description: "Coffee chat",
+      url: `https://lu.ma/${name.toLowerCase().replaceAll(" ", "-")}`,
+      startDate: "2026-11-20T15:00:00Z",
+      location: {
+        "@type": "Place",
+        name: "Cafe",
+        ...(locality ? { address: { "@type": "PostalAddress", addressLocality: locality, addressRegion: region, addressCountry: "US" } } : {}),
+      },
+    });
+    const localityHtml = (events: unknown[]) =>
+      `<html><script type="application/ld+json">${JSON.stringify(events)}</script></html>`;
+    const sfQuery = { ...baseQuery, city: "sf" as const };
+    expect(parseLumaPublicCityHtml(localityHtml([
+      localityEvent("SF Tea", "San Francisco", "CA"),
+      localityEvent("South SF Tea", "South San Francisco", "CA"),
+      localityEvent("Oakland Tea", "Oakland", "CA"),
+      localityEvent("No Locality Tea"),
+    ]), "sf", sfQuery, 3_600_000, START_MS).map(c => c.title)).toEqual(["SF Tea", "No Locality Tea"]);
+    expect(parseEventbriteCityJsonLd(localityHtml([
+      localityEvent("Brooklyn Tea", "Brooklyn", "NY"),
+      localityEvent("West New York Tea", "West New York", "NJ"),
+      localityEvent("Bronx Tea", "The Bronx", "NY"),
+      localityEvent("Staten Tea", "Staten Island", "NY"),
+    ]), "nyc", baseQuery, 3_600_000, START_MS).map(c => c.title)).toEqual(["Brooklyn Tea", "Bronx Tea", "Staten Tea"]);
+
     const fetchMock: ExternalRecFetchFn = async (input) => {
       const url = String(input);
       if (url.includes("/v1/calendars/events/list")) {

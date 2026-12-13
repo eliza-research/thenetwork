@@ -179,6 +179,25 @@ function cityMatchesLocality(locality: string, city: City): boolean {
   return terms.has(lower);
 }
 
+// A structured JSON-LD locality (location.address.addressLocality) is a
+// whole locality name like a Meetup venue city: an event whose locality is
+// another city does not become local by appearing on the public city page.
+// Listings without a structured locality keep the city page's word for it,
+// and borough/zone localities count through the alias/zone terms.
+function structuredLocalityMatchesCity(location: unknown, city: City): boolean {
+  if (!location || typeof location !== "object") return true;
+  const address = (location as Record<string, unknown>).address;
+  if (!address || typeof address !== "object") return true;
+  const a = address as Record<string, unknown>;
+  const locality = typeof a.addressLocality === "string" ? a.addressLocality.trim() : "";
+  if (!locality) return true;
+  const region = typeof a.addressRegion === "string" ? a.addressRegion.trim().toLowerCase() : "";
+  const specState = /^([a-z]{2})--/.exec(getCity(city)?.externalSlugs?.eventbrite ?? "")?.[1];
+  if (/^[a-z]{2}$/.test(region) && specState && region !== specState) return false;
+  if (city === "nyc" && locality.toLowerCase().replace(/\s+/g, " ") === "the bronx") return true;
+  return cityMatchesLocality(locality, city);
+}
+
 const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Float!, $lon: Float!, $first: Int!) {
   keywordSearch(filter: { query: $query, lat: $lat, lon: $lon, source: EVENTS }, input: { first: $first }) {
     edges {
@@ -348,6 +367,7 @@ export function parseLumaPublicCityHtml(
         ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
         : "";
     if (!title || !canonical) continue;
+    if (!structuredLocalityMatchesCity(ev.location, city)) continue;
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
     if (isPast) continue;
     const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
@@ -615,6 +635,7 @@ export function parseEventbriteCityJsonLd(
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const evUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     if (!title || !evUrl) continue;
+    if (!structuredLocalityMatchesCity(ev.location, city)) continue;
     const startsBefore = localEventStartBound(ev.startDate, ev.location, city);
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
     if (startsBefore !== undefined ? isEventPast(startsBefore, nowMs) : isPast) continue;
