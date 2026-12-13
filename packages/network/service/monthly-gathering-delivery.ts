@@ -6,7 +6,7 @@ import {
 } from "@thenetwork/core/rules/monthlyGatheringDelivery";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { Accounts } from "@thenetwork/platform/accounts";
-import type { AppInfo } from "@thenetwork/platform/apps";
+import type { AppInfo, JoinMode } from "@thenetwork/platform/apps";
 import { gatheringEventPreference, storedGatheringInviteRecipientCurrent, type NetworkState } from "../src/network.ts";
 import { BlooioAdapter } from "./channel.ts";
 import { currentGatheringMember, gatheringRsvpReference, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
@@ -33,6 +33,10 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/u;
 const MAX_REVISION = 2_147_483_647;
 const MAX_EPOCH_MS = 253_402_300_799_999;
 const MAX_TZ_CACHE = 64;
+const JOIN_MODES: Record<JoinMode, true> = { invite: true, open: true, waitlist: true };
+
+const validJoinMode = (value: unknown): value is JoinMode =>
+  typeof value === "string" && Object.hasOwn(JOIN_MODES, value);
 
 const validEpochMs = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_EPOCH_MS;
@@ -95,7 +99,7 @@ function snapshotNtwrkApp(raw: unknown): AppInfo | undefined {
     const brand = candidate.brand;
     const consent = candidate.consent;
     if (!isAppId(id) || !validTextToken(name, 128) || !validTextToken(domain, 128)
-      || (joinMode !== "invite" && joinMode !== "open")
+      || !validJoinMode(joinMode)
       || typeof minJoinAge !== "number" || !Number.isSafeInteger(minJoinAge) || minJoinAge < 13
       || typeof minMatchAge !== "number" || !Number.isSafeInteger(minMatchAge) || minMatchAge < 18
       || !brand || typeof brand !== "object" || !consent || typeof consent !== "object") {
