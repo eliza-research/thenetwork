@@ -47,6 +47,7 @@ export function humanize(value: string): string {
     .replace(/\b[A-Za-z0-9]+\b/g, (word) => {
       const upper = ACRONYMS[word.toLowerCase()];
       if (upper) return upper;
+      if (word.length >= 4 && word === word.toUpperCase()) return word.charAt(0) + word.slice(1).toLowerCase();
       return word.charAt(0).toUpperCase() + word.slice(1);
     });
 }
