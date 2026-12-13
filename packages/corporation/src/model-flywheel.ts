@@ -346,11 +346,13 @@ export class ModelFlywheelEngine {
    * and refuses key resurrection.
    */
   async registerAdultKey(
-    memberId: string,
+    rawMemberId: string,
     memberAge: number,
-    keyId?: string,
+    rawKeyId?: string,
     ageEvidence?: AgeEvidence,
   ): Promise<ModelFlywheelResult<{ key: FlywheelKeyRecord }>> {
+    const memberId = rawMemberId.trim();
+    const keyId = rawKeyId?.trim() || undefined;
     const ageCheck = this.ageAuthority.assertAdultSubject(
       { personId: memberId, statedAge: memberAge },
       ageEvidence,
