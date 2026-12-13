@@ -39,7 +39,7 @@ export function leverPosting(j: Posting & Pick<SeedJob, "remote">, allLocations 
     text: j.title,
     categories: {
       location: j.location,
-      allLocations,
+      allLocations: [...new Set(allLocations.map((l) => l.trim()).filter(Boolean))],
       team: j.team,
       commitment: "Full-time",
     },
@@ -98,7 +98,7 @@ function matchesHnNumericFilters(item: { createdAtMs: number; points: number }, 
   if (!rawFilters.trim()) return true;
   const clauses = rawFilters.split(",").map((s) => s.trim()).filter(Boolean);
   for (const clause of clauses) {
-    const m = /^(created_at_i|points)\s*(>=|<=|>|<|=)\s*(\d+(?:\.\d+)?)$/.exec(clause);
+    const m = /^(created_at_i|points)\s*(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)$/.exec(clause);
     if (!m) continue;
     const field = m[1]!;
     const op = m[2]!;
@@ -135,19 +135,18 @@ export function buildHnAlgoliaSearchPayload(
   const query = (url.searchParams.get("query") ?? "").trim();
   const tagsParam = (url.searchParams.get("tags") ?? "").trim().toLowerCase();
   const numericFilters = (url.searchParams.get("numericFilters") ?? "").trim();
-  const hitsPerPage = Math.max(
-    1,
-    Math.min(50, Number(url.searchParams.get("hitsPerPage") ?? url.searchParams.get("limit") ?? defaultLimit) || defaultLimit),
-  );
-  const page = Math.max(0, Math.floor(Number(url.searchParams.get("page") ?? "0") || 0));
+  const rawHits = Number(url.searchParams.get("hitsPerPage") ?? url.searchParams.get("limit") ?? defaultLimit);
+  const hitsPerPage = Math.max(1, Math.min(50, Math.floor(Number.isFinite(rawHits) && rawHits > 0 ? rawHits : defaultLimit)));
+  const rawPage = Number(url.searchParams.get("page") ?? "0");
+  const page = Number.isFinite(rawPage) ? Math.max(0, Math.floor(rawPage)) : 0;
   const qLower = query.toLowerCase();
   const isByDate = url.pathname.includes("search_by_date");
 
+  const tagTokens = new Set(tagsParam.split(",").map((t) => t.trim()).filter(Boolean));
   const wantsStoryOnly =
-    tagsParam.length > 0 &&
-    tagsParam.includes("story") &&
-    !tagsParam.includes("comment") &&
-    !/story_\d+/.test(tagsParam);
+    tagTokens.has("story") &&
+    !tagTokens.has("comment") &&
+    ![...tagTokens].some((t) => /^story_\d+$/.test(t));
 
   const popularStory = !tagsParam && !isByDate && allComments.some(c => c.storyTitle.toLowerCase().includes(qLower));
   if (wantsStoryOnly || popularStory) {
@@ -225,7 +224,7 @@ export function buildHnAlgoliaSearchPayload(
     };
   }
 
-  const storyTagMatch = /story_(\d+)/.exec(tagsParam);
+  const storyTagMatch = /(?:^|,)\s*story_(\d+)\s*(?:,|$)/.exec(tagsParam);
   const filterStoryId = storyTagMatch ? Number(storyTagMatch[1]) : null;
   const wantsSeeking = qLower.includes("wants to be hired") || qLower.includes("seeking");
   const wantsHiring = qLower.includes("who is hiring") || qLower.includes("hiring");
