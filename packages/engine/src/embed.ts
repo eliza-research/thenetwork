@@ -151,10 +151,29 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
     na += ai * ai;
     nb += bi * bi;
   }
+  // Components past the shorter vector still count toward its norm: padding
+  // with zeros, not truncation. [1, 100] against [1] is near-orthogonal, not
+  // identical, so a dimension mismatch cannot read as a perfect match.
+  for (let j = n; j < a.length; j++) na += a[j]! * a[j]!;
+  for (let j = n; j < b.length; j++) nb += b[j]! * b[j]!;
   if (na === 0 || nb === 0 || dot === 0) return 0;
-  const prod = na * nb;
-  if (prod > 0.999998 && prod < 1.000002) return dot;
-  return dot / Math.sqrt(prod);
+  if (Number.isFinite(dot) && Number.isFinite(na) && Number.isFinite(nb)) {
+    const prod = na * nb;
+    if (prod > 0.999998 && prod < 1.000002) return dot;
+    return dot / Math.sqrt(prod);
+  }
+  // Finite components near 1e308 overflow the squares above to Infinity and
+  // the ratio to NaN. Cosine is scale-invariant, so retry with each vector
+  // divided by its largest component.
+  let scaleA = 0, scaleB = 0;
+  for (let j = 0; j < a.length; j++) scaleA = Math.max(scaleA, Math.abs(a[j]!));
+  for (let j = 0; j < b.length; j++) scaleB = Math.max(scaleB, Math.abs(b[j]!));
+  if (!(scaleA > 0) || !(scaleB > 0)) return 0;
+  let scaledDot = 0, scaledNa = 0, scaledNb = 0;
+  for (let j = 0; j < n; j++) scaledDot += (a[j]! / scaleA) * (b[j]! / scaleB);
+  for (let j = 0; j < a.length; j++) scaledNa += (a[j]! / scaleA) ** 2;
+  for (let j = 0; j < b.length; j++) scaledNb += (b[j]! / scaleB) ** 2;
+  return scaledDot / Math.sqrt(scaledNa * scaledNb);
 }
 
 export function centroid(vs: readonly (readonly number[])[], dim: number): number[] {
