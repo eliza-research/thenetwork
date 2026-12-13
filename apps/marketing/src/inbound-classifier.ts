@@ -4,7 +4,7 @@ import {
   matchSocialObjection,
   type SocialObjectionKey,
 } from "./constants.ts";
-import { isGlobalOptOutText } from "./policy.ts";
+import { foldedRefusalVariants, isGlobalOptOutText } from "./policy.ts";
 
 export type InboundChannel =
   | "email"
@@ -179,6 +179,13 @@ export function isOutOfOfficeMessage(input: {
 }
 
 export function isSoftDeclineText(text: string): boolean {
+  if (!text.trim()) return false;
+  // Run the sentence logic on folded variants so look-alike spellings
+  // ("nоt interested", "n o thanks") decline the same as plain text.
+  return foldedRefusalVariants(text).some((variant) => isSoftDeclineVariant(variant));
+}
+
+function isSoftDeclineVariant(text: string): boolean {
   const normalized = text.replace(/\u2019/g, "'").trim();
   if (!normalized) return false;
   if (/\bbut\b[^.!?]*\byes\b/i.test(normalized)) return false;
@@ -218,7 +225,9 @@ export function isSoftDeclineText(text: string): boolean {
 }
 
 export function isBareNoText(text: string): boolean {
-  return BARE_NO_RE.test(stripQuotedInboundText(text));
+  return foldedRefusalVariants(stripQuotedInboundText(text)).some((variant) =>
+    BARE_NO_RE.test(variant.trim()),
+  );
 }
 
 function makeClassification(
@@ -395,7 +404,7 @@ export function classifyInboundMessage(input: InboundMessageInput): InboundClass
     parsedOptOut.match !== "none" ||
     (cleanedText.length > 0 && isGlobalOptOutText(cleanedText)) ||
     (subject.length > 0 && isGlobalOptOutText(subject)) ||
-    HARD_STOP_PHRASE_RE.test(cleanedText);
+    foldedRefusalVariants(cleanedText).some((variant) => HARD_STOP_PHRASE_RE.test(variant));
   if (isHardStop) {
     return makeClassification("hard_stop", cleanedText, "hard_stop_opt_out");
   }

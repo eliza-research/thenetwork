@@ -53,7 +53,7 @@ import {
   type GmailReviewState,
   type MarketingBrand,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
-import { LeakGuard, setLeakLabelKey, type LeakOptions } from "../../../packages/core/src/guard.ts";
+import { LeakGuard, setLeakLabelKey, textVariants, type LeakOptions } from "../../../packages/core/src/guard.ts";
 import { keywordKey, optOutPhrase, parseOptOut } from "../../../packages/core/src/replies.ts";
 import { getCityPack } from "./city-registry.ts";
 import { DEFAULT_BANDIT_MAX_CPA_CENTS, DEFAULT_DAILY_OUTREACH_CAP } from "./constants.ts";
@@ -1085,16 +1085,35 @@ const SHARED_OUTREACH_REFUSAL_RE =
   /\b(?:not\s+interested|no,?\s+thanks?(?!\s+(?:needed|necessary))|no,?\s+thank\s+you|not\s+a\s+(?:good\s+)?fit|wrong\s+(?:person|contact)|please\s+remove\s+me|remove\s+me(?:\s+from)?|leave\s+me\s+alone|do\s+not\s+contact|don'?t\s+(?:contact|email|message|dm|text))\b/i;
 const SHARED_BARE_NO_RE = /^(?:no|nope|nah)(?:[\s,.!-]+not\s+(?:now|right\s+now|today|yet|interested))?[\s.!]*$/i;
 
+/**
+ * Folded variants for refusal / opt-out phrase matching: the guard's
+ * textVariants (NFKC, homoglyphs, zero-width removal, spaced letters,
+ * leetspeak) plus short spaced-letter runs joined ("n o thanks" -> "no
+ * thanks"), which textVariants only collapses from three letters up.
+ * Refusal regexes must run on these, never on the raw text: a Cyrillic
+ * look-alike in "nоt interested" otherwise reads as a positive reply.
+ */
+export function foldedRefusalVariants(text: string): string[] {
+  const out = new Set<string>();
+  for (const variant of textVariants(text.replace(/\u2019/g, "'"))) {
+    out.add(variant);
+    out.add(variant.replace(/\b(?:[a-z] )+[a-z]\b/g, (run) => run.replace(/ /g, "")));
+  }
+  return [...out];
+}
+
 export function isOutreachRefusalText(text: string): boolean {
-  const cleaned = text.replace(/\u2019/g, "'").trim();
-  if (!cleaned) return false;
-  if (/\bbut\b[^.!?]*\byes\b/i.test(cleaned)) return false;
-  return SHARED_OUTREACH_REFUSAL_RE.test(cleaned.replace(/[^.!?]*\?/g, " "));
+  if (!text.trim()) return false;
+  return foldedRefusalVariants(text).some(
+    (variant) =>
+      !/\bbut\b[^.!?]*\byes\b/i.test(variant) &&
+      SHARED_OUTREACH_REFUSAL_RE.test(variant.replace(/[^.!?]*\?/g, " ")),
+  );
 }
 
 export function isBareNoRefusalText(text: string): boolean {
-  const cleaned = text.replace(/\u2019/g, "'").trim();
-  return cleaned.length > 0 && SHARED_BARE_NO_RE.test(cleaned);
+  if (!text.trim()) return false;
+  return foldedRefusalVariants(text).some((variant) => SHARED_BARE_NO_RE.test(variant.trim()));
 }
 
 export function isGlobalOptOutText(text: string): boolean {
