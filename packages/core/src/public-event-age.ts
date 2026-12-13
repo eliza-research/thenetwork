@@ -17,6 +17,7 @@ function ignoreListingCounts(field: string): string {
 }
 
 const EXPLICIT_EVENT_MIN_AGES = [
+  /(?<!\$)\b(\d{1,3})-up\b(?![^\S\r\n]*(?:%|(?:tickets?|items?|dollars?|percent)\b))/gi,
   /(?<!\$)\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|(?:and|or|&)[\s-]*(?:older|up|over))/gi,
   /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?![^\S\r\n]+(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,

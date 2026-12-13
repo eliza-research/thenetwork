@@ -189,7 +189,7 @@ export const directWithdrawalPhrase = (text: string): boolean => DIRECT_WITHDRAW
 const WITHDRAWAL_QUOTE = /"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'(?:[^']|'(?=[\p{L}\p{N}]))*(?:'(?![\p{L}\p{N}])|$)/gu;
 const SHORT_REFUSAL = /^(?:(?:sorry|thanks|thank you)[\s,]+)*(?:(?:(?:i'm|i am)\s+)?afraid\s+not|not\s+a\s+chance|no\s+chance|that would(?:n't| not) work(?: for me)?|let'?s not do (?:that|this|it))(?:[\s,]+(?:thanks|thank you|sorry))*[.!]*$/;
 const SHORT_REFUSAL_CLAUSES = /[.!?,;\n]/;
-const DIRECT_AGREEMENT = /^(?:(?:i )?(?:don't|do not|can't|cannot) see (?:any )?(?:reason )?why not|why (?:the )?(?:hell|heck) not|let'?s do (?:that|this)|(?:(?:that )?would|that'd) (?:be (?:great|awesome|fun)|work(?: for me)?)|i(?:'d| would) be down)(?:[\s,]+(?:thanks|thank you|please))*[.!]*$/;
+const DIRECT_AGREEMENT = /^(?:(?:i )?(?:don't|do not|can't|cannot) see (?:any )?(?:reason )?why not|why (?:the )?(?:hell|heck) not|let'?s do (?:that|this)|(?:(?:that )?would|that'd) (?:be (?:great|awesome|fun)|work(?: for me)?)|i(?:'d| would) be down|(?:i'?m|i am) (?:so |really |very )?keen)(?:[\s,]+(?:thanks|thank you|please))*[.!]*$/;
 
 /** A complete reply can answer an offer with a common affirmative phrase. */
 export const directAgreementIdiom = (text: string): boolean => DIRECT_AGREEMENT.test(normalize(text).trim());
