@@ -766,6 +766,110 @@ const NON_DELIVERY_OUTCOMES = new Set<PlatformInteractionOutcome>([
 ]);
 
 const MAX_EMAIL_HUMAN_SCAN_ROWS = 5_000;
+const MAX_HEALTH_INTERACTION_SCAN_ROWS = 50_000;
+
+function mapSqlPlatformInteractionRow(
+  row: Record<string, unknown>,
+  nowMs: number,
+): PlatformInteractionRecord {
+  const createdVal = row["created_at"];
+  const createdAt =
+    createdVal instanceof Date
+      ? createdVal.toISOString()
+      : typeof createdVal === "string" && createdVal.length > 0
+        ? createdVal
+        : new Date(nowMs).toISOString();
+  return {
+    id: typeof row["id"] === "string" ? row["id"] : "",
+    campaignId: typeof row["campaign_id"] === "string" ? row["campaign_id"] : null,
+    platform: (typeof row["platform"] === "string"
+      ? row["platform"]
+      : "email") as PlatformInteractionRecord["platform"],
+    channelAccountId:
+      typeof row["channel_account_id"] === "string" ? row["channel_account_id"] : null,
+    contactHash: typeof row["contact_hash"] === "string" ? row["contact_hash"] : "",
+    direction: row["direction"] === "inbound" ? "inbound" : "outbound",
+    interactionKind:
+      typeof row["interaction_kind"] === "string" ? row["interaction_kind"] : "",
+    reportRiskScore: Number(row["report_risk_score"] ?? 0),
+    outcome: (typeof row["outcome"] === "string"
+      ? row["outcome"]
+      : "sent") as PlatformInteractionOutcome,
+    createdAt,
+  };
+}
+
+async function loadLivePlatformHealthInteractions(
+  store: MarketingStore,
+  platform: PlatformInteractionRecord["platform"],
+  channelAccountId: string | null | undefined,
+  nowMs: number,
+): Promise<PlatformInteractionRecord[]> {
+  const dayPrefix = new Date(nowMs).toISOString().slice(0, 10);
+  const dayStartMs = Date.parse(`${dayPrefix}T00:00:00.000Z`);
+  const dayStart = new Date(dayStartMs);
+  const dayEnd = new Date(dayStartMs + 86_400_000);
+
+  const hasCustomListMethod = Object.prototype.hasOwnProperty.call(
+    store,
+    "listPlatformInteractions",
+  );
+  const sql =
+    !hasCustomListMethod && typeof store.getSql === "function" ? store.getSql() : null;
+  if (sql) {
+    const channelFilter = channelAccountId ?? null;
+    const rows = await sql<Record<string, unknown>[]>`
+      (
+        select *
+        from marketing.platform_interactions
+        where platform = ${platform}
+          and (${channelFilter}::text is null or channel_account_id = ${channelFilter})
+          and outcome not in ('dry_run', 'blocked_policy', 'blocked_risk')
+        order by created_at desc
+        limit 20
+      )
+      union
+      (
+        select *
+        from marketing.platform_interactions
+        where platform = ${platform}
+          and (${channelFilter}::text is null or channel_account_id = ${channelFilter})
+          and outcome not in ('dry_run', 'blocked_policy', 'blocked_risk')
+          and created_at >= ${dayStart}
+          and created_at < ${dayEnd}
+      )
+      order by created_at desc
+    `;
+    return rows.map((row) => mapSqlPlatformInteractionRow(row, nowMs));
+  }
+
+  const liveRows: PlatformInteractionRecord[] = [];
+  const seenIds = new Set<string>();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await store.listPlatformInteractions({
+      platform,
+      ...(channelAccountId ? { channelAccountId } : {}),
+      limit: pageSize,
+      offset,
+    });
+    for (const item of page) {
+      if (!NON_DELIVERY_OUTCOMES.has(item.outcome) && !seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        liveRows.push(item);
+      }
+    }
+    if (page.length < pageSize) break;
+    const oldestInPageMs = Date.parse(page[page.length - 1]?.createdAt ?? "");
+    if (liveRows.length >= 20 && Number.isFinite(oldestInPageMs) && oldestInPageMs < dayStartMs) {
+      break;
+    }
+    if (offset + pageSize >= MAX_HEALTH_INTERACTION_SCAN_ROWS) {
+      throw new Error("platform_health_scan_bound_exceeded");
+    }
+  }
+  return liveRows;
+}
 
 function isOptOutSuppressionReason(reason: string | null | undefined): boolean {
   if (!reason) return false;
@@ -1083,11 +1187,12 @@ export async function dispatchPlatformTouch(
   let health: PlatformChannelHealth;
   let healthLookupFailed = false;
   try {
-    const recentInteractions = await input.store.listPlatformInteractions({
-      platform: storedPlatform,
-      ...(input.channelAccountId ? { channelAccountId: input.channelAccountId } : {}),
-      limit: 500,
-    });
+    const recentInteractions = await loadLivePlatformHealthInteractions(
+      input.store,
+      storedPlatform,
+      input.channelAccountId,
+      nowMs,
+    );
     health = evaluatePlatformHealth(input.platform, recentInteractions, nowMs);
   } catch {
     healthLookupFailed = true;
@@ -1148,11 +1253,42 @@ export async function dispatchPlatformTouch(
     };
   }
 
+  let campaignRiskLockdown = false;
+  let verifiedCampaignId: string | null = input.campaignId ?? null;
+  if (input.campaignId && typeof input.store.getCampaign === "function") {
+    try {
+      const campaign = await input.store.getCampaign(input.campaignId);
+      if (!campaign) {
+        const interaction = await safeRecordBlockedInteraction("blocked_policy", null);
+        return {
+          allowed: false,
+          reason: "campaign_not_found",
+          contactHash,
+          risk,
+          health,
+          ...(interaction ? { interaction } : {}),
+        };
+      }
+      verifiedCampaignId = campaign.id;
+      campaignRiskLockdown = campaign.riskDial === "lockdown";
+    } catch {
+      const interaction = await safeRecordBlockedInteraction("blocked_policy", null);
+      return {
+        allowed: false,
+        reason: "campaign_lookup_failed",
+        contactHash,
+        risk,
+        health,
+        ...(interaction ? { interaction } : {}),
+      };
+    }
+  }
+
   const isCold = input.isCold !== false;
   if (isCold && !spec.coldDmAllowed && input.interactionKind.includes("dm")) {
     const interaction = await safeRecordBlockedInteraction(
       "blocked_policy",
-      input.campaignId ?? null,
+      verifiedCampaignId,
       40,
     );
     return {
@@ -1163,33 +1299,6 @@ export async function dispatchPlatformTouch(
       health,
       ...(interaction ? { interaction } : {}),
     };
-  }
-
-  let campaignRiskLockdown = false;
-  let verifiedCampaignId: string | null = input.campaignId ?? null;
-  if (input.campaignId && typeof input.store.getCampaign === "function") {
-    try {
-      const campaign = await input.store.getCampaign(input.campaignId);
-      if (!campaign) {
-        return {
-          allowed: false,
-          reason: "campaign_not_found",
-          contactHash,
-          risk,
-          health,
-        };
-      }
-      verifiedCampaignId = campaign.id;
-      campaignRiskLockdown = campaign.riskDial === "lockdown";
-    } catch {
-      return {
-        allowed: false,
-        reason: "campaign_lookup_failed",
-        contactHash,
-        risk,
-        health,
-      };
-    }
   }
   const effectiveLockdown = Boolean(input.lockdown || campaignRiskLockdown);
 

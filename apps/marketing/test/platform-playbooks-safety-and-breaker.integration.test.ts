@@ -784,4 +784,141 @@ describe("Platform playbooks dry-run isolation, circuit-breaker durability, and 
     expect(unindexedPageCalls).toBe(10);
     expect(transportSends).toBe(0);
   });
+
+  test("circuit breaker and daily cap survive >500 newer dry_run and blocked audit rows on Pg and Memory stores", async () => {
+    if (process.env.REQUIRE_PG === "1") {
+      expect(pgAvailable).toBe(true);
+    }
+    const clock = new SimClock(Date.UTC(2026, 11, 10, 19, 0, 0));
+    const hashKey = "playbook-eviction-hash-key-0123456789abcd";
+    const env: Record<string, string | undefined> = {
+      NODE_ENV: "test",
+      MARKETING_ENV: "dev",
+      PLATFORM_HASH_KEY: hashKey,
+      MARKETING_HASH_KEY: hashKey,
+      MARKETING_UNSUBSCRIBE_SECRET: "playbook-eviction-unsub-012345678",
+    };
+
+    const pgOrDefaultStore = await makeStore("playbook_breaker_500_eviction_6", clock, hashKey);
+    const memStore = new MemoryMarketingStore({ clock, hashKey });
+    const storesToVerify: Array<{ label: string; store: MarketingStore }> =
+      pgOrDefaultStore instanceof MemoryMarketingStore
+        ? [{ label: "memory", store: memStore }]
+        : [
+            { label: "pg", store: pgOrDefaultStore },
+            { label: "memory", store: memStore },
+          ];
+
+    for (const { store } of storesToVerify) {
+      const campaign = await store.createCampaign({
+        slug: `nyc-playbook-500-eviction-${Math.random().toString(36).slice(2, 8)}`,
+        name: "NYC Playbook 500 Eviction",
+        city: "nyc",
+        appId: "ntwrk",
+        monthlyBudgetCents: 100_000,
+        dailyCapCents: 20_000,
+        maxTaskCents: 10_000,
+        status: "active",
+        riskDial: "balanced",
+        billingArmed: true,
+      });
+
+      // Seed 2 older reported rows on X and 2 older live sent rows today on LinkedIn (cap = 2)
+      for (let i = 0; i < 2; i += 1) {
+        await store.recordPlatformInteraction({
+          campaignId: campaign.id,
+          platform: "x",
+          channelAccountId: null,
+          contactHash: `older-reported-x-${i}`,
+          direction: "outbound",
+          interactionKind: "public_reply",
+          reportRiskScore: 10,
+          outcome: "reported",
+        });
+        await store.recordPlatformInteraction({
+          campaignId: campaign.id,
+          platform: "linkedin",
+          channelAccountId: null,
+          contactHash: `older-sent-li-${i}`,
+          direction: "outbound",
+          interactionKind: "connection_note",
+          reportRiskScore: 5,
+          outcome: "sent",
+        });
+      }
+
+      // Advance clock so all 520 non-delivery rows are strictly newer than the live rows
+      clock.advance(5_000);
+      for (let i = 0; i < 520; i += 1) {
+        await store.recordPlatformInteraction({
+          campaignId: campaign.id,
+          platform: "x",
+          channelAccountId: null,
+          contactHash: `flood-dry-x-${i}`,
+          direction: "outbound",
+          interactionKind: "public_reply",
+          reportRiskScore: 5,
+          outcome: i % 4 === 0 ? "blocked_policy" : "dry_run",
+        });
+        await store.recordPlatformInteraction({
+          campaignId: campaign.id,
+          platform: "linkedin",
+          channelAccountId: null,
+          contactHash: `flood-dry-li-${i}`,
+          direction: "outbound",
+          interactionKind: "connection_note",
+          reportRiskScore: 5,
+          outcome: "dry_run",
+        });
+      }
+      clock.advance(1_000);
+
+      let dispatched = 0;
+      const xAttempt = await dispatchPlatformTouch({
+        store,
+        clock,
+        env,
+        campaignId: campaign.id,
+        city: "nyc",
+        platform: "x",
+        contactIdentifier: "@post_520_flood_target",
+        identifierKind: "handle",
+        interactionKind: "public_reply",
+        bodyText:
+          "Good point on consensus benchmarks — know a staff distributed systems engineer in SoHo working on the same bottleneck if useful.",
+        isCold: true,
+        dryRun: false,
+        socialDispatch: () => {
+          dispatched += 1;
+          return Promise.resolve({ ok: true, externalRef: "should_not_send_x" });
+        },
+      });
+      expect(xAttempt.allowed).toBe(false);
+      expect(xAttempt.health.status).toBe("suspended");
+      expect(xAttempt.health.reportedCount).toBe(2);
+
+      const liAttempt = await dispatchPlatformTouch({
+        store,
+        clock,
+        env,
+        campaignId: campaign.id,
+        city: "nyc",
+        platform: "linkedin",
+        contactIdentifier: "https://www.linkedin.com/in/post-520-flood-founder",
+        identifierKind: "handle",
+        interactionKind: "connection_note",
+        bodyText:
+          "Hi Maya — saw your work on distributed consensus. Not recruiting or selling anything; happy to connect you with a peer founder in SoHo.",
+        isCold: true,
+        dryRun: false,
+        socialDispatch: () => {
+          dispatched += 1;
+          return Promise.resolve({ ok: true, externalRef: "should_not_send_li" });
+        },
+      });
+      expect(liAttempt.allowed).toBe(false);
+      expect(liAttempt.health.sentToday).toBe(2);
+      expect(dispatched).toBe(0);
+    }
+  });
 });
