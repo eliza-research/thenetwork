@@ -50,7 +50,7 @@ const SCOPE_ALIASES: Record<string, EditableMemberFactScope> = {
 const normalizeRef = (token: string): string => (token.startsWith("#") ? token.slice(1) : token.toLowerCase());
 
 export function memberFactCommand(text: string): MemberFactCommand | undefined {
-  const line = text.trim();
+  const line = text.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ").trim();
   const command = line.replace(/[.!]$/, "");
   if (ALIAS.test(command)) return { kind: "list", page: 1 };
   if (!PREFIX.test(line)) return;
