@@ -1067,8 +1067,8 @@ export function evaluateOpportunityRoute(input: OpportunityRouteInput): Opportun
   const clamp1000 = (n: number) => Math.max(0, Math.min(1000, Math.round(Number.isFinite(n) ? n : 0)));
   const minor = input.isMinor === true || isMinor(input.age);
   const adult = !minor && canBeMatched(input.age);
-  const isDating = isDatingDomain(input.app) || input.lane?.toLowerCase() === "date";
-  const isFriends = isFriendshipDomain(input.app) || input.lane?.toLowerCase() === "friend";
+  const isDating = isDatingDomain(input.app) || input.lane?.trim().toLowerCase() === "date";
+  const isFriends = isFriendshipDomain(input.app) || input.lane?.trim().toLowerCase() === "friend";
   const isNtwrk = input.app === "ntwrk";
   const isBusiness = isBusinessDomain(input.app);
   const appKind = isDating ? "slop" : isFriends ? "friends" : isBusiness ? "peon" : "ntwrk";
