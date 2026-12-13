@@ -54,9 +54,10 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   const tzLabel = (city?: CityId) => cityTzLabel(city ?? defaultCity);
   const cancelDateLabel = (city?: CityId) => (city ?? defaultCity) ? cityTzLabel(city ?? defaultCity) : "local";
   const resolveTzLabel = (cityOrLabel?: CityId | string) => {
-    if (!cityOrLabel) return defaultCity ? cityTzLabel(defaultCity) : "local time";
-    if (cityTimezone(cityOrLabel)) return cityTzLabel(cityOrLabel as CityId);
-    return cityOrLabel;
+    const label = cityOrLabel?.trim();
+    if (!label) return defaultCity ? cityTzLabel(defaultCity) : "local time";
+    if (cityTimezone(label)) return cityTzLabel(label as CityId);
+    return label;
   };
   return {
   welcome: (first: string, inviter?: string) =>
